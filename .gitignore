@@ -7,3 +7,10 @@ build/regions/*/preview.png
 .venv/
 *.egg-info/
 build/regions/*/oblique_*.png
+# Unreal: generated locally, never committed (D6: uassets are rebuilt by the importer)
+unreal/Saved/
+unreal/Intermediate/
+unreal/DerivedDataCache/
+unreal/Binaries/
+unreal/Content/Vuckfield/
+unreal/.vs/
