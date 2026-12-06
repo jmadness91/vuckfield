@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from . import align, heightmap, meshes, osm, roofs, sources, viewpoints
+from . import align, bridges, heightmap, meshes, osm, roofs, sources, viewpoints
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -59,6 +59,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     landscape = heightmap.export(region, terrain, out)
     files: dict[str, dict] = {}
     surface = meshes.TerrainSurface(region, terrain)
+    drawn_roads = [w for w in roads if meshes.road_width(w) is not None]
+    decks = bridges.find_decks(drawn_roads, surface, dsm, meshes.road_width, region)
     files["terrain"] = _export([meshes.terrain_mesh(region, surface)], out / "terrain.glb", "Terrain")
 
     landmark_info = []
@@ -70,7 +72,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         if not hits:
             raise RuntimeError(f"landmark {lm['id']!r} not found in OSM data ({lm['osm']}, name={lm['name']!r})")
         claimed.update(w.id for w in hits)
-        parts = (meshes.road_meshes(hits, region, surface, material="landmark") if is_road
+        parts = (meshes.road_meshes(hits, region, surface, material="landmark", decks=decks) if is_road
                  else meshes.building_meshes(hits, region, surface, fitted, override="landmark"))
         if not parts:
             raise RuntimeError(f"landmark {lm['id']!r} produced no geometry inside the region bbox")
@@ -87,7 +89,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         })
 
     files["roads"] = _export(
-        meshes.road_meshes([w for w in roads if w.id not in claimed], region, surface), out / "roads.glb", "Roads")
+        meshes.road_meshes([w for w in roads if w.id not in claimed], region, surface, decks=decks),
+        out / "roads.glb", "Roads")
     files["buildings"] = _export(
         meshes.building_meshes([w for w in buildings if w.id not in claimed], region, surface, fitted),
         out / "buildings.glb", "Buildings")
@@ -129,7 +132,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         },
         "landmarks": landmark_info,
         "start_view": region.start_view,
-        "viewpoints": viewpoints.resolve(region, surface, [w for w in roads if meshes.road_width(w) is not None]),
+        "viewpoints": viewpoints.resolve(region, surface, drawn_roads),
+        "bridges": [d.as_dict() for d in decks],
         "files": files,
         "attribution": [
             "Map data (c) OpenStreetMap contributors, ODbL 1.0",

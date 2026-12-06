@@ -21,13 +21,17 @@ Last updated: 2026-12-06 (first local session, on the owner's PC; automation + s
 - Landscape heightmap per region (`heightmap.png`, 16-bit, 1 m) + exact import settings in the manifest (D12).
 - `start_view` in region files drives the start camera (was hard-coded to nursery-lane).
 - Unreal hygiene: Saved/Intermediate/DDC/Content gitignored; AndroidFileServer disabled (it wrote a token).
+- Bridges (`pipeline/vuckfield/bridges.py`): decks run straight between abutments found where LIDAR ground
+  and surface agree again; slab underneath. High Street over the Uck: was 4.3 m dip, now level (19.8-20.0 m,
+  18.2 m span); acceptance criterion passes (test on the committed glb). 3 bridges in town-centre.
 - Reviewer: code PASS; findings fixed. 92 tests, check OK. Python 3.12 + `pipeline/.venv` set up on this PC.
 
 ## Next
-1. Owner's visual check (below), then fix what it shows.
-2. town-centre failing acceptance criteria: bridge decks (High Street dips 4.3 m at the River Uck bridge,
-   way 403865125: OSM `bridge=yes` + DSM deck height) and multipolygon-relation buildings (3 missing, 9,012 m^2).
-3. Remaining M1: complex roofs by LIDAR segmentation, pavements/kerbs.
+1. town-centre's other failing criterion: multipolygon-relation buildings (3 missing, 9,012 m^2: Uckfield
+   College Main Building r20222542, Grants Hill Court r20222543, school r6211640); `osm.py` reads ways only.
+2. Water: the River Uck is a dry grass trench under the new bridge (OSM waterway/natural=water not drawn).
+3. Check the tall thin grey building east of the High Street bridge (visible in screenshot `bridge-side`).
+4. Remaining M1: complex roofs by LIDAR segmentation, pavements/kerbs.
 
 ## Blocked / waiting on user
 - **Owner's eye on the screenshots** (`unreal/Saved/Vuckfield/screenshots/`): Claude has checked geometry and

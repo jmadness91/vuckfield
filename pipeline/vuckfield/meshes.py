@@ -10,7 +10,7 @@ import numpy as np
 import trimesh
 from shapely.geometry import LineString, MultiLineString, Polygon, box
 
-from . import roofs, textures
+from . import bridges, roofs, textures
 from .osm import Way
 from .region import Region
 from .terrain import Terrain
@@ -35,7 +35,8 @@ BUILDING_SINK_M = 0.5
 COLOURS = {
     "landmark": (0.75, 0.18, 0.12, 1.0),
 }
-ROAD_MATERIAL = {"road": "tarmac", "footway": "paving"}
+ROAD_MATERIAL = {"road": "tarmac", "footway": "paving", "structure": "paving"}
+DECK_THICKNESS_M = 0.8
 
 # z-up local -> glTF y-up. A proper rotation (det +1), so winding is preserved
 # and the map is not mirrored: glTF x = east, y = up, z = south.
@@ -170,18 +171,58 @@ def _clip_lines(way: Way, region: Region) -> list[LineString]:
     return [g for g in getattr(clipped, "geoms", []) if isinstance(g, LineString)]
 
 
-def road_meshes(ways: list[Way], region: Region, terrain: Terrain | TerrainSurface, material: str | None = None) -> list[trimesh.Trimesh]:
-    parts: dict[str, list[tuple[trimesh.Trimesh, np.ndarray]]] = {"road": [], "footway": []}
+def _strip(a: np.ndarray, b: np.ndarray, outward: np.ndarray) -> tuple[trimesh.Trimesh, np.ndarray]:
+    """Quads between two k-point polylines, own vertices, UVs in metres; faces turned to `outward`
+    (one vector, or one per quad)."""
+    k = len(a)
+    i = np.arange(k - 1)
+    faces = np.vstack([np.column_stack([i, k + i, k + i + 1]), np.column_stack([i, k + i + 1, i + 1])])
+    mesh = trimesh.Trimesh(np.vstack([a, b]), faces, process=False)
+    want = np.broadcast_to(outward, (k - 1, 3))
+    flip = np.einsum("ij,ij->i", mesh.face_normals, np.vstack([want, want])) < 0
+    mesh.faces[flip] = mesh.faces[flip][:, ::-1]
+    along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(a, axis=0), axis=1))]
+    across = np.linalg.norm(b - a, axis=1)
+    uv = np.vstack([np.column_stack([along, np.zeros(k)]), np.column_stack([along, across])])
+    return mesh, uv
+
+
+def _slab(top: trimesh.Trimesh) -> tuple[trimesh.Trimesh, np.ndarray]:
+    """Underside, sides and end caps below a bridge's road ribbon, so it is solid from any angle."""
+    k = len(top.vertices) // 2
+    L, R = top.vertices[:k] - [0, 0, 0.02], top.vertices[k:] - [0, 0, 0.02]  # just under the road surface
+    Lb, Rb = L - [0, 0, DECK_THICKNESS_M], R - [0, 0, DECK_THICKNESS_M]
+    left = np.c_[(L - R)[:, :2], np.zeros(k)]
+    left /= np.linalg.norm(left, axis=1)[:, None]
+    fwd = np.c_[np.diff(L[:, :2], axis=0), np.zeros(k - 1)]
+    pieces = [
+        _strip(Lb, Rb, np.array([0.0, 0.0, -1.0])),        # underside
+        _strip(L, Lb, left[:-1]),                          # left side
+        _strip(R, Rb, -left[:-1]),                         # right side
+        _strip(np.array([L[0], Lb[0]]), np.array([R[0], Rb[0]]), -fwd[0]),     # start cap
+        _strip(np.array([L[-1], Lb[-1]]), np.array([R[-1], Rb[-1]]), fwd[-1]),  # end cap
+    ]
+    return trimesh.util.concatenate([m for m, _ in pieces]), np.vstack([uv for _, uv in pieces])
+
+
+def road_meshes(ways: list[Way], region: Region, terrain: Terrain | TerrainSurface, material: str | None = None,
+                decks: list | tuple = ()) -> list[trimesh.Trimesh]:
+    """decks: bridges.Deck list; each way rides over the decks of its own road (bridges.py)."""
+    parts: dict[str, list[tuple[trimesh.Trimesh, np.ndarray]]] = {"road": [], "footway": [], "structure": []}
     for way in ways:
         width = road_width(way)
         if width is None:
             continue
         kind = "footway" if way.tags.get("highway") in FOOTWAY_CLASSES else "road"
         lift = LIFT_FOOTWAY_M if kind == "footway" else LIFT_ROAD_M
+        mine = bridges.decks_for(way, list(decks))
+        ground = bridges.DeckedSurface(terrain, mine) if mine else terrain
         for line in _clip_lines(way, region):
-            r = _ribbon(line, width, lift, region, terrain)
+            r = _ribbon(line, width, lift, region, ground)
             if r is not None:
                 parts[kind].append(r)
+                if bridges.is_bridge(way) and len(r[0].vertices) >= 4:
+                    parts["structure"].append(_slab(r[0]))
     meshes = []
     for kind, rs in parts.items():
         if rs:

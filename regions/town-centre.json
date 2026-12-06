@@ -16,6 +16,7 @@
   "start_view": {"from": "high-street-south", "look_at": "high-street"},
   "viewpoints": [
     {"id": "bridge", "from": [547275, 120878], "look_at": [547290, 120975], "snap_to_road": true, "note": "High Street over the River Uck, looking north: shows the bridge-deck dip until bridges are handled"},
+    {"id": "bridge-side", "from": [547238, 120893], "look_at": [547270, 120910], "note": "High Street bridge over the River Uck seen from the west bank: deck and slab"},
     {"id": "station", "from": [547282, 120900], "look_at": [547315, 120902], "snap_to_road": true, "note": "Uckfield station building from the High Street"},
     {"id": "high-street-mid", "from": [547320, 121290], "look_at": [547360, 121500], "snap_to_road": true, "note": "High Street near the Church Street junction, looking north uphill"},
     {"id": "high-street-north", "from": [547460, 121730], "look_at": [547380, 121550], "snap_to_road": true, "note": "Top of the High Street, looking south downhill"},
