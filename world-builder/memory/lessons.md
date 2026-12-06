@@ -55,3 +55,6 @@ Append-only. Things that cost time once and must not cost it twice.
   "drawn exactly once?" of every building crossing the line found both on its first run. The same went for
   roads, worse: a 0.46 m shift difference became 2 m of missing road where a street crosses at 12 degrees
   (difference / sin(angle)). Test what both sides draw ON the seam line, not what each draws near it (D22).
+- **2026-12-06: Never rebuild `build/` while `build_headless.ps1` runs.** Unreal reads the glbs region by region
+  over ~25 minutes; rebuilding underneath it mixed old and new inputs and the run had to be thrown away.
+  Do pipeline work that does not write `build/` (tests on fakes, docs) while it runs.

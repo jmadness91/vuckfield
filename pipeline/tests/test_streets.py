@@ -123,3 +123,17 @@ def test_skirts_close_every_edge_into_the_ground_facing_outward_but_not_on_the_r
     low = mesh.vertices[np.unique(mesh.faces[side])]
     le, ln = _bng(r, low)
     assert (low[:, 1] - surface.sample(le, ln)).min() == pytest.approx(-streets.SKIRT_BELOW_M, abs=1e-4)
+
+
+def test_street_meshes_have_no_slivers_for_unreal_to_drop():
+    """Unreal drops degenerate triangles on import; 0.9 % of the High Street went, failing the full-detail check."""
+    import regions
+    import trimesh
+    if not regions.built("town-centre"):
+        pytest.skip("town-centre must be built")
+    for f in ("roads.glb", "landmark_high-street.glb"):
+        for g in trimesh.load(regions.path("town-centre") / f).geometry.values():
+            tri = g.triangles
+            edges = np.linalg.norm(np.roll(tri, -1, axis=1) - tri, axis=2)
+            assert edges.min() >= streets.MIN_EDGE_M * 0.9, f                       # 0.9: float32 in the glb
+            assert (2 * g.area_faces / edges.max(axis=1)).min() >= streets.MIN_WIDTH_M * 0.9, f

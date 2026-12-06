@@ -31,6 +31,7 @@ FILLET_M = 4.0            # kerb radius at junction corners
 REACH_M = 30.0            # ways this far past the region edge still shape what is drawn inside it
 SKIRT_BELOW_M = 0.05      # skirts reach this far into the ground, so no sliver of sky shows under an edge
 TILE_CELLS = 16
+MIN_EDGE_M, MIN_WIDTH_M = 2e-3, 1e-3  # slivers from cutting on the terrain grid (well above float32 noise)
 LIFT_CARRIAGEWAY_M = meshes.LIFT_ROAD_M
 LIFT_PAVED_M = meshes.LIFT_FOOTWAY_M
 KERB_M = LIFT_PAVED_M - LIFT_CARRIAGEWAY_M
@@ -258,6 +259,12 @@ def conform(geom, region: Region) -> tuple[np.ndarray, np.ndarray]:
     return verts, faces
 
 
+def sliver_free(triangles: np.ndarray, areas: np.ndarray) -> np.ndarray:
+    """Triangles to keep: no edge under MIN_EDGE_M and no thinner than MIN_WIDTH_M (2 x area / longest edge)."""
+    edges = np.linalg.norm(np.roll(triangles, -1, axis=1) - triangles, axis=2)
+    return (edges.min(axis=1) >= MIN_EDGE_M) & (2 * areas >= MIN_WIDTH_M * edges.max(axis=1))
+
+
 def surface_mesh(geom, region: Region, surface, lift: float, material: str) -> trimesh.Trimesh | None:
     """A street surface draped `lift` above the terrain, with a skirt down into the ground along every edge
     except the region's own (the neighbour carries on from there, D22)."""
@@ -267,7 +274,7 @@ def surface_mesh(geom, region: Region, surface, lift: float, material: str) -> t
     ground = np.asarray(surface.sample(verts[:, 0], verts[:, 1]), dtype=float)
     x, y = region.to_local(verts[:, 0], verts[:, 1])
     top = trimesh.Trimesh(np.column_stack([x, y, ground + lift]), faces, process=False)
-    top.merge_vertices(digits_vertex=6)
+    top.merge_vertices(digits_vertex=4)  # pieces cut from neighbouring terrain triangles meet within 0.1 mm
     tv = np.asarray(top.vertices)
     edges = np.asarray(top.edges)  # directed, in face order: the surface lies to the left of each
     key = np.sort(edges, axis=1)
@@ -298,6 +305,10 @@ def surface_mesh(geom, region: Region, surface, lift: float, material: str) -> t
         parts.append(trimesh.Trimesh(sv, sf, process=False))
         uvs.append(np.column_stack([sv[:, 0] + sv[:, 1], sv[:, 2]]))  # metres along (roughly) and up
     mesh = trimesh.util.concatenate(parts)
+    # Slivers from cutting the outline on the terrain grid: Unreal drops them on import, which would read as
+    # lost detail (verify.MAX_TRIANGLE_LOSS), and nobody can see a triangle under a millimetre wide.
+    keep = sliver_free(mesh.triangles, mesh.area_faces)
+    mesh = trimesh.Trimesh(mesh.vertices, mesh.faces[keep], process=False)
     return meshes._finish(mesh, material, uv_m=np.vstack(uvs))
 
 
