@@ -96,3 +96,14 @@ brief's M5-M7 (Mass pedestrians, traffic, town routines). The owner is weighing 
 what fills the town is undecided. Cesium flyover becomes an optional learning step. Why: every candidate
 end product needs the same faithful, walkable, colliding Uckfield; building people and traffic now would
 be work a survival game might throw away. Revisit when backlog #0022 is decided.
+
+## D16: The player is a Blueprint generated from Python, not C++ or template content
+2026-12-06. `vuckfield_ue/player.py` builds the Enhanced Input actions, IMC_Walk, BP_Walker (a Character whose
+movement lives in VF_Move/VF_Look/VF_SetSprint, called by the input events) and GM_Vuckfield on every level
+build, using UE 5.8's BlueprintGraphEditor Python API. Assets are generated, not committed (like D6).
+Why: no C++ toolchain on the PC (Visual Studio is ~20 GB; D7 keeps C++ for when Python cannot); Epic's
+first-person template drags in hundreds of MB of shared mannequin/input assets; a hand-built Blueprint cannot
+be reviewed or regenerated. Movement in functions lets the automated walk test drive exactly what the keys
+drive (Python cannot reach the local player's input subsystem to inject key presses). The owner descoped
+their Unreal learning (2026-12-06), so the teaching value of building it by hand no longer applies.
+Revisit when gameplay needs C++ (e.g. AI for a survival game, #0022).

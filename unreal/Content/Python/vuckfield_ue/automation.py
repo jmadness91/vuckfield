@@ -1,4 +1,4 @@
-"""Unattended editor run: build and verify regions, screenshot every viewpoint, then quit.
+"""Unattended editor run: build and verify regions, screenshot every viewpoint, walk every route, quit.
 
 Started by unreal/Scripts/build_headless.ps1 with -ExecCmds="py .../build_headless.py" - NOT
 -ExecutePythonScript, which quits as soon as the script returns, before anything has rendered.
@@ -8,6 +8,10 @@ Outputs (Saved/Vuckfield/, not committed):
   report_<region>.json                 per-region build + verification report (as from the menu)
   screenshots/<region>/<viewpoint>.png  1920 x 1080, game view
   automation.json                      summary of the whole run
+
+Walks run in Play-in-Editor: the GameMode must spawn the generated walker (player.py) on the road at
+player_start, then it walks each manifest route by calling VF_Move, the function its WASD keys call;
+walk.RouteFollower steers and judges (fell / stuck / lost).
 """
 import datetime
 import glob
@@ -20,12 +24,17 @@ import traceback
 import unreal
 
 from . import _full, _load_manifest, _asset_name, CONTENT_ROOT, available_regions, build_level
+from . import player
+from . import walk as walk_mod
 
 SHOT_RES = (1920, 1080)
 TIMEOUT_S = 30 * 60
 SETTLE_AFTER_MOVE_S = 2.0   # let streaming see the new camera before forcing loads
 SETTLE_AFTER_LOAD_S = 4.0   # Lumen and temporal AA accumulate over frames after the camera stops
 SHOT_TIMEOUT_S = 60.0
+WALK_DILATION = 3.0          # game time runs 3x so a 1 km walk at sprint (6 m/s) takes ~1 real minute
+WALK_SPAWN_LIFT_CM = 120.0   # teleport the capsule centre this far above the route's first point
+WALKER_CLASS = "BP_Walker_C"
 
 
 def _out_dir():
@@ -53,16 +62,27 @@ def _find_shot(requested, since):
     return requested
 
 
-def _steps(regions, screenshots, summary):
+def _level(region):
+    return f"{CONTENT_ROOT}/Maps/L_{_asset_name(region)}"
+
+
+def _steps(regions, screenshots, walks, summary, pace="sprint"):
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     yield lambda: not registry.is_loading_assets()
 
     for region in regions:
         summary["regions"][region] = {"verdict": build_level(region)}
         yield _after(1.0)
-    if not screenshots:
-        return
+    if screenshots:
+        yield from _screenshots(regions, summary)
+    if walks:
+        for region in regions:
+            manifest = _load_manifest(region)
+            if manifest.get("walks"):
+                yield from _walk_region(region, manifest, summary["regions"][region], pace)
 
+
+def _screenshots(regions, summary):
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
     for region in regions:
@@ -70,7 +90,7 @@ def _steps(regions, screenshots, summary):
         shot_dir = os.path.join(_out_dir(), "screenshots", region)
         shutil.rmtree(shot_dir, ignore_errors=True)
         os.makedirs(shot_dir)
-        if not les.load_level(f"{CONTENT_ROOT}/Maps/L_{_asset_name(region)}"):
+        if not les.load_level(_level(region)):
             raise RuntimeError(f"could not load the level for {region}")
         les.editor_set_viewport_realtime(True)
         les.editor_set_game_view(True)
@@ -96,12 +116,90 @@ def _steps(regions, screenshots, summary):
             unreal.log(f"VUCKFIELD SHOT {region}/{vp['id']}: {found or 'MISSING'}")
 
 
-def run(regions=None, screenshots=True):
+def _walk_region(region, manifest, out, pace="sprint"):
+    """Play the level, check the walker spawned on the road, then walk every route at `pace`
+    ("walk": the player's normal speed; "sprint": Left Shift, quicker to test and harder on collision)."""
+    les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+    gs = unreal.GameplayStatics
+    if not les.load_level(_level(region)):
+        raise RuntimeError(f"could not load the level for {region}")
+    yield _after(2.0)
+    les.editor_request_begin_play()
+    deadline = time.time() + 90
+    state = {}
+
+    def pawn_ready():
+        world = ues.get_game_world() if les.is_in_play_in_editor() else None
+        state["world"] = world
+        state["pawn"] = gs.get_player_pawn(world, 0) if world else None
+        return state["pawn"] is not None or time.time() > deadline
+
+    yield pawn_ready
+    world, pawn = state["world"], state["pawn"]
+    results = out["walks"] = []
+    try:
+        if pawn is None:
+            out["spawn"] = {"ok": False, "reason": "no player pawn in Play-in-Editor after 90 s"}
+            return
+        yield _after(2.0)  # land on the road
+        loc = pawn.get_actor_location()
+        cls = pawn.get_class().get_name()
+        spawn = {"class": cls, "location_cm": [round(loc.x), round(loc.y), round(loc.z)]}
+        ps = manifest.get("player_start")
+        if ps:
+            x, y, z = ps["location_cm"]
+            spawn["from_player_start_cm"] = round(((loc.x - x) ** 2 + (loc.y - y) ** 2) ** 0.5)
+            spawn["above_road_cm"] = round(loc.z - z)
+        spawn["ok"] = (cls == WALKER_CLASS and (not ps or (spawn["from_player_start_cm"] < 200
+                                                            and 50 < spawn["above_road_cm"] < 200)))
+        out["spawn"] = spawn
+        unreal.log(f"VUCKFIELD SPAWN {region}: {spawn}")
+        if cls != WALKER_CLASS:
+            return
+
+        pc = gs.get_player_controller(world, 0)
+        gs.set_global_time_dilation(world, WALK_DILATION)
+        pawn.call_method("VF_SetSprint", (pace == "sprint",))
+        speed_m_s = (player.SPRINT_CM_S if pace == "sprint" else player.WALK_CM_S) / 100.0
+        for route in manifest["walks"]:
+            pts = route["points_cm"]
+            pawn.set_actor_location(unreal.Vector(pts[0][0], pts[0][1], pts[0][2] + WALK_SPAWN_LIFT_CM), False, True)
+            yield _after(0.5)
+            follower = walk_mod.RouteFollower(pts)
+            t0, real_deadline = time.time(), time.time() + route["length_m"] / (speed_m_s * WALK_DILATION) * 4 + 30
+            st = None
+            while True:
+                p = pawn.get_actor_location()
+                st = follower.update(p.x, p.y, p.z, gs.get_time_seconds(world))
+                if st["done"] or st["fail"]:
+                    break
+                if time.time() > real_deadline:
+                    st["fail"] = f"timed out at {st['progress_m']:.0f} of {follower.length_m:.0f} m"
+                    break
+                pc.set_control_rotation(unreal.Rotator(roll=0, pitch=0, yaw=st["yaw"]))
+                pawn.call_method("VF_Move", (unreal.Vector2D(0.0, 1.0),))
+                yield lambda: True  # next frame
+            res = {"id": route["id"], "pace": pace, "ok": bool(st["done"]), "reason": st["fail"], "length_m": route["length_m"],
+                   "reached_m": st["progress_m"], "max_off_route_m": round(follower.max_off_m, 2),
+                   "real_s": round(time.time() - t0, 1)}
+            results.append(res)
+            unreal.log(f"VUCKFIELD WALK {region}/{route['id']}: {'PASS' if res['ok'] else 'FAIL - ' + str(res['reason'])}"
+                       f" ({res['reached_m']} of {res['length_m']} m, max {res['max_off_route_m']} m off route)")
+    finally:
+        if world is not None:
+            gs.set_global_time_dilation(world, 1.0)
+        les.editor_request_end_play()
+    yield lambda: not les.is_in_play_in_editor()
+    yield _after(1.0)
+
+
+def run(regions=None, screenshots=True, walks=True, pace="sprint"):
     regions = regions or available_regions()
     summary = {"started": datetime.datetime.now().isoformat(timespec="seconds"),
                "engine_version": unreal.SystemLibrary.get_engine_version(),
                "regions": {}, "error": None}
-    steps = _steps(regions, screenshots, summary)
+    steps = _steps(regions, screenshots, walks, summary, pace)
     # busy: build_level's progress dialog pumps Slate, which calls tick() again while a step is still
     # running inside the previous tick. Re-entering the generator raises; quitting mid-import deadlocks.
     state = {"wait": lambda: True, "t0": time.time(), "handle": None, "done": False, "busy": False}
@@ -114,7 +212,9 @@ def run(regions=None, screenshots=True):
         summary["finished"] = datetime.datetime.now().isoformat(timespec="seconds")
         shots_ok = all(s["ok"] for r in summary["regions"].values() for s in r.get("screenshots", []))
         builds_ok = all(r["verdict"] == "PASS" for r in summary["regions"].values())
-        summary["verdict"] = "PASS" if (builds_ok and shots_ok and not summary["error"]
+        walks_ok = all(w["ok"] for r in summary["regions"].values() for w in r.get("walks", []))
+        spawn_ok = all(r["spawn"]["ok"] for r in summary["regions"].values() if "spawn" in r)
+        summary["verdict"] = "PASS" if (builds_ok and shots_ok and walks_ok and spawn_ok and not summary["error"]
                                         and len(summary["regions"]) == len(regions)) else "FAIL"
         os.makedirs(_out_dir(), exist_ok=True)
         with open(os.path.join(_out_dir(), "automation.json"), "w", encoding="utf-8") as f:
@@ -143,4 +243,4 @@ def run(regions=None, screenshots=True):
             state["busy"] = False
 
     state["handle"] = unreal.register_slate_post_tick_callback(tick)
-    unreal.log(f"VUCKFIELD AUTOMATION: queued {regions} (screenshots: {screenshots})")
+    unreal.log(f"VUCKFIELD AUTOMATION: queued {regions} (screenshots: {screenshots}, walks: {walks})")

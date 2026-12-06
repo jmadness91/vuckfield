@@ -13,12 +13,13 @@ import traceback
 
 import unreal
 
-from . import verify
+from . import player, verify
 
 MANIFEST_VERSION = 2
 CONTENT_ROOT = "/Game/Vuckfield"
 ACTOR_FOLDER = "Vuckfield"
-CAMERA_HEIGHT_CM = 2500.0  # start 25 m above the region's start_view landmark
+CAMERA_HEIGHT_CM = 2500.0  # editor viewport starts 25 m above the region's start_view landmark
+PLAYER_START_LIFT_CM = 100.0  # PlayerStart above the road surface: the walker's capsule half-height plus a bit
 
 
 def _full(path):
@@ -188,6 +189,7 @@ def build_level(region_id):
 
 def _build(region_id, report):
     manifest = report.step("load manifest", lambda: _load_manifest(region_id), fatal=True)
+    report.data["player"] = report.step("walking player assets", player.ensure_player)
     src = os.path.join(_regions_build_dir(), region_id)
     name = _asset_name(region_id)
     content = f"{CONTENT_ROOT}/Regions/{name}"
@@ -220,7 +222,8 @@ def _build(region_id, report):
         report.step("lighting", lambda: _spawn_environment(actors))
 
         task.enter_progress_frame(1, "Camera")
-        report.step("camera and player start", lambda: _place_start(actors, spawned, manifest.get("start_view")))
+        report.step("camera and player start",
+                    lambda: _place_start(actors, spawned, manifest.get("start_view"), manifest.get("player_start")))
 
         task.enter_progress_frame(1, "Verifying")
         measured = {key: _measure(lst) for key, lst in spawned.items()}
@@ -300,7 +303,7 @@ def _bounds_centre(actor_list):
     return unreal.Vector(c[0], c[1], c[2])
 
 
-def _place_start(actors, spawned, start_view=None):
+def _place_start(actors, spawned, start_view=None, player_start=None):
     """Start above the region's `start_view` landmark looking toward its `look_at` one; without a
     start_view (or if a landmark failed to import), above the terrain centre looking north."""
     start_view = start_view or {}
@@ -317,5 +320,11 @@ def _place_start(actors, spawned, start_view=None):
         t = _bounds_centre(spawned[target_key])
         yaw = math.degrees(math.atan2(t.y - start.y, t.x - start.x))
     rot = unreal.Rotator(roll=0, pitch=pitch, yaw=yaw)
-    _spawn(actors, unreal.PlayerStart, "PlayerStart", "Gameplay", location=start, rotation=rot)
+    if player_start:  # the walker spawns on the road, from the pipeline (routes.player_start)
+        x, y, z = player_start["location_cm"]
+        _spawn(actors, unreal.PlayerStart, "PlayerStart", "Gameplay",
+               location=unreal.Vector(x, y, z + PLAYER_START_LIFT_CM),
+               rotation=unreal.Rotator(roll=0, pitch=0, yaw=player_start["yaw_deg"]))
+    else:
+        _spawn(actors, unreal.PlayerStart, "PlayerStart", "Gameplay", location=start, rotation=rot)
     unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).set_level_viewport_camera_info(start, rot)

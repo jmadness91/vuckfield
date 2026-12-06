@@ -19,9 +19,11 @@ Nursery Lane to The Highlands, Ridgewood.
 - Terrain as a UE Landscape (heightmap export) so foliage and paint layers work
 - Exit test: side-by-side screenshot against Street View at 3 chosen spots is recognisable
 
-## M2: Walkable
-- Collision on terrain/buildings; first-person character; ground-snapped start
-- Exit test: walk Nursery Lane to The Highlands at walking pace without falling through or getting stuck
+## M2: Walkable (exit test passed 2026-12-06, automated)
+- [x] Collision on terrain/buildings (D13); first-person character (D16); ground-snapped start
+- [x] **Exit test:** walk Nursery Lane to The Highlands at walking pace without falling through or getting stuck.
+      `build_headless.ps1 -WalkPace walk`: 508 of 511 m at 1.6 m/s in Play-in-Editor, PASS. The High Street
+      (1016 m, over the River Uck bridge) also passes. Still worth the owner's own walk for feel.
 
 ## M3: Region 2+
 - Second region via `add-region` with seams matching region 1 (shared origin convention)

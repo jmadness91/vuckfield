@@ -157,6 +157,8 @@ def run(tmp_path, unreal_module=None, **kw):
             for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
                 del sys.modules[m]
             ue = importlib.import_module("vuckfield_ue")
+            # player.py needs the real editor (Blueprint graph APIs); it is verified by the UE runs.
+            ue.player.ensure_player = lambda: {"rebuilt": False, "recipe": "fake", "errors": []}
             verdict = ue.build_level("nursery-lane")
         finally:
             sys.path.remove(str(UE_PY))
@@ -228,7 +230,7 @@ def test_automation_survives_reentrant_ticks(tmp_path):
 
             automation.build_level = build_level
             automation._after = lambda seconds: (lambda: True)  # no real waiting in a unit test
-            automation.run(["nursery-lane"], screenshots=False)
+            automation.run(["nursery-lane"], screenshots=False, walks=False)
             for _ in range(50):
                 callbacks[0](0.0)
                 if any(m == "QUIT" for _, m in u.logs):

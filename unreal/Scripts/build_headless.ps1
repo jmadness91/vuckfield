@@ -16,6 +16,8 @@
 param(
   [string[]]$Regions = @(),
   [switch]$NoScreenshots,
+  [switch]$NoWalks,
+  [ValidateSet("sprint", "walk")][string]$WalkPace = "sprint",
   [string]$Engine = "",
   [int]$TimeoutMinutes = 40
 )
@@ -37,6 +39,8 @@ $noThrottle = "-ini:EditorPerProjectUserSettings:[/Script/UnrealEd.EditorPerform
 $uargs = @("`"$project`"", "`"-ExecCmds=py $script`"", "-unattended", "-nosplash", "-NoSound", "`"$noThrottle`"")
 if ($Regions.Count) { $uargs += "-VuckfieldRegion=$($Regions -join ',')" }
 if ($NoScreenshots) { $uargs += "-VuckfieldNoShots" }
+if ($NoWalks) { $uargs += "-VuckfieldNoWalks" }
+$uargs += "-VuckfieldWalkPace=$WalkPace"
 
 Write-Host "Running $exe ..."
 $p = Start-Process -FilePath $exe -ArgumentList ($uargs -join " ") -PassThru
@@ -49,6 +53,8 @@ if (-not (Test-Path $summary)) { Write-Host "No summary written; see $saved\Logs
 $s = Get-Content $summary -Raw | ConvertFrom-Json
 foreach ($r in $s.regions.PSObject.Properties) {
   Write-Host ("{0}: {1}" -f $r.Name, $r.Value.verdict)
+  if ($r.Value.spawn) { Write-Host ("  spawn: {0}" -f ($r.Value.spawn | ConvertTo-Json -Compress)) }
+  foreach ($w in $r.Value.walks) { Write-Host ("  walk {0}: {1} ({2} of {3} m{4})" -f $w.id, $(if ($w.ok) { "PASS" } else { "FAIL" }), $w.reached_m, $w.length_m, $(if ($w.reason) { ", " + $w.reason } else { "" })) }
   foreach ($shot in $r.Value.screenshots) { Write-Host ("  {0,-22} {1}" -f $shot.id, ($(if ($shot.ok) { $shot.file } else { "MISSING" }))) }
 }
 if ($s.error) { Write-Host "ERROR: $($s.error)" }
