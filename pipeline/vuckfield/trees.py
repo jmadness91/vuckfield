@@ -27,7 +27,7 @@ from scipy import ndimage
 from shapely.geometry import Point
 from shapely.ops import nearest_points, unary_union
 
-from . import meshes
+from . import glb, meshes
 from .osm import Way
 from .region import Region
 from .terrain import Terrain
@@ -172,7 +172,7 @@ def export(trees: list[Tree], region: Region, out_dir: Path) -> dict:
 
 
 def _export_glb(mesh: trimesh.Trimesh, path: Path) -> dict:
-    path.write_bytes(trimesh.Scene([mesh]).export(file_type="glb", include_normals=True))
+    path.write_bytes(glb.name_images(trimesh.Scene([mesh]).export(file_type="glb", include_normals=True)))
     return {"file": path.name, "bytes": path.stat().st_size, "triangles": len(mesh.faces)}
 
 

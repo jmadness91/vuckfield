@@ -32,7 +32,16 @@ SPECS = {
     "roof_felt": Spec(2.0, 0.95),
     "foliage": Spec(3.0, 0.95),
     "bark": Spec(1.0, 0.95),
+    # Facades: one tile is one window bay (BAY_M wide) by one storey (STOREY_M high); meshes write their UVs
+    # in bays and storeys directly, so tile_m is 1. Shopfronts: one bay by the shop band (SHOP_BAND_M).
+    "facade_brick_red": Spec(1.0, 0.85),
+    "facade_brick_buff": Spec(1.0, 0.85),
+    "facade_render": Spec(1.0, 0.9),
+    **{f"shopfront_{k}": Spec(1.0, 0.6) for k in range(4)},
 }
+BAY_M, STOREY_M, SHOP_BAND_M = 3.0, 2.7, 3.3
+WINDOW = {"x": (0.9, 2.1), "y": (0.9, 2.25)}  # metres within a bay, from the floor
+FASCIAS = [(32, 72, 52), (28, 42, 78), (98, 28, 38), (36, 36, 40)]  # green, navy, burgundy, black
 
 
 def _tileable_noise(rng: np.random.Generator, scale: int) -> np.ndarray:
@@ -74,6 +83,59 @@ def _courses(rows: int, cols: int, mortar_px: int, base, mortar, seed: int, stag
     return img
 
 
+def _paint(a: np.ndarray, x: tuple[float, float], y: tuple[float, float], colour, span: tuple[float, float]):
+    """Fill a rectangle given in metres (x across, y UP from the bottom edge) on an image whose row 0 is the
+    bottom (callers flip it at the end: glTF images have row 0 at the top, and v = 0 is the bottom)."""
+    x0, x1 = (int(round(v / span[0] * SIZE)) for v in x)
+    y0, y1 = (int(round(v / span[1] * SIZE)) for v in y)
+    a[max(y0, 0):max(y1, 0), max(x0, 0):max(x1, 0)] = colour
+
+
+def _glass(a: np.ndarray, x: tuple[float, float], y: tuple[float, float], span: tuple[float, float]):
+    """Dark glass, lighter towards the top (sky reflection) with a faint diagonal sheen."""
+    x0, x1 = (int(round(v / span[0] * SIZE)) for v in x)
+    y0, y1 = (int(round(v / span[1] * SIZE)) for v in y)
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    t = (yy - y0) / max(y1 - y0, 1)
+    sheen = (np.abs(((xx - x0) - (yy - y0) * 0.6) % 40 - 20) < 3) * 18
+    lo, hi = np.array([38, 50, 60]), np.array([84, 100, 112])
+    a[y0:y1, x0:x1] = np.clip(lo + (hi - lo) * t[..., None] + sheen[..., None], 0, 255)
+
+
+def _facade(wall: str) -> np.ndarray:
+    span = (BAY_M, STOREY_M)
+    if wall == "render":
+        base = _colour((228, 224, 214), _fbm(61, octaves=(8, 32, 128), gains=(0.4, 0.3, 0.3)), 0.12)
+    else:  # 75 mm courses, 215 mm bricks: 36 x 14 per bay
+        colour = (150, 70, 52) if wall == "brick_red" else (196, 168, 120)
+        base = _courses(36, 14, 1, colour, (190, 182, 168), 41 if wall == "brick_red" else 51)
+    a = np.flipud(base).copy()
+    (wx0, wx1), (wy0, wy1) = WINDOW["x"], WINDOW["y"]
+    if wall != "render":  # soldier-course lintel
+        _paint(a, (wx0 - 0.1, wx1 + 0.1), (wy1, wy1 + 0.16), (118, 56, 44) if wall == "brick_red" else (170, 140, 98), span)
+    _paint(a, (wx0 - 0.06, wx1 + 0.06), (wy0 - 0.07, wy0), (205, 200, 190), span)        # stone sill
+    _paint(a, (wx0, wx1), (wy0, wy1), (236, 236, 230), span)                              # white frame
+    _glass(a, (wx0 + 0.06, wx1 - 0.06), (wy0 + 0.06, wy1 - 0.06), span)
+    mid = (wx0 + wx1) / 2
+    _paint(a, (mid - 0.03, mid + 0.03), (wy0, wy1), (236, 236, 230), span)               # mullion
+    _paint(a, (wx0, wx1), (wy1 - 0.42, wy1 - 0.37), (236, 236, 230), span)               # transom
+    return np.flipud(a)
+
+
+def _shopfront(k: int) -> np.ndarray:
+    span = (BAY_M, SHOP_BAND_M)
+    fascia = np.array(FASCIAS[k])
+    a = np.flipud(_colour((226, 218, 198), _fbm(131, octaves=(8, 32), gains=(0.5, 0.5)), 0.08)).copy()
+    _paint(a, (0.12, 2.88), (0.0, 0.45), fascia * 0.7, span)                              # stall riser
+    _glass(a, (0.16, 2.84), (0.45, 2.5), span)
+    for x in (1.0, 2.0):
+        _paint(a, (x - 0.025, x + 0.025), (0.45, 2.5), fascia, span)                       # mullions
+    _paint(a, (0.16, 2.84), (2.08, 2.12), fascia, span)                                    # transom
+    _paint(a, (0.0, BAY_M), (2.58, 3.05), fascia, span)                                    # fascia (sign band)
+    _paint(a, (0.0, BAY_M), (3.05, 3.12), (190, 182, 160), span)                           # cornice line
+    return np.flipud(a)
+
+
 def _make(name: str) -> np.ndarray:
     if name == "grass":
         n = _fbm(11, octaves=(4, 16, 64), gains=(0.4, 0.35, 0.25))
@@ -98,6 +160,10 @@ def _make(name: str) -> np.ndarray:
     if name == "foliage":  # leafy clumps: strong high-frequency variation
         # darker and more saturated than the grass, so canopy reads against lawns in full sun
         return _colour((38, 66, 26), _fbm(101, octaves=(8, 32, 64, 128), gains=(0.3, 0.3, 0.25, 0.15)), 0.6)
+    if name.startswith("facade_"):
+        return _facade(name[len("facade_"):])
+    if name.startswith("shopfront_"):
+        return _shopfront(int(name.split("_")[1]))
     if name == "bark":
         return _colour((86, 70, 56), _fbm(111, octaves=(4, 16, 64), gains=(0.4, 0.35, 0.25)), 0.5)
     raise KeyError(name)

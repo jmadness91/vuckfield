@@ -68,7 +68,7 @@ def fake_unreal(saved_dir, fail_import=None):
     u.TraceTypeQuery = types.SimpleNamespace(TRACE_TYPE_QUERY1=0)
     u.DrawDebugTrace = types.SimpleNamespace(NONE=0)
     u.MaterialEditingLibrary = types.SimpleNamespace(get_material_used_textures=lambda mi: [] if "landmark" in mi.get_path_name() else [
-        types.SimpleNamespace(get_path_name=lambda: "/Game/Vuckfield/Regions/x/T_brick")])
+        types.SimpleNamespace(get_path_name=lambda: "/Game/Vuckfield/Regions/x/T_brick", get_name=lambda: "T_brick")])
     u.logs = []
     u.log = lambda m: u.logs.append(("info", m))
     u.log_error = lambda m: u.logs.append(("error", m))
@@ -87,14 +87,15 @@ def fake_unreal(saved_dir, fail_import=None):
 
     def import_asset_tasks(tasks):
         for t in tasks:
-            key = t.destination_path.rsplit("/", 1)[-1]
+            key = t.destination_path.rsplit("/", 2)[-2]  # <content>/<key>/<content hash>
             if fail_import and fail_import in t.filename:
                 raise RuntimeError("Interchange exploded")
             mesh = u.StaticMesh()
             mesh.key = key
             mesh.get_path_name = lambda key=key: f"/Game/fake/{key}"
             mesh.body_setup = mock.MagicMock()
-            mi = types.SimpleNamespace(get_path_name=lambda key=key: f"/Game/Vuckfield/Regions/x/{key}/MI_0")
+            mi = types.SimpleNamespace(get_path_name=lambda key=key: f"/Game/Vuckfield/Regions/x/{key}/MI_0",
+                                       get_name=lambda: "MI_0")
             mesh.static_materials = [types.SimpleNamespace(get_editor_property=lambda n, mi=mi: mi)]
             mesh.get_editor_property = lambda name, mesh=mesh: getattr(mesh, name)
             mesh.set_editor_property = lambda name, value, mesh=mesh: setattr(mesh, name, value)
@@ -108,7 +109,11 @@ def fake_unreal(saved_dir, fail_import=None):
         get_asset_tools=lambda: types.SimpleNamespace(import_asset_tasks=import_asset_tasks))
     u.EditorAssetLibrary = types.SimpleNamespace(
         does_asset_exist=lambda p: False,
+        does_directory_exist=lambda p: False,
+        delete_asset=lambda p: True,
+        delete_directory=lambda p: True,
         list_assets=lambda d, recursive=True, include_folder=False: [d] if d in imported else [],
+        # import destinations are <content>/<key>/<hash>: the key is the parent folder
         load_asset=lambda p: imported[p],
         save_loaded_asset=lambda a: True,
     )

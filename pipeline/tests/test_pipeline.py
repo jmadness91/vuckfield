@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+import trimesh
 from shapely.geometry import LineString
 
 from vuckfield import meshes
@@ -108,9 +109,10 @@ def test_buildings_export_walls_and_roofs_on_terrain():
     surface = meshes.TerrainSurface(region, flat())
     square = [(40, 40), (50, 40), (50, 48), (40, 48), (40, 40)]
     way = Way(1, {"building": "house", "building:material": "brick", "roof:material": "slate"}, square)
-    walls, roof = meshes.building_meshes([way], region, surface)  # sorted by material name
-    assert walls.visual.material.name == "M_brick_red" and roof.visual.material.name == "M_roof_slate"
-    assert walls.visual.material.baseColorTexture is not None and walls.visual.uv is not None
+    parts = {m.visual.material.name: m for m in meshes.building_meshes([way], region, surface)}
+    assert set(parts) == {"M_brick_red", "M_facade_brick_red", "M_roof_slate"}  # gable walls, facades, roof
+    walls, roof = trimesh.util.concatenate([parts["M_brick_red"], parts["M_facade_brick_red"]]), parts["M_roof_slate"]
+    assert parts["M_facade_brick_red"].visual.material.baseColorTexture is not None
     # glTF y-up: walls start below ground (sunk), roof ridge above the default eave.
     assert walls.vertices[:, 1].min() == pytest.approx(10.0 - meshes.BUILDING_SINK_M)
     assert roof.vertices[:, 1].max() > 10.0 + 5.2
@@ -171,13 +173,14 @@ def test_textures_and_uv_scale_survive_glb_round_trip(tmp_path):
     surface = meshes.TerrainSurface(region, flat())
     square = [(40, 40), (50, 40), (50, 48), (40, 48), (40, 40)]
     way = Way(1, {"building": "house", "building:material": "brick", "roof:material": "slate"}, square)
-    walls, _ = meshes.building_meshes([way], region, surface)
+    walls = next(m for m in meshes.building_meshes([way], region, surface) if m.visual.material.name == "M_brick_red")
     path = tmp_path / "b.glb"
     path.write_bytes(trimesh.Scene([walls]).export(file_type="glb"))
     [m] = trimesh.load(path, force="scene").geometry.values()
     assert m.visual.material.baseColorTexture.size == (textures.SIZE, textures.SIZE)
-    # Wall UVs start at 0 along each wall: a 10 m wall spans 10 / 2 m-per-tile = 5 texture repeats.
-    assert m.visual.uv[:, 0].max() == pytest.approx(10 / textures.SPECS["brick_red"].tile_m, abs=1e-3)
+    # Plain wall UVs (here: the gable triangles) are metres / tile, starting at 0 along each wall:
+    # the 8 m gable end, split at its ridge into two 4 m halves, spans 4 / 2 m-per-tile = 2 repeats.
+    assert m.visual.uv[:, 0].max() == pytest.approx(4 / textures.SPECS["brick_red"].tile_m, abs=1e-3)
 
 
 def test_textures_tile_seamlessly():

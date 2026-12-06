@@ -35,13 +35,15 @@ Last updated: 2026-12-06 (first local session, on the owner's PC; automation + s
 - Build outputs no longer committed (#0011, D17): `python -m vuckfield build all` locally; check.py refuses
   tracked `build/`. History purged of old outputs (filter-repo, force-pushed: 22 MB -> 0.24 MB). CI builds all
   regions from the `source-data` release and runs every test (#0025, D19).
+- Facades (#0009 closed): windows in whole storeys on every wall, 129 shopfronts; glb images named after
+  materials + content-hash imports fixed Interchange re-pointing materials at wrong textures. #0004 explained.
 - Reviewer: code PASS; findings fixed. 92 tests, check OK. Python 3.12 + `pipeline/.venv` set up on this PC.
 
 ## Next
 Backlog: `world-builder/backlog/`. Top of it:
-1. #0009 facades (buildings are blank boxes), #0007 pavements/kerbs.
-2. #0004 the tall thin building by the bridge; #0024 tree crowns.
-3. A third region, now that storage is settled (D17).
+1. A third region joining Ridgewood and the town centre (M3 seam test; start of M5, the whole town).
+2. #0007 pavements/kerbs and junctions; #0026 front doors and street-facing shopfronts.
+3. #0024 tree crowns; #0008 complex roofs.
 
 ## Blocked / waiting on user
 - **Owner's eye** (only they know Uckfield): press Play and walk; look at `unreal/Saved/Vuckfield/screenshots/`.

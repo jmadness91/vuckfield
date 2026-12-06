@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "region": "nursery-lane",
   "name": "Nursery Lane to The Highlands",
-  "built_at": "2026-12-06T18:18:09+00:00",
+  "built_at": "2026-12-06T20:33:41+00:00",
   "coordinates": {
     "units": "metres",
     "convention": "glTF y-up: +x east, +y up (metres above Ordnance Datum), +z south",
@@ -89,6 +89,8 @@
     "buildings": 373,
     "unnamed_buildings": 368,
     "buildings_from_relations": 0,
+    "shopfronts": 3,
+    "with_windows": 371,
     "building_heights_from_lidar": 371,
     "roof_shapes": {
       "flat": 14,
@@ -812,22 +814,22 @@
     "prototypes": {
       "trunk": {
         "file": "tree_trunk.glb",
-        "bytes": 48896,
+        "bytes": 48912,
         "triangles": 32
       },
       "crown_0": {
         "file": "tree_crown_0.glb",
-        "bytes": 67000,
+        "bytes": 67016,
         "triangles": 320
       },
       "crown_1": {
         "file": "tree_crown_1.glb",
-        "bytes": 66996,
+        "bytes": 67016,
         "triangles": 320
       },
       "crown_2": {
         "file": "tree_crown_2.glb",
-        "bytes": 66996,
+        "bytes": 67016,
         "triangles": 320
       }
     },
@@ -838,7 +840,7 @@
     "terrain": {
       "file": "terrain.glb",
       "triangles": 130000,
-      "bytes": 3707348,
+      "bytes": 3707364,
       "bounds_local_m": {
         "x_east": [
           -200.0,
@@ -895,7 +897,7 @@
     "roads": {
       "file": "roads.glb",
       "triangles": 6046,
-      "bytes": 344112,
+      "bytes": 344148,
       "bounds_local_m": {
         "x_east": [
           -202.15,
@@ -913,8 +915,8 @@
     },
     "buildings": {
       "file": "buildings.glb",
-      "triangles": 7796,
-      "bytes": 807404,
+      "triangles": 10200,
+      "bytes": 1190636,
       "bounds_local_m": {
         "x_east": [
           -205.6,

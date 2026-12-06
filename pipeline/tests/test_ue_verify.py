@@ -174,3 +174,10 @@ def test_triangle_check_fails_on_simplified_terrain():
 def test_tree_check(trees, ok):
     r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), trees=trees)
     assert _check(r, "every LIDAR tree") is ok
+
+
+def test_material_showing_another_materials_texture_fails():
+    # UE 5.8 re-import kept M_render pointing at the old buildings_texture_2 (now the buff facade)
+    bad = {**GOOD_MATERIALS, "buildings": {"slots": 8, "textured": 8, "default": 0, "mismatched": 2}}
+    r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), materials=bad)
+    assert r["verdict"] == "FAIL" and not _check(r, "materials")

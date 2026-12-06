@@ -69,6 +69,20 @@ def _relation_buildings(root, ways: dict[int, Way]) -> list[Way]:
     return out
 
 
+SHOP_AMENITIES = {"cafe", "restaurant", "pub", "bar", "fast_food", "bank", "pharmacy", "post_office",
+                  "ice_cream", "bureau_de_change"}
+
+
+def read_shop_points(path: Path) -> list[tuple[float, float]]:
+    """BNG positions of OSM nodes that are shops or shop-like amenities (cafes, pubs, banks...)."""
+    out = []
+    for n in ET.parse(path).getroot().iter("node"):
+        tags = {t.get("k"): t.get("v") for t in n.iter("tag")}
+        if "shop" in tags or tags.get("amenity") in SHOP_AMENITIES:
+            out.append(lonlat_to_bng(float(n.get("lon")), float(n.get("lat"))))
+    return out
+
+
 def roads(ways: list[Way]) -> list[Way]:
     return [w for w in ways if "highway" in w.tags and w.tags.get("area") != "yes"]
 

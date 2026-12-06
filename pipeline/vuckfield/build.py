@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from . import align, bridges, heightmap, meshes, osm, roofs, routes, sources, trees, viewpoints, water
+from . import align, bridges, glb, heightmap, meshes, osm, roofs, routes, sources, trees, viewpoints, water
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -24,7 +24,7 @@ def _export(parts: list[trimesh.Trimesh], path: Path, node_prefix: str) -> dict:
     scene = trimesh.Scene()
     for i, m in enumerate(parts):
         scene.add_geometry(m, node_name=f"{node_prefix}_{i}", geom_name=f"{node_prefix}_{i}")
-    path.write_bytes(scene.export(file_type="glb", include_normals=True))
+    path.write_bytes(glb.name_images(scene.export(file_type="glb", include_normals=True)))
     return {
         "file": path.name,
         "triangles": int(sum(len(m.faces) for m in parts)),
@@ -41,6 +41,17 @@ def _bounds_local(parts: list[trimesh.Trimesh]) -> dict:
     return {"x_east": r(east), "y_north": r(north), "z": r(up)}
 
 
+def _buildings_containing(buildings: list[osm.Way], points: list[tuple[float, float]]) -> frozenset[int]:
+    """Ids of buildings with at least one of `points` inside (shop POIs -> shopfronts)."""
+    if not points or not buildings:
+        return frozenset()
+    import shapely
+    polys = [w.polygon() for w in buildings]
+    tree = shapely.STRtree(polys)
+    hits = tree.query(shapely.points(np.array(points)), predicate="within")  # (point index, polygon index)
+    return frozenset(buildings[i].id for i in set(hits[1].tolist()))
+
+
 def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) -> dict:
     region = Region.load(region_id)
     out = out_dir or region.build_dir
@@ -54,6 +65,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     ways = align.shift_ways(ways, alignment.dx, alignment.dy)
     roads = osm.roads(ways)
     buildings = osm.buildings(ways, region)
+    shop_points = [(e + alignment.dx, n + alignment.dy) for e, n in osm.read_shop_points(sources.fetch_osm(region, refresh))]
+    shops = _buildings_containing(buildings, shop_points)
     fitted = {w.id: r for w in buildings if (r := roofs.fit_roof(w, terrain, dsm)) is not None}
 
     # First, so a heightmap that would run past the LIDAR fails before any glb is overwritten.
@@ -98,7 +111,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         meshes.road_meshes([w for w in roads if w.id not in claimed], region, surface, decks=decks),
         out / "roads.glb", "Roads")
     files["buildings"] = _export(
-        meshes.building_meshes([w for w in buildings if w.id not in claimed], region, surface, fitted),
+        meshes.building_meshes([w for w in buildings if w.id not in claimed], region, surface, fitted, shops=shops),
         out / "buildings.glb", "Buildings")
 
     grid = terrain.sample(*np.meshgrid(np.linspace(region.min_e, region.max_e, 50),
@@ -129,6 +142,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             "buildings": len(buildings),
             "unnamed_buildings": sum(1 for w in buildings if "name" not in w.tags),
             "buildings_from_relations": sum(1 for w in buildings if w.id < 0),
+            "shopfronts": sum(1 for w in buildings if meshes.has_windows(w) and meshes.is_shop(w, shops)),
+            "with_windows": sum(1 for w in buildings if meshes.has_windows(w)),
             "building_heights_from_lidar": len(fitted),
             "roof_shapes": {shape: sum(1 for w in buildings
                                        if meshes.building_roof(w, surface, fitted).shape == shape)

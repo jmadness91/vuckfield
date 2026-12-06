@@ -6,6 +6,7 @@ Run from the Vuckfield menu, or in the Output Log (Python):
 Idempotent: re-running replaces the region's assets and actors.
 """
 import datetime
+import hashlib
 import json
 import math
 import os
@@ -59,9 +60,45 @@ def _load_manifest(region_id):
     return manifest
 
 
+def _import_folder(path, dest):
+    """Import each distinct file into its own folder (dest/<content hash>): re-importing over the previous
+    build's assets left materials pointing at stale textures. Old folders are removed by _remove_stale."""
+    with open(path, "rb") as f:
+        digest = hashlib.sha1(f.read()).hexdigest()[:10]
+    return f"{dest}/{digest}"
+
+
+def _remove_stale(dest_root, keep):
+    """Best effort: delete what earlier builds imported under dest_root - other hash folders, and assets
+    the old in-place imports left directly in it. Unreal refuses while something still references them."""
+    lib = unreal.EditorAssetLibrary
+    removed = []
+    for item in lib.list_assets(dest_root, recursive=False, include_folder=True):
+        path = item.rstrip("/")
+        if path.split("/")[-1].split(".")[0] == keep:
+            continue
+        if lib.does_directory_exist(path):
+            ok = lib.delete_directory(path)
+        else:
+            ok = lib.delete_asset(path)
+        if ok:
+            removed.append(path)
+    return removed
+
+
+def _cleanup_imports(manifest, src, content):
+    removed = []
+    for key, info in manifest["files"].items():
+        root = f"{content}/{key}"
+        removed += _remove_stale(root, _import_folder(os.path.join(src, info["file"]), root).split("/")[-1])
+    for key, info in manifest.get("trees", {}).get("prototypes", {}).items():
+        root = f"{content}/trees/{key}"
+        removed += _remove_stale(root, _import_folder(os.path.join(src, info["file"]), root).split("/")[-1])
+    return {"removed": len(removed)}
+
+
 def _import_glb(path, dest):
-    # Re-import in place (replace_existing) rather than deleting the folder: deletion fails while
-    # the undo buffer still references meshes from the previous build of the level.
+    dest = _import_folder(path, dest)
     task = unreal.AssetImportTask()
     task.set_editor_property("filename", path)
     task.set_editor_property("destination_path", dest)
@@ -257,6 +294,7 @@ def _build(region_id, report):
 
         task.enter_progress_frame(1, "Saving")
         report.step("save level", lambda: _save_level(les))
+        report.data["stale_imports"] = report.step("remove earlier imports", lambda: _cleanup_imports(manifest, src, content))
 
     # Decided last, so a failure in any step (including the save) overrides a passing geometry check.
     failed_steps = [s["step"] for s in report.data["steps"] if not s["ok"]]
@@ -312,10 +350,11 @@ def _place_trees(trees, src, content, actors):
 
 
 def _measure_materials(meshes):
-    """Material slots of one file's meshes: how many show a texture imported with it, and how many fell
-    back to an engine material (a glb material Interchange did not bring in)."""
+    """Material slots of one file's meshes: how many show a texture imported with it, how many fell
+    back to an engine material (a glb material Interchange did not bring in), and how many textured
+    materials M_x do not show their own texture T_x (the pipeline names images after materials)."""
     mel = unreal.MaterialEditingLibrary
-    slots = textured = default = 0
+    slots = textured = default = mismatched = 0
     for mesh in meshes:
         for slot in mesh.get_editor_property("static_materials"):
             mi = slot.get_editor_property("material_interface")
@@ -323,9 +362,13 @@ def _measure_materials(meshes):
             if mi is None or not mi.get_path_name().startswith(CONTENT_ROOT):
                 default += 1
                 continue
-            if any(t.get_path_name().startswith(CONTENT_ROOT) for t in mel.get_material_used_textures(mi)):
+            ours = [t.get_name() for t in mel.get_material_used_textures(mi) if t.get_path_name().startswith(CONTENT_ROOT)]
+            if ours:
                 textured += 1
-    return {"slots": slots, "textured": textured, "default": default}
+                name = mi.get_name()
+                if name.startswith("M_") and "T_" + name[2:] not in ours:
+                    mismatched += 1
+    return {"slots": slots, "textured": textured, "default": default, "mismatched": mismatched}
 
 
 def _ground_checks(manifest):

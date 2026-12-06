@@ -20,6 +20,7 @@
     {"id": "river-uck", "from": [547100, 120873], "look_at": [546980, 120850], "note": "The River Uck downstream of the High Street, from the north bank"},
     {"id": "station", "from": [547282, 120900], "look_at": [547315, 120902], "snap_to_road": true, "note": "Uckfield station building from the High Street"},
     {"id": "high-street-mid", "from": [547320, 121290], "look_at": [547360, 121500], "snap_to_road": true, "note": "High Street near the Church Street junction, looking north uphill"},
+    {"id": "high-street-shops", "from": [547285, 121085], "look_at": [547266, 121140], "snap_to_road": true, "note": "West side of the High Street (Vision Express to Truffles Bakery), shopfronts in sun"},
     {"id": "high-street-north", "from": [547460, 121730], "look_at": [547380, 121550], "snap_to_road": true, "note": "Top of the High Street, looking south downhill"},
     {"id": "holy-cross", "from": [547220, 121395], "look_at": [547179, 121422], "snap_to_road": true, "note": "Holy Cross church from Church Street"},
     {"id": "college", "from": [547690, 121560], "look_at": [547775, 121655], "eye_m": 60, "note": "Uckfield College Main Building: a multipolygon relation with two courtyards"},

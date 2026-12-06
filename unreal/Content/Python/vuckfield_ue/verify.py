@@ -175,7 +175,7 @@ def _materials_bad(key, m, info=None):
     """Every slot must have a material of ours (not the engine default). Landmarks are flat red and
     files the manifest marks untextured (water) are flat colour; everything else must show one of the
     textures imported with it."""
-    if m["slots"] == 0 or m["default"]:
+    if m["slots"] == 0 or m["default"] or m.get("mismatched"):
         return True
     flat = key.startswith("landmark_") or (info or {}).get("untextured")
     return not flat and m["textured"] < m["slots"]

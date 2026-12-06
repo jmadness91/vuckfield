@@ -276,6 +276,22 @@ def roof_material(way: Way, roof: roofs.Roof) -> str:
     return _pick(way, 7, ROOF_MIX)
 
 
+NO_WINDOWS = {"garage", "garages", "shed", "industrial", "warehouse", "roof", "carport", "hut", "greenhouse",
+              "service", "transformer_tower", "storage_tank", "barn", "farm_auxiliary", "stable", "bunker",
+              "ruins", "container", "silo", "toilets"}
+SHOP_BUILDINGS = {"retail", "commercial", "supermarket", "kiosk", "shop"}
+SHOP_MIX = [(25, "shopfront_0"), (50, "shopfront_1"), (75, "shopfront_2"), (100, "shopfront_3")]
+
+
+def has_windows(way: Way) -> bool:
+    return way.tags.get("building", "yes") not in NO_WINDOWS
+
+
+def is_shop(way: Way, shops: frozenset[int] = frozenset()) -> bool:
+    """Tagged as one, or a shop/cafe/pub/bank point lies inside it (`shops`, from build)."""
+    return way.id in shops or "shop" in way.tags or way.tags.get("building") in SHOP_BUILDINGS
+
+
 def building_roof(way: Way, surface: TerrainSurface, fitted: dict[int, roofs.Roof]) -> roofs.Roof:
     if way.id in fitted:
         return fitted[way.id]
@@ -285,7 +301,7 @@ def building_roof(way: Way, surface: TerrainSurface, fitted: dict[int, roofs.Roo
 
 def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                     fitted: dict[int, roofs.Roof] | None = None,
-                    override: str | None = None) -> list[trimesh.Trimesh]:
+                    override: str | None = None, shops: frozenset[int] = frozenset()) -> list[trimesh.Trimesh]:
     """One mesh per material (walls incl. floors, roofs). `fitted` holds LIDAR roofs by way id;
     buildings without one get tag/default heights. `override` forces one material for walls and
     roof (landmarks: the whole building stays highlighted)."""
@@ -295,9 +311,17 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         ring = np.asarray(way.polygon().exterior.coords)
         base = float(surface.sample(ring[:, 0], ring[:, 1]).min()) - BUILDING_SINK_M
         roof = building_roof(way, surface, fitted)
-        w, r = roofs.building_parts(way.polygon(), roof, base, (region.origin_e, region.origin_n))
-        groups.setdefault(override or wall_material(way), []).append(w)
-        groups.setdefault(override or roof_material(way, roof), []).append(r)
+        facade = override is None and has_windows(way)
+        shop = facade and is_shop(way, shops)
+        g = roofs.building_part_groups(way.polygon(), roof, base, (region.origin_e, region.origin_n),
+                                       floor_z=base + BUILDING_SINK_M, facade=facade,
+                                       shop_band=textures.SHOP_BAND_M if shop else None)
+        wall = override or wall_material(way)
+        groups.setdefault(wall, []).append(g["plain"])
+        if facade:
+            groups.setdefault(f"facade_{wall}", []).append(g["facade"])
+            groups.setdefault(_pick(way, 13, SHOP_MIX), []).append(g["shopfront"])
+        groups.setdefault(override or roof_material(way, roof), []).append(g["roof"])
     out = []
     for material in sorted(groups):
         joined = roofs.Part.join(groups[material])
