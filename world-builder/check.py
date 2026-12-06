@@ -66,11 +66,14 @@ def check() -> list[str]:
         m = json.loads(manifest.read_text())
         if m.get("region") != p.stem:
             errors.append(f"{manifest.relative_to(ROOT)}: region field {m.get('region')!r} != {p.stem!r}")
-        for key, info in m.get("files", {}).items():
-            f = build / info["file"]
+        outputs = [(key, info["file"], info["bytes"]) for key, info in m.get("files", {}).items()]
+        if "landscape" in m:
+            outputs.append(("landscape", m["landscape"]["heightmap"], m["landscape"]["bytes"]))
+        for key, name, size in outputs:
+            f = build / name
             if not f.exists():
-                errors.append(f"{manifest.relative_to(ROOT)}: {key} -> {info['file']} missing")
-            elif f.stat().st_size != info["bytes"]:
+                errors.append(f"{manifest.relative_to(ROOT)}: {key} -> {name} missing")
+            elif f.stat().st_size != size:
                 errors.append(f"{f.relative_to(ROOT)}: size differs from manifest (hand-edited or stale)")
         built_landmarks = {lm["id"] for lm in m.get("landmarks", [])}
         for lm in raw.get("landmarks", []):

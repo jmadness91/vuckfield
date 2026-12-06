@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from . import align, meshes, osm, roofs, sources
+from . import align, heightmap, meshes, osm, roofs, sources
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -110,6 +110,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             "height_range_m": [round(float(grid.min()), 2), round(float(grid.max()), 2)],
         },
         "osm_alignment": alignment.as_dict(),
+        # Not in `files`: the importer does not load it; the user imports it as a Landscape by hand.
+        "landscape": heightmap.export(region, terrain, out),
         "counts": {
             "road_ways_drawn": sum(1 for w in roads if meshes.road_width(w) is not None
                                    and meshes._clip_lines(w, region)),
