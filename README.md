@@ -78,7 +78,7 @@ roofs. Building heights and roof shapes come from the Environment Agency LIDAR s
 ### Automated check with screenshots (no clicking)
 From the repo root in PowerShell:
 ```
-unreal\Scriptsuild_headless.ps1                       # every region; add -Regions town-centre for one
+unreal\Scripts\build_headless.ps1                       # every region; add -Regions town-centre for one
 ```
 An editor window opens, builds each level, checks it (placement, scale, orientation, heights, full mesh
 detail, textures, walkable ground under each street viewpoint), screenshots every viewpoint in the region
