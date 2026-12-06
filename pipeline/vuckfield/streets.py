@@ -1,0 +1,322 @@
+"""Streets as merged surfaces: carriageways, pavements with a kerb, and paths (#0007, D23).
+
+Every road way is buffered to its width and the strips are unioned, so a junction is one surface instead of
+overlapping strips, and its corners are rounded to a kerb radius (FILLET_M). Roads with pavements (by class
+unless OSM `sidewalk` tags say otherwise, and not on a side where a separately mapped sidewalk runs) get a
+PAVEMENT_M band each side; footways and paths join the same paved surface, which sits KERB_M above the
+carriageway. Buildings are cut out of the paved surface.
+
+Each surface is cut exactly on the region edge (D22) and on the terrain mesh's own triangles, so it lies on the
+ground everywhere at a small lift; a skirt from its edge down into the ground closes the gap, and between
+pavement and carriageway that skirt is the kerb. Bridge decks are not on the ground: their spans are left out
+of the merged surfaces and drawn as ribbons over the deck (bridges.py, meshes.road_meshes).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import mapbox_earcut
+import numpy as np
+import shapely
+import trimesh
+from shapely.geometry import Point, box
+from shapely.ops import substring
+
+from . import bridges, meshes
+from .osm import Way
+from .region import Region
+
+PAVEMENT_M = 2.0
+FILLET_M = 4.0            # kerb radius at junction corners
+REACH_M = 30.0            # ways this far past the region edge still shape what is drawn inside it
+SKIRT_BELOW_M = 0.05      # skirts reach this far into the ground, so no sliver of sky shows under an edge
+TILE_CELLS = 16
+LIFT_CARRIAGEWAY_M = meshes.LIFT_ROAD_M
+LIFT_PAVED_M = meshes.LIFT_FOOTWAY_M
+KERB_M = LIFT_PAVED_M - LIFT_CARRIAGEWAY_M
+PAVEMENT_CLASSES = {"primary", "secondary", "tertiary", "unclassified", "residential",
+                    "primary_link", "secondary_link", "tertiary_link"}
+KERB_OVERLAP_M = 0.3            # a pavement band starts this far inside the carriageway, which then cuts it
+SEPARATE_SIDEWALK_SHARE = 0.5  # a side whose band is this much covered by a mapped sidewalk gets no band
+
+
+def sidewalks(way: Way) -> tuple[bool, bool]:
+    """(left, right): does this road get a pavement band on that side? OSM tags win; else by class.
+    'separate' means the sidewalk is its own footway way, already drawn."""
+    t = way.tags
+    default = t.get("highway") in PAVEMENT_CLASSES
+    both = t.get("sidewalk:both")
+    side = {"left": t.get("sidewalk:left", both), "right": t.get("sidewalk:right", both)}
+    s = t.get("sidewalk")
+    if s in ("both", "yes"):
+        side = {"left": side["left"] or "yes", "right": side["right"] or "yes"}
+    elif s in ("left", "right"):
+        other = "right" if s == "left" else "left"
+        side = {s: side[s] or "yes", other: side[other] or "no"}
+    elif s in ("no", "none", "separate"):
+        side = {"left": side["left"] or s, "right": side["right"] or s}
+    return tuple((v == "yes") if v is not None else default for v in (side["left"], side["right"]))
+
+
+def deck_footprint(deck: bridges.Deck):
+    """Where the deck carries the road: not on the ground, so not part of the merged surfaces."""
+    return substring(deck.line, deck.c0, deck.c1).buffer(deck.half_width, cap_style="flat")
+
+
+@dataclass
+class Streets:
+    carriageway: object                      # tarmac, everything but the landmark roads
+    landmarks: dict = field(default_factory=dict)  # landmark id -> its carriageway
+    paved: object = None                      # pavements and paths, KERB_M higher
+    decks: list = field(default_factory=list)
+
+
+def _junctions(ways: list[Way]) -> list[tuple[float, float]]:
+    """Nodes where three or more carriageway segments meet."""
+    degree: dict[tuple, int] = {}
+    for w in ways:
+        for p in (w.coords[0], w.coords[-1]):
+            degree[bridges._key(p)] = degree.get(bridges._key(p), 0) + 1
+        for p in w.coords[1:-1]:
+            degree[bridges._key(p)] = degree.get(bridges._key(p), 0) + 2
+    return [p for p, d in degree.items() if d >= 3]
+
+
+def _fillet(carriageway, junctions, radius: float, reach_box, avoid):
+    """Round each junction's inside corners to `radius` (a closing, done only near junctions so that two
+    parallel roads elsewhere never merge). Nothing is added inside `avoid` (bridge spans)."""
+    adds = []
+    for p in junctions:
+        if not reach_box.contains(Point(p)):
+            continue
+        disk = Point(p).buffer(4 * radius, quad_segs=8)
+        local = carriageway.intersection(disk)
+        if local.is_empty:
+            continue
+        closed = local.buffer(radius, quad_segs=4).buffer(-radius, quad_segs=4).intersection(disk)
+        extra = closed.difference(local)
+        if not avoid.is_empty:
+            extra = extra.difference(avoid)
+        if not extra.is_empty:
+            adds.append(extra)
+    return shapely.union_all([carriageway, *adds]) if adds else carriageway
+
+
+def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
+         landmark_ways: dict[str, set[int]] | None = None, width_of=meshes.road_width) -> Streets:
+    """roads: drawn road ways (warped, D22); buildings: every building way near the region (owned or not, so
+    neighbours cut pavements alike); landmark_ways: landmark id -> way ids drawn in its own colour."""
+    bbox = box(region.min_e, region.min_n, region.max_e, region.max_n)
+    reach = bbox.buffer(REACH_M, join_style="mitre")
+    footprints = {d.bridge_id: deck_footprint(d) for d in decks}
+    on_decks = shapely.union_all(list(footprints.values())) if footprints else shapely.GeometryCollection()
+
+    def off_decks(way, g):
+        for d in bridges.decks_for(way, decks):
+            g = g.difference(footprints[d.bridge_id])
+        return g
+
+    def strip(way, line, distance):
+        return off_decks(way, line.buffer(distance, quad_segs=4))
+
+    def band(way, line, side, half):
+        """The pavement on one side (+1 left, -1 right), from a little inside the kerb to PAVEMENT_M out; cutting
+        the carriageway away later leaves the kerb exactly on the carriageway's edge. (An offset curve, because
+        GEOS fills a closed ring's one-sided buffer on the inside, which loses a roundabout's outer side.)"""
+        d, r = side * (half + (PAVEMENT_M - KERB_OVERLAP_M) / 2), (PAVEMENT_M + KERB_OVERLAP_M) / 2
+        parts = [p.offset_curve(d, quad_segs=4).buffer(r, cap_style="flat", quad_segs=4)
+                 for p in getattr(line, "geoms", [line]) if p.length > 0]
+        return off_decks(way, shapely.union_all(parts)) if parts else shapely.GeometryCollection()
+
+    carriage, foot, bands, sidewalk_lines, bodies = [], [], [], [], {}
+    near_roads = []
+    for w in roads:
+        width = width_of(w)
+        if width is None or len(w.coords) < 2:
+            continue
+        line = w.line().intersection(reach)
+        if line.is_empty:
+            continue
+        body = strip(w, line, width / 2)
+        if w.tags.get("highway") in meshes.FOOTWAY_CLASSES:
+            foot.append(body)
+            if w.tags.get("footway") == "sidewalk":
+                sidewalk_lines.append(line)
+            continue
+        bodies[w.id] = body
+        carriage.append(body)
+        near_roads.append((w, line, width))
+    mapped = (shapely.union_all([l.buffer(1.5) for l in sidewalk_lines]) if sidewalk_lines
+              else shapely.GeometryCollection())
+    for w, line, width in near_roads:
+        mine = []
+        for side, want in zip((1.0, -1.0), sidewalks(w)):
+            if not want:
+                continue
+            b = band(w, line, side, width / 2)
+            if b.is_empty:
+                continue
+            own = b.difference(bodies[w.id])  # the pavement part, outside the carriageway
+            if not mapped.is_empty and own.intersection(mapped).area >= SEPARATE_SIDEWALK_SHARE * own.area:
+                continue
+            mine.append(b)
+        if w.tags.get("junction") in ("roundabout", "circular") and len(mine) == 2:
+            mine.remove(min(mine, key=lambda b: b.area))  # no pavement round the island: the inner band is smaller
+        bands += mine
+
+    carriageway = shapely.union_all(carriage) if carriage else shapely.GeometryCollection()
+    junction_ways = [w for w, _, _ in near_roads]
+    carriageway = _fillet(carriageway, _junctions(junction_ways), FILLET_M, reach, on_decks)
+    built = shapely.union_all([b.polygon() for b in buildings if b.closed and b.polygon().is_valid
+                               and b.polygon().intersects(reach)]) if buildings else shapely.GeometryCollection()
+    paved = shapely.union_all(bands + foot) if (bands or foot) else shapely.GeometryCollection()
+    paved = paved.difference(carriageway).difference(built)  # a path under a bridge stays, on the ground
+
+    out = Streets(carriageway=None, decks=list(decks))
+    for lid, ids in (landmark_ways or {}).items():
+        mine = [bodies[i] for i in ids if i in bodies]
+        if not mine:
+            continue
+        lg = carriageway.intersection(shapely.union_all(mine))
+        carriageway = carriageway.difference(lg)
+        out.landmarks[lid] = lg.intersection(bbox)
+    out.carriageway = carriageway.intersection(bbox)
+    out.paved = paved.intersection(bbox)
+    return out
+
+
+# --- meshing on the terrain's own triangles -------------------------------------------------------
+
+def _polygons(g):
+    if g is None or g.is_empty:
+        return []
+    if g.geom_type == "Polygon":
+        return [g]
+    return [p for part in getattr(g, "geoms", []) for p in _polygons(part)]
+
+
+def _earcut(poly) -> tuple[np.ndarray, np.ndarray]:
+    rings = [np.asarray(poly.exterior.coords)[:-1]] + [np.asarray(r.coords)[:-1] for r in poly.interiors]
+    rings = [r for r in rings if len(r) >= 3]
+    verts = np.vstack(rings)
+    ends = np.cumsum([len(r) for r in rings]).astype(np.uint32)
+    faces = mapbox_earcut.triangulate_float64(verts, ends).reshape(-1, 3)
+    return verts, faces
+
+
+def _cell_triangles(region: Region, j0: int, j1: int, i0: int, i1: int):
+    """The terrain mesh's triangles for cells [j0, j1) east x [i0, i1) north: (k, 3, 2) BNG, split on the
+    SW-NE diagonal exactly as meshes.terrain_mesh / TerrainSurface.sample."""
+    s = region.mesh_spacing_m
+    jj, ii = np.meshgrid(np.arange(j0, j1), np.arange(i0, i1))
+    e0, n0 = region.min_e + jj.ravel() * s, region.min_n + ii.ravel() * s
+    a = np.column_stack([e0, n0])
+    b, c, d = a + [s, 0], a + [0, s], a + [s, s]
+    return np.concatenate([np.stack([a, b, d], axis=1), np.stack([a, d, c], axis=1)])
+
+
+def conform(geom, region: Region) -> tuple[np.ndarray, np.ndarray]:
+    """Triangulate a (Multi)Polygon so that every triangle lies inside one terrain triangle.
+    Returns (verts (k, 2) BNG, faces (m, 3)), faces counter-clockwise seen from above."""
+    s = region.mesh_spacing_m
+    cols, rows = int(round((region.max_e - region.min_e) / s)), int(round((region.max_n - region.min_n) / s))
+    vs, fs, count = [], [], 0
+    for poly in _polygons(geom):
+        minx, miny, maxx, maxy = poly.bounds
+        ja, jb = max(int(np.floor((minx - region.min_e) / s)), 0), min(int(np.ceil((maxx - region.min_e) / s)), cols)
+        ia, ib = max(int(np.floor((miny - region.min_n) / s)), 0), min(int(np.ceil((maxy - region.min_n) / s)), rows)
+        for j0 in range(ja, jb, TILE_CELLS):
+            for i0 in range(ia, ib, TILE_CELLS):
+                j1, i1 = min(j0 + TILE_CELLS, jb), min(i0 + TILE_CELLS, ib)
+                e0, n0 = region.min_e + j0 * s, region.min_n + i0 * s
+                tile = box(e0, n0, region.min_e + j1 * s, region.min_n + i1 * s)
+                part = poly.intersection(tile)
+                if part.is_empty:
+                    continue
+                tris = _cell_triangles(region, j0, j1, i0, i1)
+                if abs(part.area - tile.area) < 1e-6:  # wholly covered: the terrain's own triangles
+                    vs.append(tris.reshape(-1, 2))
+                    fs.append(count + np.arange(len(tris) * 3).reshape(-1, 3))
+                    count += len(tris) * 3
+                    continue
+                cells = shapely.polygons(np.concatenate([tris, tris[:, :1]], axis=1))
+                hits = shapely.intersection(cells, part)
+                for g in hits[~shapely.is_empty(hits)]:
+                    for p in _polygons(g):
+                        if p.area < 1e-8:
+                            continue
+                        v, f = _earcut(p)
+                        vs.append(v)
+                        fs.append(f + count)
+                        count += len(v)
+    if not vs:
+        return np.empty((0, 2)), np.empty((0, 3), dtype=int)
+    verts, faces = np.vstack(vs), np.vstack(fs)
+    a, b, c = verts[faces[:, 0]], verts[faces[:, 1]], verts[faces[:, 2]]
+    cw = ((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])) < 0
+    faces[cw] = faces[cw][:, ::-1]
+    return verts, faces
+
+
+def surface_mesh(geom, region: Region, surface, lift: float, material: str) -> trimesh.Trimesh | None:
+    """A street surface draped `lift` above the terrain, with a skirt down into the ground along every edge
+    except the region's own (the neighbour carries on from there, D22)."""
+    verts, faces = conform(geom, region)
+    if not len(faces):
+        return None
+    ground = np.asarray(surface.sample(verts[:, 0], verts[:, 1]), dtype=float)
+    x, y = region.to_local(verts[:, 0], verts[:, 1])
+    top = trimesh.Trimesh(np.column_stack([x, y, ground + lift]), faces, process=False)
+    top.merge_vertices(digits_vertex=6)
+    tv = np.asarray(top.vertices)
+    edges = np.asarray(top.edges)  # directed, in face order: the surface lies to the left of each
+    key = np.sort(edges, axis=1)
+    _, inverse, counts = np.unique(key, axis=0, return_inverse=True, return_counts=True)
+    rim = edges[counts[inverse.ravel()] == 1]
+    x0, y0 = region.to_local(region.min_e, region.min_n)
+    x1, y1 = region.to_local(region.max_e, region.max_n)
+    a, b = tv[rim[:, 0]], tv[rim[:, 1]]
+    on_edge = np.zeros(len(rim), bool)
+    for axis, value in ((0, x0), (0, x1), (1, y0), (1, y1)):
+        on_edge |= (np.abs(a[:, axis] - value) < 1e-6) & (np.abs(b[:, axis] - value) < 1e-6)
+    rim = rim[~on_edge]
+    parts = [top]
+    uvs = [tv[:, :2]]
+    if len(rim):
+        # One top and one bottom vertex per rim vertex, shared by the skirt quads either side of it.
+        ids, local = np.unique(rim, return_inverse=True)
+        local = local.reshape(-1, 2)
+        upper = tv[ids]
+        lower = upper.copy()
+        lower[:, 2] = np.asarray(surface.sample(upper[:, 0] + region.origin_e, upper[:, 1] + region.origin_n),
+                                 dtype=float) - SKIRT_BELOW_M
+        k = len(ids)
+        ia, ib = local[:, 0], local[:, 1]
+        # Outward is to the right of a -> b, away from the surface.
+        sf = np.concatenate([np.column_stack([ia, k + ia, k + ib]), np.column_stack([ia, k + ib, ib])])
+        sv = np.concatenate([upper, lower])
+        parts.append(trimesh.Trimesh(sv, sf, process=False))
+        uvs.append(np.column_stack([sv[:, 0] + sv[:, 1], sv[:, 2]]))  # metres along (roughly) and up
+    mesh = trimesh.util.concatenate(parts)
+    return meshes._finish(mesh, material, uv_m=np.vstack(uvs))
+
+
+def street_meshes(streets: Streets, region: Region, surface, roads: list[Way],
+                  landmark_ways: dict[str, set[int]] | None = None) -> tuple[list[trimesh.Trimesh], dict[str, list]]:
+    """(meshes for roads.glb, {landmark id: meshes}): the merged surfaces, plus each deck's span as a ribbon
+    over the deck with its slab (in the landmark's colour if it carries a landmark road)."""
+    out = [m for m in (surface_mesh(streets.carriageway, region, surface, LIFT_CARRIAGEWAY_M, "tarmac"),
+                       surface_mesh(streets.paved, region, surface, LIFT_PAVED_M, "paving")) if m is not None]
+    landmarks = {lid: [m] for lid, g in streets.landmarks.items()
+                 if (m := surface_mesh(g, region, surface, LIFT_CARRIAGEWAY_M, "landmark")) is not None}
+    by_id = {w.id: w for w in roads}
+    for deck in streets.decks:
+        span = substring(deck.line, deck.c0, deck.c1)
+        bridge = by_id.get(deck.bridge_id)
+        if bridge is None or span.length < 1e-3:
+            continue
+        lid = next((lid for lid, ids in (landmark_ways or {}).items() if deck.way_ids & set(ids)), None)
+        way = Way(deck.bridge_id, bridge.tags, list(span.coords))
+        parts = meshes.road_meshes([way], region, surface, material="landmark" if lid else None, decks=[deck])
+        (landmarks.setdefault(lid, []) if lid else out).extend(parts)
+    return out, landmarks

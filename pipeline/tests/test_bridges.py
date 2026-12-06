@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import numpy as np
@@ -120,7 +121,9 @@ def test_town_centre_high_street_crosses_the_uck_at_deck_level():
     tops = {}
     for (vx, vz), h in zip(np.round(v[near][:, [0, 2]], 1), v[near][:, 1]):
         tops[(vx, vz)] = max(h, tops.get((vx, vz), -1e9))
-    assert tops and min(tops.values()) > 19.9, f"road surface down to {min(tops.values()):.2f} m at the bridge"
+    deck = next(b for b in json.loads((d / "manifest.json").read_text())["bridges"] if 403865125 in b["ways"])
+    lowest = min(deck["deck_ends_m"]) + meshes.LIFT_ROAD_M - 0.01  # the deck runs 19.9 -> 20.0 m
+    assert lowest > 19.8 and tops and min(tops.values()) > lowest,         f"road surface down to {min(tops.values()):.2f} m at the bridge"
 
 
 def test_bridge_outside_the_region_gets_no_deck():
@@ -138,3 +141,16 @@ def test_abutment_search_stops_25_m_past_the_bridge():
     long_n = Way(3, {"highway": "secondary"}, [(1100.0, 2055.0), (1100.0, 2400.0)])
     (d,) = bridges.find_decks([long_s, BRIDGE, long_n], DTM, dsm, meshes.road_width, region())
     assert d.c1 - d.c0 == pytest.approx(10.0)
+
+
+def test_merged_streets_leave_the_span_to_the_deck_and_keep_the_path_under_it():
+    from shapely.geometry import Point
+    from vuckfield import streets
+    r, ds = region(), decks()
+    plan = streets.plan(ROADS, [], ds, r)
+    span = streets.deck_footprint(ds[0])
+    assert plan.carriageway.intersection(span).area < 1e-6  # not draped down into the river cut
+    assert plan.paved.contains(Point(1090.0, 2050.0))         # the riverside path under the deck stays
+    roads, _ = streets.street_meshes(plan, r, DTM, ROADS)
+    assert top_heights(roads, 1100, 2046, 2054).max() == pytest.approx(20.0 + meshes.LIFT_ROAD_M)  # on the deck
+    assert top_heights(roads, 1090, 2049, 2051, half=1.0).max() == pytest.approx(15.0 + meshes.LIFT_FOOTWAY_M)

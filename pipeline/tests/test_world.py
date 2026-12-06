@@ -101,22 +101,30 @@ def _box_region(rid, min_e, max_e):
 
 def test_a_road_crossing_a_seam_at_a_slant_is_drawn_up_to_the_line_from_both_sides():
     """The bug the reviewer measured: square road ends through each region's crossing point left 2 m of
-    New Barn Lane undrawn. Each region now draws exactly its side of the line, at the same heights."""
-    from vuckfield import meshes
+    New Barn Lane undrawn. Each region draws exactly its side of the line, at the same heights (D22, D23)."""
+    from vuckfield import streets
     from vuckfield.osm import Way
     road = Way(1, {"highway": "residential"}, [(40.0, 60.0), (160.0, 85.5)])  # crosses e = 100 at 12 degrees
     a, b, both = _box_region("a", 0, 100), _box_region("b", 100, 200), _box_region("ab", 0, 200)
     def drawn(region):
-        (mesh,) = meshes.road_meshes([road], region, _Slope())
-        v = mesh.vertices.copy()  # glTF y-up local -> BNG (e, n, z)
-        return np.column_stack([v[:, 0] + region.origin_e, -v[:, 2] + region.origin_n, v[:, 1]]), mesh
-    (va, ma), (vb, mb), (_, mab) = drawn(a), drawn(b), drawn(both)
-    assert va[:, 0].max() <= 100.0 + 1e-4 and vb[:, 0].min() >= 100.0 - 1e-4
-    assert ma.area + mb.area == pytest.approx(mab.area, rel=1e-4)  # nothing missing, nothing doubled
-    cut_a, cut_b = va[np.abs(va[:, 0] - 100) < 1e-4], vb[np.abs(vb[:, 0] - 100) < 1e-4]
-    # The same stretch of the line (each side may add vertices along it), at the ground's height there.
-    assert [cut_a[:, 1].min(), cut_a[:, 1].max()] == pytest.approx([cut_b[:, 1].min(), cut_b[:, 1].max()], abs=1e-3)
-    assert np.concatenate([cut_a[:, 2], cut_b[:, 2]]) == pytest.approx(10.0 + 0.05 * 100 + meshes.LIFT_ROAD_M, abs=1e-4)
+        plan = streets.plan([road], [], [], region)
+        meshes_ = [streets.surface_mesh(g, region, _Slope(), lift, "tarmac")
+                   for g, lift in ((plan.carriageway, streets.LIFT_CARRIAGEWAY_M), (plan.paved, streets.LIFT_PAVED_M))]
+        tops = []
+        for m in meshes_:
+            up = m.faces[m.face_normals[:, 1] > 0.5]
+            v = m.vertices  # glTF y-up local -> BNG (e, n, z)
+            tops.append((np.column_stack([v[:, 0] + region.origin_e, -v[:, 2] + region.origin_n, v[:, 1]]),
+                         m.area_faces[m.face_normals[:, 1] > 0.5].sum(), up))
+        return tops
+    for (va, aa, fa), (vb, ab, fb), (_, aab, _) in zip(drawn(a), drawn(b), drawn(both)):
+        assert va[fa][:, :, 0].max() <= 100.0 + 1e-6 and vb[fb][:, :, 0].min() >= 100.0 - 1e-6
+        assert aa + ab == pytest.approx(aab, rel=1e-6)  # nothing missing, nothing doubled
+        cut_a, cut_b = va[np.unique(fa)], vb[np.unique(fb)]
+        cut_a, cut_b = cut_a[np.abs(cut_a[:, 0] - 100) < 1e-6], cut_b[np.abs(cut_b[:, 0] - 100) < 1e-6]
+        # The same stretch of the line, at the same height on both sides.
+        assert [cut_a[:, 1].min(), cut_a[:, 1].max()] == pytest.approx([cut_b[:, 1].min(), cut_b[:, 1].max()], abs=1e-6)
+        assert np.ptp(np.concatenate([cut_a[:, 2], cut_b[:, 2]])) < 1e-4
 
 
 def _edge_heights(region_id, axis, value):

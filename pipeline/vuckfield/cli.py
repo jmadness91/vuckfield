@@ -37,6 +37,11 @@ def main(argv: list[str] | None = None) -> int:
         missing = [r for r in world.load_definition()["regions"] if not (Region.load(r).build_dir / "manifest.json").exists()]
         if missing:
             print(f"world not rejoined: {', '.join(missing)} not built")
+        elif args.region == "all":
+            world.build()  # keep build/world in step with its regions; every region is fresh, so it must join
         else:
-            world.build()  # keep build/world in step with its regions
+            try:
+                world.build()
+            except ValueError as e:  # a neighbour built by older code or against an older shift
+                print(f"world not rejoined: {e}")
     return 0

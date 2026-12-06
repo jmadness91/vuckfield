@@ -24,9 +24,10 @@ ROAD_WIDTH_M = {
     "bridleway": 1.8, "steps": 1.5,
 }
 FOOTWAY_CLASSES = {"footway", "path", "cycleway", "pedestrian", "bridleway", "steps"}
-# Small lifts above terrain; distinct per layer to avoid z-fighting where they overlap.
-LIFT_ROAD_M = 0.15
-LIFT_FOOTWAY_M = 0.10
+# Street surfaces lie on the terrain's own triangles (streets.py), so a small lift clears it; pavements and
+# paths sit a kerb higher than the carriageway. Ribbons over bridge decks use the same lifts.
+LIFT_ROAD_M = 0.03
+LIFT_FOOTWAY_M = 0.15
 RIBBON_STEP_M = 2.0
 BUILDING_SINK_M = 0.5
 
@@ -165,68 +166,13 @@ def _ribbon(line: LineString, width: float, lift: float, region: Region,
     return trimesh.Trimesh(v, faces, process=False), uv
 
 
-def _clip_lines(way: Way, region: Region, margin: float = 0.0) -> list[LineString]:
-    clipped = way.line().intersection(box(region.min_e - margin, region.min_n - margin,
-                                          region.max_e + margin, region.max_n + margin))
+def _clip_lines(way: Way, region: Region) -> list[LineString]:
+    clipped = way.line().intersection(box(region.min_e, region.min_n, region.max_e, region.max_n))
     if isinstance(clipped, LineString):
         return [] if clipped.is_empty else [clipped]
     if isinstance(clipped, MultiLineString):
         return list(clipped.geoms)
     return [g for g in getattr(clipped, "geoms", []) if isinstance(g, LineString)]
-
-
-def _clip_polygon(poly: list[np.ndarray], axis: int, bound: float, keep_above: bool) -> list[np.ndarray]:
-    """Sutherland-Hodgman against one axis-aligned half-plane; points are rows of attributes (x, y, ...)."""
-    out = []
-    for i, cur in enumerate(poly):
-        prev = poly[i - 1]
-        cur_in = cur[axis] >= bound if keep_above else cur[axis] <= bound
-        prev_in = prev[axis] >= bound if keep_above else prev[axis] <= bound
-        if cur_in != prev_in:
-            p = prev + (bound - prev[axis]) / (cur[axis] - prev[axis]) * (cur - prev)
-            p[axis] = bound
-            out.append(p)
-        if cur_in:
-            out.append(cur)
-    return out
-
-
-def _cut_to_region(mesh: trimesh.Trimesh, uv: np.ndarray, region: Region, ground, lift: float):
-    """Only the part of a draped strip inside the region's bbox, cut exactly on its edges and draped again.
-    A road crossing a seam is then drawn by each neighbour up to the same line, at the same height (D22);
-    a square end through the crossing point would leave a gap or overlap wherever it crosses at a slant."""
-    x0, y0 = region.to_local(region.min_e, region.min_n)
-    x1, y1 = region.to_local(region.max_e, region.max_n)
-    v, f = np.asarray(mesh.vertices), np.asarray(mesh.faces)
-    planes = ((0, x0, True), (0, x1, False), (1, y0, True), (1, y1, False))
-    outside = [(v[:, a] < b) if above else (v[:, a] > b) for a, b, above in planes]
-    whole = ~np.any([o[f].any(axis=1) for o in outside], axis=0)
-    gone = np.any([o[f].all(axis=1) for o in outside], axis=0)
-    attrs = np.column_stack([v, uv])
-    rows, faces = [attrs], [f[whole]]
-    count = len(attrs)
-    for tri in f[~whole & ~gone]:
-        poly = [attrs[i].copy() for i in tri]
-        for plane in planes:
-            poly = _clip_polygon(poly, *plane)
-            if len(poly) < 3:
-                break
-        if len(poly) < 3:
-            continue
-        rows.append(np.array(poly))
-        faces.append(np.array([[count, count + i, count + i + 1] for i in range(1, len(poly) - 1)]))
-        count += len(poly)
-    f2 = np.vstack(faces)
-    if not len(f2):
-        return None
-    attrs = np.vstack(rows)
-    used, f2 = np.unique(f2, return_inverse=True)
-    attrs = attrs[used]
-    attrs[:, 2] = ground.sample(attrs[:, 0] + region.origin_e, attrs[:, 1] + region.origin_n) + lift
-    return trimesh.Trimesh(attrs[:, :3], f2.reshape(-1, 3), process=False), attrs[:, 3:5]
-
-
-ROAD_REACH_M = 30.0  # roads are laid this far past the region edge, then cut exactly on it
 
 
 def _strip(a: np.ndarray, b: np.ndarray, outward: np.ndarray) -> tuple[trimesh.Trimesh, np.ndarray]:
@@ -265,7 +211,8 @@ def _slab(top: trimesh.Trimesh) -> tuple[trimesh.Trimesh, np.ndarray]:
 
 def road_meshes(ways: list[Way], region: Region, terrain: Terrain | TerrainSurface, material: str | None = None,
                 decks: list | tuple = ()) -> list[trimesh.Trimesh]:
-    """decks: bridges.Deck list; each way rides over the decks of its own road (bridges.py)."""
+    """Ribbons, one per way: what draws a bridge deck's span (streets.street_meshes). decks: bridges.Deck
+    list; each way rides over the decks of its own road (bridges.py)."""
     parts: dict[str, list[tuple[trimesh.Trimesh, np.ndarray]]] = {"road": [], "footway": [], "structure": []}
     for way in ways:
         width = road_width(way)
@@ -275,18 +222,12 @@ def road_meshes(ways: list[Way], region: Region, terrain: Terrain | TerrainSurfa
         lift = LIFT_FOOTWAY_M if kind == "footway" else LIFT_ROAD_M
         mine = bridges.decks_for(way, list(decks))
         ground = bridges.DeckedSurface(terrain, mine) if mine else terrain
-        if bridges.is_bridge(way):  # the deck's slab is built from the whole strip, so it is not cut
-            for line in _clip_lines(way, region):
-                r = _ribbon(line, width, lift, region, ground)
-                if r is not None:
-                    parts[kind].append(r)
-                    if len(r[0].vertices) >= 4:
-                        parts["structure"].append(_slab(r[0]))
-            continue
-        for line in _clip_lines(way, region, margin=ROAD_REACH_M):
+        for line in _clip_lines(way, region):
             r = _ribbon(line, width, lift, region, ground)
-            if r is not None and (r := _cut_to_region(*r, region, ground, lift)) is not None:
+            if r is not None:
                 parts[kind].append(r)
+                if bridges.is_bridge(way) and len(r[0].vertices) >= 4:
+                    parts["structure"].append(_slab(r[0]))
     meshes = []
     for kind, rs in parts.items():
         if rs:

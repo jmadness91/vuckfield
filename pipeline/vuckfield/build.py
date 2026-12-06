@@ -1,6 +1,7 @@
 """Region build: sources -> meshes -> glb files + manifest.json."""
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from . import align, bridges, glb, heightmap, meshes, osm, roofs, routes, sources, trees, viewpoints, water, world
+from . import align, bridges, glb, heightmap, meshes, osm, roofs, routes, sources, streets, trees, viewpoints, water, world
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -55,16 +56,38 @@ def _buildings_containing(buildings: list[osm.Way], points: list[tuple[float, fl
 _ALIGNMENTS: dict[str, align.Alignment] = {}
 
 
+def _alignment_key(region: Region) -> str:
+    """Hash of everything the shift depends on: the region's sources and the code that estimates it."""
+    h = hashlib.sha256(json.dumps([region.min_e, region.min_n, region.max_e, region.max_n]).encode())
+    for path in (sources.fetch_osm(region), sources.fetch_dtm(region), sources.fetch_dsm(region),
+                 Path(align.__file__), Path(osm.__file__)):
+        h.update(Path(path).read_bytes())
+    return h.hexdigest()
+
+
 def region_alignment(region: Region, refresh: bool = False, data=None) -> align.Alignment:
-    """A region's own OSM -> LIDAR shift (D9), estimated once per process: its neighbours' builds need it
-    too, for the shift field (D22). data: (raw ways, dtm, dsm) when the caller has them loaded."""
-    if refresh or region.id not in _ALIGNMENTS:
-        if data is None:
-            data = (osm.read_ways(sources.fetch_osm(region)), Terrain.from_geotiff(sources.fetch_dtm(region)),
-                    Terrain.from_geotiff(sources.fetch_dsm(region)))
-        ways, dtm, dsm = data
-        _ALIGNMENTS[region.id] = align.estimate_offset(osm.buildings(ways, region), dtm, dsm)
-    return _ALIGNMENTS[region.id]
+    """A region's own OSM -> LIDAR shift (D9). Its neighbours' builds need it too, for the shift field (D22),
+    so it is kept per process and on disk (build/regions/<id>/alignment.json, keyed by a hash of its inputs).
+    data: (raw ways, dtm, dsm) when the caller has them loaded."""
+    if not refresh and region.id in _ALIGNMENTS:
+        return _ALIGNMENTS[region.id]
+    cache = region.build_dir / "alignment.json"
+    key = _alignment_key(region)
+    if not refresh and cache.exists():
+        stored = json.loads(cache.read_text())
+        if stored.get("key") == key:
+            _ALIGNMENTS[region.id] = align.Alignment(**stored["alignment"])
+            return _ALIGNMENTS[region.id]
+    if data is None:
+        data = (osm.read_ways(sources.fetch_osm(region)), Terrain.from_geotiff(sources.fetch_dtm(region)),
+                Terrain.from_geotiff(sources.fetch_dsm(region)))
+    ways, dtm, dsm = data
+    a = _ALIGNMENTS[region.id] = align.estimate_offset(osm.buildings(ways, region), dtm, dsm)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps({"key": key, "alignment": {
+        "dx": a.dx, "dy": a.dy, "coverage_before": a.coverage_before, "coverage_after": a.coverage_after,
+        "applied": a.applied}}, indent=2))
+    return a
 
 
 def shift_field(region: Region, alignment: align.Alignment) -> tuple[align.ShiftField, dict]:
@@ -110,6 +133,13 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         # Flat-coloured (no texture) and no collision: the walker wades on the bed, not the surface.
         files["water"] = {**_export([water_mesh], out / "water.glb", "Water"), "untextured": True, "collision": False}
 
+    # Streets (#0007, D23): merged carriageways with pavements and paths; road landmarks get their own colour.
+    road_landmarks = {lm["id"]: {w.id for w in roads if _matches(w, lm)}
+                      for lm in region.landmarks if lm["osm"].startswith("highway=")}
+    every_building = [w for w in ways if "building" in w.tags and w.closed]  # owned or not: pavements stop at all
+    street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks)
+    road_parts, landmark_road_parts = streets.street_meshes(street_plan, region, surface, drawn_roads, road_landmarks)
+
     landmark_info = []
     claimed: set[int] = set()
     for lm in region.landmarks:
@@ -119,7 +149,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         if not hits:
             raise RuntimeError(f"landmark {lm['id']!r} not found in OSM data ({lm['osm']}, name={lm['name']!r})")
         claimed.update(w.id for w in hits)
-        parts = (meshes.road_meshes(hits, region, surface, material="landmark", decks=decks) if is_road
+        parts = (landmark_road_parts.get(lm["id"], []) if is_road
                  else meshes.building_meshes(hits, region, surface, fitted, override="landmark"))
         if not parts:
             raise RuntimeError(f"landmark {lm['id']!r} produced no geometry inside the region bbox")
@@ -136,9 +166,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                         "z": round(float(terrain.sample(e, n)), 2)},
         })
 
-    files["roads"] = _export(
-        meshes.road_meshes([w for w in roads if w.id not in claimed], region, surface, decks=decks),
-        out / "roads.glb", "Roads")
+    files["roads"] = _export(road_parts, out / "roads.glb", "Roads")
     files["buildings"] = _export(
         meshes.building_meshes([w for w in buildings if w.id not in claimed], region, surface, fitted, shops=shops),
         out / "buildings.glb", "Buildings")

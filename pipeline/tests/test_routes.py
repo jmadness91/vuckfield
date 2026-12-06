@@ -84,7 +84,8 @@ def test_town_centre_high_street_walk_crosses_the_bridge_on_the_deck():
     (w,) = [w for w in m["walks"] if w["id"] == "high-street"]
     p = np.array(w["points_cm"]) / 100
     near = np.hypot(p[:, 0] + 130.4, p[:, 1] - 439.6) < 8  # the River Uck crossing (local; north -> -Y)
-    assert near.any() and p[near, 2].min() > 19.9
+    deck = next(b for b in m["bridges"] if 403865125 in b["ways"])
+    assert near.any() and p[near, 2].min() > min(deck["deck_ends_m"]) + meshes.LIFT_ROAD_M - 0.01 > 19.8
     assert 900 < w["length_m"] < 1100
 
 

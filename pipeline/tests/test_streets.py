@@ -1,0 +1,125 @@
+import math
+
+import numpy as np
+import pytest
+import shapely
+from shapely.geometry import Point
+
+from vuckfield import meshes, streets
+from vuckfield.osm import Way
+from vuckfield.region import Region
+from vuckfield.terrain import Terrain
+
+
+def region():
+    return Region(id="t", name="t", min_e=0, min_n=0, max_e=200, max_n=200, origin_e=100, origin_n=100,
+                  mesh_spacing_m=2.0)
+
+
+def bumpy_surface(r=None):
+    """The terrain mesh's own surface over ground that is nowhere flat."""
+    e = -9.5 + np.arange(220)
+    n = 209.5 - np.arange(220)
+    ee, nn = np.meshgrid(e, n)
+    dtm = Terrain(10 + 2 * np.sin(ee / 7) + 1.5 * np.cos(nn / 5), west=-10.0, north=210.0, res=1.0)
+    return meshes.TerrainSurface(r or region(), dtm)
+
+
+def road(i, coords, **tags):
+    return Way(i, {"highway": "residential", **tags}, [tuple(map(float, c)) for c in coords])
+
+
+@pytest.mark.parametrize("tags, sides", [
+    ({}, (True, True)),
+    ({"highway": "service"}, (False, False)),
+    ({"highway": "trunk"}, (False, False)),          # the A22 bypass: no pavements
+    ({"sidewalk": "left"}, (True, False)),
+    ({"sidewalk": "separate"}, (False, False)),       # mapped as its own footway, drawn as that
+    ({"highway": "service", "sidewalk": "both"}, (True, True)),
+    ({"highway": "tertiary", "sidewalk:right": "no"}, (True, False)),
+])
+def test_sidewalks_follow_osm_tags_then_road_class(tags, sides):
+    assert streets.sidewalks(road(1, [(0, 0), (1, 0)], **tags)) == sides
+
+
+def test_a_junction_is_one_surface_with_rounded_kerb_corners():
+    a, b = road(1, [(20, 100), (100, 100), (180, 100)]), road(2, [(100, 100), (100, 180)])  # OSM shares the node
+    plan = streets.plan([a, b], [], [], region())
+    half = meshes.road_width(a) / 2
+    plain = shapely.union_all([a.line().buffer(half, quad_segs=4), b.line().buffer(half, quad_segs=4)])
+    assert plan.carriageway.geom_type == "Polygon"  # one surface: nothing drawn twice at the junction
+    fillets = 2 * (1 - math.pi / 4) * streets.FILLET_M ** 2  # two inside corners rounded to the kerb radius
+    assert plan.carriageway.area - plain.area == pytest.approx(fillets, rel=0.15)
+    assert plan.carriageway.contains(Point(100 - half - 0.5, 100 + half + 0.5))  # in the rounded corner
+
+
+def test_pavements_run_both_sides_stop_at_buildings_and_take_in_paths():
+    street = road(1, [(-50, 100), (250, 100)])
+    house = Way(5, {"building": "house"}, [(60.0, 103.75), (80.0, 103.75), (80.0, 115.0), (60.0, 115.0), (60.0, 103.75)])
+    path = Way(3, {"highway": "footway"}, [(150.0, 104.0), (150.0, 150.0)])
+    plan = streets.plan([street, path], [house], [], region())
+    half = meshes.road_width(street) / 2
+    assert plan.paved.contains(Point(30, 100 + half + 1)) and plan.paved.contains(Point(30, 100 - half - 1))
+    assert not plan.paved.contains(Point(30, 100 + half + streets.PAVEMENT_M + 0.2))  # 2 m, then grass
+    assert not plan.paved.contains(Point(70, 104.5)) and plan.paved.contains(Point(70, 103.2))  # cut at the wall
+    assert plan.paved.contains(Point(150, 130))  # the footpath is part of the paved surface
+    assert plan.paved.intersection(plan.carriageway).area < 1e-6
+
+
+def test_a_separately_mapped_sidewalk_takes_the_place_of_the_band_on_its_side():
+    street = road(1, [(-50, 100), (250, 100)])
+    sidewalk = Way(2, {"highway": "footway", "footway": "sidewalk"}, [(-50.0, 104.0), (250.0, 104.0)])
+    plan = streets.plan([street, sidewalk], [], [], region())
+    half = meshes.road_width(street) / 2
+    assert not plan.paved.contains(Point(100, 100 + half + 0.15))  # verge between kerb and the mapped sidewalk
+    assert plan.paved.contains(Point(100, 104.0)) and plan.paved.contains(Point(100, 100 - half - 1))
+
+
+def test_a_roundabout_has_no_pavement_round_its_island():
+    ring = [(100 + 15 * math.cos(t), 100 + 15 * math.sin(t)) for t in np.linspace(0, -2 * math.pi, 33)]  # clockwise
+    rb = Way(1, {"highway": "tertiary", "junction": "roundabout"}, ring)
+    plan = streets.plan([rb], [], [], region())
+    half = meshes.road_width(rb) / 2
+    assert not plan.paved.contains(Point(100 + 15 - half - 1, 100))  # island side
+    assert plan.paved.contains(Point(100 + 15 + half + 1, 100))       # outside
+
+
+def _top_and_side(mesh):
+    up = mesh.face_normals[:, 1] > 0.5   # glTF y-up
+    side = np.abs(mesh.face_normals[:, 1]) < 0.1
+    return up, side
+
+
+def _bng(region, v):
+    return v[:, 0] + region.origin_e, -v[:, 2] + region.origin_n
+
+
+def test_street_surfaces_lie_on_the_terrains_own_triangles_with_a_kerb_between_road_and_pavement():
+    r, surface = region(), bumpy_surface()
+    plan = streets.plan([road(1, [(10, 30), (190, 170)])], [], [], r)
+    for geom, lift in ((plan.carriageway, streets.LIFT_CARRIAGEWAY_M), (plan.paved, streets.LIFT_PAVED_M)):
+        mesh = streets.surface_mesh(geom, r, surface, lift, "tarmac")
+        up, _ = _top_and_side(mesh)
+        tris = mesh.vertices[mesh.faces[up]]
+        for pts in (tris.mean(axis=1), (tris[:, 0] + tris[:, 1]) / 2, (tris[:, 1] + tris[:, 2]) / 2):
+            e, n = _bng(r, pts)
+            # A triangle that crossed a terrain edge would sag below or float above the ground inside it.
+            assert pts[:, 1] - surface.sample(e, n) == pytest.approx(lift, abs=1e-4)
+    assert streets.KERB_M == pytest.approx(0.12)
+
+
+def test_skirts_close_every_edge_into_the_ground_facing_outward_but_not_on_the_region_edge():
+    r, surface = region(), bumpy_surface()
+    plan = streets.plan([road(1, [(-50, 100), (250, 100)])], [], [], r)
+    mesh = streets.surface_mesh(plan.carriageway, r, surface, streets.LIFT_CARRIAGEWAY_M, "tarmac")
+    _, side = _top_and_side(mesh)
+    assert side.sum() > 50
+    c = mesh.triangles_center[side]
+    normal = mesh.face_normals[side]
+    e, n = _bng(r, c + 0.2 * normal)
+    assert not shapely.contains_xy(plan.carriageway, e, n).any()  # every skirt faces away from the road
+    e, n = _bng(r, c)
+    assert (np.minimum(np.abs(e - r.min_e), np.abs(e - r.max_e)) > 1e-3).all()  # none along the seam
+    low = mesh.vertices[np.unique(mesh.faces[side])]
+    le, ln = _bng(r, low)
+    assert (low[:, 1] - surface.sample(le, ln)).min() == pytest.approx(-streets.SKIRT_BELOW_M, abs=1e-4)

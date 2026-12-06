@@ -158,11 +158,12 @@ def test_region_1_roads_never_below_terrain():
     surface.ns = np.unique(np.round(-tv[:, 2], 6)) + region.origin_n
     surface.Z = tv[:, 1].reshape(len(surface.ns), len(surface.es))
     for f in ["roads.glb", "landmark_nursery-lane.glb"]:
-        v = trimesh.load(d / f, force="mesh").vertices
+        mesh = trimesh.load(d / f, force="mesh")
+        v = mesh.vertices[np.unique(mesh.faces[mesh.face_normals[:, 1] > 0.5])]  # the surfaces, not the skirts
         e, n = v[:, 0] + region.origin_e, -v[:, 2] + region.origin_n
         inside = (e > region.min_e) & (e < region.max_e) & (n > region.min_n) & (n < region.max_n)
         gap = v[inside, 1] - surface.sample(e[inside], n[inside])
-        assert gap.min() > 0.05, f"{f}: road vertex {gap.min():.3f} m relative to terrain"
+        assert gap.min() >= meshes.LIFT_ROAD_M - 1e-3, f"{f}: road vertex {gap.min():.3f} m relative to terrain"
 
 
 def test_textures_and_uv_scale_survive_glb_round_trip(tmp_path):
