@@ -41,6 +41,32 @@ class RoadGraph:
         i = int(np.argmin(d))
         return (float(self.nodes[i, 0]), float(self.nodes[i, 1])), float(d[i])
 
+    def split_at_line(self, axis: int, value: float, lo: float, hi: float, near: float) -> tuple[tuple | None, float]:
+        """Where a road crosses the line coord[axis] == value (between lo and hi along it), nearest to `near`:
+        made a node (splitting its edge) and returned with its distance from `near`."""
+        best = None
+        for a, links in self.adj.items():
+            for b, _, way in links:
+                if a >= b:  # each edge once
+                    continue
+                da, db = a[axis] - value, b[axis] - value
+                if da * db > 0 or da == db:
+                    continue
+                t = da / (da - db)
+                p = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+                p[axis] = value
+                if lo <= p[1 - axis] <= hi and (best is None or abs(p[1 - axis] - near) < best[0]):
+                    best = (abs(p[1 - axis] - near), a, b, way, _key(p))
+        if best is None:
+            return None, math.inf
+        d, a, b, way, k = best
+        if k not in (a, b):
+            self.adj[a] = [x for x in self.adj[a] if x[0] != b] + [(k, math.dist(a, k), way)]
+            self.adj[b] = [x for x in self.adj[b] if x[0] != a] + [(k, math.dist(b, k), way)]
+            self.adj[k] = [(a, math.dist(a, k), way), (b, math.dist(b, k), way)]
+            self.nodes = np.vstack([self.nodes, k])
+        return k, d
+
     def shortest(self, a: tuple, b: tuple) -> list[tuple[tuple, tuple, Way]]:
         """Edges (from, to, way) of the shortest path a -> b; [] if unreachable."""
         dist, prev, heap = {a: 0.0}, {}, [(0.0, a)]
@@ -72,6 +98,20 @@ def _surface_z(way: Way, surface, decks, e, n) -> np.ndarray:
     return np.asarray(ground.sample(np.asarray(e), np.asarray(n)), dtype=float) + lift
 
 
+EDGE_TOL_M = 0.01
+
+
+def _on_edge(region: Region, e: float, n: float):
+    """(axis, value, lo, hi, near) for split_at_line if (e, n) lies on the region's edge, else None. A walk
+    that ends on the edge ends exactly where its road crosses it, so the neighbour's walk can carry on from
+    the same point (world walks, D20)."""
+    for axis, value in ((1, region.min_n), (1, region.max_n), (0, region.min_e), (0, region.max_e)):
+        if abs((n if axis else e) - value) < EDGE_TOL_M:
+            lo, hi = (region.min_e, region.max_e) if axis else (region.min_n, region.max_n)
+            return axis, value, lo, hi, (e if axis else n)
+    return None
+
+
 def resolve(region: Region, surface, roads: list[Way], decks) -> list[dict]:
     """roads: drawn road ways (shifted). Returns manifest `walks`."""
     if not region.walks:
@@ -81,7 +121,9 @@ def resolve(region: Region, surface, roads: list[Way], decks) -> list[dict]:
     for spec in region.walks:
         ends = []
         for key in ("from", "to"):
-            node, d = graph.nearest(*map(float, spec[key]))
+            e, n = map(float, spec[key])
+            edge = _on_edge(region, e, n)
+            node, d = graph.split_at_line(*edge) if edge else graph.nearest(e, n)
             if d > MAX_SNAP_M:
                 raise ValueError(f"{region.id}: walk {spec['id']!r} {key} is {d:.0f} m from the road network")
             ends.append(node)

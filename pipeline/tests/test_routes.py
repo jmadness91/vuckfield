@@ -86,3 +86,12 @@ def test_town_centre_high_street_walk_crosses_the_bridge_on_the_deck():
     near = np.hypot(p[:, 0] + 130.4, p[:, 1] - 439.6) < 8  # the River Uck crossing (local; north -> -Y)
     assert near.any() and p[near, 2].min() > 19.9
     assert 900 < w["length_m"] < 1100
+
+
+def test_a_walk_ending_on_the_region_edge_ends_where_its_road_crosses_it():
+    """So the neighbour's walk can start from the very same point (world walks, D20)."""
+    diagonal = Way(9, {"highway": "residential"}, [(100.0, 250.0), (130.0, 330.0)])  # crosses n = 300 at e 118.75
+    (w,) = routes.resolve(region([{"id": "w", "from": [100, 250], "to": [125, 300]}]), Flat(), [diagonal], [])
+    end = np.array(w["points_cm"][-1]) / 100
+    assert end[:2] == pytest.approx([118.75 - 150, -(300 - 150)])  # on the edge, not the node 30 m beyond
+    assert w["length_m"] == pytest.approx(np.hypot(18.75, 50.0), abs=0.01)

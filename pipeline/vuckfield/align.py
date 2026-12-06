@@ -89,3 +89,81 @@ def shift_ways(ways: list[Way], dx: float, dy: float) -> list[Way]:
         return ways
     return [Way(w.id, w.tags, [(x + dx, y + dy) for x, y in w.coords],
                 [[(x + dx, y + dy) for x, y in h] for h in w.holes], w.replaces) for w in ways]
+
+
+# --- one shift field for the whole world (D22) ---------------------------------------------------
+
+BLEND_M = 50.0     # a region's own shift holds from this far inside its edge; on a seam, the neighbours' mean
+DENSIFY_M = 10.0   # line ways get a vertex at least this often, so both regions warp a seam crossing alike
+
+
+def _signed_distance(box, e: np.ndarray, n: np.ndarray) -> np.ndarray:
+    """Metres from the box edge: positive inside, negative outside. box: anything with min_e .. max_n."""
+    out_e = np.maximum(np.maximum(box.min_e - e, e - box.max_e), 0.0)
+    out_n = np.maximum(np.maximum(box.min_n - n, n - box.max_n), 0.0)
+    inside = np.minimum(np.minimum(e - box.min_e, box.max_e - e), np.minimum(n - box.min_n, box.max_n - n))
+    return np.where((out_e > 0) | (out_n > 0), -np.hypot(out_e, out_n), inside)
+
+
+class ShiftField:
+    """The OSM -> LIDAR shift as one smooth function of position over the world.
+
+    Each region weighs in with clip(0.5 + d / (2 * BLEND_M), 0, 1), d its signed distance from the point, and
+    the field is the weighted mean of the regions' own shifts: a region's shift from BLEND_M inside its edge,
+    the mean of the two on a seam. It depends only on the regions and their shifts, so neighbours that build
+    independently put every road and building near their shared seam in the same place.
+    """
+
+    def __init__(self, regions: list[tuple[object, tuple[float, float]]], blend_m: float = BLEND_M):
+        """regions: (box, (dx, dy)); the first is the region being built, whose shift applies where no
+        region reaches (far outside, where nothing is drawn)."""
+        self.regions = regions
+        self.blend_m = blend_m
+
+    def at(self, e, n) -> tuple[np.ndarray, np.ndarray]:
+        e = np.asarray(e, dtype=np.float64)
+        n = np.asarray(n, dtype=np.float64)
+        total = np.zeros(e.shape)
+        sx, sy = np.zeros(e.shape), np.zeros(e.shape)
+        for box, (dx, dy) in self.regions:
+            w = np.clip(0.5 + _signed_distance(box, e, n) / (2 * self.blend_m), 0.0, 1.0)
+            total += w
+            sx += w * dx
+            sy += w * dy
+        own_dx, own_dy = self.regions[0][1]
+        safe = np.where(total > 0, total, 1.0)
+        return np.where(total > 0, sx / safe, own_dx), np.where(total > 0, sy / safe, own_dy)
+
+
+def densify(coords: list[tuple[float, float]], step: float = DENSIFY_M) -> list[tuple[float, float]]:
+    """Extra vertices on long segments, at positions fixed by the raw way alone (same in every region)."""
+    out = [coords[0]]
+    for (x0, y0), (x1, y1) in zip(coords[:-1], coords[1:]):
+        k = int(np.ceil(np.hypot(x1 - x0, y1 - y0) / step))
+        out += [(x0 + (x1 - x0) * i / k, y0 + (y1 - y0) * i / k) for i in range(1, k)]
+        out.append((x1, y1))
+    return out
+
+
+def warp_ways(ways: list[Way], field: ShiftField, densify_if=lambda w: False) -> list[Way]:
+    """Every vertex moved by the field at that vertex. Ways for which densify_if(way) holds (lines that may
+    cross a seam: roads) are densified first, so the segment over a seam is short and warps the same way in
+    both regions; building outlines are not, so their shapes and shared walls are kept."""
+    rings = []  # (way index, ring index or -1 for the outline, coords)
+    for i, w in enumerate(ways):
+        rings.append((i, -1, densify(w.coords) if densify_if(w) and len(w.coords) > 1 else w.coords))
+        rings += [(i, j, h) for j, h in enumerate(w.holes)]
+    flat = np.array([p for _, _, c in rings for p in c], dtype=np.float64).reshape(-1, 2)
+    dx, dy = field.at(flat[:, 0], flat[:, 1])
+    moved = np.column_stack([flat[:, 0] + dx, flat[:, 1] + dy])
+    coords: list[list] = [None] * len(ways)
+    holes: list[list] = [[None] * len(w.holes) for w in ways]
+    k = 0
+    for i, j, c in rings:
+        pts = [tuple(p) for p in moved[k:k + len(c)].tolist()]
+        k += len(c)
+        if j < 0:
+            coords[i] = pts
+        else:
+            holes[i][j] = pts
+    return [Way(w.id, w.tags, coords[i], holes[i], w.replaces) for i, w in enumerate(ways)]

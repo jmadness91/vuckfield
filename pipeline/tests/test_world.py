@@ -59,6 +59,54 @@ def test_missing_leg_or_unbuilt_region_is_refused(tmp_path):
         world.build({**DEF, "regions": ["a", "c"]}, fake_build(tmp_path / "x"), tmp_path / "world")
 
 
+def test_offsets_follow_unreal_axes_east_x_north_minus_y():
+    origin = {"e": 1000, "n": 2000}
+    assert world.offset_cm({"e": 1000, "n": 2300}, origin) == [0.0, -30000.0, 0.0]  # 300 m north
+    assert world.offset_cm({"e": 950, "n": 1900}, origin) == [-5000.0, 10000.0, 0.0]  # 50 m west, 100 m south
+
+
+def test_a_step_at_the_seam_is_refused_too(tmp_path):
+    regions_dir = fake_build(tmp_path)
+    m = json.loads((regions_dir / "b" / "manifest.json").read_text())
+    m["walks"][0]["points_cm"][0][2] += 20.0  # b's walk starts 20 cm higher than a's ends
+    (regions_dir / "b" / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(ValueError, match="do not meet"):
+        world.build(DEF, regions_dir, tmp_path / "world")
+
+
+class _Slope:
+    """Ground rising 5 cm per metre east, so a height mismatch at a cut would show."""
+
+    def sample(self, e, n):
+        return 10.0 + 0.05 * np.asarray(e, dtype=float)
+
+
+def _box_region(rid, min_e, max_e):
+    from vuckfield.region import Region
+    return Region(id=rid, name=rid, min_e=min_e, min_n=0, max_e=max_e, max_n=200, origin_e=(min_e + max_e) / 2,
+                  origin_n=100, mesh_spacing_m=2.0)
+
+
+def test_a_road_crossing_a_seam_at_a_slant_is_drawn_up_to_the_line_from_both_sides():
+    """The bug the reviewer measured: square road ends through each region's crossing point left 2 m of
+    New Barn Lane undrawn. Each region now draws exactly its side of the line, at the same heights."""
+    from vuckfield import meshes
+    from vuckfield.osm import Way
+    road = Way(1, {"highway": "residential"}, [(40.0, 60.0), (160.0, 85.5)])  # crosses e = 100 at 12 degrees
+    a, b, both = _box_region("a", 0, 100), _box_region("b", 100, 200), _box_region("ab", 0, 200)
+    def drawn(region):
+        (mesh,) = meshes.road_meshes([road], region, _Slope())
+        v = mesh.vertices.copy()  # glTF y-up local -> BNG (e, n, z)
+        return np.column_stack([v[:, 0] + region.origin_e, -v[:, 2] + region.origin_n, v[:, 1]]), mesh
+    (va, ma), (vb, mb), (_, mab) = drawn(a), drawn(b), drawn(both)
+    assert va[:, 0].max() <= 100.0 + 1e-4 and vb[:, 0].min() >= 100.0 - 1e-4
+    assert ma.area + mb.area == pytest.approx(mab.area, rel=1e-4)  # nothing missing, nothing doubled
+    cut_a, cut_b = va[np.abs(va[:, 0] - 100) < 1e-4], vb[np.abs(vb[:, 0] - 100) < 1e-4]
+    # The same stretch of the line (each side may add vertices along it), at the ground's height there.
+    assert [cut_a[:, 1].min(), cut_a[:, 1].max()] == pytest.approx([cut_b[:, 1].min(), cut_b[:, 1].max()], abs=1e-3)
+    assert np.concatenate([cut_a[:, 2], cut_b[:, 2]]) == pytest.approx(10.0 + 0.05 * 100 + meshes.LIFT_ROAD_M, abs=1e-4)
+
+
 def _edge_heights(region_id, axis, value):
     """Terrain vertices of a built region lying on the BNG line axis=value: {(e, n): height}."""
     m = regions.manifest(region_id)
@@ -120,8 +168,70 @@ def test_no_building_is_drawn_twice_or_dropped_at_a_seam(a, b, axis, value):
         if not (r.cache_dir / "map.osm").exists():
             pytest.skip(f"{r.id}: OSM not cached")
         for w in osm.read_ways(r.cache_dir / "map.osm"):
-            if "building" in w.tags and w.closed and w.polygon().is_valid and w.polygon().area >= 4.0                     and w.polygon().intersects(line) and covered.contains(w.polygon().centroid):
+            if ("building" in w.tags and w.closed and w.polygon().is_valid and w.polygon().area >= 4.0
+                    and w.polygon().intersects(line) and covered.contains(w.polygon().centroid)):
                 candidates[w.id] = w
     assert candidates, "no buildings cross this seam: is the seam where the test thinks it is?"
     dropped = sorted(i for i in candidates if i not in A and i not in B)
     assert not dropped, f"cross the {a}|{b} seam inside the world but neither region draws them: {dropped}"
+
+
+def _road_triangles(region_id, axis, value, band=8.0):
+    """Every road, footway and landmark-road triangle a built region draws within `band` m of the line
+    axis=value, in BNG: (k, 3, 3) of (e, n, z)."""
+    from vuckfield.region import Region
+    m = regions.manifest(region_id)
+    o = m["coordinates"]["origin_bng"]
+    road_landmarks = {f"landmark_{lm['id']}" for lm in Region.load(region_id).landmarks if lm["osm"].startswith("highway=")}
+    tris = []
+    for key in ["roads", *sorted(road_landmarks)]:
+        mesh = trimesh.load(regions.path(region_id) / m["files"][key]["file"], force="mesh")
+        v = mesh.vertices  # glTF: x east, y up, z south
+        bng = np.column_stack([v[:, 0] + o["e"], -v[:, 2] + o["n"], v[:, 1]])[mesh.faces]
+        c = bng[:, :, 0 if axis == "e" else 1]
+        tris.append(bng[(c.min(axis=1) <= value + band) & (c.max(axis=1) >= value - band)])
+    return np.concatenate(tris)
+
+
+def _cover(tris, along, axis, value):
+    """For points on the line at `along`: covered by any triangle, and the drawn height there."""
+    pts = np.column_stack([np.full_like(along, value), along] if axis == "e" else [along, np.full_like(along, value)])
+    hit, z = np.zeros(len(pts), bool), np.full(len(pts), np.nan)
+    for t in tris:
+        a, b, c = t[:, :2]
+        den = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        if abs(den) < 1e-9:
+            continue
+        px, py = pts[:, 0] - a[0], pts[:, 1] - a[1]
+        u = (px * (c[1] - a[1]) - py * (c[0] - a[0])) / den
+        w = ((b[0] - a[0]) * py - (b[1] - a[1]) * px) / den
+        inside = (u >= -1e-7) & (w >= -1e-7) & (u + w <= 1 + 1e-7)
+        zz = t[0, 2] + u * (t[1, 2] - t[0, 2]) + w * (t[2, 2] - t[0, 2])
+        z = np.where(inside & ~(hit & (z > zz)), zz, z)  # the top surface where roads overlap
+        hit |= inside
+    return hit, z
+
+
+@pytest.mark.parametrize("a, b, axis, value", SEAMS, ids=[f"{a}|{b}" for a, b, _, _ in SEAMS])
+def test_roads_carry_on_across_every_seam_without_a_gap_or_step(a, b, axis, value):
+    """Along the seam line, both regions draw road over exactly the same stretches, at the same height.
+    Found 2 m of New Barn Lane missing when each region shifted OSM by its own offset (D22)."""
+    if not (regions.built(a) and regions.built(b)):
+        pytest.skip(f"{a} and {b} must be built")
+    from vuckfield.region import Region
+    ra, rb = Region.load(a), Region.load(b)
+    lo, hi = ((max(ra.min_n, rb.min_n), min(ra.max_n, rb.max_n)) if axis == "e"
+              else (max(ra.min_e, rb.min_e), min(ra.max_e, rb.max_e)))
+    step = 0.02
+    along = np.arange(lo + step / 2, hi, step)
+    ha, za = _cover(_road_triangles(a, axis, value), along, axis, value)
+    hb, zb = _cover(_road_triangles(b, axis, value), along, axis, value)
+    assert ha.sum() > 100, "no road crosses this seam: is the seam where the test thinks it is?"
+    differ = np.flatnonzero(ha != hb)
+    runs = np.split(differ, np.flatnonzero(np.diff(differ) > 1) + 1) if len(differ) else []
+    worst = max((len(r) for r in runs), default=0) * step
+    where = along[max(runs, key=len)[0]] if runs else None
+    assert worst <= 0.1, f"road drawn on one side only for {worst:.2f} m at {axis}={value}, {where:.1f} along"
+    both = ha & hb
+    step_m = np.abs(za[both] - zb[both]).max()
+    assert step_m < 0.02, f"road surface steps {step_m:.3f} m across the {a}|{b} seam"

@@ -2,8 +2,9 @@
 
 `world.json` (repo root) names the regions, the world origin (BNG) and the cross-region walks. A world walk
 is a list of legs, each an ordinary walk in one region's JSON (`walks`), so each leg is routed on that
-region's own road graph and drawn surface; consecutive legs must meet at the seam (MAX_SEAM_GAP_M - the
-regions' OSM shifts differ by a few tens of cm, D9). The result, build/world/manifest.json, is what the
+region's own road graph and drawn surface; a leg that starts or ends on its region's edge does so exactly
+where its road crosses the edge, so consecutive legs must meet there in 3D (MAX_SEAM_GAP_M): the neighbours'
+OSM shifts blend to the same value on the seam (D22) and they share the terrain grid. The result, build/world/manifest.json, is what the
 Unreal importer turns into one level with all regions in place (D2: offsets are BNG deltas in cm).
 """
 from __future__ import annotations
@@ -12,11 +13,31 @@ import json
 import math
 from pathlib import Path
 
-from .region import BUILD_DIR, REPO_ROOT
+from .region import BUILD_DIR, REPO_ROOT, Region
 
 WORLD_FILE = REPO_ROOT / "world.json"
 WORLD_BUILD = BUILD_DIR.parent / "world"
-MAX_SEAM_GAP_M = 1.0
+MAX_SEAM_GAP_M = 0.05
+
+
+def nearby_regions(region: Region, reach_m: float, path: Path = WORLD_FILE) -> list[Region]:
+    """The other regions of the world within reach_m of `region`'s bbox: they shape its OSM shift near
+    the seams (D22). None if the region is not part of a world."""
+    if not path.exists():
+        return []
+    ids = load_definition(path)["regions"]
+    if region.id not in ids:
+        return []
+    out = []
+    for rid in ids:
+        if rid == region.id:
+            continue
+        r = Region.load(rid)
+        gap_e = max(r.min_e - region.max_e, region.min_e - r.max_e, 0.0)
+        gap_n = max(r.min_n - region.max_n, region.min_n - r.max_n, 0.0)
+        if math.hypot(gap_e, gap_n) <= reach_m:
+            out.append(r)
+    return out
 
 
 def load_definition(path: Path = WORLD_FILE) -> dict:
@@ -53,11 +74,11 @@ def build(definition: dict | None = None, build_dir: Path = BUILD_DIR, out_dir: 
                 raise ValueError(f"world walk {spec['id']!r}: region {rid} has no walk {walk_id!r}")
             pts = shifted(leg["points_cm"], rid)
             if points:
-                gap = math.dist(points[-1][:2], pts[0][:2]) / 100
+                gap = math.dist(points[-1], pts[0]) / 100  # 3D: a step counts as much as a jog
                 if gap > MAX_SEAM_GAP_M:
                     raise ValueError(f"world walk {spec['id']!r}: legs do not meet at the {rid} seam "
                                      f"({gap:.2f} m apart; max {MAX_SEAM_GAP_M} m)")
-                gaps.append(round(gap, 2))
+                gaps.append(round(gap, 3))
                 pts = pts[1:]
             points += pts
             length += leg["length_m"]

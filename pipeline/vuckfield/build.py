@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from . import align, bridges, glb, heightmap, meshes, osm, roofs, routes, sources, trees, viewpoints, water
+from . import align, bridges, glb, heightmap, meshes, osm, roofs, routes, sources, trees, viewpoints, water, world
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -52,6 +52,30 @@ def _buildings_containing(buildings: list[osm.Way], points: list[tuple[float, fl
     return frozenset(buildings[i].id for i in set(hits[1].tolist()))
 
 
+_ALIGNMENTS: dict[str, align.Alignment] = {}
+
+
+def region_alignment(region: Region, refresh: bool = False, data=None) -> align.Alignment:
+    """A region's own OSM -> LIDAR shift (D9), estimated once per process: its neighbours' builds need it
+    too, for the shift field (D22). data: (raw ways, dtm, dsm) when the caller has them loaded."""
+    if refresh or region.id not in _ALIGNMENTS:
+        if data is None:
+            data = (osm.read_ways(sources.fetch_osm(region)), Terrain.from_geotiff(sources.fetch_dtm(region)),
+                    Terrain.from_geotiff(sources.fetch_dsm(region)))
+        ways, dtm, dsm = data
+        _ALIGNMENTS[region.id] = align.estimate_offset(osm.buildings(ways, region), dtm, dsm)
+    return _ALIGNMENTS[region.id]
+
+
+def shift_field(region: Region, alignment: align.Alignment) -> tuple[align.ShiftField, dict]:
+    """The world's shift field around this region (its own shift, blended to the mean on each seam), and
+    the neighbours' shifts for the manifest."""
+    nearby = {r.id: (r, region_alignment(r)) for r in world.nearby_regions(region, 2 * align.BLEND_M)}
+    field = align.ShiftField([(region, (alignment.dx, alignment.dy))]
+                             + [(r, (a.dx, a.dy)) for r, a in nearby.values()])
+    return field, {rid: {"dx_east_m": a.dx, "dy_north_m": a.dy} for rid, (_, a) in nearby.items()}
+
+
 def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) -> dict:
     region = Region.load(region_id)
     out = out_dir or region.build_dir
@@ -62,11 +86,14 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     dsm_first = Terrain.from_geotiff(sources.fetch_dsm_first(region, refresh))
     ways = osm.read_ways(sources.fetch_osm(region, refresh))
     owned = {w.id for w in osm.buildings(ways, region)}  # ownership in the shared raw-OSM frame, not shifted
-    alignment = align.estimate_offset(osm.buildings(ways, region), terrain, dsm)
-    ways = align.shift_ways(ways, alignment.dx, alignment.dy)
+    alignment = region_alignment(region, refresh, data=(ways, terrain, dsm))
+    field, nearby = shift_field(region, alignment)
+    ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags)
     roads = osm.roads(ways)
-    buildings = [w for w in ways if w.id in owned]  # shifted geometry, raw-frame ownership
-    shop_points = [(e + alignment.dx, n + alignment.dy) for e, n in osm.read_shop_points(sources.fetch_osm(region, refresh))]
+    buildings = [w for w in ways if w.id in owned]  # warped geometry, raw-frame ownership
+    raw_shops = np.array(osm.read_shop_points(sources.fetch_osm(region, refresh)), dtype=float).reshape(-1, 2)
+    sdx, sdy = field.at(raw_shops[:, 0], raw_shops[:, 1])
+    shop_points = list(zip((raw_shops[:, 0] + sdx).tolist(), (raw_shops[:, 1] + sdy).tolist()))
     shops = _buildings_containing(buildings, shop_points)
     fitted = {w.id: r for w in buildings if (r := roofs.fit_roof(w, terrain, dsm)) is not None}
 
@@ -99,7 +126,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         key = f"landmark_{lm['id']}"
         files[key] = _export(parts, out / f"{key}.glb", f"Landmark_{lm['id'].replace('-', '_')}")
         e, n = lonlat_to_bng(lm["lon"], lm["lat"])
-        e, n = e + alignment.dx, n + alignment.dy  # same frame as the shifted OSM geometry
+        ldx, ldy = field.at(e, n)
+        e, n = e + float(ldx), n + float(ldy)  # same frame as the warped OSM geometry
         x, y = region.to_local(e, n)
         landmark_info.append({
             "id": lm["id"], "name": lm["name"], "file": f"{key}.glb",
@@ -134,7 +162,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             },
             "height_range_m": [round(float(grid.min()), 2), round(float(grid.max()), 2)],
         },
-        "osm_alignment": alignment.as_dict(),
+        # Own shift, applied from blend_m inside the edge; towards each nearby region's on a shared seam (D22).
+        "osm_alignment": {**alignment.as_dict(), "blend_m": align.BLEND_M, "nearby": nearby},
         # Not in `files`: the importer does not load it; the user imports it as a Landscape by hand.
         "landscape": landscape,
         "counts": {
