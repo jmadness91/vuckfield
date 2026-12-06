@@ -44,6 +44,13 @@ def main():
         p = lm["local_m"]
         ax.annotate(lm["name"], (p["x_east"], p["y_north"]), xytext=(8, 8), textcoords="offset points",
                     fontsize=9, weight="bold", bbox=dict(boxstyle="round", fc="white", alpha=0.8))
+    for vp in manifest.get("viewpoints", []):
+        x, y = vp["location_cm"][0] / 100, -vp["location_cm"][1] / 100
+        yaw = np.radians(vp["rotation_deg"]["yaw"])  # Unreal yaw: +X east, +Y south
+        ax.annotate("", xy=(x + 45 * np.cos(yaw), y - 45 * np.sin(yaw)), xytext=(x, y),
+                    arrowprops=dict(arrowstyle="->", color="#1f4fd1", lw=2))
+        ax.plot([x], [y], "o", color="#1f4fd1", ms=5)
+        ax.annotate(vp["id"], (x, y), xytext=(-6, -12), textcoords="offset points", fontsize=8, color="#1f4fd1")
     ax.set_aspect("equal")
     ax.set_title(f"{manifest['name']} - plan view (north up, metres from origin)")
     fig.tight_layout()

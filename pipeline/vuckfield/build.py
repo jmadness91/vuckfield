@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from . import align, heightmap, meshes, osm, roofs, sources
+from . import align, heightmap, meshes, osm, roofs, sources, viewpoints
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -129,6 +129,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         },
         "landmarks": landmark_info,
         "start_view": region.start_view,
+        "viewpoints": viewpoints.resolve(region, surface, [w for w in roads if meshes.road_width(w) is not None]),
         "files": files,
         "attribution": [
             "Map data (c) OpenStreetMap contributors, ODbL 1.0",

@@ -14,6 +14,14 @@
     { "id": "freedom-leisure", "name": "Freedom Leisure Uckfield", "osm": "leisure=sports_centre", "lat": 50.9736387, "lon": 0.1019753 }
   ],
   "start_view": {"from": "high-street-south", "look_at": "high-street"},
+  "viewpoints": [
+    {"id": "bridge", "from": [547275, 120878], "look_at": [547290, 120975], "snap_to_road": true, "note": "High Street over the River Uck, looking north: shows the bridge-deck dip until bridges are handled"},
+    {"id": "station", "from": [547282, 120900], "look_at": [547315, 120902], "snap_to_road": true, "note": "Uckfield station building from the High Street"},
+    {"id": "high-street-mid", "from": [547320, 121290], "look_at": [547360, 121500], "snap_to_road": true, "note": "High Street near the Church Street junction, looking north uphill"},
+    {"id": "high-street-north", "from": [547460, 121730], "look_at": [547380, 121550], "snap_to_road": true, "note": "Top of the High Street, looking south downhill"},
+    {"id": "holy-cross", "from": [547220, 121395], "look_at": [547179, 121422], "snap_to_road": true, "note": "Holy Cross church from Church Street"},
+    {"id": "aerial-high-street", "from": [547550, 120850], "look_at": [547340, 121350], "eye_m": 120, "note": "Aerial from the south-east along the High Street"}
+  ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",
     "High Street is present end to end as landmark road meshes (high-street + high-street-south), from the New Town/Mill Lane junction (BNG 547283, 120873) to the London Road junction (BNG 547515, 121845)",

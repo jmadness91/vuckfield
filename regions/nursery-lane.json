@@ -11,6 +11,12 @@
     { "id": "nursery-lane", "name": "Nursery Lane", "osm": "highway=residential", "lat": 50.9573983, "lon": 0.1005170 }
   ],
   "start_view": {"from": "nursery-lane", "look_at": "the-highlands"},
+  "viewpoints": [
+    {"id": "highlands-pub", "from": [547535, 119980], "look_at": [547548, 120030], "snap_to_road": true, "note": "The Highlands pub from Eastbourne Road"},
+    {"id": "nursery-lane", "from": [547603, 119595], "look_at": [547645, 119695], "snap_to_road": true, "note": "Nursery Lane from its south end, looking north-east along it"},
+    {"id": "eastbourne-road", "from": [547535, 119700], "look_at": [547535, 119950], "snap_to_road": true, "note": "Eastbourne Road looking north toward The Highlands"},
+    {"id": "aerial", "from": [547700, 119550], "look_at": [547560, 119900], "eye_m": 100, "note": "Aerial from the south-east"}
+  ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",
     "Nursery Lane, Eastbourne Road and Highlands Avenue are present as road meshes",

@@ -44,6 +44,8 @@ class Region:
     acceptance: list[str] = field(default_factory=list)
     # Where the editor camera and PlayerStart go: {"from": landmark id, "look_at": landmark id}
     start_view: dict | None = None
+    # Camera spots for automated screenshots; see viewpoints.py
+    viewpoints: list[dict] = field(default_factory=list)
 
     @classmethod
     def load(cls, region_id: str) -> "Region":
@@ -63,6 +65,7 @@ class Region:
             landmarks=raw.get("landmarks", []),
             acceptance=raw.get("acceptance", []),
             start_view=raw.get("start_view"),
+            viewpoints=raw.get("viewpoints", []),
         )
         region.validate()
         return region
@@ -87,6 +90,15 @@ class Region:
             bad = [k for k in ("from", "look_at") if self.start_view.get(k) not in ids]
             if bad:
                 raise ValueError(f"{self.id}: start_view {bad} must name landmarks")
+
+        ids = [v.get("id") for v in self.viewpoints]
+        if len(set(ids)) != len(ids) or "overview" in ids or not all(isinstance(i, str) and i for i in ids):
+            raise ValueError(f"{self.id}: viewpoint ids must be unique, non-empty and not 'overview'")
+        for v in self.viewpoints:
+            for key in ("from", "look_at"):
+                e, n = v[key]
+                if not (self.min_e <= e <= self.max_e and self.min_n <= n <= self.max_n):
+                    raise ValueError(f"{self.id}: viewpoint {v['id']!r} {key} lies outside bbox")
 
     def bbox_lonlat(self, margin_m: float = 0.0) -> tuple[float, float, float, float]:
         """(min_lon, min_lat, max_lon, max_lat) enclosing the BNG rectangle."""
