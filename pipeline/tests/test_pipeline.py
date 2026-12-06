@@ -187,3 +187,9 @@ def test_textures_tile_seamlessly():
             seam = np.abs(img[0] - img[-1]).mean()
             interior = np.abs(np.diff(img, axis=0)).mean(axis=(1, 2)).max()
             assert seam <= 1.05 * interior + 1, name
+
+
+def test_region_start_view_must_name_landmarks():
+    with pytest.raises(ValueError, match="start_view"):
+        make_region(start_view={"from": "nowhere", "look_at": "nowhere"}).validate()
+    make_region(start_view=None).validate()

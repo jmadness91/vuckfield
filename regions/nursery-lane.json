@@ -10,6 +10,7 @@
     { "id": "the-highlands", "name": "The Highlands", "osm": "amenity=pub", "lat": 50.960796, "lon": 0.099656 },
     { "id": "nursery-lane", "name": "Nursery Lane", "osm": "highway=residential", "lat": 50.9573983, "lon": 0.1005170 }
   ],
+  "start_view": {"from": "nursery-lane", "look_at": "the-highlands"},
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",
     "Nursery Lane, Eastbourne Road and Highlands Avenue are present as road meshes",

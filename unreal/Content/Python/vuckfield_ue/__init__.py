@@ -206,7 +206,7 @@ def _build(region_id, report):
         report.step("lighting", lambda: _spawn_environment(actors))
 
         task.enter_progress_frame(1, "Camera")
-        report.step("camera and player start", lambda: _place_start(actors, spawned))
+        report.step("camera and player start", lambda: _place_start(actors, spawned, manifest.get("start_view")))
 
         task.enter_progress_frame(1, "Verifying")
         measured = {key: _measure(lst) for key, lst in spawned.items()}
@@ -242,15 +242,18 @@ def _bounds_centre(actor_list):
     return unreal.Vector(c[0], c[1], c[2])
 
 
-def _place_start(actors, spawned):
-    """Start above Nursery Lane looking toward The Highlands, if both landmarks exist."""
-    start_key, target_key = "landmark_nursery-lane", "landmark_the-highlands"
+def _place_start(actors, spawned, start_view=None):
+    """Start above the region's `start_view` landmark looking toward its `look_at` one; without a
+    start_view (or if a landmark failed to import), above the terrain centre looking north."""
+    start_view = start_view or {}
+    start_key = f"landmark_{start_view.get('from')}"
+    target_key = f"landmark_{start_view.get('look_at')}"
     if start_key in spawned:
         start = _bounds_centre(spawned[start_key])
     else:
         start = _bounds_centre(spawned["terrain"])
     start = unreal.Vector(start.x, start.y, start.z + CAMERA_HEIGHT_CM)
-    yaw = 0.0
+    yaw = -90.0  # north is -Y
     pitch = -15.0
     if target_key in spawned:
         t = _bounds_centre(spawned[target_key])

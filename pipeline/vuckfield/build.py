@@ -126,6 +126,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                              for src in ("lidar", "lidar-percentiles", "tags", "default")},
         },
         "landmarks": landmark_info,
+        "start_view": region.start_view,
         "files": files,
         "attribution": [
             "Map data (c) OpenStreetMap contributors, ODbL 1.0",

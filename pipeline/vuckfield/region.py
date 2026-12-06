@@ -42,6 +42,8 @@ class Region:
     mesh_spacing_m: float
     landmarks: list[dict] = field(default_factory=list)
     acceptance: list[str] = field(default_factory=list)
+    # Where the editor camera and PlayerStart go: {"from": landmark id, "look_at": landmark id}
+    start_view: dict | None = None
 
     @classmethod
     def load(cls, region_id: str) -> "Region":
@@ -60,6 +62,7 @@ class Region:
             mesh_spacing_m=raw["terrain"]["mesh_spacing_m"],
             landmarks=raw.get("landmarks", []),
             acceptance=raw.get("acceptance", []),
+            start_view=raw.get("start_view"),
         )
         region.validate()
         return region
@@ -76,6 +79,12 @@ class Region:
             e, n = lonlat_to_bng(lm["lon"], lm["lat"])
             if not (self.min_e <= e <= self.max_e and self.min_n <= n <= self.max_n):
                 raise ValueError(f"{self.id}: landmark {lm['id']!r} lies outside bbox")
+
+        if self.start_view is not None:
+            ids = {lm["id"] for lm in self.landmarks}
+            bad = [k for k in ("from", "look_at") if self.start_view.get(k) not in ids]
+            if bad:
+                raise ValueError(f"{self.id}: start_view {bad} must name landmarks")
 
     def bbox_lonlat(self, margin_m: float = 0.0) -> tuple[float, float, float, float]:
         """(min_lon, min_lat, max_lon, max_lat) enclosing the BNG rectangle."""
