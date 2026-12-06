@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
@@ -32,6 +33,8 @@ OSM_MARGIN_M = 50.0
 DTM_MARGIN_M = 64.0
 
 
+# The files a region's build reads from data/cache/<region>/ (what the CI seed must contain).
+CACHE_FILES = ("map.osm", "dtm_1m.tif", "dsm_lz_1m.tif", "dsm_fz_1m.tif")
 RETRY_STATUS = {429, 500, 502, 503, 504}
 RETRIES = 6
 MAX_WAIT_S = 120.0
@@ -48,7 +51,11 @@ def _wait_s(resp: requests.Response | None, attempt: int) -> float:
 def _download(url: str, params: list[tuple[str, str]] | dict, dest: Path, timeout: int = 120,
               sleep=time.sleep) -> Path:
     """GET to a file, retrying rate limits (429) and server errors with backoff: the EA service throttles
-    shared IPs such as CI runners, and a throttled first request should not fail a whole build."""
+    shared IPs such as CI runners, and a throttled first request should not fail a whole build.
+    VUCKFIELD_OFFLINE=1 (CI) refuses to download at all: the seeded cache must already hold everything."""
+    if os.environ.get("VUCKFIELD_OFFLINE") == "1":
+        raise RuntimeError(f"{dest} is not in the source-data cache and VUCKFIELD_OFFLINE=1; refresh the CI seed "
+                           f"from a machine that has it: python tools/publish_source_data.py")
     dest.parent.mkdir(parents=True, exist_ok=True)
     for attempt in range(RETRIES):
         try:

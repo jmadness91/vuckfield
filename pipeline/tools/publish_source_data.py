@@ -1,0 +1,93 @@
+"""Pack the downloaded source data (data/cache) and publish it as the `source-data` GitHub release, which CI
+downloads to build every region without contacting OSM or the Environment Agency (EA throttles GitHub's
+runners; D19). Run after adding a region or changing a region's bbox:
+
+    python tools/publish_source_data.py            # pack + upload (needs `gh`, logged in)
+    python tools/publish_source_data.py --dry-run  # pack only; prints what would be published
+"""
+import argparse
+import hashlib
+import io
+import json
+import subprocess
+import sys
+import tarfile
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "pipeline"))
+from vuckfield.region import CACHE_DIR, REGIONS_DIR  # noqa: E402
+from vuckfield.sources import CACHE_FILES  # noqa: E402
+
+TAG = "source-data"
+ASSET = "source-data.tar.gz"
+NOTICE = """Source data for the Vuckfield pipeline (raw downloads, unmodified).
+
+OpenStreetMap extracts (map.osm): (c) OpenStreetMap contributors.
+Available under the Open Database Licence 1.0 (https://opendatacommons.org/licenses/odbl/1-0/);
+see https://www.openstreetmap.org/copyright.
+
+Environment Agency LIDAR Composite DTM 1 m and DSM 1 m, first and last return (*.tif): Contains Environment
+Agency information (c) Environment Agency and database right. Open Government Licence v3.0
+(https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+"""
+
+
+def pack(out: Path, cache_dir: Path = CACHE_DIR, regions_dir: Path = REGIONS_DIR) -> dict:
+    """Write the tarball (paths relative to the repo root: data/cache/<region>/<file>); return its index."""
+    index = {"packed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "regions": {}}
+    missing = []
+    with tarfile.open(out, "w:gz") as tar:
+        for region_file in sorted(regions_dir.glob("*.json")):
+            rid = region_file.stem
+            bbox = json.loads(region_file.read_text())["bbox_bng"]
+            files = {}
+            for name in CACHE_FILES:
+                src = cache_dir / rid / name
+                if not src.exists():
+                    missing.append(f"{rid}/{name}")
+                    continue
+                files[name] = hashlib.sha256(src.read_bytes()).hexdigest()
+                tar.add(src, arcname=f"data/cache/{rid}/{name}")
+            index["regions"][rid] = {"bbox_bng": bbox, "sha256": files}
+        if missing:
+            raise SystemExit(f"not cached locally, build these regions first: {missing}")
+        for name, text in (("SOURCE_DATA.json", json.dumps(index, indent=2)), ("NOTICE.txt", NOTICE)):
+            data = text.encode()
+            info = tarfile.TarInfo(f"data/cache/{name}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return index
+
+
+def publish(asset: Path, index: dict) -> None:
+    notes = (f"Raw OSM and EA LIDAR downloads for regions {', '.join(index['regions'])}, packed "
+             f"{index['packed_at']}. Used by CI (see .github/workflows/ci.yml); refreshed by "
+             f"pipeline/tools/publish_source_data.py.\n\n" + NOTICE)
+    exists = subprocess.run(["gh", "release", "view", TAG], cwd=ROOT, capture_output=True).returncode == 0
+    if not exists:
+        subprocess.run(["gh", "release", "create", TAG, str(asset), "--title", "Source data (OSM + EA LIDAR)",
+                        "--notes", notes, "--target", "main"], cwd=ROOT, check=True)
+    else:
+        subprocess.run(["gh", "release", "upload", TAG, str(asset), "--clobber"], cwd=ROOT, check=True)
+        subprocess.run(["gh", "release", "edit", TAG, "--notes", notes], cwd=ROOT, check=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        asset = Path(tmp) / ASSET
+        index = pack(asset)
+        print(f"{ASSET}: {asset.stat().st_size / 1e6:.1f} MB, regions {list(index['regions'])}")
+        if not args.dry_run:
+            publish(asset, index)
+            print(f"published to release '{TAG}'")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

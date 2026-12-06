@@ -12,11 +12,25 @@ jobs:
           python-version: "3.12"
       - run: pip install -e "pipeline[dev]"
       - run: python world-builder/check.py
-      # Build outputs are local (D17) and CI cannot build them: the Environment Agency answers GitHub's
-      # runners with 429 even after backoff. Unit tests use committed fixtures and run here; real-data tests
-      # are listed as skipped (-rs) and run on the owner's PC and in unreal/Scripts/build_headless.ps1.
-      # Seeding CI with the source data would run them here too: backlog #0025.
+      # Build outputs are local (D17) and the Environment Agency throttles GitHub's runners (HTTP 429), so CI
+      # builds the regions from the published `source-data` release (D19): raw OSM + LIDAR downloads, refreshed
+      # by pipeline/tools/publish_source_data.py whenever a region is added or its bbox changes.
+      - uses: actions/cache@v4
+        id: source-data
+        with:
+          path: data/cache
+          key: source-data-${{ hashFiles('regions/*.json') }}
+      - if: steps.source-data.outputs.cache-hit != 'true'
+        run: |
+          gh release download source-data --pattern source-data.tar.gz --dir "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/source-data.tar.gz"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: python -m vuckfield build all
+        working-directory: pipeline
+        env:
+          VUCKFIELD_OFFLINE: "1"   # a region missing from the seed fails at once with how to fix it
       - run: python -m pytest -q -rs
         working-directory: pipeline
         env:
-          VUCKFIELD_TEST_BUILD: "0"
+          VUCKFIELD_OFFLINE: "1"

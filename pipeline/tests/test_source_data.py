@@ -1,0 +1,50 @@
+import importlib.util
+import json
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from vuckfield import sources
+
+_spec = importlib.util.spec_from_file_location(
+    "publish_source_data", Path(__file__).resolve().parents[1] / "tools" / "publish_source_data.py")
+pub = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pub)
+
+
+def fake_repo(tmp_path, regions=("a", "b"), skip=()):
+    rdir, cdir = tmp_path / "regions", tmp_path / "cache"
+    rdir.mkdir()
+    for r in regions:
+        (rdir / f"{r}.json").write_text(json.dumps({"bbox_bng": {"min_e": 0, "min_n": 0, "max_e": 1, "max_n": 1}}))
+        (cdir / r).mkdir(parents=True)
+        for name in sources.CACHE_FILES:
+            if f"{r}/{name}" not in skip:
+                (cdir / r / name).write_bytes(f"{r}-{name}".encode())
+    return rdir, cdir
+
+
+def test_pack_holds_every_region_file_with_checksums_and_licences(tmp_path):
+    rdir, cdir = fake_repo(tmp_path)
+    out = tmp_path / "seed.tar.gz"
+    index = pub.pack(out, cdir, rdir)
+    with tarfile.open(out) as tar:
+        names = set(tar.getnames())
+        notice = tar.extractfile("data/cache/NOTICE.txt").read().decode()
+    expected = {f"data/cache/{r}/{n}" for r in ("a", "b") for n in sources.CACHE_FILES}
+    assert expected | {"data/cache/SOURCE_DATA.json", "data/cache/NOTICE.txt"} == names
+    assert set(index["regions"]["a"]["sha256"]) == set(sources.CACHE_FILES)
+    assert "Open Database Licence" in notice and "Open Government Licence" in notice
+
+
+def test_pack_refuses_an_incomplete_cache(tmp_path):
+    rdir, cdir = fake_repo(tmp_path, skip=("b/dsm_fz_1m.tif",))
+    with pytest.raises(SystemExit, match="b/dsm_fz_1m.tif"):
+        pub.pack(tmp_path / "seed.tar.gz", cdir, rdir)
+
+
+def test_offline_mode_refuses_to_download(tmp_path, monkeypatch):
+    monkeypatch.setenv("VUCKFIELD_OFFLINE", "1")
+    with pytest.raises(RuntimeError, match="refresh the CI seed"):
+        sources._download("https://example.invalid", {}, tmp_path / "x.tif")

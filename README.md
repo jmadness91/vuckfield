@@ -132,9 +132,9 @@ From `pipeline/` with the venv active:
 python -m pytest -q              # pipeline unit tests (builds any missing region first)
 python ../world-builder/check.py # framework integrity: agents, skills, STATE, backlog, region builds
 ```
-Both run in GitHub Actions on every push (`.github/workflows/ci.yml`). CI cannot download the LIDAR (the
-Environment Agency throttles GitHub's servers), so there the real-data tests are listed as skipped; they
-run wherever the regions are built.
+Both run in GitHub Actions on every push (`.github/workflows/ci.yml`), which builds every region from the
+published `source-data` release (the Environment Agency throttles GitHub's servers, so CI never downloads
+directly). After adding a region or changing a bbox, refresh it: `python tools/publish_source_data.py`.
 
 ### 5. Rebuild a region
 ```

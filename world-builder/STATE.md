@@ -32,8 +32,9 @@ Last updated: 2026-12-06 (first local session, on the owner's PC; automation + s
 - Trees (#0005 closed): 698 + 3146 LIDAR trees, instanced in UE (trunks collide, crowns don't); walks still pass.
 - Water (#0003 closed): River Uck (with its weir step), streams, a reservoir at LIDAR water level; no collision.
   Auto-exposure clamped (EV100 1-3) after shade under trees washed screenshots out.
-- Build outputs no longer committed (#0011 closed, D17): `python -m vuckfield build all` locally; check.py
-  refuses tracked `build/`. CI can't reach the EA (429), so it runs unit tests only (D18; #0025 to seed it).
+- Build outputs no longer committed (#0011, D17): `python -m vuckfield build all` locally; check.py refuses
+  tracked `build/`. History purged of old outputs (filter-repo, force-pushed: 22 MB -> 0.24 MB). CI builds all
+  regions from the `source-data` release and runs every test (#0025, D19).
 - Reviewer: code PASS; findings fixed. 92 tests, check OK. Python 3.12 + `pipeline/.venv` set up on this PC.
 
 ## Next

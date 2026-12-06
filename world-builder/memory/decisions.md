@@ -127,3 +127,14 @@ after six retries with backoff, so CI runs check.py and the unit tests (manifest
 fixture `tests/fixtures/nursery-lane.manifest.json`) and lists real-data tests as skipped (`-rs`). They run on
 the owner's PC and in build_headless.ps1. Rejected: retrying in CI (2.5 min wasted per run, then a false green
 via continue-on-error). Revisit with backlog #0025 (seed CI with the source data; needs the owner's OK).
+Superseded by D19.
+
+## D19: CI builds every region from a published source-data seed
+2026-12-06. Supersedes D18. The owner approved publishing the raw downloads: `pipeline/tools/publish_source_data.py`
+packs data/cache (OSM extract + DTM + last- and first-return DSM per region, 14.5 MB, with SHA-256 index and the
+ODbL/OGL notice) into the `source-data` GitHub release. CI restores data/cache from actions/cache, else downloads
+that asset, builds all regions with VUCKFIELD_OFFLINE=1 (a region missing from the seed fails at once, saying how
+to fix it) and runs every test. Why: the EA throttles GitHub's runners, so CI could not otherwise test real data.
+Consequence: adding a region or changing a bbox needs a seed refresh (add-region skill step). The same day the git
+history was rewritten (git filter-repo) to purge build/ outputs from every commit and both branches force-pushed:
+repo 22 MB -> 0.24 MB; old commit hashes changed (backlog #0001's reference was remapped).

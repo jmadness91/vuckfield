@@ -6,6 +6,12 @@ import requests
 from vuckfield import sources
 
 
+@pytest.fixture(autouse=True)
+def online(monkeypatch):
+    """These tests exercise the download path itself; CI sets VUCKFIELD_OFFLINE=1 for the build."""
+    monkeypatch.delenv("VUCKFIELD_OFFLINE", raising=False)
+
+
 def response(status, retry_after=None, body=b"tif"):
     r = requests.Response()
     r.status_code, r._content = status, body
