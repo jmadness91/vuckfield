@@ -375,7 +375,9 @@ def _build_world(report):
             src = os.path.join(_regions_build_dir(), rid)
             placed = _place_region(manifest, src, _region_content(rid), actors, report, offset, prefix=f"{rid}/")
             out = report.data["regions"][rid] = {"offset_cm": offset}
-            result = report.step(f"{rid}: verify", lambda: _verify_region(manifest, placed, None, offset, out))
+            ground = out["ground"] = report.step(f"{rid}: ground under street viewpoints",
+                                                 lambda: _ground_checks(manifest, offset))
+            result = report.step(f"{rid}: verify", lambda: _verify_region(manifest, placed, ground, offset, out))
             if result:
                 out.update({k: result[k] for k in ("verdict", "checks")})
                 verdicts.append(result["verdict"] == "PASS")
@@ -474,15 +476,16 @@ def _measure_materials(meshes):
     return {"slots": slots, "textured": textured, "default": default, "mismatched": mismatched}
 
 
-def _ground_checks(manifest):
+def _ground_checks(manifest, offset=(0.0, 0.0, 0.0)):
     """Trace straight down from each street-level viewpoint (simple collision, as a walking character
-    would) and record how far below the eye the first blocking hit is."""
+    would) and record how far below the eye the first blocking hit is. offset: the region's place in a
+    world level."""
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     out = []
     for vp in manifest.get("viewpoints", []):
         if not vp.get("street_level"):
             continue
-        x, y, z = vp["location_cm"]
+        x, y, z = (c + o for c, o in zip(vp["location_cm"], offset))
         hit = unreal.SystemLibrary.line_trace_single(
             world, unreal.Vector(x, y, z), unreal.Vector(x, y, z - 5000.0),
             unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, [], unreal.DrawDebugTrace.NONE, True)

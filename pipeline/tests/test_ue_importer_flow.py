@@ -279,18 +279,24 @@ def run_world(tmp_path, offsets, ignore_spawn_location=False):
             verdict = ue.build_world()
         finally:
             sys.path.remove(str(UE_PY))
-    return verdict, json.loads((tmp_path / "Vuckfield" / "report_world.json").read_text())
+    return verdict, json.loads((tmp_path / "Vuckfield" / "report_world.json").read_text()), u.traces
 
 
 def test_world_places_every_region_at_its_offset_and_verifies_each(tmp_path):
-    verdict, report = run_world(tmp_path, [[0.0, 0.0, 0.0], [155000.0, -40000.0, 0.0]])
+    verdict, report, traces = run_world(tmp_path, [[0.0, 0.0, 0.0], [155000.0, -40000.0, 0.0]])
     assert verdict == "PASS", report.get("summary")
     assert set(report["regions"]) == {"r0", "r1"} and all(r["verdict"] == "PASS" for r in report["regions"].values())
     assert report["level"].endswith("L_uckfield")
+    # Ground under each street viewpoint is traced where the region actually sits in the world.
+    street = [vp["location_cm"] for vp in MANIFEST["viewpoints"] if vp.get("street_level")]
+    assert street and all(len(r["ground"]) == len(street) for r in report["regions"].values())
+    starts = sorted((t[0].x, t[0].y) for t in traces)
+    want = sorted((x + ox, y + oy) for ox, oy in ((0.0, 0.0), (155000.0, -40000.0)) for x, y, _ in street)
+    assert starts == want
 
 
 def test_world_catches_a_region_that_lands_in_the_wrong_place(tmp_path):
-    verdict, report = run_world(tmp_path, [[0.0, 0.0, 0.0], [155000.0, -40000.0, 0.0]], ignore_spawn_location=True)
+    verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0], [155000.0, -40000.0, 0.0]], ignore_spawn_location=True)
     assert verdict == "FAIL"
     assert report["regions"]["r0"]["verdict"] == "PASS"   # at the origin anyway
     assert report["regions"]["r1"]["verdict"] == "FAIL"   # 1.6 km out

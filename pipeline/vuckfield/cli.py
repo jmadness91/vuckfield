@@ -33,6 +33,10 @@ def main(argv: list[str] | None = None) -> int:
     for region_id in ids:
         manifest = build(region_id, refresh=args.refresh)
         print(json.dumps({k: manifest[k] for k in ("region", "counts")}, indent=2))
-    if args.region == "all" and world.WORLD_FILE.exists():
-        world.build()
+    if world.WORLD_FILE.exists():
+        missing = [r for r in world.load_definition()["regions"] if not (Region.load(r).build_dir / "manifest.json").exists()]
+        if missing:
+            print(f"world not rejoined: {', '.join(missing)} not built")
+        else:
+            world.build()  # keep build/world in step with its regions
     return 0

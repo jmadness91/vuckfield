@@ -61,6 +61,13 @@ def build(definition: dict | None = None, build_dir: Path = BUILD_DIR, out_dir: 
         manifests[rid] = json.loads(path.read_text())
         offsets[rid] = offset_cm(manifests[rid]["coordinates"]["origin_bng"], origin)
 
+    for rid, m in manifests.items():  # the shift field near a seam is only right if both sides agree on it (D22)
+        for other, seen in m.get("osm_alignment", {}).get("nearby", {}).items():
+            now = manifests.get(other, {}).get("osm_alignment", {})
+            if other in manifests and (seen["dx_east_m"], seen["dy_north_m"]) != (now.get("dx_east_m"), now.get("dy_north_m")):
+                raise ValueError(f"region {rid} was built with an older OSM shift for {other}: "
+                                 f"python -m vuckfield build {rid}")
+
     def shifted(points, rid):
         dx, dy, dz = offsets[rid]
         return [[round(x + dx, 1), round(y + dy, 1), round(z + dz, 1)] for x, y, z in points]

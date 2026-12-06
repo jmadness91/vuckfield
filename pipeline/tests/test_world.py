@@ -59,6 +59,18 @@ def test_missing_leg_or_unbuilt_region_is_refused(tmp_path):
         world.build({**DEF, "regions": ["a", "c"]}, fake_build(tmp_path / "x"), tmp_path / "world")
 
 
+def test_a_region_built_against_a_neighbours_old_shift_is_refused(tmp_path):
+    regions_dir = fake_build(tmp_path)
+    for rid, own, seen in (("a", (-1.8, 1.5), (-1.8, 1.0)), ("b", (-1.8, 1.2), (-1.8, 1.5))):  # b was rebuilt since
+        m = json.loads((regions_dir / rid / "manifest.json").read_text())
+        other = "b" if rid == "a" else "a"
+        m["osm_alignment"] = {"dx_east_m": own[0], "dy_north_m": own[1],
+                              "nearby": {other: {"dx_east_m": seen[0], "dy_north_m": seen[1]}}}
+        (regions_dir / rid / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(ValueError, match="region a was built with an older OSM shift for b"):
+        world.build(DEF, regions_dir, tmp_path / "world")
+
+
 def test_offsets_follow_unreal_axes_east_x_north_minus_y():
     origin = {"e": 1000, "n": 2000}
     assert world.offset_cm({"e": 1000, "n": 2300}, origin) == [0.0, -30000.0, 0.0]  # 300 m north

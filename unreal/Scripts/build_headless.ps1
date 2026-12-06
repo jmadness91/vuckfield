@@ -37,7 +37,6 @@ if (-not (Test-Path $exe)) { throw "UnrealEditor.exe not found; pass -Engine 'C:
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $py = Join-Path $repo "pipeline\.venv\Scripts\python.exe"
 if (-not (Test-Path $py)) { $py = "python" }
-$rebuilt = $false
 $wanted = if ($Regions.Count) { $Regions } else { Get-ChildItem (Join-Path $repo "regions") -Filter *.json | ForEach-Object { $_.BaseName } }
 foreach ($id in $wanted) {
   if ($Rebuild -or -not (Test-Path (Join-Path $repo "build/regions/$id/manifest.json"))) {
@@ -47,14 +46,12 @@ foreach ($id in $wanted) {
     $code = $LASTEXITCODE
     Pop-Location
     if ($code -ne 0) { throw "pipeline build of $id failed" }
-    $rebuilt = $true
   }
 }
-if ($rebuilt -or -not (Test-Path (Join-Path $repo "build/world/manifest.json"))) {
-  if (Test-Path (Join-Path $repo "world.json")) {
-    Push-Location (Join-Path $repo "pipeline"); & $py -m vuckfield world | Out-Null; $code = $LASTEXITCODE; Pop-Location
-    if ($code -ne 0) { throw "pipeline world build failed" }
-  }
+# Rejoin the world every run (under a second), so a changed world.json or region is never seen stale.
+if (Test-Path (Join-Path $repo "world.json")) {
+  Push-Location (Join-Path $repo "pipeline"); & $py -m vuckfield world | Out-Null; $code = $LASTEXITCODE; Pop-Location
+  if ($code -ne 0) { throw "pipeline world build failed (python -m vuckfield world says why)" }
 }
 
 $saved = Join-Path $PSScriptRoot "..\Saved"
