@@ -38,10 +38,14 @@ SPECS = {
     "facade_brick_buff": Spec(1.0, 0.85),
     "facade_render": Spec(1.0, 0.9),
     **{f"shopfront_{k}": Spec(1.0, 0.6) for k in range(4)},
+    # Front doors: a facade bay x storey with a door in place of the window (#0026), in DOORS colours.
+    **{f"door_{wall}_{k}": Spec(1.0, 0.85) for wall in ("brick_red", "brick_buff", "render") for k in range(4)},
 }
 BAY_M, STOREY_M, SHOP_BAND_M = 3.0, 2.7, 3.3
 WINDOW = {"x": (0.9, 2.1), "y": (0.9, 2.25)}  # metres within a bay, from the floor
 FASCIAS = [(32, 72, 52), (28, 42, 78), (98, 28, 38), (36, 36, 40)]  # green, navy, burgundy, black
+DOORS = [(236, 236, 230), (30, 34, 40), (40, 52, 84), (122, 32, 36)]  # white uPVC, black, navy, red
+DOOR = {"x": (1.0, 2.0), "y": (0.0, 2.1)}  # metres within a bay, from the floor
 
 
 def _tileable_noise(rng: np.random.Generator, scale: int) -> np.ndarray:
@@ -102,14 +106,37 @@ def _glass(a: np.ndarray, x: tuple[float, float], y: tuple[float, float], span: 
     a[y0:y1, x0:x1] = np.clip(lo + (hi - lo) * t[..., None] + sheen[..., None], 0, 255)
 
 
-def _facade(wall: str) -> np.ndarray:
-    span = (BAY_M, STOREY_M)
+def _wall_base(wall: str) -> np.ndarray:
+    """A bay x storey of bare wall, row 0 at the bottom."""
     if wall == "render":
         base = _colour((228, 224, 214), _fbm(61, octaves=(8, 32, 128), gains=(0.4, 0.3, 0.3)), 0.12)
     else:  # 75 mm courses, 215 mm bricks: 36 x 14 per bay
         colour = (150, 70, 52) if wall == "brick_red" else (196, 168, 120)
         base = _courses(36, 14, 1, colour, (190, 182, 168), 41 if wall == "brick_red" else 51)
-    a = np.flipud(base).copy()
+    return np.flipud(base).copy()
+
+
+def _door(wall: str, k: int) -> np.ndarray:
+    """A front door in the bay: frame, panel in DOORS[k], glazed fanlight, step and handle."""
+    span = (BAY_M, STOREY_M)
+    a = _wall_base(wall)
+    (dx0, dx1), (dy0, dy1) = DOOR["x"], DOOR["y"]
+    if wall != "render":  # soldier-course lintel
+        _paint(a, (dx0 - 0.1, dx1 + 0.1), (dy1, dy1 + 0.16), (118, 56, 44) if wall == "brick_red" else (170, 140, 98), span)
+    _paint(a, (dx0 - 0.08, dx1 + 0.08), (0.0, 0.06), (180, 176, 168), span)               # step
+    _paint(a, (dx0, dx1), (dy0, dy1), (236, 236, 230), span)                              # frame
+    panel = np.array(DOORS[k])
+    _paint(a, (dx0 + 0.07, dx1 - 0.07), (0.06, dy1 - 0.42), panel, span)                  # door leaf
+    _glass(a, (dx0 + 0.07, dx1 - 0.07), (dy1 - 0.36, dy1 - 0.07), span)                   # fanlight
+    for y in (0.35, 1.05):                                                                # panel mouldings
+        _paint(a, (dx0 + 0.2, dx1 - 0.2), (y, y + 0.03), panel * 0.8, span)
+    _paint(a, (dx1 - 0.2, dx1 - 0.14), (0.95, 1.05), (196, 170, 90), span)                # handle
+    return np.flipud(a)
+
+
+def _facade(wall: str) -> np.ndarray:
+    span = (BAY_M, STOREY_M)
+    a = _wall_base(wall)
     (wx0, wx1), (wy0, wy1) = WINDOW["x"], WINDOW["y"]
     if wall != "render":  # soldier-course lintel
         _paint(a, (wx0 - 0.1, wx1 + 0.1), (wy1, wy1 + 0.16), (118, 56, 44) if wall == "brick_red" else (170, 140, 98), span)
@@ -164,6 +191,9 @@ def _make(name: str) -> np.ndarray:
         return _facade(name[len("facade_"):])
     if name.startswith("shopfront_"):
         return _shopfront(int(name.split("_")[1]))
+    if name.startswith("door_"):
+        wall, k = name[len("door_"):].rsplit("_", 1)
+        return _door(wall, int(k))
     if name == "bark":
         return _colour((86, 70, 56), _fbm(111, octaves=(4, 16, 64), gains=(0.4, 0.35, 0.25)), 0.5)
     raise KeyError(name)

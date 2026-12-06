@@ -313,60 +313,86 @@ def _storey_scale(start: float, top: float) -> float:
 
 
 def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: list[tuple[float, str]],
-                floor_z: float, shop_top: float | None) -> list[tuple[str, Part]]:
+                floor_z: float, shop_top: float | None, street: bool = True,
+                door_s: float | None = None) -> list[tuple[str, Part]]:
     """One wall split at the building's cut heights into (role, Part). Every wall of a building is cut at the
-    same heights, so corners still share their edges. Roles: 'shopfront' below the shop band top,
-    'facade' up to the eaves, 'plain' above (gable triangles) or when the building has no facade."""
+    same heights, so corners still share their edges. Roles: 'shopfront' below the shop band top (only on a wall
+    facing a street; elsewhere that band is 'plain'), 'facade' up to the eaves, 'plain' above (gable triangles)
+    or when the building has no facade. door_s: distance along the wall of a front door, which takes the
+    ground-storey bay there ('door', UVs 0..1 over the bay and storey)."""
     from . import textures  # local: textures imports nothing from here, but keep roofs light to import
     out = []
-    lo = base
     bays = max(1, round(length / textures.BAY_M))
     windows = length >= FACADE_MIN_M
+    start = shop_top if shop_top is not None else floor_z
+    eave = next((c for c, r in cuts if r == "facade"), max(z0, z1))
+    scale = _storey_scale(start, eave)
 
-    def uv(role, zs):
-        us = [0.0, length, length, 0.0]
-        if role == "plain" or not windows:
-            return np.column_stack([us, [z - base for z in zs]])
-        u = [x / length * bays for x in us]
+    def uv_of(role, s, z):
+        if role == "plain":
+            return [s, z - base]
+        u = s / length * bays
         if role == "shopfront":
-            return np.column_stack([u, [(z - floor_z) / textures.SHOP_BAND_M for z in zs]])
-        start = shop_top if shop_top is not None else floor_z
-        eave = next((c for c, r in cuts if r == "facade"), max(zs))
-        scale = _storey_scale(start, eave)
-        return np.column_stack([u, [(z - start) * scale for z in zs]])
+            return [u, (z - floor_z) / textures.SHOP_BAND_M]
+        return [u, (z - start) * scale]
 
+    def piece(role, pts, du=0.0, uv_role=None):
+        """pts: (s along the wall, z) in order round the face, fanned from the first."""
+        v = np.array([[*(p0 + (p1 - p0) * (s / length)), z] for s, z in pts])
+        f = np.array([[0, i, i + 1] for i in range(1, len(pts) - 1)])
+        uv = np.array([uv_of(uv_role or role, s, z) for s, z in pts]) - [du, 0.0]
+        out.append((role, Part(v, f, uv)))
+
+    def band(lo, top0, top1, role):
+        if not windows or (role == "shopfront" and not street):
+            role = "plain"
+        flat = abs(top0 - top1) < EPS_M
+        z_g = start + 1.0 / scale  # top of the ground storey
+        if (role == "facade" and door_s is not None and flat and shop_top is None
+                and round((eave - start) / textures.STOREY_M) >= 1 and z_g <= top0 + EPS_M):
+            bw = length / bays
+            k = min(int(door_s // bw), bays - 1)
+            s0, s1, top = k * bw, (k + 1) * bw, top0
+            above = top - z_g > EPS_M
+            if s0 > EPS_M:  # left of the door, full height, with a vertex where the door's top meets it
+                piece("facade", [(0, lo), (s0, lo), (s0, z_g)] + ([(s0, top)] if above else []) + [(0, top)])
+            if s1 < length - EPS_M:  # right of it, fanned from its bottom-right corner
+                piece("facade", [(length, lo), (length, top)] + ([(s1, top)] if above else []) + [(s1, z_g), (s1, lo)])
+            piece("door", [(s0, lo), (s1, lo), (s1, z_g), (s0, z_g)], du=k, uv_role="facade")
+            if above:
+                piece("facade", [(s0, z_g), (s1, z_g), (s1, top), (s0, top)])
+            return
+        if abs(top0 - lo) < EPS_M:
+            piece(role, [(0, lo), (length, lo), (length, top1)])
+        elif abs(top1 - lo) < EPS_M:
+            piece(role, [(0, lo), (length, lo), (0, top0)])
+        else:
+            piece(role, [(0, lo), (length, lo), (length, top1), (0, top0)])
+
+    lo = base
     for cut, role in cuts:
         if cut <= lo + EPS_M or cut >= max(z0, z1) - EPS_M:  # nothing of this wall above the cut
             continue
-        zs = [lo, lo, cut, cut]
-        v = np.array([[*p0, lo], [*p1, lo], [*p1, cut], [*p0, cut]])
-        out.append((role if windows else "plain", Part(v, np.array([[0, 1, 2], [0, 2, 3]]), uv(role, zs))))
+        band(lo, cut, cut, role)
         lo = cut
-    # the rest of the wall: a quad, or a triangle where the top meets the last cut at one end
-    zs = [lo, lo, z1, z0]
-    v = np.array([[*p0, lo], [*p1, lo], [*p1, z1], [*p0, z0]])
     if abs(z0 - lo) < EPS_M and abs(z1 - lo) < EPS_M:
         return out
-    if abs(z0 - lo) < EPS_M:
-        faces = np.array([[0, 1, 2]])
-    elif abs(z1 - lo) < EPS_M:
-        faces = np.array([[0, 1, 3]])
-    else:
-        faces = np.array([[0, 1, 2], [0, 2, 3]])
     # the band up to the first cut not yet applied takes that cut's role (flat roofs: the top is the eave);
     # above every cut (gable triangles) it is plain
-    role = next((r for c, r in cuts if c > lo + EPS_M), "plain")
-    out.append((role if windows else "plain", Part(v, faces, uv(role, zs))))
+    band(lo, z0, z1, next((r for c, r in cuts if c > lo + EPS_M), "plain"))
     return out
 
 
 def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tuple[float, float],
                          floor_z: float | None = None, facade: bool = False,
-                         shop_band: float | None = None) -> dict[str, Part]:
+                         shop_band: float | None = None, street_wall=None,
+                         door: tuple[float, float] | None = None) -> dict[str, Part]:
     """Parts by role for a footprint in BNG metres, in local metres (minus origin): 'plain' walls (and the
     floor), 'facade' walls (windows: UVs in bays x storeys), 'shopfront' walls (UVs in bays x shop band),
     'roof'. Without `facade`, every wall is plain, as before facades existed. floor_z: ground level, where
-    storeys are counted from (base is below it: buildings are sunk into the terrain)."""
+    storeys are counted from (base is below it: buildings are sunk into the terrain). street_wall(p0, p1) (local
+    metres): does this wall face a street (shopfronts only go there; default all). door: a point (BNG) on the wall
+    that gets the front door (#0026)."""
     ox, oy = origin
     local = Polygon([(x - ox, y - oy) for x, y in footprint.exterior.coords],
                     [[(x - ox, y - oy) for x, y in r.coords] for r in footprint.interiors]).buffer(0)
@@ -376,7 +402,8 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
     boundary = local.boundary
 
     walls, roofs, floors = [], [], []
-    groups: dict[str, list[Part]] = {"plain": [], "facade": [], "shopfront": []}
+    groups: dict[str, list[Part]] = {"plain": [], "facade": [], "shopfront": [], "door": []}
+    door_xy = None if door is None else np.array([door[0] - ox, door[1] - oy])
     floor_z = base if floor_z is None else floor_z
     shop_top = floor_z + shop_band if (facade and shop_band and floor_z + shop_band < eave_z - 0.5) else None
     cuts: list[tuple[float, str]] = []
@@ -412,7 +439,16 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
                     if length < GRID_M or boundary.distance(shapely.Point((p0 + p1) / 2)) > 2 * GRID_M:
                         continue  # crease between roof pieces, not an outside wall
                     z0, z1 = float(z_of(*p0)), float(z_of(*p1))
-                    for role, part in _wall_bands(p0, p1, length, base, z0, z1, cuts, floor_z, shop_top):
+                    door_s = None
+                    if door_xy is not None:
+                        s_along = float(np.dot(door_xy - p0, (p1 - p0) / length))
+                        off = float(np.hypot(*(p0 + (p1 - p0) * (s_along / length) - door_xy)))
+                        if off < 0.01 and 0 <= s_along <= length:
+                            door_s, door_xy = s_along, None  # one door, on the first wall piece it lies on
+                    street = street_wall(p0, p1) if (street_wall is not None and shop_top is not None) else True
+                    for role, part in _wall_bands(p0, p1, length, base, z0, z1, cuts, floor_z, shop_top,
+                                                  street, door_s):
                         groups[role].append(part)
     return {"plain": Part.join(groups["plain"] + floors), "facade": Part.join(groups["facade"]),
-            "shopfront": Part.join(groups["shopfront"]), "roof": Part.join(roofs)}
+            "shopfront": Part.join(groups["shopfront"]), "door": Part.join(groups["door"]),
+            "roof": Part.join(roofs)}

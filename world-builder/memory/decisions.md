@@ -174,3 +174,17 @@ would move every other; imagery offsets can vary across a town); overlapping roa
 gaps at shallow angles). Consequence: a region's build reads its world neighbours' source data to estimate their
 shifts; a region rebuilt with a new shift makes its neighbours stale, and `world.build` refuses until they are
 rebuilt. Tests: roads cover the same stretches of every seam line from both sides at the same height.
+
+## D23: Streets are merged surfaces on the terrain's own triangles, with pavements a kerb higher
+2026-12-06. Revisits D10's "revisit for kerbs". Roads are no longer one ribbon per way: `streets.py` unions every
+road strip into one carriageway (junction corners rounded to a 4 m kerb radius, near junctions only, so parallel
+roads never merge), adds 2 m pavements each side by class (residential to primary; not service, track or the A22
+trunk) unless OSM `sidewalk` tags say otherwise or a sidewalk is mapped as its own footway, and puts footways in
+the same paved surface. Both surfaces are triangulated inside the terrain mesh's own triangles, so they lie
+exactly on the ground: carriageway +3 cm, paved +15 cm, with skirts into the ground that make the 12 cm kerb.
+Buildings are cut out of the paved surface; bridge spans are left to their deck ribbons. Why: overlapping ribbons
+z-fought at every junction, and a ribbon spanning many terrain cells needed a 15 cm lift (a visible step at its
+edge) to stay above the ground. Rejected: ribbons with kerb strips (overlaps remain at junctions); a coarser
+triangulation (surfaces would cut into or float off the terrain). Consequence: roads.glb is about a third of
+the terrain's triangle count (town-centre 22 MB); roads stay ~1 m north of the LIDAR (D10, #0019), so a pavement
+may run up to 1 m off its true line; pavements are not drawn on bridges.

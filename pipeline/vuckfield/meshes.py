@@ -7,8 +7,10 @@ from __future__ import annotations
 import re
 
 import numpy as np
+import shapely
 import trimesh
 from shapely.geometry import LineString, MultiLineString, Polygon, box
+from shapely.geometry.polygon import orient
 
 from . import bridges, roofs, textures
 from .osm import Way
@@ -283,6 +285,43 @@ NO_WINDOWS = {"garage", "garages", "shed", "industrial", "warehouse", "roof", "c
               "ruins", "container", "silo", "toilets"}
 SHOP_BUILDINGS = {"retail", "commercial", "supermarket", "kiosk", "shop"}
 SHOP_MIX = [(25, "shopfront_0"), (50, "shopfront_1"), (75, "shopfront_2"), (100, "shopfront_3")]
+DOOR_MIX = [(40, "0"), (60, "1"), (80, "2"), (100, "3")]  # textures.DOORS: white uPVC is the commonest
+FRONT_REACH_M = 25.0   # a wall faces the street if a street or path lies this close straight in front of it
+SHOP_REACH_M = 15.0
+DOOR_AT = (0.5, 0.25, 0.75)  # where along the front wall the door goes, varied by building
+
+
+def _facing(p0: np.ndarray, p1: np.ndarray, street, reach: float) -> np.ndarray:
+    """Distance to the street straight out from each wall's middle (walls p0 -> p1 of a counter-clockwise
+    ring, so outward is to the right), inf where none lies within `reach`."""
+    d = p1 - p0
+    length = np.hypot(d[:, 0], d[:, 1])
+    out = np.full(len(d), np.inf)
+    ok = length > 1e-9
+    if not ok.any():
+        return out
+    normal = np.column_stack([d[ok, 1], -d[ok, 0]]) / length[ok, None]
+    mid = (p0[ok] + p1[ok]) / 2
+    rays = shapely.linestrings(np.stack([mid + normal * 0.05, mid + normal * reach], axis=1))
+    hit = shapely.intersects(rays, street)
+    dist = np.full(len(mid), np.inf)
+    if hit.any():
+        dist[hit] = shapely.distance(shapely.points(mid[hit]), shapely.intersection(rays[hit], street))
+    out[ok] = dist
+    return out
+
+
+def front_door(way: Way, street) -> tuple[float, float] | None:
+    """Where the front door goes (BNG): on the wall with the nearest street or path straight in front of it."""
+    ring = np.asarray(orient(way.polygon(), 1.0).exterior.coords)
+    p0, p1 = ring[:-1], ring[1:]
+    dist = _facing(p0, p1, street, FRONT_REACH_M)
+    dist[np.hypot(*(p1 - p0).T) < roofs.FACADE_MIN_M] = np.inf
+    i = int(np.argmin(dist))
+    if not np.isfinite(dist[i]):
+        return None
+    t = DOOR_AT[way.id % len(DOOR_AT)]
+    return float(p0[i, 0] + (p1[i, 0] - p0[i, 0]) * t), float(p0[i, 1] + (p1[i, 1] - p0[i, 1]) * t)
 
 
 def has_windows(way: Way) -> bool:
@@ -303,26 +342,41 @@ def building_roof(way: Way, surface: TerrainSurface, fitted: dict[int, roofs.Roo
 
 def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                     fitted: dict[int, roofs.Roof] | None = None,
-                    override: str | None = None, shops: frozenset[int] = frozenset()) -> list[trimesh.Trimesh]:
+                    override: str | None = None, shops: frozenset[int] = frozenset(),
+                    street=None) -> list[trimesh.Trimesh]:
     """One mesh per material (walls incl. floors, roofs). `fitted` holds LIDAR roofs by way id;
     buildings without one get tag/default heights. `override` forces one material for walls and
-    roof (landmarks: the whole building stays highlighted)."""
+    roof (landmarks: the whole building stays highlighted). street: the street and path surfaces (BNG); a
+    house gets its front door on the wall facing them, a shop its shopfronts only on walls facing them (#0026)."""
     fitted = fitted or {}
     groups: dict[str, list[roofs.Part]] = {}
+    if street is not None and not street.is_empty:
+        shapely.prepare(street)
+    else:
+        street = None
+    ox, oy = region.origin_e, region.origin_n
+
+    def street_wall(p0, p1):  # local metres -> faces a street?
+        a, b = np.array([[p0[0] + ox, p0[1] + oy]]), np.array([[p1[0] + ox, p1[1] + oy]])
+        return bool(np.isfinite(_facing(a, b, street, SHOP_REACH_M)[0]))
+
     for way in ways:
         ring = np.asarray(way.polygon().exterior.coords)
         base = float(surface.sample(ring[:, 0], ring[:, 1]).min()) - BUILDING_SINK_M
         roof = building_roof(way, surface, fitted)
         facade = override is None and has_windows(way)
         shop = facade and is_shop(way, shops)
+        door = front_door(way, street) if (facade and not shop and street is not None) else None
         g = roofs.building_part_groups(way.polygon(), roof, base, (region.origin_e, region.origin_n),
                                        floor_z=base + BUILDING_SINK_M, facade=facade,
-                                       shop_band=textures.SHOP_BAND_M if shop else None)
+                                       shop_band=textures.SHOP_BAND_M if shop else None,
+                                       street_wall=street_wall if street is not None else None, door=door)
         wall = override or wall_material(way)
         groups.setdefault(wall, []).append(g["plain"])
         if facade:
             groups.setdefault(f"facade_{wall}", []).append(g["facade"])
             groups.setdefault(_pick(way, 13, SHOP_MIX), []).append(g["shopfront"])
+            groups.setdefault(f"door_{wall}_{_pick(way, 17, DOOR_MIX)}", []).append(g["door"])
         groups.setdefault(override or roof_material(way, roof), []).append(g["roof"])
     out = []
     for material in sorted(groups):

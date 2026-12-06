@@ -127,3 +127,50 @@ def test_facade_bands_hold_whole_storeys(eave, storeys):
         assert 2.2 < 1 / scale < 3.5                                     # storeys stay storey-sized
     else:
         assert eave * scale <= 0.3 + 1e-9                                # too low for a storey: no window
+
+
+# --- front doors and street-facing shopfronts (#0026) ---------------------------------------------
+import shapely  # noqa: E402
+
+STREET_SOUTH = shapely.box(-10, 28, 110, 34)  # a street 6 m south of the house's south wall (n = 40)
+
+
+def _bng(m):
+    v = m.vertices  # glTF: x east, y up, z south, local to origin (50, 50)
+    return v[:, 0] + 50, -v[:, 2] + 50, v[:, 1]
+
+
+def test_a_house_gets_one_front_door_in_the_ground_storey_of_the_wall_facing_the_street():
+    p = parts(house(), street=STREET_SOUTH)
+    doors = [m for n, m in p.items() if n.startswith("M_door_brick_red_")]
+    assert len(doors) == 1
+    e, n, z = _bng(doors[0])
+    assert np.allclose(n, 40.0)                                    # on the south wall, facing the street
+    assert [e.min(), e.max()] == pytest.approx([43.0, 46.0])       # one 3 m bay, a quarter along the wall
+    assert z.max() == pytest.approx(GROUND + 5.6 / 2)              # one storey of the two
+    assert doors[0].visual.uv.min() == pytest.approx(-meshes.BUILDING_SINK_M / 2.8) and \
+        doors[0].visual.uv.max() == pytest.approx(1.0)              # the door tile over that bay and storey
+    plain = parts(house())["M_facade_brick_red"]
+    assert p["M_facade_brick_red"].area + doors[0].area == pytest.approx(plain.area)  # no hole, no overlap
+
+
+def test_the_door_adds_no_vertex_on_the_buildings_corners():
+    f = parts(house(), street=STREET_SOUTH)["M_facade_brick_red"]
+    e, n, z = _bng(f)
+    corner = np.isclose(n, 40.0) & (np.isclose(e, 40.0) | np.isclose(e, 52.0))
+    # Only floor and eaves: a vertex half way up a corner would be a T-junction against the side wall.
+    assert set(np.round(z[corner], 6)) == {round(GROUND - meshes.BUILDING_SINK_M, 6), round(GROUND + 5.6, 6)}
+
+
+def test_no_street_in_reach_means_no_door():
+    assert not any(n.startswith("M_door_") for n in parts(house(), street=shapely.box(-10, -90, 110, -80)))
+
+
+def test_a_shop_has_shopfronts_only_on_walls_facing_the_street():
+    p = parts(house({"building": "retail"}), street=STREET_SOUTH)
+    shop = next(m for n, m in p.items() if n.startswith("M_shopfront_"))
+    assert np.allclose(_bng(shop)[1], 40.0)                       # the south wall only
+    assert not any(n.startswith("M_door_") for n in p)             # a shop's door is in its shopfront
+    back = p["M_brick_red"]                                       # the other walls' ground floor: plain brick
+    e, n, z = _bng(back)
+    assert (np.isclose(n, 48.0) & np.isclose(z, GROUND + textures.SHOP_BAND_M)).any()  # its band top, in brick
