@@ -2,19 +2,24 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from shapely.geometry import LineString, Polygon
+from shapely.ops import polygonize
 
 from .region import Region, lonlat_to_bng
 
 
 @dataclass
 class Way:
+    """An OSM way, or one outer ring of a multipolygon relation (then id = -(relation id + k * 10**10),
+    tags are the relation's, and `holes` are its inner rings, e.g. courtyards)."""
     id: int
     tags: dict[str, str]
     coords: list[tuple[float, float]]  # BNG metres
+    holes: list[list[tuple[float, float]]] = field(default_factory=list)
+    replaces: tuple[int, ...] = ()     # member ways this relation building supersedes
 
     @property
     def closed(self) -> bool:
@@ -24,7 +29,7 @@ class Way:
         return LineString(self.coords)
 
     def polygon(self) -> Polygon:
-        return Polygon(self.coords)
+        return Polygon(self.coords, self.holes)
 
 
 def read_ways(path: Path) -> list[Way]:
@@ -39,7 +44,29 @@ def read_ways(path: Path) -> list[Way]:
             continue  # partially outside the download; the API includes all nodes, so rare
         tags = {t.get("k"): t.get("v") for t in w.iter("tag")}
         ways.append(Way(int(w.get("id")), tags, [nodes[r] for r in refs]))
-    return ways
+    return ways + _relation_buildings(root, {w.id: w for w in ways})
+
+
+def _relation_buildings(root, ways: dict[int, Way]) -> list[Way]:
+    """Buildings mapped as multipolygon relations: assemble outer rings (possibly split over several
+    ways) and give each the inner rings inside it as holes. Relations with members outside the
+    download are skipped, like partial ways."""
+    out = []
+    for r in root.iter("relation"):
+        tags = {t.get("k"): t.get("v") for t in r.iter("tag")}
+        if tags.get("type") != "multipolygon" or "building" not in tags:
+            continue
+        members = [(int(m.get("ref")), m.get("role") or "outer") for m in r.iter("member") if m.get("type") == "way"]
+        if not members or any(ref not in ways for ref, _ in members):
+            continue
+        outer_ids = tuple(ref for ref, role in members if role == "outer")
+        outers = list(polygonize([ways[ref].line() for ref in outer_ids]))
+        inners = list(polygonize([ways[ref].line() for ref, role in members if role == "inner"]))
+        rid = int(r.get("id"))
+        for k, outer in enumerate(sorted(outers, key=lambda p: -p.area)):
+            holes = [list(i.exterior.coords) for i in inners if outer.contains(i.representative_point())]
+            out.append(Way(-(rid + k * 10**10), tags, list(outer.exterior.coords), holes, outer_ids))
+    return out
 
 
 def roads(ways: list[Way]) -> list[Way]:
@@ -47,9 +74,10 @@ def roads(ways: list[Way]) -> list[Way]:
 
 
 def buildings(ways: list[Way], region: Region) -> list[Way]:
+    superseded = {i for w in ways for i in w.replaces}  # a relation's outer way tagged as a building too
     out = []
     for w in ways:
-        if "building" not in w.tags or not w.closed:
+        if "building" not in w.tags or not w.closed or w.id in superseded:
             continue
         poly = w.polygon()
         if not poly.is_valid or poly.area < 4.0:

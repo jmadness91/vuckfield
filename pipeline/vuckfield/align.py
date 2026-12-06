@@ -87,4 +87,5 @@ def estimate_offset(buildings: list[Way], dtm: Terrain, dsm: Terrain) -> Alignme
 def shift_ways(ways: list[Way], dx: float, dy: float) -> list[Way]:
     if dx == 0 and dy == 0:
         return ways
-    return [Way(w.id, w.tags, [(x + dx, y + dy) for x, y in w.coords]) for w in ways]
+    return [Way(w.id, w.tags, [(x + dx, y + dy) for x, y in w.coords],
+                [[(x + dx, y + dy) for x, y in h] for h in w.holes], w.replaces) for w in ways]

@@ -12,6 +12,8 @@ github:
 Multi-section roofs are fitted as one gable at LIDAR percentiles (19 in region 1, 283 in town-centre).
 
 ## Evidence
+Courtyard buildings (multipolygon relations, #0002) all fit flat: one ridge cannot wrap a courtyard;
+Grants Hill Court (3-storey apartments) is probably pitched.
 `manifest.json` `roof_sources.lidar-percentiles`; The Highlands is the reference case.
 
 ## Done when

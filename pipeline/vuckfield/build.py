@@ -122,6 +122,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                                    and meshes._clip_lines(w, region)),
             "buildings": len(buildings),
             "unnamed_buildings": sum(1 for w in buildings if "name" not in w.tags),
+            "buildings_from_relations": sum(1 for w in buildings if w.id < 0),
             "building_heights_from_lidar": len(fitted),
             "roof_shapes": {shape: sum(1 for w in buildings
                                        if meshes.building_roof(w, surface, fitted).shape == shape)

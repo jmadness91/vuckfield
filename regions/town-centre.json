@@ -21,6 +21,7 @@
     {"id": "high-street-mid", "from": [547320, 121290], "look_at": [547360, 121500], "snap_to_road": true, "note": "High Street near the Church Street junction, looking north uphill"},
     {"id": "high-street-north", "from": [547460, 121730], "look_at": [547380, 121550], "snap_to_road": true, "note": "Top of the High Street, looking south downhill"},
     {"id": "holy-cross", "from": [547220, 121395], "look_at": [547179, 121422], "snap_to_road": true, "note": "Holy Cross church from Church Street"},
+    {"id": "college", "from": [547690, 121560], "look_at": [547775, 121655], "eye_m": 60, "note": "Uckfield College Main Building: a multipolygon relation with two courtyards"},
     {"id": "aerial-high-street", "from": [547550, 120850], "look_at": [547340, 121350], "eye_m": 120, "note": "Aerial from the south-east along the High Street"}
   ],
   "acceptance": [

@@ -24,13 +24,16 @@ Last updated: 2026-12-06 (first local session, on the owner's PC; automation + s
 - Bridges (`pipeline/vuckfield/bridges.py`): decks run straight between abutments found where LIDAR ground
   and surface agree again; slab underneath. High Street over the Uck: was 4.3 m dip, now level (19.8-20.0 m,
   18.2 m span); acceptance criterion passes (test on the committed glb). 3 bridges in town-centre.
+- Multipolygon-relation buildings with courtyards (#0002 closed): town-centre 1984 buildings; region 2
+  now meets all its acceptance criteria except the UE fly-through (owner).
+- Backlog (D14) and roadmap M5 + deferred human life (D15; owner weighing a zombie survival game, #0022).
 - Reviewer: code PASS; findings fixed. 92 tests, check OK. Python 3.12 + `pipeline/.venv` set up on this PC.
 
 ## Next
-Backlog: `world-builder/backlog/` (21 items, 20 open). Top of it:
-1. #0002 multipolygon-relation buildings (town-centre's last failing criterion; small).
-2. #0006 walk the town: first-person character + automated walk test (roadmap M2).
-3. #0005 trees from LIDAR canopy, #0003 water.
+Backlog: `world-builder/backlog/`. Top of it:
+1. #0006 walk the town: first-person character + automated walk test (roadmap M2).
+2. #0005 trees from LIDAR canopy, #0003 water.
+3. #0011 decide repo storage for generated outputs before the next big region.
 
 ## Blocked / waiting on user
 - **Owner's eye on the screenshots** (`unreal/Saved/Vuckfield/screenshots/`): Claude has checked geometry and
