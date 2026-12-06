@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import requests
@@ -31,9 +32,36 @@ OSM_MARGIN_M = 50.0
 DTM_MARGIN_M = 64.0
 
 
-def _download(url: str, params: list[tuple[str, str]] | dict, dest: Path, timeout: int = 120) -> Path:
+RETRY_STATUS = {429, 500, 502, 503, 504}
+RETRIES = 6
+MAX_WAIT_S = 120.0
+
+
+def _wait_s(resp: requests.Response | None, attempt: int) -> float:
+    """Honour Retry-After (seconds) when given; otherwise back off 5, 10, 20, ... seconds."""
+    after = resp.headers.get("Retry-After") if resp is not None else None
+    if after and after.strip().isdigit():
+        return min(float(after), MAX_WAIT_S)
+    return min(5.0 * 2 ** attempt, MAX_WAIT_S)
+
+
+def _download(url: str, params: list[tuple[str, str]] | dict, dest: Path, timeout: int = 120,
+              sleep=time.sleep) -> Path:
+    """GET to a file, retrying rate limits (429) and server errors with backoff: the EA service throttles
+    shared IPs such as CI runners, and a throttled first request should not fail a whole build."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    resp = requests.get(url, params=params, headers={"User-Agent": USER_AGENT}, timeout=timeout)
+    for attempt in range(RETRIES):
+        try:
+            resp = requests.get(url, params=params, headers={"User-Agent": USER_AGENT}, timeout=timeout)
+        except (requests.ConnectionError, requests.Timeout):
+            if attempt == RETRIES - 1:
+                raise
+            sleep(_wait_s(None, attempt))
+            continue
+        if resp.status_code in RETRY_STATUS and attempt < RETRIES - 1:
+            sleep(_wait_s(resp, attempt))
+            continue
+        break
     resp.raise_for_status()
     tmp = dest.with_suffix(dest.suffix + ".part")
     tmp.write_bytes(resp.content)
