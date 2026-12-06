@@ -11,11 +11,14 @@ description: Extend the Vuckfield world with a new region (street or area) - def
    Validate: `cd pipeline && python -m vuckfield regions`.
 2. **Commit and push** the definition.
 3. **Build**: run the `build-region` skill for `<id>`.
-3a. **Join the world** (D20) if it abuts an existing region: add `<id>` to `world.json` `regions`; add a walk in
-   each neighbour's JSON and in the new region's that ends/starts at the same seam point (snap both to the same
-   road, on the shared bbox edge), chain them in a `world.json` walk, and add seam viewpoints. Then
-   `python -m vuckfield world` and `python -m pytest -q tests/test_world.py`: the seam tests are generated from
-   `world.json` and fail on a terrain step or a building drawn twice or dropped (D21).
+3a. **Join the world** (D20) if it abuts an existing region: add `<id>` to `world.json` `regions` *before*
+   building, so its OSM shift blends with its neighbours' (D22), and rebuild the neighbours too (`build all`).
+   Add a walk in each neighbour's JSON and in the new region's whose end/start lies exactly on the shared bbox
+   edge, beside the road that crosses it (a walk ending on the edge ends where its road crosses it), chain them
+   in a `world.json` walk, and add seam viewpoints. Then `python -m vuckfield world` (legs must meet within
+   5 cm in 3D) and `python -m pytest -q tests/test_world.py`: the seam tests are generated from `world.json`
+   and fail on a terrain step, a building drawn twice or dropped (D21), or a road that does not carry on
+   across the seam at the same height (D22).
 4. **Review** (delegate to `reviewer`) against the region's acceptance criteria.
 5. **Unreal**: the Vuckfield menu picks up the new region automatically at editor start. On the owner's PC run
    `unreal/Scripts/build_headless.ps1` (D11; all regions, so the joined world `L_uckfield` and its walks run too)

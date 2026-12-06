@@ -52,4 +52,6 @@ Append-only. Things that cost time once and must not cost it twice.
 - **2026-12-06: Neighbours must decide shared things in a frame they share.** Each region shifted OSM by its own
   offset (D9) and then took the buildings whose shifted centroid fell inside its box, so one building was drawn
   twice and another by nobody. Decide ownership on raw OSM with half-open boxes (D21); a seam test that asks
-  "drawn exactly once?" of every building crossing the line found both on its first run.
+  "drawn exactly once?" of every building crossing the line found both on its first run. The same went for
+  roads, worse: a 0.46 m shift difference became 2 m of missing road where a street crosses at 12 degrees
+  (difference / sin(angle)). Test what both sides draw ON the seam line, not what each draws near it (D22).

@@ -160,3 +160,17 @@ is drawn twice or by neither region, or if the terrain steps at a seam. Why: dec
 town-centre) and one dropped (nursery-lane | new-town). Rejected: one shared shift for the whole world (region
 shifts differ by up to 0.5 m for real reasons, D10). Consequence: a building straddling a seam may sit up to
 ~0.5 m off its neighbour across the seam; nobody will see that at walking scale.
+
+## D22: The OSM shift is one smooth field over the world; each region draws roads exactly up to its edge
+2026-12-06. Refines D9 and D21. Each region still estimates its own shift (D9), but OSM geometry is moved by
+`align.ShiftField`: a region's own shift from 50 m inside its edge, blending to the mean of the two neighbours'
+shifts on a seam (weights clip(0.5 + d / 100 m, 0, 1), d = signed distance to each region's bbox). It depends only
+on the regions and their shifts, so neighbours that build independently agree near every seam; road ways are
+densified to 10 m first so a seam-crossing segment warps the same in both. Roads are laid 30 m past the edge and
+their triangles clipped exactly on the bbox. Why: the reviewer found roads missing at the seams (New Barn Lane,
+crossing at 12 deg: 2.0 m of grass), because a per-region constant shift ended each road square through a
+different point (gap = shift difference / sin(angle)). Rejected: one shift for the whole world (adding a region
+would move every other; imagery offsets can vary across a town); overlapping road ends (z-fights, and still
+gaps at shallow angles). Consequence: a region's build reads its world neighbours' source data to estimate their
+shifts; a region rebuilt with a new shift makes its neighbours stale, and `world.build` refuses until they are
+rebuilt. Tests: roads cover the same stretches of every seam line from both sides at the same height.

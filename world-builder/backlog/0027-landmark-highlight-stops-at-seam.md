@@ -11,7 +11,8 @@ github:
 ## Problem
 Landmarks are per region: the road New Town is a landmark of `new-town` only, so in the joined world it is
 red up to the seam and grey from there on (Ridgewood and town-centre draw the same street as an ordinary
-road). It is the one change you can see when walking across a seam; the ground itself has no step.
+road). Since D22 the road itself carries on across the seam at the same place and height; the colour
+change is what remains visible.
 
 ## Evidence
 `unreal/Saved/Vuckfield/screenshots/world/new-town--seam-south.png` and `new-town--seam-north.png`
