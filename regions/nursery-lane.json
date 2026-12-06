@@ -17,6 +17,9 @@
     {"id": "eastbourne-road", "from": [547535, 119700], "look_at": [547535, 119950], "snap_to_road": true, "note": "Eastbourne Road looking north toward The Highlands"},
     {"id": "aerial", "from": [547700, 119550], "look_at": [547560, 119900], "eye_m": 100, "note": "Aerial from the south-east"}
   ],
+  "walks": [
+    {"id": "nursery-lane-to-highlands", "from": [547603, 119595], "to": [547535, 119985], "note": "Roadmap M2 exit test: Nursery Lane to The Highlands"}
+  ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",
     "Nursery Lane, Eastbourne Road and Highlands Avenue are present as road meshes",

@@ -24,6 +24,9 @@
     {"id": "college", "from": [547690, 121560], "look_at": [547775, 121655], "eye_m": 60, "note": "Uckfield College Main Building: a multipolygon relation with two courtyards"},
     {"id": "aerial-high-street", "from": [547550, 120850], "look_at": [547340, 121350], "eye_m": 120, "note": "Aerial from the south-east along the High Street"}
   ],
+  "walks": [
+    {"id": "high-street", "from": [547275, 120880], "to": [547515, 121845], "note": "The High Street end to end, over the River Uck bridge, to the London Road junction"}
+  ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",
     "High Street is present end to end as landmark road meshes (high-street + high-street-south), from the New Town/Mill Lane junction (BNG 547283, 120873) to the London Road junction (BNG 547515, 121845)",

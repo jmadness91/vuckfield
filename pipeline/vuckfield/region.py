@@ -46,6 +46,8 @@ class Region:
     start_view: dict | None = None
     # Camera spots for automated screenshots; see viewpoints.py
     viewpoints: list[dict] = field(default_factory=list)
+    # Walking routes for the in-editor walk test; see routes.py
+    walks: list[dict] = field(default_factory=list)
 
     @classmethod
     def load(cls, region_id: str) -> "Region":
@@ -66,6 +68,7 @@ class Region:
             acceptance=raw.get("acceptance", []),
             start_view=raw.get("start_view"),
             viewpoints=raw.get("viewpoints", []),
+            walks=raw.get("walks", []),
         )
         region.validate()
         return region
@@ -99,6 +102,15 @@ class Region:
                 e, n = v[key]
                 if not (self.min_e <= e <= self.max_e and self.min_n <= n <= self.max_n):
                     raise ValueError(f"{self.id}: viewpoint {v['id']!r} {key} lies outside bbox")
+
+        walk_ids = [w.get("id") for w in self.walks]
+        if len(set(walk_ids)) != len(walk_ids) or not all(isinstance(i, str) and i for i in walk_ids):
+            raise ValueError(f"{self.id}: walk ids must be unique and non-empty")
+        for w in self.walks:
+            for key in ("from", "to"):
+                e, n = w[key]
+                if not (self.min_e <= e <= self.max_e and self.min_n <= n <= self.max_n):
+                    raise ValueError(f"{self.id}: walk {w['id']!r} {key} lies outside bbox")
 
     def bbox_lonlat(self, margin_m: float = 0.0) -> tuple[float, float, float, float]:
         """(min_lon, min_lat, max_lon, max_lat) enclosing the BNG rectangle."""

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from . import align, bridges, heightmap, meshes, osm, roofs, sources, viewpoints
+from . import align, bridges, heightmap, meshes, osm, roofs, routes, sources, viewpoints
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -134,6 +134,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         "landmarks": landmark_info,
         "start_view": region.start_view,
         "viewpoints": viewpoints.resolve(region, surface, drawn_roads),
+        "player_start": routes.player_start(region, surface, drawn_roads, decks, {lm["id"]: lm for lm in landmark_info}),
+        "walks": routes.resolve(region, surface, drawn_roads, decks),
         "bridges": [d.as_dict() for d in decks],
         "files": files,
         "attribution": [
