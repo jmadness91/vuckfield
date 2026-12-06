@@ -19,6 +19,7 @@ product to maintain, and the world is the product.
 | Context management | One live state file, injected at session start by a hook | `world-builder/STATE.md`, `.claude/settings.json` |
 | Long-term memory | Append-only decision log, lessons, data-source register | `world-builder/memory/` |
 | Plan | Milestones with exit criteria | `world-builder/roadmap.md` |
+| Backlog | One GitHub-issue-shaped file per problem or idea; ports to GitHub Issues later | `world-builder/backlog/` |
 | Guardrails | Framework integrity check + pipeline tests, run in CI | `world-builder/check.py`, `.github/workflows/ci.yml` |
 
 ## Agents

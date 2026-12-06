@@ -12,5 +12,7 @@ description: End-of-session (or pre-risk) checkpoint - update STATE.md, run chec
    - **Blocked / waiting on user**: exact asks.
    - Update `Last updated`.
 2. New decisions -> `record-decision`. New lessons -> `world-builder/memory/lessons.md`. Tick roadmap boxes only for passed exit tests.
+   Every problem found and not fixed -> a `world-builder/backlog/` item (format: its README); items fixed this
+   session -> `state: closed` with the commit. STATE's **Next** names backlog ids rather than restating them.
 3. `cd pipeline && python -m pytest -q` and `python world-builder/check.py` from the root.
 4. `git add -A && git commit` and `git push -u origin <branch>`. Confirm the push succeeded; an unpushed handoff did not happen.

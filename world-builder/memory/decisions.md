@@ -81,3 +81,11 @@ collision is cooked from that same LOD0. Default simple collision was also one h
 invisible lid over all buildings). Rejected for now: SM6 + Nanite with a full-detail fallback - more
 moving parts for meshes this small (largest 650k triangles). Revisit for town-wide scale (World
 Partition): Nanite or HLODs may then be needed, and the triangle check will say if detail is lost.
+
+## D14: The backlog is local files shaped like GitHub issues
+2026-12-06. `world-builder/backlog/NNNN-slug.md`: front matter = issue fields (title, state, labels,
+milestone = roadmap M<n>, github number once ported), body = issue text with a required "Done when".
+check.py enforces the format and the label set in the backlog README. Why: the owner wants a local backlog
+first and GitHub later; one file per item ports 1:1 (`gh issue create` per file) and diffs cleanly, where a
+single list file would need parsing and merges badly. STATE.md keeps only the next 1-3 item ids.
+Consequence: when porting, write the ~30-line script the README describes and fill in `github:`.

@@ -17,6 +17,7 @@ Development is run by **World-Builder**, this repo's own agent framework (`world
 | `build/regions/<id>/` | Generated, committed so Unreal works without Python | pipeline only, never by hand |
 | `unreal/` | UE5 project; `Content/Python/vuckfield_ue` imports regions | unreal-engineer agent |
 | `world-builder/` | State, memory, roadmap, framework checks | every session via `handoff` |
+| `world-builder/backlog/` | One file per open problem or idea, GitHub-issue shaped (D14) | any session; checked by `check.py` |
 | `.claude/agents`, `.claude/skills` | World-Builder agents and skills | framework changes only |
 
 ## Rules

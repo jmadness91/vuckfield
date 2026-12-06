@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 STATE_SECTIONS = ["## Now", "## Done this session", "## Next", "## Blocked / waiting on user"]
 STATE_MAX_LINES = 100
 REGION_KEYS = {"id", "name", "crs", "bbox_bng", "origin_bng", "terrain", "landmarks", "acceptance"}
+BACKLOG = ROOT / "world-builder" / "backlog"
+BACKLOG_KEYS = ["id", "title", "state", "labels", "milestone", "created", "closed", "github"]
 
 
 def frontmatter(path: Path) -> dict[str, str]:
@@ -23,8 +25,54 @@ def frontmatter(path: Path) -> dict[str, str]:
     return dict(line.split(":", 1) for line in m.group(1).splitlines() if ":" in line)
 
 
+def check_backlog() -> list[str]:
+    """Each item must port 1:1 to a GitHub issue (backlog/README.md is the contract)."""
+    errors: list[str] = []
+    readme = (BACKLOG / "README.md").read_text(encoding="utf-8")
+    allowed = set(re.findall(r"^\| `([a-z]+:[a-z0-9-]+)` \|", readme, re.M))
+    milestones = set(re.findall(r"^## (M\d+):", (ROOT / "world-builder" / "roadmap.md").read_text(), re.M))
+    seen: dict[int, str] = {}
+    for p in sorted(BACKLOG.glob("[0-9][0-9][0-9][0-9]-*.md")):
+        rel = p.relative_to(ROOT)
+        fm = {k.strip(): v.strip() for k, v in frontmatter(p).items()}
+        missing = [k for k in BACKLOG_KEYS if k not in fm]
+        if missing:
+            errors.append(f"{rel}: front matter missing {missing}")
+            continue
+        if not fm["id"].isdigit() or int(fm["id"]) != int(p.name[:4]):
+            errors.append(f"{rel}: id {fm['id']!r} must equal the filename number")
+        elif int(fm["id"]) in seen:
+            errors.append(f"{rel}: id {fm['id']} also used by {seen[int(fm['id'])]}")
+        else:
+            seen[int(fm["id"])] = p.name
+        if not fm["title"]:
+            errors.append(f"{rel}: empty title")
+        if fm["state"] not in ("open", "closed"):
+            errors.append(f"{rel}: state must be open or closed, not {fm['state']!r}")
+        labels = [x.strip() for x in fm["labels"].strip("[]").split(",") if x.strip()]
+        unknown = [x for x in labels if x not in allowed]
+        if unknown:
+            errors.append(f"{rel}: unknown labels {unknown} (add them to backlog/README.md first)")
+        for prefix, rule in (("type:", 1), ("priority:", 1), ("area:", 0)):
+            n = sum(x.startswith(prefix) for x in labels)
+            if (rule and n != 1) or (not rule and n < 1):
+                errors.append(f"{rel}: needs {'exactly one' if rule else 'at least one'} {prefix} label")
+        if fm["milestone"] and fm["milestone"] not in milestones:
+            errors.append(f"{rel}: milestone {fm['milestone']!r} is not a roadmap.md milestone {sorted(milestones)}")
+        for key in ("created", "closed"):
+            if fm[key] and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fm[key]):
+                errors.append(f"{rel}: {key} must be YYYY-MM-DD")
+        if fm["state"] == "closed" and not fm["closed"]:
+            errors.append(f"{rel}: closed items need a closed date")
+        body = p.read_text(encoding="utf-8")
+        if fm["state"] == "open" and not re.search(r"^## Done when", body, re.M):
+            errors.append(f"{rel}: open items need a '## Done when' section")
+    return errors
+
+
 def check() -> list[str]:
     errors: list[str] = []
+    errors += check_backlog()
 
     for p in sorted((ROOT / ".claude" / "agents").glob("*.md")):
         fm = {k.strip(): v.strip() for k, v in frontmatter(p).items()}

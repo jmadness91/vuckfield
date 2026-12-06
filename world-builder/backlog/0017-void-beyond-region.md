@@ -1,0 +1,18 @@
+---
+id: 17
+title: Empty void beyond the region reads as sea from the air
+state: open
+labels: [type:feature, area:unreal, priority:p3]
+milestone: M3
+created: 2026-12-06
+closed:
+github:
+---
+## Problem
+Terrain ends at the region edge; beyond it the sky atmosphere shows through, which looks like sea.
+
+## Evidence
+Screenshots `aerial-high-street`, `nursery-lane/overview` (2026-12-06).
+
+## Done when
+A low-detail surround (e.g. coarse LIDAR terrain a few km out) or neighbouring regions fill the horizon.

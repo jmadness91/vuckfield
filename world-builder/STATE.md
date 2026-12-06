@@ -27,11 +27,10 @@ Last updated: 2026-12-06 (first local session, on the owner's PC; automation + s
 - Reviewer: code PASS; findings fixed. 92 tests, check OK. Python 3.12 + `pipeline/.venv` set up on this PC.
 
 ## Next
-1. town-centre's other failing criterion: multipolygon-relation buildings (3 missing, 9,012 m^2: Uckfield
-   College Main Building r20222542, Grants Hill Court r20222543, school r6211640); `osm.py` reads ways only.
-2. Water: the River Uck is a dry grass trench under the new bridge (OSM waterway/natural=water not drawn).
-3. Check the tall thin grey building east of the High Street bridge (visible in screenshot `bridge-side`).
-4. Remaining M1: complex roofs by LIDAR segmentation, pavements/kerbs.
+Backlog: `world-builder/backlog/` (21 items, 20 open). Top of it:
+1. #0002 multipolygon-relation buildings (town-centre's last failing criterion; small).
+2. #0006 walk the town: first-person character + automated walk test (roadmap M2).
+3. #0005 trees from LIDAR canopy, #0003 water.
 
 ## Blocked / waiting on user
 - **Owner's eye on the screenshots** (`unreal/Saved/Vuckfield/screenshots/`): Claude has checked geometry and
@@ -43,9 +42,5 @@ Last updated: 2026-12-06 (first local session, on the owner's PC; automation + s
   on this PC; Cesium for Unreal supports 5.8 from v2.28)?
 - (Push: standing permission since 2026-12-06; push after every working step.)
 
-## Known issues (not blocking)
-- Repo size: D6 assumed ~3 MB per region; town-centre is 25 MB (terrain.glb 18 MB). Each rebuild adds ~12 MB
-  to history. Decide LFS vs heightmap-only terrain before the next big region.
-- High Street north end sits 152.9 m from the bbox edge (criterion: 150 m).
-- The Highlands' OSM outline includes ~25% non-building; roads ~1 m north of LIDAR (D10); edge buildings
-  overhang terrain by up to 5 m (centroid-inside rule).
+## Known issues
+All in the backlog (`labels: priority:p3` for the minor ones).
