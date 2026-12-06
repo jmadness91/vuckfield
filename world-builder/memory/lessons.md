@@ -49,3 +49,7 @@ Append-only. Things that cost time once and must not cost it twice.
   a least-squares monotone fit; the synthetic weir-and-hole test caught both failure modes.
 - **2026-12-06: Unclamped auto-exposure follows whatever fills the frame.** Under a tree's dark crown, sunlit
   grass rendered white. Clamp the range (EV100 1-3 here) and judge it on both aerial and under-canopy shots.
+- **2026-12-06: Neighbours must decide shared things in a frame they share.** Each region shifted OSM by its own
+  offset (D9) and then took the buildings whose shifted centroid fell inside its box, so one building was drawn
+  twice and another by nobody. Decide ownership on raw OSM with half-open boxes (D21); a seam test that asks
+  "drawn exactly once?" of every building crossing the line found both on its first run.

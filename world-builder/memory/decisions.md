@@ -138,3 +138,25 @@ to fix it) and runs every test. Why: the EA throttles GitHub's runners, so CI co
 Consequence: adding a region or changing a bbox needs a seed refresh (add-region skill step). The same day the git
 history was rewritten (git filter-repo) to purge build/ outputs from every commit and both branches force-pushed:
 repo 22 MB -> 0.24 MB; old commit hashes changed (backlog #0001's reference was remapped).
+
+## D20: Regions join in one world level placed at BNG offsets; cross-region walks are stitched legs
+2026-12-06. `world.json` (repo root) names the world's regions, one world origin (BNG 547400, 120750) and the
+start region. `python -m vuckfield world` writes build/world/manifest.json: each region's offset (its origin's
+BNG delta from the world origin, cm, north -> -Y), world walks made of per-region walk legs that must meet at
+the seam (<= 1 m) and world viewpoints. The importer's `build_world()` places every region's meshes at its
+offset in `/Game/Vuckfield/Maps/L_uckfield` (now the editor and game default map) and verifies each region as
+it does alone. Region levels stay for single-region work. Why: the M3 exit test is a walk across a seam, which
+needs the regions in one level; each region keeps its own origin, road graph and build, so regions stay the unit
+of work. Rejected: one enlarged region (breaks "grow by adding regions"); World Partition now (M5 decides that,
+with the whole town; three regions are about 60 MB, fine in one level). Consequence: changing the world origin
+moves every offset; a new region needs its id in world.json and walk legs that meet its neighbours.
+
+## D21: At a seam a building belongs to the region holding its raw OSM centroid
+2026-12-06. Refines D9's consequence. Ownership is decided before the per-region OSM shift, on the raw OSM
+centroid with half-open bboxes (min <= c < max), so neighbours agree on every building; the owner then draws it
+with its own shift. Each manifest lists `building_ids`; tests/test_world.py fails if a building crossing a seam
+is drawn twice or by neither region, or if the terrain steps at a seam. Why: deciding on the shifted centroid
+(as before) let two shifts disagree: the first seam check found one building drawn twice (new-town |
+town-centre) and one dropped (nursery-lane | new-town). Rejected: one shared shift for the whole world (region
+shifts differ by up to 0.5 m for real reasons, D10). Consequence: a building straddling a seam may sit up to
+~0.5 m off its neighbour across the seam; nobody will see that at walking scale.

@@ -2,8 +2,9 @@
 A virtual Uckfield, England: a walkable 3D town in Unreal Engine 5, built from public data and
 developed with **World-Builder**, this repo's agent framework for building worlds.
 
-**Current region:** Nursery Lane to The Highlands pub, Ridgewood (400 m x 650 m).
-**Status:** milestone M0 (fly-through). The Unreal importer has not yet been confirmed in the editor.
+**Regions:** Ridgewood (Nursery Lane to The Highlands pub), New Town, and the town centre (High Street,
+station), joined into one world you can walk through: about 2.4 km from Ridgewood to London Road.
+**Status:** walkable (M2); regions join without a seam (M3).
 See `world-builder/STATE.md`.
 
 ---
@@ -53,7 +54,8 @@ cd pipeline
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
-python -m vuckfield build all      # every region into build/regions/ (first run downloads, ~2 min)
+python -m vuckfield build all      # every region into build/regions/, then the joined world into build/world/
+                                   # (first run downloads, a few minutes)
 ```
 macOS / Linux: the same, with `python3 -m venv .venv` and `source .venv/bin/activate`.
 
@@ -65,21 +67,21 @@ Run `python -m vuckfield build all` again after pulling changes to the pipeline 
      **Switch Unreal Engine version…** -> pick your installed 5.x. (Alternatively: Epic Launcher ->
      Unreal Engine -> Library -> *Browse* -> select the `.uproject`.)
    - If prompted to enable the Python Editor Script Plugin or restart, accept.
-   - A **"failed to load map L_nursery_lane"** warning on first open is expected; the level doesn't exist until step 2.
-2. In the main menu bar choose **Vuckfield > Build level: nursery-lane**.
-   It imports `build/regions/nursery-lane/*.glb`, creates `/Game/Vuckfield/Maps/L_nursery_lane`,
-   adds sky and lighting, places the camera above Nursery Lane facing The Highlands, and saves.
-   Re-running it is safe: it replaces the region's assets and actors.
+   - A **"failed to load map L_uckfield"** warning on first open is expected; the level doesn't exist until step 2.
+2. In the main menu bar choose **Vuckfield > Build world: every region joined (L_uckfield)**.
+   It imports every region's `build/regions/<id>/*.glb`, places each at its true position relative to the
+   others in `/Game/Vuckfield/Maps/L_uckfield`, adds sky and lighting, and saves. Re-running it is safe.
+   (**Vuckfield > Build level: nursery-lane**, and likewise for each region, builds one region on its own.)
 3. Check the result. The build checks itself: it measures where every piece landed and compares it
    with the pipeline's expectations (scale, orientation, mirroring, heights, alignment). The Output Log
    (*Window > Output Log*) shows one line:
    ```
-   VUCKFIELD BUILD nursery-lane: PASS - all checks passed
+   VUCKFIELD BUILD world: PASS - 3 regions in place
    ```
-   or `FAIL - <reason>`. The full detail is in `unreal/Saved/Vuckfield/report_nursery-lane.json`.
+   or `FAIL - <reason>`. The full detail is in `unreal/Saved/Vuckfield/report_world.json`.
    **Either way, send that file back**; it's how problems get fixed in one round.
-4. Press **Play** (Alt+P). You start on foot, at street level (Nursery Lane; the south end of the High
-   Street in the town centre), and can walk anywhere with collision against the ground and buildings.
+4. Press **Play** (Alt+P). You start on foot, at street level on Nursery Lane in Ridgewood, and can walk
+   anywhere with collision against the ground and buildings: north through New Town to the High Street.
 
 | Control | Action |
 |---|---|
@@ -98,12 +100,14 @@ roofs. Building heights and roof shapes come from the Environment Agency LIDAR s
 ### Automated check with screenshots (no clicking)
 From the repo root in PowerShell:
 ```
-unreal\Scripts\build_headless.ps1                       # every region; add -Regions town-centre for one
+unreal\Scripts\build_headless.ps1                       # every region and the world; -Regions town-centre for one
 ```
-An editor window opens, builds each level, checks it (placement, scale, orientation, heights, full mesh
-detail, textures, walkable ground under each street viewpoint), screenshots every viewpoint in the region
-file, and closes itself. Results: `unreal\Saved\Vuckfield\` (`automation.json`, `report_<region>.json`,
-`screenshots\<region>\*.png`). Don't click in the window while it runs.
+An editor window opens, builds each region's level and then the joined world, checks them (placement,
+scale, orientation, heights, full mesh detail, textures, walkable ground under each street viewpoint),
+screenshots every viewpoint, walks every walk route on foot (including Ridgewood to London Road across both
+seams), and closes itself. Results: `unreal\Saved\Vuckfield\` (`automation.json`, `report_<region>.json`,
+`report_world.json`, `screenshots\<region>\*.png`, `screenshots\world\*.png`). Don't click in the window
+while it runs.
 
 ### Optional: terrain as a Landscape
 Each region also ships `build/regions/<id>/heightmap.png`: the LIDAR ground at 1 m, as a 16-bit
@@ -141,8 +145,9 @@ directly). After adding a region or changing a bbox, refresh it: `python tools/p
 python -m vuckfield regions                 # list and validate region definitions
 python -m vuckfield build nursery-lane      # one region; `build all` for every region; --refresh re-downloads
 python tools/preview.py nursery-lane        # writes build/regions/nursery-lane/preview.png (plan view)
+python -m vuckfield world                   # rejoin the world (build/world/manifest.json) from built regions
 ```
-Then in Unreal run **Vuckfield > Build level: nursery-lane** again to pick up the new meshes
+Then in Unreal run **Vuckfield > Build world** (or **Build level: nursery-lane**) again to pick up the new meshes
 (or `unreal\Scripts\build_headless.ps1 -Rebuild`, which runs the pipeline first).
 
 ---
@@ -151,8 +156,9 @@ Then in Unreal run **Vuckfield > Build level: nursery-lane** again to pick up th
 | Path | What |
 |---|---|
 | `regions/` | Region definitions: British National Grid bbox, origin, landmarks, acceptance criteria |
+| `world.json` | The joined world: which regions, the world origin, walks that cross region seams |
 | `pipeline/` | Python: OpenStreetMap + Environment Agency LIDAR -> glb meshes + `manifest.json` |
-| `build/regions/` | Generated outputs, built locally and not committed (`python -m vuckfield build all`). Never hand-edit |
+| `build/regions/`, `build/world/` | Generated outputs, built locally and not committed (`python -m vuckfield build all`). Never hand-edit |
 | `unreal/` | UE5 project; `Content/Python/vuckfield_ue` is the importer and editor menu |
 | `world-builder/` | Framework state (`STATE.md`), roadmap, memory (decisions, lessons, sources), `check.py` |
 | `.claude/` | Framework agents (cartographer, pipeline-engineer, unreal-engineer, reviewer), skills, hooks |
