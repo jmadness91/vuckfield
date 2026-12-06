@@ -37,6 +37,7 @@ if (-not (Test-Path $exe)) { throw "UnrealEditor.exe not found; pass -Engine 'C:
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $py = Join-Path $repo "pipeline\.venv\Scripts\python.exe"
 if (-not (Test-Path $py)) { $py = "python" }
+$rebuilt = $false
 $wanted = if ($Regions.Count) { $Regions } else { Get-ChildItem (Join-Path $repo "regions") -Filter *.json | ForEach-Object { $_.BaseName } }
 foreach ($id in $wanted) {
   if ($Rebuild -or -not (Test-Path (Join-Path $repo "build/regions/$id/manifest.json"))) {
@@ -46,6 +47,13 @@ foreach ($id in $wanted) {
     $code = $LASTEXITCODE
     Pop-Location
     if ($code -ne 0) { throw "pipeline build of $id failed" }
+    $rebuilt = $true
+  }
+}
+if ($rebuilt -or -not (Test-Path (Join-Path $repo "build/world/manifest.json"))) {
+  if (Test-Path (Join-Path $repo "world.json")) {
+    Push-Location (Join-Path $repo "pipeline"); & $py -m vuckfield world | Out-Null; $code = $LASTEXITCODE; Pop-Location
+    if ($code -ne 0) { throw "pipeline world build failed" }
   }
 }
 
@@ -69,7 +77,9 @@ if (-not $p.WaitForExit($TimeoutMinutes * 60 * 1000)) {
 }
 if (-not (Test-Path $summary)) { Write-Host "No summary written; see $saved\Logs\Vuckfield.log"; exit 1 }
 $s = Get-Content $summary -Raw | ConvertFrom-Json
-foreach ($r in $s.regions.PSObject.Properties) {
+$parts = @($s.regions.PSObject.Properties)
+if ($s.world) { $parts += [pscustomobject]@{ Name = "world"; Value = $s.world } }
+foreach ($r in $parts) {
   Write-Host ("{0}: {1}" -f $r.Name, $r.Value.verdict)
   if ($r.Value.spawn) { Write-Host ("  spawn: {0}" -f ($r.Value.spawn | ConvertTo-Json -Compress)) }
   foreach ($w in $r.Value.walks) { Write-Host ("  walk {0}: {1} ({2} of {3} m{4})" -f $w.id, $(if ($w.ok) { "PASS" } else { "FAIL" }), $w.reached_m, $w.length_m, $(if ($w.reason) { ", " + $w.reason } else { "" })) }

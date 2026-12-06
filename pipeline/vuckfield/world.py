@@ -1,0 +1,88 @@
+"""The joined world: every region at its offset from one world origin, and walks that cross region seams.
+
+`world.json` (repo root) names the regions, the world origin (BNG) and the cross-region walks. A world walk
+is a list of legs, each an ordinary walk in one region's JSON (`walks`), so each leg is routed on that
+region's own road graph and drawn surface; consecutive legs must meet at the seam (MAX_SEAM_GAP_M - the
+regions' OSM shifts differ by a few tens of cm, D9). The result, build/world/manifest.json, is what the
+Unreal importer turns into one level with all regions in place (D2: offsets are BNG deltas in cm).
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+from .region import BUILD_DIR, REPO_ROOT
+
+WORLD_FILE = REPO_ROOT / "world.json"
+WORLD_BUILD = BUILD_DIR.parent / "world"
+MAX_SEAM_GAP_M = 1.0
+
+
+def load_definition(path: Path = WORLD_FILE) -> dict:
+    return json.loads(path.read_text())
+
+
+def offset_cm(region_origin: dict, world_origin: dict) -> list[float]:
+    """Where a region's local origin sits in the world level: east -> +X, north -> -Y, cm."""
+    return [round((region_origin["e"] - world_origin["e"]) * 100, 1),
+            round(-(region_origin["n"] - world_origin["n"]) * 100, 1), 0.0]
+
+
+def build(definition: dict | None = None, build_dir: Path = BUILD_DIR, out_dir: Path = WORLD_BUILD) -> dict:
+    definition = definition or load_definition()
+    origin = definition["origin_bng"]
+    manifests, offsets = {}, {}
+    for rid in definition["regions"]:
+        path = build_dir / rid / "manifest.json"
+        if not path.exists():
+            raise FileNotFoundError(f"region {rid} is not built: python -m vuckfield build {rid}")
+        manifests[rid] = json.loads(path.read_text())
+        offsets[rid] = offset_cm(manifests[rid]["coordinates"]["origin_bng"], origin)
+
+    def shifted(points, rid):
+        dx, dy, dz = offsets[rid]
+        return [[round(x + dx, 1), round(y + dy, 1), round(z + dz, 1)] for x, y, z in points]
+
+    walks = []
+    for spec in definition.get("walks", []):
+        points, gaps, length = [], [], 0.0
+        for rid, walk_id in spec["legs"]:
+            leg = next((w for w in manifests[rid].get("walks", []) if w["id"] == walk_id), None)
+            if leg is None:
+                raise ValueError(f"world walk {spec['id']!r}: region {rid} has no walk {walk_id!r}")
+            pts = shifted(leg["points_cm"], rid)
+            if points:
+                gap = math.dist(points[-1][:2], pts[0][:2]) / 100
+                if gap > MAX_SEAM_GAP_M:
+                    raise ValueError(f"world walk {spec['id']!r}: legs do not meet at the {rid} seam "
+                                     f"({gap:.2f} m apart; max {MAX_SEAM_GAP_M} m)")
+                gaps.append(round(gap, 2))
+                pts = pts[1:]
+            points += pts
+            length += leg["length_m"]
+        walks.append({"id": spec["id"], "length_m": round(length, 1), "seam_gaps_m": gaps, "points_cm": points})
+
+    viewpoints = []
+    for rid, vid in definition.get("viewpoints", []):
+        vp = next((v for v in manifests[rid].get("viewpoints", []) if v["id"] == vid), None)
+        if vp is None:
+            raise ValueError(f"world viewpoint: region {rid} has no viewpoint {vid!r}")
+        viewpoints.append({"id": f"{rid}--{vid}", "location_cm": shifted([vp["location_cm"]], rid)[0],
+                           "rotation_deg": vp["rotation_deg"]})
+
+    start_rid = definition["start_region"]
+    ps = manifests[start_rid].get("player_start")
+    manifest = {
+        "world": definition["id"],
+        "name": definition["name"],
+        "origin_bng": origin,
+        "regions": [{"id": rid, "name": manifests[rid]["name"], "offset_cm": offsets[rid]} for rid in definition["regions"]],
+        "player_start": ({"location_cm": shifted([ps["location_cm"]], start_rid)[0], "yaw_deg": ps["yaw_deg"]}
+                         if ps else None),
+        "walks": walks,
+        "viewpoints": viewpoints,
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    return manifest

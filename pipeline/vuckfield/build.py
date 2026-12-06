@@ -61,10 +61,11 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     dsm = Terrain.from_geotiff(sources.fetch_dsm(region, refresh))
     dsm_first = Terrain.from_geotiff(sources.fetch_dsm_first(region, refresh))
     ways = osm.read_ways(sources.fetch_osm(region, refresh))
+    owned = {w.id for w in osm.buildings(ways, region)}  # ownership in the shared raw-OSM frame, not shifted
     alignment = align.estimate_offset(osm.buildings(ways, region), terrain, dsm)
     ways = align.shift_ways(ways, alignment.dx, alignment.dy)
     roads = osm.roads(ways)
-    buildings = osm.buildings(ways, region)
+    buildings = [w for w in ways if w.id in owned]  # shifted geometry, raw-frame ownership
     shop_points = [(e + alignment.dx, n + alignment.dy) for e, n in osm.read_shop_points(sources.fetch_osm(region, refresh))]
     shops = _buildings_containing(buildings, shop_points)
     fitted = {w.id: r for w in buildings if (r := roofs.fit_roof(w, terrain, dsm)) is not None}
@@ -153,6 +154,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                              for src in ("lidar", "lidar-percentiles", "tags", "default")},
         },
         "landmarks": landmark_info,
+        "building_ids": sorted(w.id for w in buildings),  # lets the world check seams on what was drawn
         "start_view": region.start_view,
         "viewpoints": viewpoints.resolve(region, surface, drawn_roads),
         "player_start": routes.player_start(region, surface, drawn_roads, decks, {lm["id"]: lm for lm in landmark_info}),

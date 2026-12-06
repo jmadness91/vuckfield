@@ -1,0 +1,48 @@
+{
+  "id": "uckfield",
+  "name": "Uckfield",
+  "description": "The joined world: every region at its BNG offset from origin_bng (D2). Walks cross region seams as legs, each an ordinary walk in one region; viewpoints are region viewpoints shown in the joined world.",
+  "origin_bng": {
+    "e": 547400,
+    "n": 120750
+  },
+  "regions": [
+    "nursery-lane",
+    "new-town",
+    "town-centre"
+  ],
+  "start_region": "nursery-lane",
+  "walks": [
+    {
+      "id": "nursery-lane-to-london-road",
+      "legs": [
+        [
+          "nursery-lane",
+          "to-new-town"
+        ],
+        [
+          "new-town",
+          "ridgewood-to-town"
+        ],
+        [
+          "town-centre",
+          "new-town-to-london-road"
+        ]
+      ]
+    }
+  ],
+  "viewpoints": [
+    [
+      "new-town",
+      "seam-south"
+    ],
+    [
+      "new-town",
+      "seam-north"
+    ],
+    [
+      "new-town",
+      "aerial"
+    ]
+  ]
+}

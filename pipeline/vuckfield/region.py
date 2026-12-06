@@ -97,11 +97,10 @@ class Region:
         ids = [v.get("id") for v in self.viewpoints]
         if len(set(ids)) != len(ids) or "overview" in ids or not all(isinstance(i, str) and i for i in ids):
             raise ValueError(f"{self.id}: viewpoint ids must be unique, non-empty and not 'overview'")
-        for v in self.viewpoints:
-            for key in ("from", "look_at"):
-                e, n = v[key]
-                if not (self.min_e <= e <= self.max_e and self.min_n <= n <= self.max_n):
-                    raise ValueError(f"{self.id}: viewpoint {v['id']!r} {key} lies outside bbox")
+        for v in self.viewpoints:  # the camera must stand in the region; it may look across a seam
+            e, n = v["from"]
+            if not (self.min_e <= e <= self.max_e and self.min_n <= n <= self.max_n):
+                raise ValueError(f"{self.id}: viewpoint {v['id']!r} from lies outside bbox")
 
         walk_ids = [w.get("id") for w in self.walks]
         if len(set(walk_ids)) != len(walk_ids) or not all(isinstance(i, str) and i for i in walk_ids):

@@ -23,9 +23,10 @@ class Vec:
 
 
 class FakeActor:
-    def __init__(self, label_src):
+    def __init__(self, label_src, location=None):
         self.src = label_src
         self.folder = ""
+        self.loc = location or Vec()
 
     def set_actor_label(self, label):
         self.label = label
@@ -40,7 +41,7 @@ class FakeActor:
         # Faithful import: east -> +X, north -> -Y, metres -> cm.
         b = MANIFEST["files"].get(getattr(self.src, "key", ""), MANIFEST["files"]["terrain"])["bounds_local_m"]
         e, n, z = b["x_east"], b["y_north"], b["z"]
-        c = Vec((e[0] + e[1]) * 50, -(n[0] + n[1]) * 50, (z[0] + z[1]) * 50)
+        c = Vec((e[0] + e[1]) * 50 + self.loc.x, -(n[0] + n[1]) * 50 + self.loc.y, (z[0] + z[1]) * 50 + self.loc.z)
         x = Vec((e[1] - e[0]) * 50, (n[1] - n[0]) * 50, (z[1] - z[0]) * 50)
         return c, x
 
@@ -119,7 +120,7 @@ def fake_unreal(saved_dir, fail_import=None):
     )
 
     def spawn_obj(obj, loc, rot):
-        return FakeActor(obj)
+        return FakeActor(obj, loc)  # honours the location, so region offsets in the world are tested
 
     def spawn_cls(cls, loc, rot):
         a = FakeActor(None)
@@ -241,6 +242,8 @@ def test_automation_survives_reentrant_ticks(tmp_path):
                 return "PASS"
 
             automation.build_level = build_level
+            automation.build_world = lambda: "PASS"  # build/world exists once regions are built
+            automation._world_manifest = lambda: {"world": "uckfield", "walks": [], "viewpoints": []}
             automation._after = lambda seconds: (lambda: True)  # no real waiting in a unit test
             automation.run(["nursery-lane"], screenshots=False, walks=False)
             for _ in range(50):
@@ -253,3 +256,41 @@ def test_automation_survives_reentrant_ticks(tmp_path):
     assert summary["error"] is None, summary["error"]
     assert summary["verdict"] == "PASS" and summary["regions"]["nursery-lane"]["verdict"] == "PASS"
     assert [m for _, m in u.logs].count("QUIT") == 1
+
+
+def run_world(tmp_path, offsets, ignore_spawn_location=False):
+    u = fake_unreal(tmp_path)
+    if ignore_spawn_location:  # an injected bug: every actor lands at the level origin
+        u.get_editor_subsystem("EditorActorSubsystem").spawn_actor_from_object = lambda obj, loc, rot: FakeActor(obj)
+    world = {"world": "uckfield", "name": "Uckfield", "player_start": {"location_cm": [0.0, 0.0, 5000.0], "yaw_deg": 0.0},
+             "regions": [{"id": f"r{i}", "name": f"R{i}", "offset_cm": o} for i, o in enumerate(offsets)], "walks": []}
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+                del sys.modules[m]
+            ue = importlib.import_module("vuckfield_ue")
+            ue.player.ensure_player = lambda: {"rebuilt": False, "recipe": "fake", "errors": []}
+            ue._load_manifest = lambda region_id: MANIFEST
+            ue._world_manifest = lambda: world
+            ue._import_folder = lambda path, dest: f"{dest}/fakehash"  # no glb files for fake regions
+            n = MANIFEST.get("trees", {}).get("count", 0)
+            ue._place_trees = lambda trees, *a: {"expected": n, "trunk": n, "crown_0": n}
+            verdict = ue.build_world()
+        finally:
+            sys.path.remove(str(UE_PY))
+    return verdict, json.loads((tmp_path / "Vuckfield" / "report_world.json").read_text())
+
+
+def test_world_places_every_region_at_its_offset_and_verifies_each(tmp_path):
+    verdict, report = run_world(tmp_path, [[0.0, 0.0, 0.0], [155000.0, -40000.0, 0.0]])
+    assert verdict == "PASS", report.get("summary")
+    assert set(report["regions"]) == {"r0", "r1"} and all(r["verdict"] == "PASS" for r in report["regions"].values())
+    assert report["level"].endswith("L_uckfield")
+
+
+def test_world_catches_a_region_that_lands_in_the_wrong_place(tmp_path):
+    verdict, report = run_world(tmp_path, [[0.0, 0.0, 0.0], [155000.0, -40000.0, 0.0]], ignore_spawn_location=True)
+    assert verdict == "FAIL"
+    assert report["regions"]["r0"]["verdict"] == "PASS"   # at the origin anyway
+    assert report["regions"]["r1"]["verdict"] == "FAIL"   # 1.6 km out

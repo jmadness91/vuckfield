@@ -238,56 +238,26 @@ def _build(region_id, report):
     manifest = report.step("load manifest", lambda: _load_manifest(region_id), fatal=True)
     report.data["player"] = report.step("walking player assets", player.ensure_player)
     src = os.path.join(_regions_build_dir(), region_id)
-    name = _asset_name(region_id)
-    content = f"{CONTENT_ROOT}/Regions/{name}"
-    level_path = f"{CONTENT_ROOT}/Maps/L_{name}"
+    content = _region_content(region_id)
+    level_path = f"{CONTENT_ROOT}/Maps/L_{_asset_name(region_id)}"
     report.data["level"] = level_path
 
     with unreal.ScopedSlowTask(len(manifest["files"]) + 4, f"Building {manifest['name']}") as task:
         task.make_dialog(False)  # no Cancel: a half-built level is worse than waiting
         les, actors = report.step("open or create level", lambda: _open_or_create_level(level_path), fatal=True)
-
-        spawned, imported, materials, triangles = {}, {}, {}, {}
-        for key, info in manifest["files"].items():
-            task.enter_progress_frame(1, f"Importing {info['file']}")
-            meshes = report.step(f"import {info['file']}",
-                                 lambda: _import_glb(os.path.join(src, info["file"]), f"{content}/{key}"))
-            if not meshes:
-                continue
-            imported[key] = [m.get_path_name() for m in meshes]
-            materials[key] = report.step(f"materials {key}", lambda: _measure_materials(meshes))
-            report.step(f"{key} full detail and collision", lambda: [_prepare_mesh(m) for m in meshes])
-            triangles[key] = report.step(f"count {key} triangles", lambda: sum(m.get_num_triangles(0) for m in meshes))
-            folder = "Landmarks" if key.startswith("landmark_") else key.capitalize()
-            placed = report.step(f"place {key}",
-                                 lambda: [_spawn(actors, m, f"{key}_{i}", folder) for i, m in enumerate(meshes)])
-            if placed and not info.get("collision", True):  # e.g. water: walk on the river bed, not the surface
-                report.step(f"{key} no collision", lambda: [
-                    a.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION) for a in placed])
-            if placed:
-                spawned[key] = placed
-        report.data["imported_meshes"] = imported
-
-        if manifest.get("trees"):
-            report.data["trees"] = report.step("trees", lambda: _place_trees(manifest["trees"], src, content, actors))
+        placed = _place_region(manifest, src, content, actors, report, task=task)
 
         task.enter_progress_frame(1, "Lighting")
         report.step("lighting", lambda: _spawn_environment(actors))
 
         task.enter_progress_frame(1, "Camera")
         report.step("camera and player start",
-                    lambda: _place_start(actors, spawned, manifest.get("start_view"), manifest.get("player_start")))
+                    lambda: _place_start(actors, placed["spawned"], manifest.get("start_view"), manifest.get("player_start")))
 
         task.enter_progress_frame(1, "Verifying")
-        measured = {key: _measure(lst) for key, lst in spawned.items()}
-        report.data["measured_bounds_cm"] = measured
-        report.data["materials"] = materials
-        report.data["triangles"] = triangles
         ground = report.step("ground under street viewpoints", lambda: _ground_checks(manifest))
         report.data["ground"] = ground
-        result = report.step("verify", lambda: verify.evaluate(
-            manifest, measured, {k: m for k, m in materials.items() if m is not None}, ground,
-            {k: n for k, n in triangles.items() if n is not None}, report.data.get("trees")))
+        result = report.step("verify", lambda: _verify_region(manifest, placed, ground, [0.0, 0.0, 0.0], report.data))
         if result:
             report.data.update(result)
             report.data["summary"] = verify.summary_line(region_id, result)
@@ -297,14 +267,146 @@ def _build(region_id, report):
         report.data["stale_imports"] = report.step("remove earlier imports", lambda: _cleanup_imports(manifest, src, content))
 
     # Decided last, so a failure in any step (including the save) overrides a passing geometry check.
-    failed_steps = [s["step"] for s in report.data["steps"] if not s["ok"]]
-    if failed_steps:
-        report.data["verdict"] = "FAIL"
-        report.data["summary"] = f"VUCKFIELD BUILD {region_id}: FAIL - steps failed: {'; '.join(failed_steps)}"
+    _decide(report, region_id)
     unreal.log(f"Vuckfield: built {level_path} from {src}")
 
 
-def _place_trees(trees, src, content, actors):
+def _region_content(region_id):
+    return f"{CONTENT_ROOT}/Regions/{_asset_name(region_id)}"
+
+
+def _decide(report, name):
+    failed_steps = [s["step"] for s in report.data["steps"] if not s["ok"]]
+    if failed_steps:
+        report.data["verdict"] = "FAIL"
+        report.data["summary"] = f"VUCKFIELD BUILD {name}: FAIL - steps failed: {'; '.join(failed_steps)}"
+
+
+def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0), prefix="", task=None):
+    """Import a region's files and place them `offset` cm from the level origin (0 in its own level;
+    its BNG delta from the world origin in the joined world). Returns what the verifier needs."""
+    location = unreal.Vector(*offset)
+    spawned, imported, materials, triangles = {}, {}, {}, {}
+    for key, info in manifest["files"].items():
+        if task:
+            task.enter_progress_frame(1, f"Importing {info['file']}")
+        meshes = report.step(f"{prefix}import {info['file']}",
+                             lambda: _import_glb(os.path.join(src, info["file"]), f"{content}/{key}"))
+        if not meshes:
+            continue
+        imported[key] = [m.get_path_name() for m in meshes]
+        materials[key] = report.step(f"{prefix}materials {key}", lambda: _measure_materials(meshes))
+        report.step(f"{prefix}{key} full detail and collision", lambda: [_prepare_mesh(m) for m in meshes])
+        triangles[key] = report.step(f"{prefix}count {key} triangles", lambda: sum(m.get_num_triangles(0) for m in meshes))
+        folder = prefix + ("Landmarks" if key.startswith("landmark_") else key.capitalize())
+        placed = report.step(f"{prefix}place {key}", lambda: [
+            _spawn(actors, m, f"{prefix}{key}_{i}", folder, location=location) for i, m in enumerate(meshes)])
+        if placed and not info.get("collision", True):  # e.g. water: walk on the river bed, not the surface
+            report.step(f"{prefix}{key} no collision", lambda: [
+                a.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION) for a in placed])
+        if placed:
+            spawned[key] = placed
+    trees = None
+    if manifest.get("trees"):
+        trees = report.step(f"{prefix}trees", lambda: _place_trees(manifest["trees"], src, content, actors, offset, prefix))
+    return {"spawned": spawned, "imported": imported, "materials": materials, "triangles": triangles, "trees": trees}
+
+
+def _verify_region(manifest, placed, ground, offset, data):
+    """Measure where the region's actors landed (minus its offset) and check them against its manifest."""
+    measured = {}
+    for key, lst in placed["spawned"].items():
+        m = _measure(lst)
+        m["centre"] = [c - o for c, o in zip(m["centre"], offset)]
+        measured[key] = m
+    data["measured_bounds_cm"] = measured
+    data["imported_meshes"] = placed["imported"]
+    data["materials"] = placed["materials"]
+    data["triangles"] = placed["triangles"]
+    if placed["trees"] is not None:
+        data["trees"] = placed["trees"]
+    return verify.evaluate(manifest, measured, {k: m for k, m in placed["materials"].items() if m is not None}, ground,
+                           {k: n for k, n in placed["triangles"].items() if n is not None}, placed["trees"])
+
+
+def _world_manifest():
+    path = os.path.join(_repo_root(), "build", "world", "manifest.json")
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def world_level_path(world_id):
+    return f"{CONTENT_ROOT}/Maps/L_{_asset_name(world_id)}"
+
+
+def build_world():
+    """Every region at its offset in one level (L_<world>), each verified in place; Play starts there.
+    Writes Saved/Vuckfield/report_world.json."""
+    report = _Report("world")
+    try:
+        _build_world(report)
+    except Exception:  # noqa: BLE001 - fatal step already recorded; still write the report
+        pass
+    finally:
+        path = report.write()
+        line = report.data.get("summary", "VUCKFIELD BUILD world: FAIL - see report")
+        (unreal.log if report.data["verdict"] == "PASS" else unreal.log_error)(line)
+        unreal.log(f"Vuckfield: report written to {path}")
+    return report.data["verdict"]
+
+
+def _build_world(report):
+    wm = report.step("load world manifest", _world_manifest, fatal=True)
+    report.data["player"] = report.step("walking player assets", player.ensure_player)
+    level_path = world_level_path(wm["world"])
+    report.data["level"] = level_path
+    with unreal.ScopedSlowTask(len(wm["regions"]) + 3, f"Building {wm['name']}") as task:
+        task.make_dialog(False)
+        les, actors = report.step("open or create level", lambda: _open_or_create_level(level_path), fatal=True)
+        report.data["regions"] = {}
+        verdicts = []
+        for region in wm["regions"]:
+            rid, offset = region["id"], region["offset_cm"]
+            task.enter_progress_frame(1, f"Placing {region['name']}")
+            manifest = report.step(f"{rid}: load manifest", lambda: _load_manifest(rid))
+            if not manifest:
+                verdicts.append(False)
+                continue
+            src = os.path.join(_regions_build_dir(), rid)
+            placed = _place_region(manifest, src, _region_content(rid), actors, report, offset, prefix=f"{rid}/")
+            out = report.data["regions"][rid] = {"offset_cm": offset}
+            result = report.step(f"{rid}: verify", lambda: _verify_region(manifest, placed, None, offset, out))
+            if result:
+                out.update({k: result[k] for k in ("verdict", "checks")})
+                verdicts.append(result["verdict"] == "PASS")
+            else:
+                verdicts.append(False)
+        task.enter_progress_frame(1, "Lighting")
+        report.step("lighting", lambda: _spawn_environment(actors))
+        task.enter_progress_frame(1, "Player start")
+        report.step("player start", lambda: _place_world_start(actors, wm.get("player_start")))
+        task.enter_progress_frame(1, "Saving")
+        report.step("save level", lambda: _save_level(les))
+    report.data["verdict"] = "PASS" if verdicts and all(verdicts) else "FAIL"
+    failed = [r for r, v in zip((r["id"] for r in wm["regions"]), verdicts) if not v]
+    report.data["summary"] = (f"VUCKFIELD BUILD world: PASS - {len(verdicts)} regions in place" if not failed
+                              else f"VUCKFIELD BUILD world: FAIL - regions failed: {', '.join(failed)}")
+    _decide(report, "world")
+    unreal.log(f"Vuckfield: built {level_path}")
+
+
+def _place_world_start(actors, player_start):
+    if not player_start:
+        raise RuntimeError("world manifest has no player_start")
+    x, y, z = player_start["location_cm"]
+    rot = unreal.Rotator(roll=0, pitch=0, yaw=player_start["yaw_deg"])
+    _spawn(actors, unreal.PlayerStart, "PlayerStart", "Gameplay",
+           location=unreal.Vector(x, y, z + PLAYER_START_LIFT_CM), rotation=rot)
+    unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).set_level_viewport_camera_info(
+        unreal.Vector(x, y, z + CAMERA_HEIGHT_CM), unreal.Rotator(roll=0, pitch=-15, yaw=player_start["yaw_deg"]))
+
+
+def _place_trees(trees, src, content, actors, offset=(0.0, 0.0, 0.0), prefix=""):
     """One 'Trees' actor with an instanced mesh per prototype (trunk; crown variants), one instance per
     LIDAR tree, scaled (crown radius, crown radius, height). Trunks collide like everything else; crowns
     do not, so the walker passes under them. Returns counts for the verifier."""
@@ -316,7 +418,7 @@ def _place_trees(trees, src, content, actors):
     with open(os.path.join(src, trees["file"]), encoding="utf-8") as f:
         rows = json.load(f)["trees"]
 
-    holder = _spawn(actors, unreal.Actor, "Trees", "Trees")
+    holder = _spawn(actors, unreal.Actor, f"{prefix}Trees", f"{prefix}Trees")
     sds = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
     lib = unreal.SubobjectDataBlueprintFunctionLibrary
     root = sds.k2_gather_subobject_data_for_instance(holder)[0]
@@ -334,6 +436,7 @@ def _place_trees(trees, src, content, actors):
 
     def transform(row):
         x, y, z, h, r, _, yaw = row
+        x, y, z = x + offset[0], y + offset[1], z + offset[2]
         return unreal.Transform(unreal.Vector(x, y, z), unreal.Rotator(roll=0, pitch=0, yaw=yaw),
                                 unreal.Vector(r, r, h))
 

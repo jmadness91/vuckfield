@@ -23,7 +23,8 @@ import traceback
 
 import unreal
 
-from . import _full, _load_manifest, _asset_name, CONTENT_ROOT, available_regions, build_level
+from . import _full, _load_manifest, _asset_name, _world_manifest, CONTENT_ROOT, available_regions, build_level
+from . import build_world, world_level_path
 from . import player
 from . import walk as walk_mod
 
@@ -73,31 +74,45 @@ def _steps(regions, screenshots, walks, summary, pace="sprint"):
     for region in regions:
         summary["regions"][region] = {"verdict": build_level(region)}
         yield _after(1.0)
+    world = None
+    if os.path.exists(os.path.join(_full(unreal.Paths.project_dir()), os.pardir, "build", "world", "manifest.json")):
+        world = _world_manifest()
+        summary["world"] = {"verdict": build_world()}
+        yield _after(1.0)
     if screenshots:
         yield from _screenshots(regions, summary)
+        if world and world.get("viewpoints"):  # the seams, judged where both sides exist
+            yield from _shoot(world_level_path(world["world"]), "world", world["viewpoints"], summary["world"])
     if walks:
         for region in regions:
             manifest = _load_manifest(region)
             if manifest.get("walks"):
-                yield from _walk_region(region, manifest, summary["regions"][region], pace)
+                yield from _walk_level(_level(region), region, manifest, summary["regions"][region], pace)
+        if world and world.get("walks"):
+            yield from _walk_level(world_level_path(world["world"]), "world", world, summary["world"], pace)
 
 
 def _screenshots(regions, summary):
+    for region in regions:
+        yield from _shoot(_level(region), region, _load_manifest(region).get("viewpoints", []), summary["regions"][region])
+
+
+def _shoot(level_path, name, viewpoints, out):
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
-    for region in regions:
-        manifest = _load_manifest(region)
-        shot_dir = os.path.join(_out_dir(), "screenshots", region)
+    if True:
+        shot_dir = os.path.join(_out_dir(), "screenshots", name)
         shutil.rmtree(shot_dir, ignore_errors=True)
         os.makedirs(shot_dir)
-        if not les.load_level(_level(region)):
-            raise RuntimeError(f"could not load the level for {region}")
+        if not les.load_level(level_path):
+            raise RuntimeError(f"could not load {level_path}")
         les.editor_set_viewport_realtime(True)
         les.editor_set_game_view(True)
         yield _after(3.0)
 
-        shots = summary["regions"][region]["screenshots"] = []
-        for vp in manifest.get("viewpoints", []):
+        shots = out["screenshots"] = []
+        region = name
+        for vp in viewpoints:
             loc = unreal.Vector(*vp["location_cm"])
             r = vp["rotation_deg"]
             ues.set_level_viewport_camera_info(loc, unreal.Rotator(roll=r["roll"], pitch=r["pitch"], yaw=r["yaw"]))
@@ -116,14 +131,15 @@ def _screenshots(regions, summary):
             unreal.log(f"VUCKFIELD SHOT {region}/{vp['id']}: {found or 'MISSING'}")
 
 
-def _walk_region(region, manifest, out, pace="sprint"):
+def _walk_level(level_path, region, manifest, out, pace="sprint"):
     """Play the level, check the walker spawned on the road, then walk every route at `pace`
-    ("walk": the player's normal speed; "sprint": Left Shift, quicker to test and harder on collision)."""
+    ("walk": the player's normal speed; "sprint": Left Shift, quicker to test and harder on collision).
+    `manifest` is a region's, or the world's (whose walks cross region seams)."""
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
     gs = unreal.GameplayStatics
-    if not les.load_level(_level(region)):
-        raise RuntimeError(f"could not load the level for {region}")
+    if not les.load_level(level_path):
+        raise RuntimeError(f"could not load {level_path}")
     yield _after(2.0)
     les.editor_request_begin_play()
     deadline = time.time() + 90
@@ -210,10 +226,11 @@ def run(regions=None, screenshots=True, walks=True, pace="sprint"):
         state["done"] = True
         unreal.unregister_slate_post_tick_callback(state["handle"])
         summary["finished"] = datetime.datetime.now().isoformat(timespec="seconds")
-        shots_ok = all(s["ok"] for r in summary["regions"].values() for s in r.get("screenshots", []))
-        builds_ok = all(r["verdict"] == "PASS" for r in summary["regions"].values())
-        walks_ok = all(w["ok"] for r in summary["regions"].values() for w in r.get("walks", []))
-        spawn_ok = all(r["spawn"]["ok"] for r in summary["regions"].values() if "spawn" in r)
+        parts = list(summary["regions"].values()) + ([summary["world"]] if "world" in summary else [])
+        shots_ok = all(s["ok"] for r in parts for s in r.get("screenshots", []))
+        builds_ok = all(r["verdict"] == "PASS" for r in parts)
+        walks_ok = all(w["ok"] for r in parts for w in r.get("walks", []))
+        spawn_ok = all(r["spawn"]["ok"] for r in parts if "spawn" in r)
         summary["verdict"] = "PASS" if (builds_ok and shots_ok and walks_ok and spawn_ok and not summary["error"]
                                         and len(summary["regions"]) == len(regions)) else "FAIL"
         os.makedirs(_out_dir(), exist_ok=True)

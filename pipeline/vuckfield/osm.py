@@ -88,6 +88,9 @@ def roads(ways: list[Way]) -> list[Way]:
 
 
 def buildings(ways: list[Way], region: Region) -> list[Way]:
+    """Buildings whose centroid is in the region, half-open [min, max) so a centroid on a seam belongs to
+    exactly one region. Pass RAW (unshifted) ways to decide ownership: each region shifts OSM by its own
+    offset (D9), so shifted centroids near a seam disagree between neighbours (drawn twice or not at all)."""
     superseded = {i for w in ways for i in w.replaces}  # a relation's outer way tagged as a building too
     out = []
     for w in ways:
@@ -97,6 +100,6 @@ def buildings(ways: list[Way], region: Region) -> list[Way]:
         if not poly.is_valid or poly.area < 4.0:
             continue
         c = poly.centroid
-        if region.min_e <= c.x <= region.max_e and region.min_n <= c.y <= region.max_n:
+        if region.min_e <= c.x < region.max_e and region.min_n <= c.y < region.max_n:
             out.append(w)
     return out

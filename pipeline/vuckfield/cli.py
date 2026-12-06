@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 
+from . import world
 from .build import build
 from .region import REGIONS_DIR, Region
 
@@ -15,6 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("region", help="region id, or 'all'")
     b.add_argument("--refresh", action="store_true", help="re-download source data")
     sub.add_parser("regions", help="list and validate region definitions")
+    sub.add_parser("world", help="join the built regions into build/world/manifest.json (world.json)")
     args = p.parse_args(argv)
 
     if args.cmd == "regions":
@@ -22,8 +24,15 @@ def main(argv: list[str] | None = None) -> int:
             r = Region.load(path.stem)
             print(f"{r.id:20} {r.max_e - r.min_e:.0f}m x {r.max_n - r.min_n:.0f}m  {r.name}")
         return 0
+    if args.cmd == "world":
+        w = world.build()
+        print(json.dumps({"world": w["world"], "regions": w["regions"],
+                          "walks": [{k: x[k] for k in ("id", "length_m", "seam_gaps_m")} for x in w["walks"]]}, indent=2))
+        return 0
     ids = sorted(p.stem for p in REGIONS_DIR.glob("*.json")) if args.region == "all" else [args.region]
     for region_id in ids:
         manifest = build(region_id, refresh=args.refresh)
         print(json.dumps({k: manifest[k] for k in ("region", "counts")}, indent=2))
+    if args.region == "all" and world.WORLD_FILE.exists():
+        world.build()
     return 0

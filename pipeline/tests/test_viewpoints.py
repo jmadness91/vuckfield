@@ -76,4 +76,5 @@ def test_region_rejects_duplicate_or_outside_viewpoints():
     with pytest.raises(ValueError, match="unique"):
         make_region([view(), view()]).validate()
     with pytest.raises(ValueError, match="outside bbox"):
-        make_region([view(look_at=[5000, 2100])]).validate()
+        make_region([view(**{"from": [5000, 2100]})]).validate()
+    make_region([view(look_at=[5000, 2100])]).validate()  # looking across a seam is fine

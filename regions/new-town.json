@@ -1,0 +1,38 @@
+{
+  "id": "new-town",
+  "name": "New Town: Ridgewood roundabout to Framfield Road",
+  "description": "Region 3. Joins nursery-lane (south) to town-centre (north): New Town from the five-arm Ridgewood roundabout (Lewes Road, Eastbourne Road, New Barn Lane, Mallard Drive) north and downhill (~51 m to ~30 m AOD) to just short of the Framfield Road junction, with the New Town estate streets either side.",
+  "crs": "EPSG:27700",
+  "bbox_bng": { "min_e": 547200, "min_n": 120150, "max_e": 547800, "max_n": 120700 },
+  "origin_bng": { "e": 547500, "n": 120430 },
+  "terrain": { "source": "ea-lidar-dtm-1m", "mesh_spacing_m": 2.0 },
+  "landmarks": [
+    { "id": "new-town", "name": "New Town", "osm": "highway=tertiary", "lat": 50.9624406, "lon": 0.0989262 },
+    { "id": "st-philips-church", "name": "St Philips Church", "osm": "amenity=place_of_worship", "lat": 50.9646306, "lon": 0.0965879 },
+    { "id": "foresters-chapel", "name": "Foresters Strict Baptist Chapel", "osm": "amenity=place_of_worship", "lat": 50.9656906, "lon": 0.0999511 }
+  ],
+  "start_view": {"from": "new-town", "look_at": "st-philips-church"},
+  "viewpoints": [
+    {"id": "roundabout", "from": [547505, 120200], "look_at": [547420, 120400], "snap_to_road": true, "note": "New Town leaving the Ridgewood roundabout, looking north-west downhill"},
+    {"id": "st-philips", "from": [547360, 120445], "look_at": [547322, 120449], "snap_to_road": true, "note": "St Philips Church from New Town"},
+    {"id": "seam-south", "from": [547505, 120190], "look_at": [547515, 120080], "snap_to_road": true, "note": "Looking south across the nursery-lane seam (N 120150) at the roundabout; judge in the world level"},
+    {"id": "seam-north", "from": [547322, 120655], "look_at": [547303, 120770], "snap_to_road": true, "note": "Looking north across the town-centre seam (N 120700) on New Town; judge in the world level"},
+    {"id": "aerial", "from": [547720, 120200], "look_at": [547400, 120560], "eye_m": 90, "note": "Aerial from the south-east over the estate and New Town"}
+  ],
+  "walks": [
+    {"id": "ridgewood-to-town", "from": [547505.2, 120150.0], "to": [547313.2, 120700.0], "note": "World walk leg 2: roundabout seam to the New Town seam"}
+  ],
+  "acceptance": [
+    "Terrain mesh covers the full bbox with no holes",
+    "Terrain heights match nursery-lane along N 120150 and town-centre along N 120700 (seams without a step)",
+    "New Town is present as a landmark road mesh (w4497245) from the roundabout (BNG 547509, 120171) to the north edge, crossing N 120700 at E ~547313, where town-centre's New Town continues to the Framfield Road junction (BNG 547307, 120747)",
+    "The roundabout's two ring ways north of N 120150 (w4497246, w963497872) are present and meet nursery-lane's ring at the seam (crossings at E ~547505 and ~547533)",
+    "New Barn Lane, Mallard Drive, Shepherds Way, Longbury, New Place, Old Timbers Lane, Harcourt Road, Vernon Road and Selby Rise are present as road meshes",
+    "Road meshes crossing a shared seam meet the neighbour's within 0.5 m with no gap: at N 120150 the roundabout ring, New Barn Lane and Woodpecker Way; at N 120700 New Town, Framfield Road, Meadow Place, Alexandra Road, Baker Street, Keld Avenue and Selby Road",
+    "St Philips Church and Foresters Strict Baptist Chapel are present and highlighted as landmarks",
+    "Every OSM building whose centroid is inside the bbox is extruded (600 in the 2026-12-06 OSM extract; none are multipolygon relations)",
+    "No building is extruded twice or dropped at a seam: every building whose centroid lies within 3 m of N 120150 (E 547400-547800) or N 120700 (e.g. the Framfield Road terrace w459236740-w459236748, w462396016, w462396017, w518089119) is extruded by exactly one of nursery-lane, new-town and town-centre",
+    "In Unreal, the level opens and a camera can fly from the roundabout north down New Town to the Framfield Road junction",
+    "In the joined world (nursery-lane, new-town, town-centre), a walker goes from Nursery Lane through the roundabout and down New Town to the High Street with no visible step at either seam (roadmap M3 exit test)"
+  ]
+}

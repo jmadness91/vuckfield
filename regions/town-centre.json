@@ -27,6 +27,7 @@
     {"id": "aerial-high-street", "from": [547550, 120850], "look_at": [547340, 121350], "eye_m": 120, "note": "Aerial from the south-east along the High Street"}
   ],
   "walks": [
+    {"id": "new-town-to-london-road", "from": [547313.2, 120700.0], "to": [547515, 121845], "note": "World walk leg 3: New Town seam (N 120700) up the High Street to London Road"},
     {"id": "high-street", "from": [547275, 120880], "to": [547515, 121845], "note": "The High Street end to end, over the River Uck bridge, to the London Road junction"}
   ],
   "acceptance": [
