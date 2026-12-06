@@ -7,6 +7,7 @@
   unreal\Scripts\build_headless.ps1 -Regions town-centre   # one region
   unreal\Scripts\build_headless.ps1 -NoScreenshots         # build + verify only (about a minute)
 .NOTES
+  Regions missing from build/regions are built by the pipeline first (-Rebuild rebuilds all of them).
   An editor window appears and closes itself when done (hard limit: 40 minutes).
   Outputs in unreal\Saved\Vuckfield\: report_<region>.json, screenshots\<region>\<viewpoint>.png,
   automation.json. Editor log: unreal\Saved\Logs\Vuckfield.log.
@@ -19,7 +20,8 @@ param(
   [switch]$NoWalks,
   [ValidateSet("sprint", "walk")][string]$WalkPace = "sprint",
   [string]$Engine = "",
-  [int]$TimeoutMinutes = 40
+  [int]$TimeoutMinutes = 40,
+  [switch]$Rebuild
 )
 $ErrorActionPreference = "Stop"
 $project = (Resolve-Path (Join-Path $PSScriptRoot "..\Vuckfield.uproject")).Path
@@ -30,6 +32,22 @@ if (-not $Engine) {
 }
 $exe = Join-Path $Engine "Engine\Binaries\Win64\UnrealEditor.exe"
 if (-not (Test-Path $exe)) { throw "UnrealEditor.exe not found; pass -Engine 'C:\path\to\UE_5.x'" }
+
+# Regions are built locally (D17): build any that are missing (or all, with -Rebuild) before Unreal.
+$repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$py = Join-Path $repo "pipeline\.venv\Scripts\python.exe"
+if (-not (Test-Path $py)) { $py = "python" }
+$wanted = if ($Regions.Count) { $Regions } else { Get-ChildItem (Join-Path $repo "regions") -Filter *.json | ForEach-Object { $_.BaseName } }
+foreach ($id in $wanted) {
+  if ($Rebuild -or -not (Test-Path (Join-Path $repo "build/regions/$id/manifest.json"))) {
+    Write-Host "Building region $id (pipeline) ..."
+    Push-Location (Join-Path $repo "pipeline")
+    & $py -m vuckfield build $id | Out-Null
+    $code = $LASTEXITCODE
+    Pop-Location
+    if ($code -ne 0) { throw "pipeline build of $id failed" }
+  }
+}
 
 $saved = Join-Path $PSScriptRoot "..\Saved"
 $summary = Join-Path $saved "Vuckfield\automation.json"

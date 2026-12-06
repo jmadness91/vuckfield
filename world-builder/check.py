@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -109,8 +110,7 @@ def check() -> list[str]:
         build = ROOT / "build" / "regions" / p.stem
         manifest = build / "manifest.json"
         if not manifest.exists():
-            errors.append(f"{p.relative_to(ROOT)}: not built (no {manifest.relative_to(ROOT)})")
-            continue
+            continue  # builds are local, not committed (D17); validated when present
         m = json.loads(manifest.read_text())
         if m.get("region") != p.stem:
             errors.append(f"{manifest.relative_to(ROOT)}: region field {m.get('region')!r} != {p.stem!r}")
@@ -131,7 +131,19 @@ def check() -> list[str]:
             if lm["id"] not in built_landmarks:
                 errors.append(f"{manifest.relative_to(ROOT)}: landmark {lm['id']!r} not built; rebuild region")
 
+    errors += check_build_not_tracked()
     return errors
+
+
+def check_build_not_tracked() -> list[str]:
+    """D17: generated outputs are rebuilt locally, never committed."""
+    try:
+        tracked = subprocess.run(["git", "ls-files", "build"], cwd=ROOT, capture_output=True, text=True,
+                                 check=True).stdout.split()
+    except (OSError, subprocess.CalledProcessError):
+        return []  # not a git checkout (e.g. an exported copy): nothing to check
+    return [f"{t}: generated output is tracked by git; `git rm --cached` it (D17)" for t in tracked[:5]] + (
+        [f"... and {len(tracked) - 5} more"] if len(tracked) > 5 else [])
 
 
 def main() -> int:

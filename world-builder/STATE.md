@@ -32,13 +32,15 @@ Last updated: 2026-12-06 (first local session, on the owner's PC; automation + s
 - Trees (#0005 closed): 698 + 3146 LIDAR trees, instanced in UE (trunks collide, crowns don't); walks still pass.
 - Water (#0003 closed): River Uck (with its weir step), streams, a reservoir at LIDAR water level; no collision.
   Auto-exposure clamped (EV100 1-3) after shade under trees washed screenshots out.
+- Build outputs no longer committed (#0011 closed, D17): `python -m vuckfield build all` locally; CI builds
+  and caches downloads; check.py refuses tracked `build/`.
 - Reviewer: code PASS; findings fixed. 92 tests, check OK. Python 3.12 + `pipeline/.venv` set up on this PC.
 
 ## Next
 Backlog: `world-builder/backlog/`. Top of it:
-1. #0011 decide repo storage for generated outputs before the next big region.
-2. #0009 facades (buildings are blank boxes), #0007 pavements/kerbs.
-3. #0004 the tall thin building by the bridge; #0024 tree crowns.
+1. #0009 facades (buildings are blank boxes), #0007 pavements/kerbs.
+2. #0004 the tall thin building by the bridge; #0024 tree crowns.
+3. A third region, now that storage is settled (D17).
 
 ## Blocked / waiting on user
 - **Owner's eye** (only they know Uckfield): press Play and walk; look at `unreal/Saved/Vuckfield/screenshots/`.

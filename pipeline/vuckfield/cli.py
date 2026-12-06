@@ -12,7 +12,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="vuckfield")
     sub = p.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build", help="fetch data and generate meshes for a region")
-    b.add_argument("region")
+    b.add_argument("region", help="region id, or 'all'")
     b.add_argument("--refresh", action="store_true", help="re-download source data")
     sub.add_parser("regions", help="list and validate region definitions")
     args = p.parse_args(argv)
@@ -22,6 +22,8 @@ def main(argv: list[str] | None = None) -> int:
             r = Region.load(path.stem)
             print(f"{r.id:20} {r.max_e - r.min_e:.0f}m x {r.max_n - r.min_n:.0f}m  {r.name}")
         return 0
-    manifest = build(args.region, refresh=args.refresh)
-    print(json.dumps({k: manifest[k] for k in ("region", "counts", "files", "landmarks")}, indent=2))
+    ids = sorted(p.stem for p in REGIONS_DIR.glob("*.json")) if args.region == "all" else [args.region]
+    for region_id in ids:
+        manifest = build(region_id, refresh=args.refresh)
+        print(json.dumps({k: manifest[k] for k in ("region", "counts")}, indent=2))
     return 0

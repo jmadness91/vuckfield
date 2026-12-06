@@ -10,7 +10,7 @@ See `world-builder/STATE.md`.
 
 ## Prerequisites
 
-### To fly around the town (Unreal only)
+### To walk around the town
 | Requirement | Notes |
 |---|---|
 | Windows 10/11 64-bit (or macOS / Linux supported by UE5) | Instructions below assume Windows |
@@ -21,11 +21,14 @@ See `world-builder/STATE.md`.
 
 No Visual Studio or C++ toolchain is needed: the project has no C++ code, so it opens without compiling.
 
-### To rebuild regions from source data or run tests (optional)
+### Python (required: it builds the town from source data)
+The repository holds the recipe (region definitions + pipeline), not the generated town: every machine
+builds it locally (decision D17), which takes a couple of minutes.
+
 | Requirement | Notes |
 |---|---|
 | **Python 3.11 – 3.13** | [python.org](https://www.python.org/downloads/); on Windows tick *Add python.exe to PATH* |
-| Internet access | OpenStreetMap API and Environment Agency LIDAR service (both free, no key) |
+| Internet access, first build only | OpenStreetMap API and Environment Agency LIDAR (free, no key); cached in `data/cache/` |
 
 All Python dependencies (numpy, shapely, pyproj, rasterio, trimesh, …) install from pip wheels; no GDAL install is needed.
 
@@ -43,7 +46,20 @@ git clone https://github.com/jmadness91/vuckfield.git
 cd vuckfield
 ```
 
-### 2. Open in Unreal and build the level
+### 2. Set up Python and build the regions
+Windows (PowerShell):
+```
+cd pipeline
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+python -m vuckfield build all      # every region into build/regions/ (first run downloads, ~2 min)
+```
+macOS / Linux: the same, with `python3 -m venv .venv` and `source .venv/bin/activate`.
+
+Run `python -m vuckfield build all` again after pulling changes to the pipeline or region files.
+
+### 3. Open in Unreal and build the level
 1. Double-click `unreal/Vuckfield.uproject`.
    - If Windows asks which program to use, or nothing happens: right-click the file ->
      **Switch Unreal Engine version…** -> pick your installed 5.x. (Alternatively: Epic Launcher ->
@@ -89,7 +105,7 @@ detail, textures, walkable ground under each street viewpoint), screenshots ever
 file, and closes itself. Results: `unreal\Saved\Vuckfield\` (`automation.json`, `report_<region>.json`,
 `screenshots\<region>\*.png`). Don't click in the window while it runs.
 
-### Optional: terrain as a Landscape (learning step)
+### Optional: terrain as a Landscape
 Each region also ships `build/regions/<id>/heightmap.png`: the LIDAR ground at 1 m, as a 16-bit
 heightmap Unreal's Landscape tool can import. The exact settings are in that region's `manifest.json`
 under `"landscape"` -> `"unreal_import"`.
@@ -110,37 +126,23 @@ import vuckfield_ue; vuckfield_ue.build_level("nursery-lane")
 ```
 Send `unreal/Saved/Vuckfield/report_nursery-lane.json` (if it exists) plus any red Output Log errors to your next Claude session.
 
-### 3. Set up the Python pipeline (optional)
-Windows (PowerShell):
-```
-cd pipeline
-py -3.12 -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-```
-macOS / Linux:
-```
-cd pipeline
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
-```
-
 ### 4. Test
 From `pipeline/` with the venv active:
 ```
-python -m pytest -q              # pipeline unit tests (includes the framework check)
-python ../world-builder/check.py # framework integrity: agents, skills, STATE, region builds
+python -m pytest -q              # pipeline unit tests (builds any missing region first)
+python ../world-builder/check.py # framework integrity: agents, skills, STATE, backlog, region builds
 ```
-Both run in GitHub Actions on every push (`.github/workflows/ci.yml`).
+Both run in GitHub Actions on every push (`.github/workflows/ci.yml`), which builds the regions itself
+and caches the downloads.
 
 ### 5. Rebuild a region
 ```
 python -m vuckfield regions                 # list and validate region definitions
-python -m vuckfield build nursery-lane      # downloads are cached in data/cache/; add --refresh to re-fetch
+python -m vuckfield build nursery-lane      # one region; `build all` for every region; --refresh re-downloads
 python tools/preview.py nursery-lane        # writes build/regions/nursery-lane/preview.png (plan view)
 ```
-Then in Unreal run **Vuckfield > Build level: nursery-lane** again to pick up the new meshes.
+Then in Unreal run **Vuckfield > Build level: nursery-lane** again to pick up the new meshes
+(or `unreal\Scripts\build_headless.ps1 -Rebuild`, which runs the pipeline first).
 
 ---
 
@@ -149,7 +151,7 @@ Then in Unreal run **Vuckfield > Build level: nursery-lane** again to pick up th
 |---|---|
 | `regions/` | Region definitions: British National Grid bbox, origin, landmarks, acceptance criteria |
 | `pipeline/` | Python: OpenStreetMap + Environment Agency LIDAR -> glb meshes + `manifest.json` |
-| `build/regions/` | Generated outputs, committed so Unreal works without Python. Never hand-edit |
+| `build/regions/` | Generated outputs, built locally and not committed (`python -m vuckfield build all`). Never hand-edit |
 | `unreal/` | UE5 project; `Content/Python/vuckfield_ue` is the importer and editor menu |
 | `world-builder/` | Framework state (`STATE.md`), roadmap, memory (decisions, lessons, sources), `check.py` |
 | `.claude/` | Framework agents (cartographer, pipeline-engineer, unreal-engineer, reviewer), skills, hooks |

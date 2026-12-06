@@ -14,7 +14,7 @@ Development is run by **World-Builder**, this repo's own agent framework (`world
 |---|---|---|
 | `regions/<id>.json` | Region definitions: BNG bbox, origin, landmarks, acceptance criteria | `add-region` skill |
 | `pipeline/` | Python: OSM + EA LIDAR -> glb meshes + manifest | pipeline-engineer agent |
-| `build/regions/<id>/` | Generated, committed so Unreal works without Python | pipeline only, never by hand |
+| `build/regions/<id>/` | Generated, built locally, never committed (D17): `python -m vuckfield build all` | pipeline only, never by hand |
 | `unreal/` | UE5 project; `Content/Python/vuckfield_ue` imports regions | unreal-engineer agent |
 | `world-builder/` | State, memory, roadmap, framework checks | every session via `handoff` |
 | `world-builder/backlog/` | One file per open problem or idea, GitHub-issue shaped (D14) | any session; checked by `check.py` |

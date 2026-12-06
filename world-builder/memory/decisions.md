@@ -29,6 +29,7 @@ z-up (x east, y north) to glTF y-up with a proper rotation (glTF +z = south) so 
 2026-10-11. `build/regions/<id>/` (~3 MB per region) is committed so the Unreal side works without a
 Python environment. Unreal `.uasset`s generated from it are NOT committed; the import script rebuilds them.
 Revisit when the repo exceeds ~200 MB (move to Git LFS or a release artifact).
+Superseded by D17.
 
 ## D7: Unreal side targets UE 5.4+ with Python editor scripting
 2026-10-11. `EngineAssociation` is left blank so the user picks their installed version. Import is an
@@ -107,3 +108,15 @@ be reviewed or regenerated. Movement in functions lets the automated walk test d
 drive (Python cannot reach the local player's input subsystem to inject key presses). The owner descoped
 their Unreal learning (2026-12-06), so the teaching value of building it by hand no longer applies.
 Revisit when gameplay needs C++ (e.g. AI for a survival game, #0022).
+
+## D17: Generated outputs are built locally, never committed
+2026-12-06. `build/` is gitignored; every machine runs `python -m vuckfield build all` (README step 2).
+Supersedes D6. Why: the repo should hold the recipe (region files + pipeline), not its products; the town
+centre alone was 25 MB and every rebuild added ~12 MB of binary history that barely delta-compresses, so a
+whole town would bloat the repo. Rejected: Git LFS (GitHub's free tier is 1 GB storage + 1 GB/month
+transfer, and still versions every rebuild); committing only a heightmap instead of terrain.glb (halves the
+size, keeps the problem). Python is now required to use the project (installed on the owner's PC).
+Consequences: tests build any missing region first (`tests/conftest.py`); CI builds both regions and caches
+the OSM/LIDAR downloads (`actions/cache` on `data/cache`); `build_headless.ps1` builds missing regions
+before Unreal (`-Rebuild` for all); check.py fails if anything under `build/` is tracked. Old outputs
+remain in git history (a few MB); purging them would need a history rewrite and force-push, not done.

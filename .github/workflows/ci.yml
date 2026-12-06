@@ -11,6 +11,14 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e "pipeline[dev]"
+      # Build outputs are not committed (D17). Cache the OSM + LIDAR downloads so CI does not hit the
+      # OSM API and the EA service on every push; a region definition change refreshes the cache.
+      - uses: actions/cache@v4
+        with:
+          path: data/cache
+          key: source-data-${{ hashFiles('regions/*.json', 'pipeline/vuckfield/sources.py') }}
+      - run: python -m vuckfield build all
+        working-directory: pipeline
       - run: python world-builder/check.py
       - run: python -m pytest -q
         working-directory: pipeline
