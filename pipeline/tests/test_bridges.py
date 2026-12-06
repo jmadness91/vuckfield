@@ -9,6 +9,8 @@ from vuckfield.osm import Way
 from vuckfield.region import Region
 from vuckfield.terrain import Terrain
 
+import regions  # tests/regions.py: real-data tests need locally built regions (D17)
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -107,6 +109,7 @@ def test_no_bridges_no_decks():
     assert bridges.find_decks([SOUTH, NORTH, UNDER], DTM, DSM, meshes.road_width, region()) == []
 
 
+@regions.needs("town-centre")
 def test_town_centre_high_street_crosses_the_uck_at_deck_level():
     # Region 2 acceptance: the High Street bridge (way 403865125) sits at the ~20.1 m deck the DSM shows,
     # not dipping toward the 15.7 m river bed in the DTM (it dipped 4.3 m before bridges were handled).

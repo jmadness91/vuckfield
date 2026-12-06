@@ -7,6 +7,8 @@ from vuckfield.osm import Way
 from vuckfield.region import REGIONS_DIR, Region, lonlat_to_bng
 from vuckfield.terrain import Terrain, _fill_gaps
 
+import regions  # tests/regions.py: real-data tests need locally built regions (D17)
+
 
 def make_region(**kw):
     base = dict(id="t", name="t", min_e=0, min_n=0, max_e=100, max_n=100, origin_e=50, origin_n=50,
@@ -140,6 +142,7 @@ def test_surface_matches_terrain_mesh_triangles():
         assert surface.sample(e, n) == pytest.approx(expected, abs=1e-9)
 
 
+@regions.needs("nursery-lane")
 def test_region_1_roads_never_below_terrain():
     # Reviewer finding: 43 road vertices were below the 2 m terrain mesh (draped on the 1 m DTM).
     import trimesh
@@ -193,3 +196,12 @@ def test_region_start_view_must_name_landmarks():
     with pytest.raises(ValueError, match="start_view"):
         make_region(start_view={"from": "nowhere", "look_at": "nowhere"}).validate()
     make_region(start_view=None).validate()
+
+
+@regions.needs("nursery-lane")
+def test_committed_manifest_fixture_matches_a_fresh_build():
+    """Unit tests use tests/fixtures/nursery-lane.manifest.json; when the manifest's shape changes, refresh
+    it: cp build/regions/nursery-lane/manifest.json pipeline/tests/fixtures/nursery-lane.manifest.json"""
+    fixture, built = regions.fixture_manifest("nursery-lane"), regions.manifest("nursery-lane")
+    assert fixture["manifest_version"] == built["manifest_version"]
+    assert set(fixture) == set(built) and set(fixture["files"]) == set(built["files"])

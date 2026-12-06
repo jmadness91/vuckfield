@@ -12,7 +12,9 @@ _spec = importlib.util.spec_from_file_location(
 verify = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(verify)
 
-MANIFEST = json.loads((ROOT / "build" / "regions" / "nursery-lane" / "manifest.json").read_text())
+import regions  # noqa: E402 - tests/regions.py
+
+MANIFEST = regions.fixture_manifest("nursery-lane")  # committed fixture: tests need its shape, not a build
 
 
 def simulate(transform, scale=100.0, z_offset_cm=0.0, drop=()):

@@ -8,6 +8,8 @@ from vuckfield import bridges, meshes, routes
 from vuckfield.osm import Way
 from vuckfield.region import Region
 
+import regions  # tests/regions.py: real-data tests need locally built regions (D17)
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -76,6 +78,7 @@ def test_player_start_is_on_the_road_facing_the_target():
     assert s["yaw_deg"] == pytest.approx(0.0, abs=1e-6)  # east is +X
 
 
+@regions.needs("town-centre")
 def test_town_centre_high_street_walk_crosses_the_bridge_on_the_deck():
     m = json.loads((ROOT / "build" / "regions" / "town-centre" / "manifest.json").read_text())
     (w,) = [w for w in m["walks"] if w["id"] == "high-street"]

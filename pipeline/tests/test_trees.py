@@ -10,6 +10,8 @@ from vuckfield.osm import Way
 from vuckfield.region import Region
 from vuckfield.terrain import Terrain
 
+import regions  # tests/regions.py: real-data tests need locally built regions (D17)
+
 ROOT = Path(__file__).resolve().parents[2]
 GROUND = 10.0
 
@@ -117,6 +119,7 @@ def test_crown_top_is_the_tree_height_and_trunk_reaches_below_ground():
     assert trees.trunk_mesh().vertices[:, 1].min() < 0
 
 
+@regions.needs("town-centre")
 def test_town_centre_has_a_plausible_number_of_trees():
     m = json.loads((ROOT / "build" / "regions" / "town-centre" / "manifest.json").read_text())
     t = m["trees"]

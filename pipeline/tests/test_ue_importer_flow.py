@@ -12,7 +12,9 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 UE_PY = ROOT / "unreal" / "Content" / "Python"
-MANIFEST = json.loads((ROOT / "build" / "regions" / "nursery-lane" / "manifest.json").read_text())
+import regions  # noqa: E402 - tests/regions.py
+
+MANIFEST = regions.fixture_manifest("nursery-lane")  # committed fixture: tests need its shape, not a build
 
 
 class Vec:
@@ -161,6 +163,7 @@ def run(tmp_path, unreal_module=None, **kw):
             ue = importlib.import_module("vuckfield_ue")
             # player.py needs the real editor (Blueprint graph APIs); it is verified by the UE runs.
             ue.player.ensure_player = lambda: {"rebuilt": False, "recipe": "fake", "errors": []}
+            ue._load_manifest = lambda region_id: MANIFEST  # the fixture, not build/ (local, D17)
             n = MANIFEST.get("trees", {}).get("count", 0)  # instancing needs the real editor (verified in UE)
             ue._place_trees = lambda trees, *a: {"expected": n, "trunk": n, "crown_0": n}
             verdict = ue.build_level("nursery-lane")

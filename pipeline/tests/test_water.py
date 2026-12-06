@@ -10,6 +10,8 @@ from vuckfield import water
 from vuckfield.osm import Way
 from vuckfield.region import Region
 
+import regions  # tests/regions.py: real-data tests need locally built regions (D17)
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -94,6 +96,7 @@ def test_waterway_widths_come_from_tags_or_kind():
     assert water.width(Way(6, {"highway": "residential"}, [])) is None
 
 
+@regions.needs("town-centre", "nursery-lane")
 def test_town_centre_has_the_river_and_nursery_lane_none():
     tc = json.loads((ROOT / "build" / "regions" / "town-centre" / "manifest.json").read_text())
     nl = json.loads((ROOT / "build" / "regions" / "nursery-lane" / "manifest.json").read_text())

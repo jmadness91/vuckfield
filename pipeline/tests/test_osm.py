@@ -6,6 +6,8 @@ import pytest
 from vuckfield import align, meshes, osm
 from vuckfield.region import Region, bng_to_lonlat
 
+import regions  # tests/regions.py: real-data tests need locally built regions (D17)
+
 E0, N0 = 547400.0, 121350.0  # town-centre origin, BNG
 
 
@@ -94,6 +96,7 @@ def test_courtyard_is_open_with_walls_facing_into_it(tmp_path):
     assert v[:, 1].min() == pytest.approx(30.0 - meshes.BUILDING_SINK_M)
 
 
+@regions.needs("town-centre")
 def test_town_centre_includes_its_relation_buildings():
     # Region 2 acceptance: Uckfield College Main Building (r20222542), Grants Hill Court (r20222543) and the
     # school (r6211640) are multipolygon relations; before relations were read, all three were missing.
