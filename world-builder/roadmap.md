@@ -24,10 +24,17 @@ Nursery Lane to The Highlands, Ridgewood.
 - [x] **Exit test:** walk Nursery Lane to The Highlands at walking pace without falling through or getting stuck.
       `build_headless.ps1 -WalkPace walk`: 508 of 511 m at 1.6 m/s in Play-in-Editor, PASS. The High Street
       (1016 m, over the River Uck bridge) also passes. Still worth the owner's own walk for feel.
+      2026-12-06: walk retargeted to Lewes Road in front of the pub (its old end was 45 m away): 509 of 513 m, PASS
+      at sprint pace.
 
-## M3: Region 2+
-- Second region via `add-region` with seams matching region 1 (shared origin convention)
-- Exit test: walk across the seam without a visible step
+## M3: Region 2+ (exit test passed 2026-12-06, automated)
+- [x] Regions 2 and 3 via `add-region`; region 3 `new-town` shares a seam with each of the others
+- [x] One world level `L_uckfield` with every region at its BNG offset (D20); seam ownership (D21) and one OSM
+      shift field with roads cut exactly on the edge (D22); seam tests for terrain, buildings and roads
+- [x] **Exit test:** walk across the seam without a visible step. World walk Nursery Lane -> New Town -> High
+      Street -> London Road, 2427 m across both seams: legs meet 0.000 m apart in 3D; terrain steps < 1 cm,
+      road surface < 6 mm, every road carries on across both seam lines; 2419 m walked in Play-in-Editor, PASS.
+      The owner's own walk across a seam is still worth doing (landmark red stops at the seam: #0027).
 
 ## M4: Landmarks with authored detail
 - Hand-built or photogrammetry model for The Highlands; replace OSM box
