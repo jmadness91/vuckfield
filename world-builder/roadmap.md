@@ -30,3 +30,15 @@ Nursery Lane to The Highlands, Ridgewood.
 ## M4: Landmarks with authored detail
 - Hand-built or photogrammetry model for The Highlands; replace OSM box
 - Exit test: user signs off the pub
+- The planning brief scopes hand detail to the High Street and the station, from the owner's photos;
+  everywhere else keeps the correct layout with generic buildings.
+
+## M5: The whole town
+- Every region of Uckfield on World Partition (brief's M3); repo storage decided first (backlog #0011)
+- Exit test: walk from Ridgewood to the High Street and the station without a load screen or seam
+
+## Deferred until we decide what Vuckfield becomes (D15)
+- People (Mass pedestrians), traffic (Mass, driving on the left, roundabouts), town routines: the brief's
+  M5-M7. The owner is weighing a zombie survival game instead, which would need different life (AI,
+  navigation). Backlog #0022.
+- Optional learning step, not a gate: Cesium + Google 3D tiles flyover (brief's M1, backlog #0015).

@@ -89,3 +89,10 @@ check.py enforces the format and the label set in the backlog README. Why: the o
 first and GitHub later; one file per item ports 1:1 (`gh issue create` per file) and diffs cleanly, where a
 single list file would need parsing and merges badly. STATE.md keeps only the next 1-3 item ids.
 Consequence: when porting, write the ~30-line script the README describes and fill in `github:`.
+
+## D15: The realistic town comes first; human life is deferred; the end product is open
+2026-12-06. Roadmap keeps M0-M4, adds M5 (whole town on World Partition, the brief's M3) and defers the
+brief's M5-M7 (Mass pedestrians, traffic, town routines). The owner is weighing a zombie survival game, so
+what fills the town is undecided. Cesium flyover becomes an optional learning step. Why: every candidate
+end product needs the same faithful, walkable, colliding Uckfield; building people and traffic now would
+be work a survival game might throw away. Revisit when backlog #0022 is decided.

@@ -1,11 +1,11 @@
 ---
 id: 14
 title: Reconcile roadmap.md with the planning brief's milestones
-state: open
+state: closed
 labels: [type:decision, area:framework, priority:p1, needs:owner]
 milestone:
 created: 2026-12-06
-closed:
+closed: 2026-12-06
 github:
 ---
 ## Problem
@@ -14,3 +14,6 @@ M7 town life, M3 whole town on World Partition. roadmap.md has M0-M4 and stops a
 
 ## Done when
 The owner decides the milestone list; roadmap.md is updated and the decision recorded.
+
+## Resolution
+Owner agreed 2026-12-06: keep M0-M4, add M5 whole town, defer people/traffic/town life (D15); new #0022.
