@@ -1,0 +1,27 @@
+{
+  "id": "town-centre",
+  "name": "Uckfield town centre: High Street and station",
+  "description": "Region 2. Uckfield High Street end to end (New Town/Mill Lane junction to London Road junction) and Uckfield railway station, both well inside the box for later hand-detailing from photos.",
+  "crs": "EPSG:27700",
+  "bbox_bng": { "min_e": 546900, "min_n": 120700, "max_e": 547900, "max_n": 122000 },
+  "origin_bng": { "e": 547400, "n": 121350 },
+  "terrain": { "source": "ea-lidar-dtm-1m", "mesh_spacing_m": 2.0 },
+  "landmarks": [
+    { "id": "uckfield-station", "name": "Uckfield", "osm": "building=train_station", "lat": 50.9686903, "lon": 0.0966841 },
+    { "id": "high-street", "name": "High Street", "osm": "highway=tertiary", "lat": 50.9727676, "lon": 0.0969590 },
+    { "id": "high-street-south", "name": "High Street", "osm": "highway=secondary", "lat": 50.9689255, "lon": 0.0959942 },
+    { "id": "holy-cross", "name": "Holy Cross", "osm": "amenity=place_of_worship", "lat": 50.9733986, "lon": 0.0949595 },
+    { "id": "freedom-leisure", "name": "Freedom Leisure Uckfield", "osm": "leisure=sports_centre", "lat": 50.9736387, "lon": 0.1019753 }
+  ],
+  "start_view": {"from": "high-street-south", "look_at": "high-street"},
+  "acceptance": [
+    "Terrain mesh covers the full bbox with no holes",
+    "High Street is present end to end as landmark road meshes (high-street + high-street-south), from the New Town/Mill Lane junction (BNG 547283, 120873) to the London Road junction (BNG 547515, 121845)",
+    "High Street and Uckfield station (building and platforms) lie at least 150 m inside every bbox edge",
+    "New Town, Church Street, Framfield Road, Bell Lane and London Road are present as road meshes",
+    "Uckfield station building, Holy Cross church and Freedom Leisure Uckfield are present and highlighted as landmarks",
+    "High Street crosses the River Uck bridge beside the station at deck level (~20 m AOD), not dipping toward the ~15.6 m river bed in the DTM",
+    "Every OSM building whose centroid is inside the bbox is extruded, including multipolygon-relation buildings (Uckfield College Main Building r20222542, Grants Hill Court r20222543, school r6211640)",
+    "In Unreal, the level opens and a camera can fly from Uckfield station north along the High Street to the London Road junction"
+  ]
+}

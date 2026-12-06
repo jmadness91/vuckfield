@@ -75,6 +75,18 @@ Landmarks (Nursery Lane, The Highlands) have flat red walls so you can find them
 textured: grass, tarmac roads, paved footpaths, and brick or render houses with clay-tile, slate or felt
 roofs. Building heights and roof shapes come from the Environment Agency LIDAR survey.
 
+### Optional: terrain as a Landscape (learning step)
+Each region also ships `build/regions/<id>/heightmap.png`: the LIDAR ground at 1 m, as a 16-bit
+heightmap Unreal's Landscape tool can import. The exact settings are in that region's `manifest.json`
+under `"landscape"` -> `"unreal_import"`.
+1. With the region's level open, switch to **Landscape** mode (mode dropdown at the top left, or Shift+2).
+2. **Manage** tab -> **New** -> **Import from File** -> *Heightmap File*: pick `heightmap.png`.
+3. Enter **Section Size**, **Sections Per Component**, **Number of Components**, **Scale** and
+   **Location** from `unreal_import` (Location = `new_landscape_location_cm`). Click **Import**.
+4. In the Outliner select the new **Landscape**, and in *Details > Transform* check its Location equals
+   `actor_location_cm`. If it doesn't, type `actor_location_cm` in: that puts it exactly under the roads and buildings.
+5. Hide the mesh terrain (Outliner: *Vuckfield > Terrain*, eye icon) to compare. They should match to the centimetre.
+
 **If the Vuckfield menu is missing:** open *Window > Output Log*, switch the input box from `Cmd` to
 `Python` and run:
 ```
