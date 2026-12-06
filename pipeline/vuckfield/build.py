@@ -138,7 +138,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     road_landmarks = {lm["id"]: {w.id for w in roads if _matches(w, lm)}
                       for lm in region.landmarks if lm["osm"].startswith("highway=")}
     every_building = [w for w in ways if "building" in w.tags and w.closed]  # owned or not: pavements stop at all
-    street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks)
+    shop_like = _buildings_containing(every_building, shop_points)  # every building, so neighbours agree (D22)
+    frontages = [w for w in every_building if meshes.has_windows(w) and meshes.is_shop(w, shop_like)]
+    street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks, frontages=frontages)
     road_parts, landmark_road_parts = streets.street_meshes(street_plan, region, surface, drawn_roads, road_landmarks)
     street_surfaces = shapely.union_all([street_plan.carriageway, street_plan.paved, *street_plan.landmarks.values()])
 

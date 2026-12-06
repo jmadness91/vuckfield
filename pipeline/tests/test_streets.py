@@ -137,3 +137,25 @@ def test_street_meshes_have_no_slivers_for_unreal_to_drop():
             edges = np.linalg.norm(np.roll(tri, -1, axis=1) - tri, axis=2)
             assert edges.min() >= streets.MIN_EDGE_M * 0.9, f                       # 0.9: float32 in the glb
             assert (2 * g.area_faces / edges.max(axis=1)).min() >= streets.MIN_WIDTH_M * 0.9, f
+
+
+def test_the_pavement_runs_up_to_a_shop_front_but_not_to_a_house_or_across_a_wide_gap():
+    street = road(1, [(-50, 100), (250, 100)])
+    edge = 100 + meshes.road_width(street) / 2 + streets.PAVEMENT_M  # back of the north pavement
+    def block(i, x0, gap, kind):
+        return Way(i, {"building": kind}, [(x0, edge + gap), (x0 + 15, edge + gap), (x0 + 15, edge + gap + 10),
+                                           (x0, edge + gap + 10), (x0, edge + gap)])
+    near_shop, far_shop, house = block(5, 20, 3.0, "retail"), block(6, 80, 6.0, "retail"), block(7, 140, 3.0, "house")
+    plan = streets.plan([street], [near_shop, far_shop, house], [], region(), frontages=[near_shop, far_shop])
+    assert plan.paved.contains(Point(27, edge + 2.9))                                 # up to the shop front
+    assert not plan.paved.contains(Point(87, edge + 3.0))                             # 6 m: the verge stays
+    assert not plan.paved.contains(Point(87, edge + 4.5))                             # and no paved island in it
+    assert not plan.paved.contains(Point(147, edge + 1.5))                            # a house keeps its garden
+
+
+def test_on_a_main_road_the_pavement_runs_up_to_any_building_close_to_it():
+    street = road(1, [(-50, 100), (250, 100)], highway="tertiary")
+    edge = 100 + meshes.road_width(street) / 2 + streets.PAVEMENT_M
+    office = Way(5, {"building": "yes"}, [(20, edge + 2), (35, edge + 2), (35, edge + 12), (20, edge + 12), (20, edge + 2)])
+    plan = streets.plan([street], [office], [], region())
+    assert plan.paved.contains(Point(27, edge + 1.9))
