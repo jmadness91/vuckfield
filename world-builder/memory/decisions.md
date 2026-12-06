@@ -55,3 +55,19 @@ Consequence: adjacent regions may get slightly different shifts; seams must be c
 because roads drape on the DTM and a 1 m error is not visible at M1 fidelity. Each building's roof is fitted
 from LIDAR sampled at a small (<= 1 m, median ~0.35 m) per-building offset, but meshes stay on the shared-shift
 OSM footprint so semi-detached pairs do not open gaps. Revisit for kerbs/pavements (M1) or walking (M2).
+
+## D11: Local sessions verify Unreal-side work headlessly; looks still need the user
+2026-12-06. On the owner's PC (UE 5.8.4 installed), `unreal/Scripts/build_headless.ps1` runs the same
+`build_level` as the editor menu via `UnrealEditor-Cmd -ExecutePythonScript` and prints each region's
+PASS/FAIL. A PASS verifies import, placement, scale, orientation and heights; it says nothing about how
+textures, roofs or lighting look, which stay UNVERIFIED until the user looks in the editor. Why: before
+this, nothing had run in Unreal for two months while the pipeline grew; the first local run took 2 minutes.
+Cloud sessions still cannot run Unreal. Refines the CLAUDE.md rule on unverified Unreal work.
+
+## D12: Terrain also ships as a Landscape heightmap, imported by hand for now
+2026-12-06. Each build writes `heightmap.png` (16-bit, 1 m, the LIDAR DTM) and a manifest `landscape`
+block with the exact import settings; the static terrain mesh stays as the default ground with collision.
+Why by hand: UE's Python API has no supported call to create a Landscape from a heightmap (C++ or the
+editor UI only), and the import is the owner's planned Landscape learning step. The heightmap refuses to
+extend past the downloaded LIDAR (fetched with a 64 m margin) rather than clamping flat. Revisit when
+regions move to World Partition: then one landscape spans regions and import should be automated.
