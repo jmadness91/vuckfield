@@ -15,7 +15,7 @@ def make_region(**kw):
     return Region(**base)
 
 
-def sloped(west=990.0, north=2070.0, size=(90, 130)):
+def sloped(west=990.0, north=2070.0, size=(100, 150)):
     """Rises 0.5 m per metre north and 0.1 m per metre east, from 40 m at the south-west corner."""
     rows, cols = size
     e = west + 0.5 + np.arange(cols)
@@ -66,6 +66,13 @@ def test_row_zero_is_north_and_column_zero_is_west():
     h = hm.heights_m()
     assert h[0, 0] > h[-1, 0]   # terrain rises north, so the top row is higher
     assert h[0, -1] > h[0, 0]   # and rises east, so the right column is higher
+
+
+def test_refuses_to_invent_terrain_past_the_lidar():
+    # Region 100 x 60 m -> 124 x 62 m landscape; this raster ends 2 m east of the region.
+    short = sloped(west=995.0, north=2065.0, size=(80, 107))
+    with pytest.raises(ValueError, match="past the downloaded LIDAR"):
+        build_heightmap(make_region(), short)
 
 
 def test_values_use_the_range_without_clipping():

@@ -84,6 +84,8 @@ def build_heightmap(region: Region, terrain: Terrain) -> Heightmap:
     e, n = np.meshgrid(west + np.arange(cols) * SPACING_M, north - np.arange(rows) * SPACING_M)
     h = terrain.sample(e, n)
 
+    _require_coverage(region, terrain, west + (cols - 1) * SPACING_M, north - (rows - 1) * SPACING_M)
+
     lo, hi = float(h.min()), float(h.max())
     scale_z = float(math.ceil((hi - lo + HEADROOM_M) / 512.0 * 100.0))
     step = scale_z / 100.0 / 128.0
@@ -93,6 +95,17 @@ def build_heightmap(region: Region, terrain: Terrain) -> Heightmap:
         raise ValueError(f"{region.id}: heights {lo:.1f}..{hi:.1f} m overflow scale_z {scale_z}")
     return Heightmap(v.astype(np.uint16), layout, scale_z, float(mid_cm), (west, north),
                      (round(lo, 2), round(hi, 2)))
+
+
+def _require_coverage(region: Region, terrain: Terrain, east: float, south: float) -> None:
+    """Terrain.sample clamps past the raster, which would silently flatten the overhang strip."""
+    rows, cols = terrain.h.shape
+    half = terrain.res / 2.0  # samples are cell centres; bilinear needs a cell either side
+    have_e, have_s = terrain.west + cols * terrain.res - half, terrain.north - rows * terrain.res + half
+    short = max(east - have_e, have_s - south, terrain.west + half - region.min_e, region.max_n - (terrain.north - half))
+    if short > 1e-6:
+        raise ValueError(f"{region.id}: landscape extends {short:.1f} m past the downloaded LIDAR; "
+                         f"rebuild with --refresh to fetch the wider margin")
 
 
 def write_png16(values: np.ndarray, path: Path) -> None:

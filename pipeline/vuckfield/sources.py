@@ -22,7 +22,10 @@ EA_DSM_COVERAGE = "9ba4d5ac-d596-445a-9056-dae3ddec0178__Lidar_Composite_Elevati
 
 # Fetch a little beyond the region so roads and terrain don't stop short at the edge.
 OSM_MARGIN_M = 50.0
-DTM_MARGIN_M = 10.0
+# LIDAR: the Landscape heightmap rounds the region up to whole components, overhanging by up to one
+# 63-quad section (62 m); heightmap.export refuses to invent terrain past the downloaded raster.
+# Caches fetched before 2026-12-06 used 10 m; they still work where the overhang is small.
+DTM_MARGIN_M = 64.0
 
 
 def _download(url: str, params: list[tuple[str, str]] | dict, dest: Path, timeout: int = 120) -> Path:
