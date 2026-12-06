@@ -120,3 +120,10 @@ Consequences: tests build any missing region first (`tests/conftest.py`); CI bui
 the OSM/LIDAR downloads (`actions/cache` on `data/cache`); `build_headless.ps1` builds missing regions
 before Unreal (`-Rebuild` for all); check.py fails if anything under `build/` is tracked. Old outputs
 remain in git history (a few MB); purging them would need a history rewrite and force-push, not done.
+
+## D18: CI does not build regions; real-data tests run where the regions are built
+2026-12-06. Refines D17's CI consequence. The Environment Agency answers GitHub's runners with HTTP 429 even
+after six retries with backoff, so CI runs check.py and the unit tests (manifest-shaped ones on the committed
+fixture `tests/fixtures/nursery-lane.manifest.json`) and lists real-data tests as skipped (`-rs`). They run on
+the owner's PC and in build_headless.ps1. Rejected: retrying in CI (2.5 min wasted per run, then a false green
+via continue-on-error). Revisit with backlog #0025 (seed CI with the source data; needs the owner's OK).
