@@ -1,6 +1,6 @@
 # Vuckfield state
 
-Last updated: 2026-12-06 (first local session, on the owner's PC)
+Last updated: 2026-12-06 (first local session, on the owner's PC; automation + screenshots added)
 
 ## Now
 - Milestone **M1: looks like Ridgewood** (`world-builder/roadmap.md`). M0 exit test: automated half PASSES; visual half owed.
@@ -11,7 +11,11 @@ Last updated: 2026-12-06 (first local session, on the owner's PC)
 ## Done this session
 - **First Unreal runs ever (UE 5.8.4, headless): both regions PASS** placement, scale, orientation, heights
   (worst 0.5 cm / 0.3 cm). Reports: `unreal/Saved/Vuckfield/report_<id>.json` (local, not committed).
-- `unreal/Scripts/build_headless.ps1`: one command to build + verify every region in Unreal (D11).
+- `unreal/Scripts/build_headless.ps1`: one command builds + verifies every region in Unreal AND screenshots
+  every region viewpoint (`regions/*.json` "viewpoints"); Claude looks at them (D11). Last run: PASS, 12/12.
+- Its new checks found and fixed 3 real bugs: Nanite fallback drew 1,046 of the terrain's 650,000 triangles
+  (Nanite off, D13); one collision hull over all buildings (complex collision now); Stationary sun stamped
+  "Preview" on shadows (Movable now). Textures confirmed imported correctly.
 - Region 2 `town-centre`: 1000 x 1300 m, 1981 buildings (1961 LIDAR heights), 481 roads, OSM shift
   (-1.77 E, +1.36 N), 25 MB. Starts at the south end of the High Street looking north.
 - Landscape heightmap per region (`heightmap.png`, 16-bit, 1 m) + exact import settings in the manifest (D12).
@@ -26,9 +30,8 @@ Last updated: 2026-12-06 (first local session, on the owner's PC)
 3. Remaining M1: complex roofs by LIDAR segmentation, pavements/kerbs.
 
 ## Blocked / waiting on user
-- **Visual check in the editor** (the automated check cannot judge looks): open `unreal/Vuckfield.uproject`
-  (levels are already built), open `L_town_centre` and `L_nursery_lane`, press Play and fly.
-  Do textures, roofs and building heights look right? A screenshot or two, plus anything that looks wrong.
+- **Owner's eye on the screenshots** (`unreal/Saved/Vuckfield/screenshots/`): Claude has checked geometry and
+  textures; does it look like Uckfield to someone who lives there? Fly it too (Play) when convenient.
 - **Landscape import (UNVERIFIED):** follow README "terrain as a Landscape" for one region; say whether
   step 4's Location already matched `actor_location_cm` (confirms the centring assumption in D12).
 - **Roadmap:** adopt the brief's long-term milestones (Mass pedestrians, traffic, town life) into

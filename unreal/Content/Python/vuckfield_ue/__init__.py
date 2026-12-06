@@ -126,6 +126,9 @@ def _spawn_environment(actors):
     sun = _spawn(actors, unreal.DirectionalLight, "Sun", "Environment",
                  rotation=unreal.Rotator(roll=0, pitch=-35, yaw=-140))
     sun.light_component.set_editor_property("atmosphere_sun_light", True)
+    # Fully dynamic (Lumen + virtual shadow maps). The default, Stationary, expects baked lighting and
+    # stamps "Preview" across every shadow until it is built (seen in the first automated screenshots).
+    sun.light_component.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
     sun.light_component.set_editor_property("intensity", 10.0)
     _spawn(actors, unreal.SkyAtmosphere, "SkyAtmosphere", "Environment")
     sky = _spawn(actors, unreal.SkyLight, "SkyLight", "Environment")

@@ -37,3 +37,10 @@ Append-only. Things that cost time once and must not cost it twice.
   pipeline or importer change instead of waiting for the user (D11).
 - **2026-12-06: `-ExecutePythonScript` quits the editor as soon as the script returns,** so tick callbacks
   never fire; build synchronously. And PowerShell turns `-Arg=a,b` into an array: quote native args with commas.
+- **2026-12-06: Bounding boxes passed a terrain Unreal had simplified 600x.** UE 5.8 turned on Nanite at import
+  and drew the fallback; per-file bounds still matched to 0.3 cm. Compare what Unreal draws with what the
+  pipeline made (triangle counts), and look: the first screenshots showed buried roads within seconds.
+- **2026-12-06: Every new in-editor check found a real bug on its first run** (collision lid, Nanite, Preview
+  shadows). Unreal defaults are not the pipeline's intent; assert the intent.
+- **2026-12-06: A progress dialog re-enters Slate tick callbacks.** Guard tick-driven automation against
+  re-entry, and never quit the editor mid-import (it deadlocked UE 5.8).

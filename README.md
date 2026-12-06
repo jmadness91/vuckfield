@@ -75,6 +75,16 @@ Landmarks (Nursery Lane, The Highlands) have flat red walls so you can find them
 textured: grass, tarmac roads, paved footpaths, and brick or render houses with clay-tile, slate or felt
 roofs. Building heights and roof shapes come from the Environment Agency LIDAR survey.
 
+### Automated check with screenshots (no clicking)
+From the repo root in PowerShell:
+```
+unreal\Scriptsuild_headless.ps1                       # every region; add -Regions town-centre for one
+```
+An editor window opens, builds each level, checks it (placement, scale, orientation, heights, full mesh
+detail, textures, walkable ground under each street viewpoint), screenshots every viewpoint in the region
+file, and closes itself. Results: `unreal\Saved\Vuckfield\` (`automation.json`, `report_<region>.json`,
+`screenshots\<region>\*.png`). Don't click in the window while it runs.
+
 ### Optional: terrain as a Landscape (learning step)
 Each region also ships `build/regions/<id>/heightmap.png`: the LIDAR ground at 1 m, as a 16-bit
 heightmap Unreal's Landscape tool can import. The exact settings are in that region's `manifest.json`
