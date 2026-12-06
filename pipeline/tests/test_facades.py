@@ -146,7 +146,7 @@ def test_a_house_gets_one_front_door_in_the_ground_storey_of_the_wall_facing_the
     assert len(doors) == 1
     e, n, z = _bng(doors[0])
     assert np.allclose(n, 40.0)                                    # on the south wall, facing the street
-    assert [e.min(), e.max()] == pytest.approx([43.0, 46.0])       # one 3 m bay, a quarter along the wall
+    assert [e.min(), e.max()] == pytest.approx([43.6, 45.4])       # the middle of the 3 m bay a quarter along
     assert z.max() == pytest.approx(GROUND + 5.6 / 2)              # one storey of the two
     assert doors[0].visual.uv.min() == pytest.approx(-meshes.BUILDING_SINK_M / 2.8) and \
         doors[0].visual.uv.max() == pytest.approx(1.0)              # the door tile over that bay and storey
@@ -162,10 +162,6 @@ def test_the_door_adds_no_vertex_on_the_buildings_corners():
     assert set(np.round(z[corner], 6)) == {round(GROUND - meshes.BUILDING_SINK_M, 6), round(GROUND + 5.6, 6)}
 
 
-def test_no_street_in_reach_means_no_door():
-    assert not any(n.startswith("M_door_") for n in parts(house(), street=shapely.box(-10, -90, 110, -80)))
-
-
 def test_a_shop_has_shopfronts_only_on_walls_facing_the_street():
     p = parts(house({"building": "retail"}), street=STREET_SOUTH)
     shop = next(m for n, m in p.items() if n.startswith("M_shopfront_"))
@@ -174,3 +170,52 @@ def test_a_shop_has_shopfronts_only_on_walls_facing_the_street():
     back = p["M_brick_red"]                                       # the other walls' ground floor: plain brick
     e, n, z = _bng(back)
     assert (np.isclose(n, 48.0) & np.isclose(z, GROUND + textures.SHOP_BAND_M)).any()  # its band top, in brick
+
+
+
+def test_a_door_in_the_end_bay_leaves_the_corners_and_the_eaves_clean():
+    """Reviewer: 82 % of doors put a vertex half way up a corner (T-junction against the side wall)."""
+    p = parts(house(square=((40, 40), (49, 40), (49, 48), (40, 48), (40, 40))), street=STREET_SOUTH)  # bay 0 of 3
+    door = next(m for n, m in p.items() if n.startswith("M_door_"))
+    assert _bng(door)[0].min() == pytest.approx(40.6)              # inset from the corner
+    e, n, z = _bng(p["M_facade_brick_red"])
+    south = np.isclose(n, 40.0)
+    for x in (40.0, 49.0):
+        assert set(np.round(z[south & np.isclose(e, x)], 6)) == {round(GROUND - meshes.BUILDING_SINK_M, 6),
+                                                                  round(GROUND + 5.6, 6)}
+    assert sorted(np.round(e[south & np.isclose(z, GROUND + 5.6)], 6).tolist()) in ([40.0, 49.0], [40.0, 40.0, 49.0, 49.0])
+
+
+class _Slope:
+    """Ground falling 0.2 m per metre northwards: the street (south) side is 1.6 m above the back."""
+
+    def sample(self, e, n):
+        return GROUND + 0.2 * (50.0 - np.asarray(n, dtype=float))
+
+
+def test_on_a_slope_the_storeys_count_from_the_ground_at_the_front_door():
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar")}
+    p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), _Slope(), fitted, street=STREET_SOUTH)}
+    door = next(m for n, m in p.items() if n.startswith("M_door_"))
+    front = GROUND + 0.2 * (50 - 40)                                # the ground at the south wall
+    e, n, z = _bng(door)
+    v = door.visual.uv[:, 1]
+    # v = 0 is the floor: the door's bottom edge is where v crosses 0, which must be the ground at the front.
+    lo, hi = z.min(), z.max()
+    v_lo, v_hi = v.min(), v.max()
+    assert lo + (0 - v_lo) / (v_hi - v_lo) * (hi - lo) == pytest.approx(front)
+
+
+def test_the_front_door_faces_a_road_rather_than_a_path_at_the_back():
+    path_north = shapely.box(-10, 50, 110, 51.5)                     # a footpath 2 m behind the house
+    roads = STREET_SOUTH                                              # the road 6 m in front
+    p = parts(house(), street=shapely.union_all([path_north, roads]), roads=roads)
+    door = next(m for n, m in p.items() if n.startswith("M_door_"))
+    assert np.allclose(_bng(door)[1], 40.0)
+
+
+def test_a_house_out_of_reach_of_every_street_still_gets_a_door_facing_the_nearest_road():
+    far_east = shapely.box(95, 0, 100, 100)                         # 43 m east of the house
+    door = next(m for n, m in parts(house(), street=far_east, roads=far_east).items() if n.startswith("M_door_"))
+    assert np.allclose(_bng(door)[0], 52.0)                          # on the east wall

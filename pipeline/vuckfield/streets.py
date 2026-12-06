@@ -37,7 +37,8 @@ LIFT_PAVED_M = meshes.LIFT_FOOTWAY_M
 KERB_M = LIFT_PAVED_M - LIFT_CARRIAGEWAY_M
 PAVEMENT_CLASSES = {"primary", "secondary", "tertiary", "unclassified", "residential",
                     "primary_link", "secondary_link", "tertiary_link"}
-FRONTAGE_GAP_M = 4.0           # pavement runs up to a shop front this close, or any building's on a main road
+FRONTAGE_GAP_M = 4.0           # a building this close to a main road's pavement fronts onto it
+SHOP_GAP_M = 6.0               # the pavement runs up to a frontage (shop, or such a building) this close
 MAIN_CLASSES = {"primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"}
 KERB_OVERLAP_M = 0.3            # a pavement band starts this far inside the carriageway, which then cuts it
 SEPARATE_SIDEWALK_SHARE = 0.5  # a side whose band is this much covered by a mapped sidewalk gets no band
@@ -72,6 +73,8 @@ class Streets:
     landmarks: dict = field(default_factory=dict)  # landmark id -> its carriageway
     paved: object = None                      # pavements and paths, KERB_M higher
     decks: list = field(default_factory=list)
+    roads_near: object = None                 # carriageways (landmarks included) and paved surfaces as far as
+    paved_near: object = None                 # REACH_M past the edge: what a building near a seam faces
 
 
 def _junctions(ways: list[Way]) -> list[tuple[float, float]]:
@@ -110,8 +113,8 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
          frontages: list[Way] = ()) -> Streets:
     """roads: drawn road ways (warped, D22); buildings: every building way near the region (owned or not, so
     neighbours cut pavements alike); landmark_ways: landmark id -> way ids drawn in its own colour; frontages:
-    shops, which the pavement runs up to across a gap under FRONTAGE_GAP_M; so does any building that close
-    to the pavement of a main road (MAIN_CLASSES), as along the High Street."""
+    shops, which the pavement runs up to across a gap under SHOP_GAP_M; so does any building within
+    FRONTAGE_GAP_M of the pavement of a main road (MAIN_CLASSES), as along the High Street."""
     bbox = box(region.min_e, region.min_n, region.max_e, region.max_n)
     reach = bbox.buffer(REACH_M, join_style="mitre")
     footprints = {d.bridge_id: deck_footprint(d) for d in decks}
@@ -184,16 +187,18 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
         polys = np.array([b.polygon() for b in buildings if b.closed and b.polygon().is_valid], dtype=object)
         fronts += list(polys[shapely.dwithin(polys, main, FRONTAGE_GAP_M)])
     if fronts and not paved.is_empty:
-        # Shops front onto the pavement: pave a gap under FRONTAGE_GAP_M between the two (a closing of
-        # pavement + shops, kept near the shops), not a grass strip a town centre does not have.
+        # Shops, and buildings close to a main road, front onto the pavement: pave a gap under SHOP_GAP_M between
+        # the two (a closing of pavement + frontages), not a grass strip a town centre does not have. Kept near
+        # both, so a yard between two buildings behind the street stays as it is.
         shops = shapely.union_all(fronts)
-        local = shapely.union_all([paved.intersection(shops.buffer(1.5 * FRONTAGE_GAP_M)), shops])
-        r = FRONTAGE_GAP_M / 2
+        local = shapely.union_all([paved.intersection(shops.buffer(1.5 * SHOP_GAP_M)), shops])
+        r = SHOP_GAP_M / 2
         closed = local.buffer(r, join_style="mitre").buffer(-r, join_style="mitre")
-        paved = shapely.union_all([paved, closed.difference(local).intersection(shops.buffer(FRONTAGE_GAP_M))])
+        fill = closed.difference(local).intersection(shops.buffer(SHOP_GAP_M)).intersection(paved.buffer(SHOP_GAP_M))
+        paved = shapely.union_all([paved, fill])
     paved = paved.difference(carriageway).difference(built)  # a path under a bridge stays, on the ground
 
-    out = Streets(carriageway=None, decks=list(decks))
+    out = Streets(carriageway=None, decks=list(decks), roads_near=carriageway, paved_near=paved)
     for lid, ids in (landmark_ways or {}).items():
         mine = [bodies[i] for i in ids if i in bodies]
         if not mine:

@@ -61,7 +61,7 @@ def _alignment_key(region: Region) -> str:
     """Hash of everything the shift depends on: the region's sources and the code that estimates it."""
     h = hashlib.sha256(json.dumps([region.min_e, region.min_n, region.max_e, region.max_n]).encode())
     for path in (sources.fetch_osm(region), sources.fetch_dtm(region), sources.fetch_dsm(region),
-                 Path(align.__file__), Path(osm.__file__)):
+                 Path(align.__file__), Path(osm.__file__), Path(__file__).parent / "terrain.py"):
         h.update(Path(path).read_bytes())
     return h.hexdigest()
 
@@ -142,7 +142,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     frontages = [w for w in every_building if meshes.has_windows(w) and meshes.is_shop(w, shop_like)]
     street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks, frontages=frontages)
     road_parts, landmark_road_parts = streets.street_meshes(street_plan, region, surface, drawn_roads, road_landmarks)
-    street_surfaces = shapely.union_all([street_plan.carriageway, street_plan.paved, *street_plan.landmarks.values()])
+    street_surfaces = shapely.union_all([street_plan.roads_near, street_plan.paved_near])  # not cut at the seam
+    door_stats: dict = {}
 
     landmark_info = []
     claimed: set[int] = set()
@@ -173,7 +174,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     files["roads"] = _export(road_parts, out / "roads.glb", "Roads")
     files["buildings"] = _export(
         meshes.building_meshes([w for w in buildings if w.id not in claimed], region, surface, fitted, shops=shops,
-                               street=street_surfaces),
+                               street=street_surfaces, roads=street_plan.roads_near, stats=door_stats),
         out / "buildings.glb", "Buildings")
 
     grid = terrain.sample(*np.meshgrid(np.linspace(region.min_e, region.max_e, 50),
@@ -207,8 +208,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             "buildings_from_relations": sum(1 for w in buildings if w.id < 0),
             "shopfronts": sum(1 for w in buildings if meshes.has_windows(w) and meshes.is_shop(w, shops)),
             "with_windows": sum(1 for w in buildings if meshes.has_windows(w)),
-            "front_doors": sum(1 for w in buildings if w.id not in claimed and meshes.has_windows(w)
-                               and not meshes.is_shop(w, shops) and meshes.front_door(w, street_surfaces) is not None),
+            "front_doors": door_stats.get("front_doors", 0),  # drawn, not just placed
             "building_heights_from_lidar": len(fitted),
             "roof_shapes": {shape: sum(1 for w in buildings
                                        if meshes.building_roof(w, surface, fitted).shape == shape)

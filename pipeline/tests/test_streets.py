@@ -139,18 +139,21 @@ def test_street_meshes_have_no_slivers_for_unreal_to_drop():
             assert (2 * g.area_faces / edges.max(axis=1)).min() >= streets.MIN_WIDTH_M * 0.9, f
 
 
-def test_the_pavement_runs_up_to_a_shop_front_but_not_to_a_house_or_across_a_wide_gap():
+def test_the_pavement_runs_up_to_a_shop_front_but_not_to_a_house_across_a_wide_gap_or_into_yards():
     street = road(1, [(-50, 100), (250, 100)])
     edge = 100 + meshes.road_width(street) / 2 + streets.PAVEMENT_M  # back of the north pavement
-    def block(i, x0, gap, kind):
-        return Way(i, {"building": kind}, [(x0, edge + gap), (x0 + 15, edge + gap), (x0 + 15, edge + gap + 10),
-                                           (x0, edge + gap + 10), (x0, edge + gap)])
-    near_shop, far_shop, house = block(5, 20, 3.0, "retail"), block(6, 80, 6.0, "retail"), block(7, 140, 3.0, "house")
-    plan = streets.plan([street], [near_shop, far_shop, house], [], region(), frontages=[near_shop, far_shop])
-    assert plan.paved.contains(Point(27, edge + 2.9))                                 # up to the shop front
-    assert not plan.paved.contains(Point(87, edge + 3.0))                             # 6 m: the verge stays
-    assert not plan.paved.contains(Point(87, edge + 4.5))                             # and no paved island in it
+    def block(i, x0, gap, kind, depth=10):
+        return Way(i, {"building": kind}, [(x0, edge + gap), (x0 + 15, edge + gap), (x0 + 15, edge + gap + depth),
+                                           (x0, edge + gap + depth), (x0, edge + gap)])
+    near_shop, far_shop, house = block(5, 20, 5.0, "retail"), block(6, 80, 8.0, "retail"), block(7, 140, 3.0, "house")
+    behind = block(8, 20, 5.0 + 10 + 3.0, "retail")  # another shop behind the first, across a 3 m yard
+    shops = [near_shop, far_shop, behind]
+    plan = streets.plan([street], [near_shop, far_shop, house, behind], [], region(), frontages=shops)
+    assert plan.paved.contains(Point(27, edge + 4.9))                                 # up to the shop front
+    assert not plan.paved.contains(Point(87, edge + 4.0))                             # 8 m: the verge stays
+    assert not plan.paved.contains(Point(87, edge + 6.5))                             # and no paved island in it
     assert not plan.paved.contains(Point(147, edge + 1.5))                            # a house keeps its garden
+    assert not plan.paved.contains(Point(27, edge + 5.0 + 10 + 1.5))                  # the yard behind stays
 
 
 def test_on_a_main_road_the_pavement_runs_up_to_any_building_close_to_it():

@@ -188,3 +188,15 @@ edge) to stay above the ground. Rejected: ribbons with kerb strips (overlaps rem
 triangulation (surfaces would cut into or float off the terrain). Consequence: roads.glb is about a third of
 the terrain's triangle count (town-centre 22 MB); roads stay ~1 m north of the LIDAR (D10, #0019), so a pavement
 may run up to 1 m off its true line; pavements are not drawn on bridges.
+
+## D24: Front doors face the road; storeys count from the street; pavements run up to frontages
+2026-12-06. A house's front wall is the one with the nearest road (carriageway) straight in front of it within
+25 m; failing that the nearest street or path; failing that the wall turned most towards the nearest road, so
+every house gets a door. The door fills the middle 60 % of a ground-storey bay on that wall, and the facade round
+it is one notched polygon, so corners and eaves keep only their end vertices. The building's storeys (and a
+shop's band) count from the ground at that front wall, not its lowest corner. Shops keep shopfronts only on walls
+facing a street. The pavement runs up to a frontage (any shop, or a building within 4 m of a main road's
+pavement) across a gap under 6 m, kept near both. Facing uses the street surfaces before they are cut to the
+region, so a road across a seam counts. Why: the reviewer measured 82 % of doors making T-junctions at corners,
+366 doors buried over 0.5 m on slopes, and doors lost or misplaced near seams; a town centre has no grass strip
+between pavement and shops. Rejected: doors facing the nearest path first (it put 148 doors on a back path).

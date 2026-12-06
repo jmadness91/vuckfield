@@ -8,6 +8,7 @@ import re
 
 import numpy as np
 import shapely
+import shapely.ops
 import trimesh
 from shapely.geometry import LineString, MultiLineString, Polygon, box
 from shapely.geometry.polygon import orient
@@ -311,15 +312,36 @@ def _facing(p0: np.ndarray, p1: np.ndarray, street, reach: float) -> np.ndarray:
     return out
 
 
-def front_door(way: Way, street) -> tuple[float, float] | None:
-    """Where the front door goes (BNG): on the wall with the nearest street or path straight in front of it."""
+def front_door(way: Way, roads, street=None) -> tuple[float, float] | None:
+    """Where the front door goes (BNG), on the front wall: the one with the nearest road straight in front of it;
+    failing that, the nearest street or path; failing that (nothing within FRONT_REACH_M), the wall turned most
+    towards the nearest road. Ties go to the longer wall. None only if there is no street at all."""
     ring = np.asarray(orient(way.polygon(), 1.0).exterior.coords)
     p0, p1 = ring[:-1], ring[1:]
-    dist = _facing(p0, p1, street, FRONT_REACH_M)
-    dist[np.hypot(*(p1 - p0).T) < roofs.FACADE_MIN_M] = np.inf
-    i = int(np.argmin(dist))
-    if not np.isfinite(dist[i]):
+    length = np.hypot(*(p1 - p0).T)
+    long = length >= roofs.FACADE_MIN_M
+    if not long.any():
         return None
+    i = None
+    for target in (roads, street):
+        if target is None or target.is_empty:
+            continue
+        dist = _facing(p0, p1, target, FRONT_REACH_M)
+        dist[~long] = np.inf
+        if np.isfinite(dist).any():
+            i = int(np.lexsort((-length, np.round(dist, 1)))[0])
+            break
+    if i is None:
+        target = next((g for g in (roads, street) if g is not None and not g.is_empty), None)
+        if target is None:
+            return None
+        aim = np.asarray(shapely.ops.nearest_points(target, way.polygon().centroid)[0].coords[0])
+        mid = (p0 + p1) / 2
+        normal = np.column_stack([(p1 - p0)[:, 1], -(p1 - p0)[:, 0]]) / np.maximum(length, 1e-9)[:, None]
+        towards = aim - mid
+        score = np.einsum("ij,ij->i", normal, towards / np.maximum(np.linalg.norm(towards, axis=1), 1e-9)[:, None])
+        score[~long] = -np.inf
+        i = int(np.argmax(score))
     t = DOOR_AT[way.id % len(DOOR_AT)]
     return float(p0[i, 0] + (p1[i, 0] - p0[i, 0]) * t), float(p0[i, 1] + (p1[i, 1] - p0[i, 1]) * t)
 
@@ -343,17 +365,23 @@ def building_roof(way: Way, surface: TerrainSurface, fitted: dict[int, roofs.Roo
 def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                     fitted: dict[int, roofs.Roof] | None = None,
                     override: str | None = None, shops: frozenset[int] = frozenset(),
-                    street=None) -> list[trimesh.Trimesh]:
+                    street=None, roads=None, stats: dict | None = None) -> list[trimesh.Trimesh]:
     """One mesh per material (walls incl. floors, roofs). `fitted` holds LIDAR roofs by way id;
     buildings without one get tag/default heights. `override` forces one material for walls and
-    roof (landmarks: the whole building stays highlighted). street: the street and path surfaces (BNG); a
-    house gets its front door on the wall facing them, a shop its shopfronts only on walls facing them (#0026)."""
+    roof (landmarks: the whole building stays highlighted). street: the street and path surfaces, roads: the
+    carriageways (BNG, not cut to the region, so a road across a seam still counts): a house gets its front door
+    on its front wall (front_door), a shop its shopfronts only on walls facing a street, and both count their
+    storeys from the ground at the front (#0026). stats: gets "front_doors", the doors drawn."""
     fitted = fitted or {}
     groups: dict[str, list[roofs.Part]] = {}
     if street is not None and not street.is_empty:
         shapely.prepare(street)
     else:
         street = None
+    if roads is not None and not roads.is_empty:
+        shapely.prepare(roads)
+    else:
+        roads = None
     ox, oy = region.origin_e, region.origin_n
 
     def street_wall(p0, p1):  # local metres -> faces a street?
@@ -362,13 +390,17 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
 
     for way in ways:
         ring = np.asarray(way.polygon().exterior.coords)
-        base = float(surface.sample(ring[:, 0], ring[:, 1]).min()) - BUILDING_SINK_M
+        lowest = float(surface.sample(ring[:, 0], ring[:, 1]).min())
+        base = lowest - BUILDING_SINK_M
         roof = building_roof(way, surface, fitted)
         facade = override is None and has_windows(way)
         shop = facade and is_shop(way, shops)
-        door = front_door(way, street) if (facade and not shop and street is not None) else None
+        front = front_door(way, roads, street) if (facade and (street is not None or roads is not None)) else None
+        door = None if shop else front
+        # The ground floor is at the street, not at the lowest corner: on a slope the front door would be buried.
+        floor_z = max(lowest, float(surface.sample(*front))) if front else lowest
         g = roofs.building_part_groups(way.polygon(), roof, base, (region.origin_e, region.origin_n),
-                                       floor_z=base + BUILDING_SINK_M, facade=facade,
+                                       floor_z=floor_z, facade=facade,
                                        shop_band=textures.SHOP_BAND_M if shop else None,
                                        street_wall=street_wall if street is not None else None, door=door)
         wall = override or wall_material(way)
@@ -377,6 +409,8 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
             groups.setdefault(f"facade_{wall}", []).append(g["facade"])
             groups.setdefault(_pick(way, 13, SHOP_MIX), []).append(g["shopfront"])
             groups.setdefault(f"door_{wall}_{_pick(way, 17, DOOR_MIX)}", []).append(g["door"])
+            if stats is not None and len(g["door"].faces):
+                stats["front_doors"] = stats.get("front_doors", 0) + 1
         groups.setdefault(override or roof_material(way, roof), []).append(g["roof"])
     out = []
     for material in sorted(groups):

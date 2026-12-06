@@ -291,6 +291,7 @@ def _roof_uv(v3: np.ndarray, f: np.ndarray) -> np.ndarray:
 
 
 FACADE_MIN_M = 1.5  # walls shorter than this (porch returns, offsets) get no windows
+DOOR_SPAN = (0.2, 0.8)  # of its bay: the door tile's door and lintel, clear of the bay's edges
 EPS_M = 1e-6
 
 
@@ -350,17 +351,23 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
         z_g = start + 1.0 / scale  # top of the ground storey
         if (role == "facade" and door_s is not None and flat and shop_top is None
                 and round((eave - start) / textures.STOREY_M) >= 1 and z_g <= top0 + EPS_M):
+            # The door: the middle DOOR_SPAN of its bay, one storey tall; the facade round it is one notched
+            # polygon, so the building's corners and the eave line keep only their end vertices (no T-junction
+            # against the side walls or the roof).
             bw = length / bays
             k = min(int(door_s // bw), bays - 1)
-            s0, s1, top = k * bw, (k + 1) * bw, top0
-            above = top - z_g > EPS_M
-            if s0 > EPS_M:  # left of the door, full height, with a vertex where the door's top meets it
-                piece("facade", [(0, lo), (s0, lo), (s0, z_g)] + ([(s0, top)] if above else []) + [(0, top)])
-            if s1 < length - EPS_M:  # right of it, fanned from its bottom-right corner
-                piece("facade", [(length, lo), (length, top)] + ([(s1, top)] if above else []) + [(s1, z_g), (s1, lo)])
-            piece("door", [(s0, lo), (s1, lo), (s1, z_g), (s0, z_g)], du=k, uv_role="facade")
-            if above:
-                piece("facade", [(s0, z_g), (s1, z_g), (s1, top), (s0, top)])
+            s0, s1, top = (k + DOOR_SPAN[0]) * bw, (k + DOOR_SPAN[1]) * bw, top0
+            z_d = min(z_g, top)
+            notched = [(0, lo), (s0, lo), (s0, z_d), (s1, z_d), (s1, lo), (length, lo), (length, top), (0, top)]
+            v2, f = _triangulate(Polygon(notched))
+            if len(f):
+                a, b, c = v2[f[:, 0]], v2[f[:, 1]], v2[f[:, 2]]
+                cw = ((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])) < 0
+                f[cw] = f[cw][:, ::-1]  # counter-clockwise in (along, up), like every other wall piece
+                v = np.array([[*(p0 + (p1 - p0) * (sv / length)), zv] for sv, zv in v2])
+                uv = np.array([uv_of("facade", sv, zv) for sv, zv in v2])
+                out.append(("facade", Part(v, f, uv)))
+            piece("door", [(s0, lo), (s1, lo), (s1, z_d), (s0, z_d)], du=k, uv_role="facade")
             return
         if abs(top0 - lo) < EPS_M:
             piece(role, [(0, lo), (length, lo), (length, top1)])
