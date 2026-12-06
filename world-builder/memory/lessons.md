@@ -30,3 +30,10 @@ Append-only. Things that cost time once and must not cost it twice.
   building frame ran tile courses down the slope on 40% of faces. Test UV Jacobians: level and 1 m per unit.
 - **2026-10-11: The reviewer failed this milestone's first attempt with evidence; all three items looked
   fine in my own renders.** Keep running it before claiming done.
+- **2026-12-06: A planning brief can be months stale; STATE.md was right.** The pasted brief said the repo
+  held only a README; it had a working pipeline and region. Read STATE.md first and surface the mismatch.
+- **2026-12-06: Two months of pipeline work ran with nothing ever opened in Unreal.** The first local run
+  took 2 minutes and passed. On the owner's PC, run `unreal/Scripts/build_headless.ps1` after any
+  pipeline or importer change instead of waiting for the user (D11).
+- **2026-12-06: `-ExecutePythonScript` quits the editor as soon as the script returns,** so tick callbacks
+  never fire; build synchronously. And PowerShell turns `-Arg=a,b` into an array: quote native args with commas.
