@@ -44,3 +44,8 @@ Append-only. Things that cost time once and must not cost it twice.
   shadows). Unreal defaults are not the pipeline's intent; assert the intent.
 - **2026-12-06: A progress dialog re-enters Slate tick callbacks.** Guard tick-driven automation against
   re-entry, and never quit the editor mid-import (it deadlocked UE 5.8).
+- **2026-12-06: A level that may only fall is ruined by its lowest reading.** Water levels as a running minimum
+  sank whole reaches to one noise hole (15% of the water showed). Use a robust percentile, median-filter, then
+  a least-squares monotone fit; the synthetic weir-and-hole test caught both failure modes.
+- **2026-12-06: Unclamped auto-exposure follows whatever fills the frame.** Under a tree's dark crown, sunlit
+  grass rendered white. Clamp the range (EV100 1-3 here) and judge it on both aerial and under-canopy shots.

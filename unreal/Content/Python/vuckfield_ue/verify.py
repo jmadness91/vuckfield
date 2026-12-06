@@ -142,9 +142,9 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
           f"worst {worst[0]}: {worst[1]} cm off (limit {MAX_Z_ERROR_CM:.0f})")
 
     if materials is not None:
-        bad = {k: m for k, m in materials.items() if _materials_bad(k, m)}
+        bad = {k: m for k, m in materials.items() if _materials_bad(k, m, files.get(k, {}))}
         total = sum(m["slots"] for m in materials.values())
-        check("materials imported (textured, except flat-red landmarks)", not bad and materials,
+        check("materials imported (textured, except flat-colour landmarks and water)", not bad and materials,
               f"problems: {bad}" if bad else f"{total} material slots across {len(materials)} files")
 
     if triangles is not None:
@@ -171,12 +171,14 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
     return {"verdict": verdict, "checks": checks, "fit": fit, "z_error_cm": z_errors}
 
 
-def _materials_bad(key, m):
-    """Every slot must have a material of ours (not the engine default). Landmarks are flat red;
-    everything else must show one of the textures imported with it."""
+def _materials_bad(key, m, info=None):
+    """Every slot must have a material of ours (not the engine default). Landmarks are flat red and
+    files the manifest marks untextured (water) are flat colour; everything else must show one of the
+    textures imported with it."""
     if m["slots"] == 0 or m["default"]:
         return True
-    return not key.startswith("landmark_") and m["textured"] < m["slots"]
+    flat = key.startswith("landmark_") or (info or {}).get("untextured")
+    return not flat and m["textured"] < m["slots"]
 
 
 def summary_line(region_id, result):

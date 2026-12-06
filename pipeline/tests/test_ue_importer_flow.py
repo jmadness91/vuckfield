@@ -47,7 +47,7 @@ def fake_unreal(saved_dir, fail_import=None):
     u = types.ModuleType("unreal")
     u.Vector, u.Rotator = Vec, lambda *a, **kw: (a, kw)
     u.StaticMesh = type("StaticMesh", (), {})
-    for cls in ("DirectionalLight", "SkyAtmosphere", "SkyLight", "ExponentialHeightFog", "PlayerStart"):
+    for cls in ("DirectionalLight", "SkyAtmosphere", "SkyLight", "ExponentialHeightFog", "PlayerStart", "PostProcessVolume"):
         setattr(u, cls, type(cls, (), {}))
     u.ComponentMobility = types.SimpleNamespace(MOVABLE="movable")
     u.Paths = types.SimpleNamespace(project_dir=lambda: str(ROOT / "unreal") + "/",
@@ -117,6 +117,8 @@ def fake_unreal(saved_dir, fail_import=None):
     def spawn_cls(cls, loc, rot):
         a = FakeActor(None)
         a.light_component = mock.MagicMock()
+        a.get_editor_property = lambda name: mock.MagicMock()  # e.g. the post-process volume's settings
+        a.set_editor_property = lambda name, value: None
         return a
 
     actors = types.SimpleNamespace(spawn_actor_from_object=spawn_obj, spawn_actor_from_class=spawn_cls,

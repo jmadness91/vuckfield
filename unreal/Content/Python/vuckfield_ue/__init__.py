@@ -20,6 +20,9 @@ CONTENT_ROOT = "/Game/Vuckfield"
 ACTOR_FOLDER = "Vuckfield"
 CAMERA_HEIGHT_CM = 2500.0  # editor viewport starts 25 m above the region's start_view landmark
 PLAYER_START_LIFT_CM = 100.0  # PlayerStart above the road surface: the walker's capsule half-height plus a bit
+# Auto-exposure range (EV100; DefaultEngine.ini extends the luminance range). Unclamped, standing under a
+# tree's dark crown pushed exposure so far up that sunlit grass rendered white (seen by the river).
+EXPOSURE_EV100 = (1.0, 3.0)
 
 
 def _full(path):
@@ -136,6 +139,13 @@ def _spawn_environment(actors):
     sky.light_component.set_editor_property("real_time_capture", True)
     sky.light_component.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
     _spawn(actors, unreal.ExponentialHeightFog, "HeightFog", "Environment")
+    ppv = _spawn(actors, unreal.PostProcessVolume, "Exposure", "Environment")
+    ppv.set_editor_property("unbound", True)
+    settings = ppv.get_editor_property("settings")
+    for which, value in zip(("min", "max"), EXPOSURE_EV100):
+        settings.set_editor_property(f"override_auto_exposure_{which}_brightness", True)
+        settings.set_editor_property(f"auto_exposure_{which}_brightness", value)
+    ppv.set_editor_property("settings", settings)
 
 
 class _Report:
@@ -214,6 +224,9 @@ def _build(region_id, report):
             folder = "Landmarks" if key.startswith("landmark_") else key.capitalize()
             placed = report.step(f"place {key}",
                                  lambda: [_spawn(actors, m, f"{key}_{i}", folder) for i, m in enumerate(meshes)])
+            if placed and not info.get("collision", True):  # e.g. water: walk on the river bed, not the surface
+                report.step(f"{key} no collision", lambda: [
+                    a.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION) for a in placed])
             if placed:
                 spawned[key] = placed
         report.data["imported_meshes"] = imported

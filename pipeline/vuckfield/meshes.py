@@ -34,7 +34,9 @@ BUILDING_SINK_M = 0.5
 # Untextured materials. Landmarks stay a flat, unmistakable red (region acceptance criterion).
 COLOURS = {
     "landmark": (0.75, 0.18, 0.12, 1.0),
+    "water": (0.03, 0.07, 0.08, 1.0),  # dark: water shows the sky it reflects, not its own colour
 }
+ROUGHNESS = {"water": 0.03}
 ROAD_MATERIAL = {"road": "tarmac", "footway": "paving", "structure": "paving"}
 DECK_THICKNESS_M = 0.8
 
@@ -54,7 +56,8 @@ def _material(name: str) -> trimesh.visual.material.PBRMaterial:
             name=f"M_{name}", baseColorTexture=textures.image(name), baseColorFactor=(255, 255, 255, 255),
             metallicFactor=0.0, roughnessFactor=textures.SPECS[name].roughness)
     return trimesh.visual.material.PBRMaterial(
-        name=f"M_{name}", baseColorFactor=COLOURS[name], metallicFactor=0.0, roughnessFactor=0.9)
+        name=f"M_{name}", baseColorFactor=COLOURS[name], metallicFactor=0.0,
+        roughnessFactor=ROUGHNESS.get(name, 0.9))
 
 
 def _tile(material: str) -> float:

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from . import align, bridges, heightmap, meshes, osm, roofs, routes, sources, trees, viewpoints
+from . import align, bridges, heightmap, meshes, osm, roofs, routes, sources, trees, viewpoints, water
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -63,6 +63,11 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     drawn_roads = [w for w in roads if meshes.road_width(w) is not None]
     decks = bridges.find_decks(drawn_roads, surface, dsm, meshes.road_width, region)
     files["terrain"] = _export([meshes.terrain_mesh(region, surface)], out / "terrain.glb", "Terrain")
+    pieces, profiles, flats = water.build(region, ways, surface)
+    water_mesh = water.water_mesh(region, pieces, profiles, flats, surface, region.mesh_spacing_m)
+    if water_mesh is not None:
+        # Flat-coloured (no texture) and no collision: the walker wades on the bed, not the surface.
+        files["water"] = {**_export([water_mesh], out / "water.glb", "Water"), "untextured": True, "collision": False}
 
     landmark_info = []
     claimed: set[int] = set()
