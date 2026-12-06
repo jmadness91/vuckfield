@@ -6,11 +6,13 @@ description: Extend the Vuckfield world with a new region (street or area) - def
 
 1. **Define** (delegate to `cartographer`): locate the area and its landmarks with Nominatim/OSM, choose a
    BNG bbox on whole metres that abuts existing regions where adjacent, origin at the bbox centre (rounded
-   to 10 m), and write `regions/<id>.json` with landmarks (name + OSM tag) and testable acceptance criteria.
+   to 10 m), and write `regions/<id>.json` with landmarks (name + OSM tag), a `start_view`
+   (`{"from": <landmark id>, "look_at": <landmark id>}`: where Play starts) and testable acceptance criteria.
    Validate: `cd pipeline && python -m vuckfield regions`.
 2. **Commit and push** the definition.
 3. **Build**: run the `build-region` skill for `<id>`.
 4. **Review** (delegate to `reviewer`) against the region's acceptance criteria.
-5. **Unreal**: the Vuckfield menu picks up the new region automatically at editor start. Give the user the
-   verification steps; mark the region UNVERIFIED-IN-UE in `STATE.md` until they confirm.
+5. **Unreal**: the Vuckfield menu picks up the new region automatically at editor start. On the owner's PC run
+   `unreal/Scripts/build_headless.ps1 -Regions <id>` (D11) and fix any FAIL. Then give the user the visual
+   checks; mark how it looks UNVERIFIED-IN-UE in `STATE.md` until they confirm.
 6. Run `handoff`.

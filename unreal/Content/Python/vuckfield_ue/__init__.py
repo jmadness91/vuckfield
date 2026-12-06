@@ -18,7 +18,7 @@ from . import verify
 MANIFEST_VERSION = 2
 CONTENT_ROOT = "/Game/Vuckfield"
 ACTOR_FOLDER = "Vuckfield"
-CAMERA_HEIGHT_CM = 2500.0  # start 25 m above Nursery Lane
+CAMERA_HEIGHT_CM = 2500.0  # start 25 m above the region's start_view landmark
 
 
 def _full(path):

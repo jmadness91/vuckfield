@@ -24,7 +24,7 @@ EA_DSM_COVERAGE = "9ba4d5ac-d596-445a-9056-dae3ddec0178__Lidar_Composite_Elevati
 OSM_MARGIN_M = 50.0
 # LIDAR: the Landscape heightmap rounds the region up to whole components, overhanging by up to one
 # 63-quad section (62 m); heightmap.export refuses to invent terrain past the downloaded raster.
-# Caches fetched before 2026-12-06 used 10 m; they still work where the overhang is small.
+# Older caches may have a 10 m margin; they still work where the overhang is small, otherwise --refresh.
 DTM_MARGIN_M = 64.0
 
 

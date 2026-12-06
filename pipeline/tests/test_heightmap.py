@@ -94,3 +94,24 @@ def test_export_places_the_actor_at_the_north_west_corner(tmp_path):
     # Z: value 32768 sits at the actor's Z, which is the mid height in whole cm
     lo, hi = entry["height_range_m"]
     assert abs(ui["actor_location_cm"][2] - (lo + hi) / 2 * 100) <= 0.5
+
+
+def _ue_new_landscape_offset_quads(quads: int) -> int:
+    """Unreal's New Landscape panel spawns the actor at Location + Scale * (-quads / 2) per axis,
+    in int32 arithmetic (truncates toward zero). Written independently of heightmap.export."""
+    return int(-quads / 2)
+
+
+@pytest.mark.parametrize("height_m", [1300, 1000])  # town-centre's odd 1323 quads, and an even 1008
+def test_new_landscape_location_lands_the_actor_on_the_corner(tmp_path, height_m):
+    region = make_region(min_e=1000, max_e=2000, min_n=2000, max_n=2000 + height_m,
+                         origin_e=1500, origin_n=2000 + height_m // 2)
+    terrain = sloped(west=930.0, north=2000.0 + height_m + 70, size=(height_m + 140, 1140))
+    entry = heightmap.export(region, terrain, tmp_path)
+    ui = entry["unreal_import"]
+    cols, rows = entry["size_px"]
+    assert (rows - 1) % 2 == (1 if height_m == 1300 else 0)
+    loc, scale = ui["new_landscape_location_cm"], ui["scale"]
+    actor = [loc[0] + scale[0] * _ue_new_landscape_offset_quads(cols - 1),
+             loc[1] + scale[1] * _ue_new_landscape_offset_quads(rows - 1)]
+    assert actor == ui["actor_location_cm"][:2]

@@ -85,7 +85,9 @@ under `"landscape"` -> `"unreal_import"`.
    **Location** from `unreal_import` (Location = `new_landscape_location_cm`). Click **Import**.
 4. In the Outliner select the new **Landscape**, and in *Details > Transform* check its Location equals
    `actor_location_cm`. If it doesn't, type `actor_location_cm` in: that puts it exactly under the roads and buildings.
-5. Hide the mesh terrain (Outliner: *Vuckfield > Terrain*, eye icon) to compare. They should match to the centimetre.
+5. Hide the mesh terrain (Outliner: *Vuckfield > Terrain*, eye icon) to compare. They agree to a millimetre at the
+   mesh's 2 m grid points; in between, the 1 m Landscape keeps detail the mesh smooths over (usually under 13 cm,
+   up to ~1.5 m at walls and banks), so with both visible you will see some flicker. Keep one hidden.
 
 **If the Vuckfield menu is missing:** open *Window > Output Log*, switch the input box from `Cmd` to
 `Python` and run:

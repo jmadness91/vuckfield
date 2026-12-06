@@ -81,6 +81,8 @@ class Region:
                 raise ValueError(f"{self.id}: landmark {lm['id']!r} lies outside bbox")
 
         if self.start_view is not None:
+            if not isinstance(self.start_view, dict):
+                raise ValueError(f"{self.id}: start_view must be an object {{from, look_at}}")
             ids = {lm["id"] for lm in self.landmarks}
             bad = [k for k in ("from", "look_at") if self.start_view.get(k) not in ids]
             if bad:

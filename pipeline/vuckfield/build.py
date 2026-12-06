@@ -55,6 +55,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     buildings = osm.buildings(ways, region)
     fitted = {w.id: r for w in buildings if (r := roofs.fit_roof(w, terrain, dsm)) is not None}
 
+    # First, so a heightmap that would run past the LIDAR fails before any glb is overwritten.
+    landscape = heightmap.export(region, terrain, out)
     files: dict[str, dict] = {}
     surface = meshes.TerrainSurface(region, terrain)
     files["terrain"] = _export([meshes.terrain_mesh(region, surface)], out / "terrain.glb", "Terrain")
@@ -111,7 +113,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         },
         "osm_alignment": alignment.as_dict(),
         # Not in `files`: the importer does not load it; the user imports it as a Landscape by hand.
-        "landscape": heightmap.export(region, terrain, out),
+        "landscape": landscape,
         "counts": {
             "road_ways_drawn": sum(1 for w in roads if meshes.road_width(w) is not None
                                    and meshes._clip_lines(w, region)),

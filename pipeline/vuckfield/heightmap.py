@@ -6,7 +6,7 @@ Unreal Landscape conventions (Landscape mode > Manage > Import from file):
   and row 0 the north edge, the natural way round for an image.
 - A 16-bit value v gives height  actor_z_cm + (v - 32768) * scale_z / 128.  At scale_z = 100 the full
   range spans 512 m, so we pick the smallest whole-percent scale_z that covers the region's heights plus
-  headroom for sculpting, which keeps one step well under a millimetre.
+  headroom for sculpting, which keeps one step around a millimetre.
 - Each axis must be (components * quads_per_component + 1) vertices to import without resampling.
 """
 from __future__ import annotations
