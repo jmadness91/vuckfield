@@ -106,3 +106,59 @@ def test_swapped_axes_with_wrong_size_detected():
     e = measured["terrain"]["extent"]
     measured["terrain"]["extent"] = (e[1], e[0], e[2])
     assert verify.evaluate(MANIFEST, measured)["verdict"] == "FAIL"
+
+
+GOOD_MATERIALS = {"terrain": {"slots": 1, "textured": 1, "default": 0},
+                  "roads": {"slots": 2, "textured": 2, "default": 0},
+                  "buildings": {"slots": 8, "textured": 8, "default": 0},
+                  "landmark_the-highlands": {"slots": 1, "textured": 0, "default": 0},
+                  "landmark_nursery-lane": {"slots": 1, "textured": 0, "default": 0}}
+
+
+def _check(result, name_start):
+    (c,) = [c for c in result["checks"] if c["name"].startswith(name_start)]
+    return c["ok"]
+
+
+def test_materials_check_passes_textured_files_and_flat_landmarks():
+    r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), materials=GOOD_MATERIALS)
+    assert r["verdict"] == "PASS" and _check(r, "materials")
+
+
+@pytest.mark.parametrize("key, bad", [
+    ("buildings", {"slots": 8, "textured": 7, "default": 0}),             # one material lost its texture
+    ("roads", {"slots": 2, "textured": 2, "default": 1}),                 # engine default material
+    ("landmark_the-highlands", {"slots": 1, "textured": 0, "default": 1}),
+    ("terrain", {"slots": 0, "textured": 0, "default": 0}),               # no materials at all
+])
+def test_materials_check_fails_on_lost_textures_or_defaults(key, bad):
+    r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), materials={**GOOD_MATERIALS, key: bad})
+    assert r["verdict"] == "FAIL" and not _check(r, "materials")
+
+
+@pytest.mark.parametrize("ground, ok", [
+    ([{"id": "a", "hit": True, "distance_m": 1.85, "eye_m": 1.7}], True),    # road 15 cm above terrain
+    ([{"id": "a", "hit": False, "distance_m": 0.0, "eye_m": 1.7}], False),   # no collision: falls through
+    ([{"id": "a", "hit": True, "distance_m": 0.2, "eye_m": 1.7}], False),    # standing inside something
+    ([], True),
+])
+def test_ground_check(ground, ok):
+    r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), ground=ground)
+    assert _check(r, "walkable ground") is ok
+
+
+def _full_triangles():
+    return {k: v["triangles"] for k, v in MANIFEST["files"].items()}
+
+
+def test_triangle_check_passes_full_detail_and_a_few_degenerates():
+    tris = _full_triangles()
+    tris["buildings"] -= 3  # Unreal dropping a handful of degenerate triangles is fine
+    r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), triangles=tris)
+    assert _check(r, "full detail")
+
+
+def test_triangle_check_fails_on_simplified_terrain():
+    tris = {**_full_triangles(), "terrain": 1046}  # what Nanite's fallback did to region 2
+    r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), triangles=tris)
+    assert r["verdict"] == "FAIL" and not _check(r, "full detail")

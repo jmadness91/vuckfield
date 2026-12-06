@@ -54,7 +54,19 @@ def fake_unreal(saved_dir, fail_import=None):
                                     project_saved_dir=lambda: str(saved_dir),
                                     convert_relative_path_to_full=lambda p: p)
     u.CollisionTraceFlag = types.SimpleNamespace(CTF_USE_COMPLEX_AS_SIMPLE="complex_as_simple")
-    u.SystemLibrary = types.SimpleNamespace(get_engine_version=lambda: "5.x-fake")
+    u.traces = []
+
+    def line_trace_single(world, start, end, *a):
+        u.traces.append((start, end))
+        drop_cm = 170.0  # ground exactly at eye height below a street viewpoint
+        return types.SimpleNamespace(to_tuple=lambda: (True, False, drop_cm / (start.z - end.z), drop_cm)
+                                     + (None,) * 5 + (types.SimpleNamespace(get_actor_label=lambda: "terrain_0"),))
+
+    u.SystemLibrary = types.SimpleNamespace(get_engine_version=lambda: "5.x-fake", line_trace_single=line_trace_single)
+    u.TraceTypeQuery = types.SimpleNamespace(TRACE_TYPE_QUERY1=0)
+    u.DrawDebugTrace = types.SimpleNamespace(NONE=0)
+    u.MaterialEditingLibrary = types.SimpleNamespace(get_material_used_textures=lambda mi: [] if "landmark" in mi.get_path_name() else [
+        types.SimpleNamespace(get_path_name=lambda: "/Game/Vuckfield/Regions/x/T_brick")])
     u.logs = []
     u.log = lambda m: u.logs.append(("info", m))
     u.log_error = lambda m: u.logs.append(("error", m))
@@ -80,7 +92,12 @@ def fake_unreal(saved_dir, fail_import=None):
             mesh.key = key
             mesh.get_path_name = lambda key=key: f"/Game/fake/{key}"
             mesh.body_setup = mock.MagicMock()
+            mi = types.SimpleNamespace(get_path_name=lambda key=key: f"/Game/Vuckfield/Regions/x/{key}/MI_0")
+            mesh.static_materials = [types.SimpleNamespace(get_editor_property=lambda n, mi=mi: mi)]
             mesh.get_editor_property = lambda name, mesh=mesh: getattr(mesh, name)
+            mesh.set_editor_property = lambda name, value, mesh=mesh: setattr(mesh, name, value)
+            mesh.nanite_settings = mock.MagicMock()  # get_editor_property("enabled") -> truthy, as UE 5.8 imports
+            mesh.get_num_triangles = lambda lod, key=key: MANIFEST["files"].get(key, {}).get("triangles", 0)
             imported[t.destination_path] = mesh
             t.objects = (mesh, object())  # plus a non-mesh (material) the importer must ignore
 
@@ -107,7 +124,7 @@ def fake_unreal(saved_dir, fail_import=None):
     les = types.SimpleNamespace(new_level=lambda p: True, load_level=lambda p: True,
                                 save_current_level=lambda: True)
     subsystems = {"LevelEditorSubsystem": les, "EditorActorSubsystem": actors,
-                  "UnrealEditorSubsystem": mock.MagicMock()}
+                  "UnrealEditorSubsystem": mock.MagicMock()}  # get_editor_world() -> a MagicMock world
     for n in subsystems:
         setattr(u, n, n)
     u.get_editor_subsystem = lambda n: subsystems[n]
@@ -153,7 +170,22 @@ def test_successful_build_passes_and_writes_report(tmp_path):
     assert all(s["ok"] for s in report["steps"])
     assert report["fit"]["east_is"] == "+X" and report["fit"]["north_is"] == "-Y"
     assert any("VUCKFIELD BUILD nursery-lane: PASS" in m for _, m in logs)
-    assert any(s["step"] == "terrain collision" for s in report["steps"])
+    prepared = {s["step"] for s in report["steps"] if s["step"].endswith(" full detail and collision")}
+    assert prepared == {f"{k} full detail and collision" for k in MANIFEST["files"]}  # every mesh, not just terrain
+    assert any(c["name"].startswith("full detail") and c["ok"] for c in report["checks"])
+    names = [c["name"] for c in report["checks"]]
+    assert any(n.startswith("materials imported") for n in names)
+    assert any(n.startswith("walkable ground") for n in names)
+    street = [v for v in MANIFEST["viewpoints"] if v["street_level"]]
+    assert len(report["ground"]) == len(street) >= 1
+
+
+def test_lost_texture_fails_the_build(tmp_path):
+    u = fake_unreal(tmp_path)
+    u.MaterialEditingLibrary.get_material_used_textures = lambda mi: []
+    verdict, report, _ = run(tmp_path, unreal_module=u)
+    assert verdict == "FAIL"
+    assert any(c["name"].startswith("materials imported") and not c["ok"] for c in report["checks"])
 
 
 def test_save_failure_is_reported(tmp_path):
@@ -170,3 +202,40 @@ def test_failed_import_still_writes_report_with_error(tmp_path):
     failed = [s for s in report["steps"] if not s["ok"]]
     assert failed and "Interchange exploded" in failed[0]["error"]
     assert any(level == "error" and "FAIL" in m for level, m in logs)
+
+
+def test_automation_survives_reentrant_ticks(tmp_path):
+    """build_level's progress dialog pumps Slate, which re-enters the tick callback mid-step. In UE 5.8
+    that raised 'generator already executing' and quit the editor mid-import, which hung it."""
+    u = fake_unreal(tmp_path)
+    callbacks = []
+    u.register_slate_post_tick_callback = lambda cb: callbacks.append(cb) or "handle"
+    u.unregister_slate_post_tick_callback = lambda h: None
+    u.AssetRegistryHelpers = types.SimpleNamespace(
+        get_asset_registry=lambda: types.SimpleNamespace(is_loading_assets=lambda: False))
+    u.SystemLibrary.quit_editor = lambda: u.logs.append(("info", "QUIT"))
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+                del sys.modules[m]
+            automation = importlib.import_module("vuckfield_ue.automation")
+
+            def build_level(region):  # like the real one: the slow-task dialog ticks Slate mid-build
+                for _ in range(3):
+                    callbacks[0](0.0)
+                return "PASS"
+
+            automation.build_level = build_level
+            automation._after = lambda seconds: (lambda: True)  # no real waiting in a unit test
+            automation.run(["nursery-lane"], screenshots=False)
+            for _ in range(50):
+                callbacks[0](0.0)
+                if any(m == "QUIT" for _, m in u.logs):
+                    break
+        finally:
+            sys.path.remove(str(UE_PY))
+    summary = json.loads((tmp_path / "Vuckfield" / "automation.json").read_text())
+    assert summary["error"] is None, summary["error"]
+    assert summary["verdict"] == "PASS" and summary["regions"]["nursery-lane"]["verdict"] == "PASS"
+    assert [m for _, m in u.logs].count("QUIT") == 1

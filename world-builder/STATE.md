@@ -34,7 +34,7 @@ Last updated: 2026-12-06 (first local session, on the owner's PC)
 - **Roadmap:** adopt the brief's long-term milestones (Mass pedestrians, traffic, town life) into
   `roadmap.md` after M4? And is the Cesium flyover still wanted as a learning step (not done; no Cesium plugin
   on this PC; Cesium for Unreal supports 5.8 from v2.28)?
-- **Push:** the owner asked to be asked before pushing; this session's commits are local only until then.
+- (Push: standing permission since 2026-12-06; push after every working step.)
 
 ## Known issues (not blocking)
 - Repo size: D6 assumed ~3 MB per region; town-centre is 25 MB (terrain.glb 18 MB). Each rebuild adds ~12 MB

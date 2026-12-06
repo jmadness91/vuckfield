@@ -1,37 +1,56 @@
 <#
 .SYNOPSIS
-  Build Vuckfield region levels in Unreal without clicking anything, and print each verdict.
+  Build and verify Vuckfield region levels in Unreal without clicking anything, and screenshot every
+  viewpoint. Prints each verdict and where the screenshots are.
 .EXAMPLE
-  unreal\Scripts\build_headless.ps1                       # every built region
-  unreal\Scripts\build_headless.ps1 -Regions town-centre  # one region
+  unreal\Scripts\build_headless.ps1                        # every built region, with screenshots
+  unreal\Scripts\build_headless.ps1 -Regions town-centre   # one region
+  unreal\Scripts\build_headless.ps1 -NoScreenshots         # build + verify only (about a minute)
 .NOTES
-  An editor window appears for a minute or two and closes itself. Full log: unreal\Saved\Vuckfield\headless.log
-  Passing means every mesh landed in the right place, scale, orientation and height. It does NOT
-  mean it looks right: textures and roofs still need a human in the editor.
+  An editor window appears and closes itself when done (hard limit: 40 minutes).
+  Outputs in unreal\Saved\Vuckfield\: report_<region>.json, screenshots\<region>\<viewpoint>.png,
+  automation.json. Editor log: unreal\Saved\Logs\Vuckfield.log.
+  PASS means placement, scale, orientation, heights, materials and ground under street viewpoints are
+  right. Whether it LOOKS right is for a human (or Claude) looking at the screenshots.
 #>
 param(
   [string[]]$Regions = @(),
-  [string]$Engine = ""
+  [switch]$NoScreenshots,
+  [string]$Engine = "",
+  [int]$TimeoutMinutes = 40
 )
 $ErrorActionPreference = "Stop"
-$project = Resolve-Path (Join-Path $PSScriptRoot "..\Vuckfield.uproject")
+$project = (Resolve-Path (Join-Path $PSScriptRoot "..\Vuckfield.uproject")).Path
+$script = (Join-Path $PSScriptRoot "build_headless.py")
 if (-not $Engine) {
   $Engine = Get-ChildItem "C:\Program Files\Epic Games" -Directory -Filter "UE_5.*" -ErrorAction SilentlyContinue |
     Sort-Object { [version]($_.Name -replace '^UE_', '') } | Select-Object -Last 1 -ExpandProperty FullName
 }
-$exe = Join-Path $Engine "Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-if (-not (Test-Path $exe)) { throw "UnrealEditor-Cmd.exe not found; pass -Engine 'C:\path\to\UE_5.x'" }
+$exe = Join-Path $Engine "Engine\Binaries\Win64\UnrealEditor.exe"
+if (-not (Test-Path $exe)) { throw "UnrealEditor.exe not found; pass -Engine 'C:\path\to\UE_5.x'" }
 
-$saved = Join-Path $PSScriptRoot "..\Saved\Vuckfield"
-New-Item -ItemType Directory -Force $saved | Out-Null
-$log = Join-Path $saved "headless.log"
-$cmd = @($project, "-ExecutePythonScript=$(Join-Path $PSScriptRoot 'build_headless.py')",
-         "-unattended", "-nosplash", "-stdout", "-FullStdOutLogOutput")
-if ($Regions.Count) { $cmd += "-VuckfieldRegion=$($Regions -join ',')" }
+$saved = Join-Path $PSScriptRoot "..\Saved"
+$summary = Join-Path $saved "Vuckfield\automation.json"
+if (Test-Path $summary) { Remove-Item $summary }
+# Keep rendering at full rate when the editor window is not in front.
+$noThrottle = "-ini:EditorPerProjectUserSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False"
+$uargs = @("`"$project`"", "`"-ExecCmds=py $script`"", "-unattended", "-nosplash", "-NoSound", "`"$noThrottle`"")
+if ($Regions.Count) { $uargs += "-VuckfieldRegion=$($Regions -join ',')" }
+if ($NoScreenshots) { $uargs += "-VuckfieldNoShots" }
 
-Write-Host "Building with $exe ..."
-& $exe @cmd *> $log
-$lines = Select-String -Path $log -Pattern "VUCKFIELD BUILD .*: (PASS|FAIL)" | ForEach-Object { $_.Line -replace '^.*LogPython: ', '' }
-if (-not $lines) { Write-Host "No verdict found; see $log"; exit 1 }
-$lines | ForEach-Object { Write-Host $_ }
-if ($lines -match ": FAIL") { exit 1 }
+Write-Host "Running $exe ..."
+$p = Start-Process -FilePath $exe -ArgumentList ($uargs -join " ") -PassThru
+if (-not $p.WaitForExit($TimeoutMinutes * 60 * 1000)) {
+  Stop-Process -Id $p.Id -Force
+  Write-Host "TIMEOUT after $TimeoutMinutes minutes; editor killed. See $saved\Logs\Vuckfield.log"
+  exit 2
+}
+if (-not (Test-Path $summary)) { Write-Host "No summary written; see $saved\Logs\Vuckfield.log"; exit 1 }
+$s = Get-Content $summary -Raw | ConvertFrom-Json
+foreach ($r in $s.regions.PSObject.Properties) {
+  Write-Host ("{0}: {1}" -f $r.Name, $r.Value.verdict)
+  foreach ($shot in $r.Value.screenshots) { Write-Host ("  {0,-22} {1}" -f $shot.id, ($(if ($shot.ok) { $shot.file } else { "MISSING" }))) }
+}
+if ($s.error) { Write-Host "ERROR: $($s.error)" }
+Write-Host "AUTOMATION: $($s.verdict)"
+if ($s.verdict -ne "PASS") { exit 1 }

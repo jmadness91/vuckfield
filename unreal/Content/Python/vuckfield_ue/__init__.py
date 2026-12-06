@@ -87,9 +87,19 @@ def _open_or_create_level(level_path):
     return les, actors
 
 
-def _use_complex_collision(mesh):
-    """Collide against the real triangles. The default simple hull of a 400 x 650 m terrain would
-    fill the valleys with an invisible wall."""
+def _prepare_mesh(mesh):
+    """Draw and collide with exactly the triangles the pipeline made.
+
+    Nanite off: UE 5.8 enables it on import, and this project renders at SM5, where Nanite meshes draw
+    their fallback - town-centre's 650,000-triangle terrain became 1,046 triangles, burying roads and
+    walls. Collision is cooked from that same LOD0, so it was wrong too.
+    Complex-as-simple: the default simple collision is one hull around the whole file - for terrain it
+    fills the valleys, and all of a region's buildings import as one mesh, so their hull is an invisible
+    lid over the town (both found by the in-editor checks)."""
+    nanite = mesh.get_editor_property("nanite_settings")
+    if nanite.get_editor_property("enabled"):
+        nanite.set_editor_property("enabled", False)
+        mesh.set_editor_property("nanite_settings", nanite)  # PostEditChange rebuilds the mesh at full detail
     body = mesh.get_editor_property("body_setup")
     body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
     unreal.EditorAssetLibrary.save_loaded_asset(mesh)
@@ -185,7 +195,7 @@ def _build(region_id, report):
         task.make_dialog(False)  # no Cancel: a half-built level is worse than waiting
         les, actors = report.step("open or create level", lambda: _open_or_create_level(level_path), fatal=True)
 
-        spawned, imported = {}, {}
+        spawned, imported, materials, triangles = {}, {}, {}, {}
         for key, info in manifest["files"].items():
             task.enter_progress_frame(1, f"Importing {info['file']}")
             meshes = report.step(f"import {info['file']}",
@@ -193,8 +203,9 @@ def _build(region_id, report):
             if not meshes:
                 continue
             imported[key] = [m.get_path_name() for m in meshes]
-            if key == "terrain":
-                report.step("terrain collision", lambda: [_use_complex_collision(m) for m in meshes])
+            materials[key] = report.step(f"materials {key}", lambda: _measure_materials(meshes))
+            report.step(f"{key} full detail and collision", lambda: [_prepare_mesh(m) for m in meshes])
+            triangles[key] = report.step(f"count {key} triangles", lambda: sum(m.get_num_triangles(0) for m in meshes))
             folder = "Landmarks" if key.startswith("landmark_") else key.capitalize()
             placed = report.step(f"place {key}",
                                  lambda: [_spawn(actors, m, f"{key}_{i}", folder) for i, m in enumerate(meshes)])
@@ -211,7 +222,13 @@ def _build(region_id, report):
         task.enter_progress_frame(1, "Verifying")
         measured = {key: _measure(lst) for key, lst in spawned.items()}
         report.data["measured_bounds_cm"] = measured
-        result = report.step("verify", lambda: verify.evaluate(manifest, measured))
+        report.data["materials"] = materials
+        report.data["triangles"] = triangles
+        ground = report.step("ground under street viewpoints", lambda: _ground_checks(manifest))
+        report.data["ground"] = ground
+        result = report.step("verify", lambda: verify.evaluate(
+            manifest, measured, {k: m for k, m in materials.items() if m is not None}, ground,
+            {k: n for k, n in triangles.items() if n is not None}))
         if result:
             report.data.update(result)
             report.data["summary"] = verify.summary_line(region_id, result)
@@ -225,6 +242,44 @@ def _build(region_id, report):
         report.data["verdict"] = "FAIL"
         report.data["summary"] = f"VUCKFIELD BUILD {region_id}: FAIL - steps failed: {'; '.join(failed_steps)}"
     unreal.log(f"Vuckfield: built {level_path} from {src}")
+
+
+def _measure_materials(meshes):
+    """Material slots of one file's meshes: how many show a texture imported with it, and how many fell
+    back to an engine material (a glb material Interchange did not bring in)."""
+    mel = unreal.MaterialEditingLibrary
+    slots = textured = default = 0
+    for mesh in meshes:
+        for slot in mesh.get_editor_property("static_materials"):
+            mi = slot.get_editor_property("material_interface")
+            slots += 1
+            if mi is None or not mi.get_path_name().startswith(CONTENT_ROOT):
+                default += 1
+                continue
+            if any(t.get_path_name().startswith(CONTENT_ROOT) for t in mel.get_material_used_textures(mi)):
+                textured += 1
+    return {"slots": slots, "textured": textured, "default": default}
+
+
+def _ground_checks(manifest):
+    """Trace straight down from each street-level viewpoint (simple collision, as a walking character
+    would) and record how far below the eye the first blocking hit is."""
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    out = []
+    for vp in manifest.get("viewpoints", []):
+        if not vp.get("street_level"):
+            continue
+        x, y, z = vp["location_cm"]
+        hit = unreal.SystemLibrary.line_trace_single(
+            world, unreal.Vector(x, y, z), unreal.Vector(x, y, z - 5000.0),
+            unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, [], unreal.DrawDebugTrace.NONE, True)
+        fields = hit.to_tuple() if hit is not None else None
+        blocking = bool(fields and fields[0])
+        actor = fields[9] if blocking else None
+        out.append({"id": vp["id"], "hit": blocking, "eye_m": vp["eye_m"],
+                    "distance_m": round(fields[3] / 100.0, 3) if blocking else 0.0,
+                    "actor": actor.get_actor_label() if actor else None})
+    return out
 
 
 def _measure(actor_list):

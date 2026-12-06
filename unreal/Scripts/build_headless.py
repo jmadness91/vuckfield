@@ -1,24 +1,20 @@
-"""Build region levels without touching the editor UI; the editor quits when this script returns.
+"""Unattended run: build + verify regions, screenshot every viewpoint, quit. See vuckfield_ue/automation.py.
 
-Run by build_headless.ps1 (or directly):
-    UnrealEditor-Cmd.exe Vuckfield.uproject -ExecutePythonScript=<this file> "-VuckfieldRegion=<id>[,<id>...]"
--ExecutePythonScript waits for the asset registry's initial scan, then runs this and exits, so the
-build must be synchronous (a deferred tick callback never runs). Each region writes
-Saved/Vuckfield/report_<id>.json and logs "VUCKFIELD BUILD <id>: PASS|FAIL".
+Run by build_headless.ps1, through -ExecCmds="py <this file>" (not -ExecutePythonScript, which would
+quit before anything renders). Options on the editor command line:
+    -VuckfieldRegion=<id>[,<id>...]   default: every built region
+    -VuckfieldNoShots                 build and verify only
 """
 import unreal
 
-import vuckfield_ue
+from vuckfield_ue import automation
 
-regions = vuckfield_ue.available_regions()
+regions, shots = None, True
 for tok in unreal.SystemLibrary.get_command_line().split():
-    if tok.lower().startswith("-vuckfieldregion="):
-        regions = tok.split("=", 1)[1].strip('"').split(",")
+    low = tok.lower().strip('"')
+    if low.startswith("-vuckfieldregion="):
+        regions = tok.strip('"').split("=", 1)[1].split(",")
+    elif low == "-vuckfieldnoshots":
+        shots = False
 
-for region in regions:
-    verdict = "FAIL"
-    try:
-        verdict = vuckfield_ue.build_level(region)
-    except Exception as exc:  # noqa: BLE001 - report and carry on with the next region
-        unreal.log_error(f"VUCKFIELD HEADLESS: {region}: {type(exc).__name__}: {exc}")
-    unreal.log(f"VUCKFIELD HEADLESS DONE {region}: {verdict}")
+automation.run(regions, screenshots=shots)

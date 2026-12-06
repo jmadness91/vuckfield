@@ -71,3 +71,13 @@ Why by hand: UE's Python API has no supported call to create a Landscape from a 
 editor UI only), and the import is the owner's planned Landscape learning step. The heightmap refuses to
 extend past the downloaded LIDAR (fetched with a 64 m margin) rather than clamping flat. Revisit when
 regions move to World Partition: then one landscape spans regions and import should be automated.
+
+## D13: Region meshes import with Nanite off and collide on their real triangles
+2026-12-06. After import, `_prepare_mesh` disables Nanite and sets complex-as-simple collision on every
+region mesh; the in-editor check requires Unreal's LOD0 triangle count to equal the glb's.
+Why: UE 5.8 enables Nanite on import, and this project compiles for SM5, where Nanite meshes draw their
+fallback: town-centre's terrain went from 650,000 triangles to 1,046, burying roads and walls, and
+collision is cooked from that same LOD0. Default simple collision was also one hull per file (an
+invisible lid over all buildings). Rejected for now: SM6 + Nanite with a full-detail fallback - more
+moving parts for meshes this small (largest 650k triangles). Revisit for town-wide scale (World
+Partition): Nanite or HLODs may then be needed, and the triangle check will say if detail is lost.
