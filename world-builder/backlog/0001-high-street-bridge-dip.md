@@ -18,4 +18,4 @@ Reviewer: `landmark_high-street-south` vertices at 15.84 m where the DSM deck is
 `test_town_centre_high_street_crosses_the_uck_at_deck_level` passes; screenshot `bridge` shows a level road.
 
 ## Resolution
-7abacf6: `pipeline/vuckfield/bridges.py` decks (19.81 -> 20.01 m over 18.2 m) plus a slab. Verified in UE 5.8.4.
+7f6cca0: `pipeline/vuckfield/bridges.py` decks (19.81 -> 20.01 m over 18.2 m) plus a slab. Verified in UE 5.8.4.
