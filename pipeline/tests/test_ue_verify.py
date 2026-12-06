@@ -162,3 +162,13 @@ def test_triangle_check_fails_on_simplified_terrain():
     tris = {**_full_triangles(), "terrain": 1046}  # what Nanite's fallback did to region 2
     r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), triangles=tris)
     assert r["verdict"] == "FAIL" and not _check(r, "full detail")
+
+
+@pytest.mark.parametrize("trees, ok", [
+    ({"expected": 10, "trunk": 10, "crown_0": 4, "crown_1": 6}, True),
+    ({"expected": 10, "trunk": 0, "crown_0": 4, "crown_1": 6}, False),   # instances not added or not saved
+    ({"expected": 10, "trunk": 10, "crown_0": 4}, False),                # a crown variant missing
+])
+def test_tree_check(trees, ok):
+    r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), trees=trees)
+    assert _check(r, "every LIDAR tree") is ok

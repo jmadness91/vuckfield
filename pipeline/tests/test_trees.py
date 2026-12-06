@@ -1,0 +1,123 @@
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+import shapely
+
+from vuckfield import meshes, trees
+from vuckfield.osm import Way
+from vuckfield.region import Region
+from vuckfield.terrain import Terrain
+
+ROOT = Path(__file__).resolve().parents[2]
+GROUND = 10.0
+
+
+def region():
+    return Region(id="t", name="t", min_e=0, min_n=0, max_e=120, max_n=120, origin_e=60, origin_n=60,
+                  mesh_spacing_m=2.0)
+
+
+def raster(fn):
+    e = -9.5 + np.arange(140)
+    n = 129.5 - np.arange(140)
+    ee, nn = np.meshgrid(e, n)
+    return Terrain(fn(ee, nn).astype(float), west=-10.0, north=130.0, res=1.0)
+
+
+def crown(ee, nn, e, n, h, r):
+    return h * np.clip(1 - ((ee - e) ** 2 + (nn - n) ** 2) / r ** 2, 0, None) ** 0.5
+
+
+ROAD = Way(1, {"highway": "primary", "width": "16"}, [(0.0, 90.0), (120.0, 90.0)])  # 16 m wide, n = 82..98
+HOUSE = Way(2, {"building": "house"}, [(80.0, 20.0), (95.0, 20.0), (95.0, 32.0), (80.0, 32.0), (80.0, 20.0)])
+
+
+def scene():
+    def first(ee, nn):
+        z = np.full(ee.shape, GROUND)
+        trees_ = [crown(ee, nn, 25, 25, 12, 5), crown(ee, nn, 50, 50, 8, 3.5),
+                  crown(ee, nn, 30, 81, 9, 3.5),     # street tree: top 1 m inside the road edge
+                  crown(ee, nn, 70, 90, 9, 3.5)]     # in the middle of the road: no verge within 4 m
+        z = z + np.maximum.reduce(trees_)
+        shed = (np.abs(ee - 100) < 3) & (np.abs(nn - 60) < 3)
+        z = np.where(shed, GROUND + 5, z)
+        post = (np.abs(ee - 10.5) < 0.5) & (np.abs(nn - 60.5) < 0.5)
+        z = np.where(post, GROUND + 7, z)
+        house = (ee > 80) & (ee < 95) & (nn > 20) & (nn < 32)
+        return np.where(house, GROUND + 8, z)
+
+    def last(ee, nn):  # pulses reach the ground under foliage; solid things return from their top
+        f = first(ee, nn)
+        solid = ((np.abs(ee - 100) < 3) & (np.abs(nn - 60) < 3)) | ((ee > 80) & (ee < 95) & (nn > 20) & (nn < 32))
+        return np.where(solid, f, np.maximum(GROUND, f - 3.0 * (f > GROUND + 1)))
+
+    return raster(lambda ee, nn: np.full(ee.shape, GROUND)), raster(last), raster(first)
+
+
+class Flat:
+    def sample(self, e, n):
+        return np.full(np.shape(e), GROUND) if np.ndim(e) else GROUND
+
+
+def detected():
+    dtm, last, first = scene()
+    return trees.detect(region(), dtm, last, first, [HOUSE], [ROAD], Flat())
+
+
+def near(ts, e, n, d=2.5):
+    return [t for t in ts if np.hypot(t.e - e, t.n - n) < d]
+
+
+def test_trees_are_found_with_lidar_height_and_crown():
+    ts = detected()
+    (big,) = near(ts, 25, 25)
+    (small,) = near(ts, 50, 50)
+    assert big.height == pytest.approx(12, abs=0.6) and small.height == pytest.approx(8, abs=0.6)
+    assert big.radius > small.radius and 3 <= big.radius <= 7
+    assert big.ground == GROUND
+
+
+def test_solid_shed_lamp_post_and_mapped_house_are_not_trees():
+    ts = detected()
+    assert not near(ts, 100, 60, 4) and not near(ts, 10.5, 60.5, 3) and not near(ts, 87, 26, 8)
+
+
+def test_street_tree_is_moved_to_the_verge_and_mid_road_tree_dropped():
+    ts = detected()
+    (street,) = near(ts, 30, 81, 3)
+    road = ROAD.line().buffer(meshes.road_width(ROAD) / 2 + 0.5)
+    assert not road.contains(shapely.Point(street.e, street.n))
+    assert not near(ts, 70, 90, 6)
+    assert len(ts) == 3
+
+
+def test_export_writes_the_list_and_unit_prototypes(tmp_path):
+    entry = trees.export(detected(), region(), tmp_path)
+    data = json.loads((tmp_path / "trees.json").read_text())
+    assert entry["count"] == len(data["trees"]) == 3
+    x, y, z, h, r, variant, yaw = data["trees"][0]
+    assert 0 <= variant < trees.CROWN_VARIANTS and 0 <= yaw < 360
+    assert set(entry["prototypes"]) == {"trunk", *(f"crown_{k}" for k in range(trees.CROWN_VARIANTS))}
+    for p in entry["prototypes"].values():
+        assert (tmp_path / p["file"]).stat().st_size == p["bytes"]
+
+
+@pytest.mark.parametrize("make", [trees.trunk_mesh] + [lambda k=k: trees.crown_mesh(k) for k in range(3)])
+def test_prototypes_are_unit_sized_closed_and_outward(make):
+    m = make()
+    v = m.vertices  # glTF y-up
+    assert m.is_watertight and m.volume > 0
+    assert v[:, 1].max() <= 1.0 + 1e-9 and np.abs(v[:, [0, 2]]).max() <= 1.0 + 1e-9
+
+
+def test_crown_top_is_the_tree_height_and_trunk_reaches_below_ground():
+    assert trees.crown_mesh(0).vertices[:, 1].max() == pytest.approx(1.0)
+    assert trees.trunk_mesh().vertices[:, 1].min() < 0
+
+
+def test_town_centre_has_a_plausible_number_of_trees():
+    m = json.loads((ROOT / "build" / "regions" / "town-centre" / "manifest.json").read_text())
+    t = m["trees"]
+    assert 1500 < t["count"] < 6000 and 6 < t["height_m"]["median"] < 14

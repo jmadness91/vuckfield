@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from . import align, bridges, heightmap, meshes, osm, roofs, routes, sources, viewpoints
+from . import align, bridges, heightmap, meshes, osm, roofs, routes, sources, trees, viewpoints
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -48,6 +48,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
 
     terrain = Terrain.from_geotiff(sources.fetch_dtm(region, refresh))
     dsm = Terrain.from_geotiff(sources.fetch_dsm(region, refresh))
+    dsm_first = Terrain.from_geotiff(sources.fetch_dsm_first(region, refresh))
     ways = osm.read_ways(sources.fetch_osm(region, refresh))
     alignment = align.estimate_offset(osm.buildings(ways, region), terrain, dsm)
     ways = align.shift_ways(ways, alignment.dx, alignment.dy)
@@ -136,6 +137,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         "viewpoints": viewpoints.resolve(region, surface, drawn_roads),
         "player_start": routes.player_start(region, surface, drawn_roads, decks, {lm["id"]: lm for lm in landmark_info}),
         "walks": routes.resolve(region, surface, drawn_roads, decks),
+        # Not in `files`: the importer instances these prototypes at every tree instead of placing them.
+        "trees": trees.export(trees.detect(region, terrain, dsm, dsm_first, buildings, drawn_roads, surface),
+                              region, out),
         "bridges": [d.as_dict() for d in decks],
         "files": files,
         "attribution": [

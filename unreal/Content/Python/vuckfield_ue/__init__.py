@@ -218,6 +218,9 @@ def _build(region_id, report):
                 spawned[key] = placed
         report.data["imported_meshes"] = imported
 
+        if manifest.get("trees"):
+            report.data["trees"] = report.step("trees", lambda: _place_trees(manifest["trees"], src, content, actors))
+
         task.enter_progress_frame(1, "Lighting")
         report.step("lighting", lambda: _spawn_environment(actors))
 
@@ -234,7 +237,7 @@ def _build(region_id, report):
         report.data["ground"] = ground
         result = report.step("verify", lambda: verify.evaluate(
             manifest, measured, {k: m for k, m in materials.items() if m is not None}, ground,
-            {k: n for k, n in triangles.items() if n is not None}))
+            {k: n for k, n in triangles.items() if n is not None}, report.data.get("trees")))
         if result:
             report.data.update(result)
             report.data["summary"] = verify.summary_line(region_id, result)
@@ -248,6 +251,51 @@ def _build(region_id, report):
         report.data["verdict"] = "FAIL"
         report.data["summary"] = f"VUCKFIELD BUILD {region_id}: FAIL - steps failed: {'; '.join(failed_steps)}"
     unreal.log(f"Vuckfield: built {level_path} from {src}")
+
+
+def _place_trees(trees, src, content, actors):
+    """One 'Trees' actor with an instanced mesh per prototype (trunk; crown variants), one instance per
+    LIDAR tree, scaled (crown radius, crown radius, height). Trunks collide like everything else; crowns
+    do not, so the walker passes under them. Returns counts for the verifier."""
+    protos = {}
+    for key, info in trees["prototypes"].items():
+        (mesh,) = _import_glb(os.path.join(src, info["file"]), f"{content}/trees/{key}")
+        _prepare_mesh(mesh)
+        protos[key] = mesh
+    with open(os.path.join(src, trees["file"]), encoding="utf-8") as f:
+        rows = json.load(f)["trees"]
+
+    holder = _spawn(actors, unreal.Actor, "Trees", "Trees")
+    sds = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    lib = unreal.SubobjectDataBlueprintFunctionLibrary
+    root = sds.k2_gather_subobject_data_for_instance(holder)[0]
+
+    def component(mesh, collide):
+        handle, fail = sds.add_new_subobject(unreal.AddNewSubobjectParams(
+            parent_handle=root, new_class=unreal.InstancedStaticMeshComponent))
+        comp = lib.get_object(lib.get_data(handle))
+        if comp is None:
+            raise RuntimeError(f"could not add an instanced mesh component: {fail}")
+        comp.set_static_mesh(mesh)
+        comp.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS if collide
+                                   else unreal.CollisionEnabled.NO_COLLISION)
+        return comp
+
+    def transform(row):
+        x, y, z, h, r, _, yaw = row
+        return unreal.Transform(unreal.Vector(x, y, z), unreal.Rotator(roll=0, pitch=0, yaw=yaw),
+                                unreal.Vector(r, r, h))
+
+    counts = {"expected": len(rows)}
+    trunk = component(protos["trunk"], True)
+    trunk.add_instances([transform(t) for t in rows], False, True)
+    counts["trunk"] = trunk.get_instance_count()
+    for key in sorted(k for k in protos if k.startswith("crown_")):
+        variant = int(key.split("_")[1])
+        comp = component(protos[key], False)
+        comp.add_instances([transform(t) for t in rows if t[5] == variant], False, True)
+        counts[key] = comp.get_instance_count()
+    return counts
 
 
 def _measure_materials(meshes):

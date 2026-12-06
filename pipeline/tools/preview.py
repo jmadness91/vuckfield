@@ -9,6 +9,7 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.patches  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import trimesh  # noqa: E402
@@ -37,6 +38,11 @@ def main():
         for m in load(d / f"{name}.glb"):
             tri = m.vertices[m.faces][:, :, [0, 2]] * [1, -1]
             ax.add_collection(matplotlib.collections.PolyCollection(tri, facecolors=colour, edgecolors="none", alpha=alpha))
+    if "trees" in manifest:
+        rows = json.loads((d / manifest["trees"]["file"]).read_text())["trees"]
+        ax.add_collection(matplotlib.collections.PatchCollection(
+            [matplotlib.patches.Circle((x / 100, -y / 100), r) for x, y, _, _, r, _, _ in rows],
+            facecolor="#2e6b2e", edgecolor="none", alpha=0.55))
     for lm in manifest["landmarks"]:
         for m in load(d / lm["file"]):
             tri = m.vertices[m.faces][:, :, [0, 2]] * [1, -1]

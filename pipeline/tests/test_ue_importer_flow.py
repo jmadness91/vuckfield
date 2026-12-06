@@ -159,6 +159,8 @@ def run(tmp_path, unreal_module=None, **kw):
             ue = importlib.import_module("vuckfield_ue")
             # player.py needs the real editor (Blueprint graph APIs); it is verified by the UE runs.
             ue.player.ensure_player = lambda: {"rebuilt": False, "recipe": "fake", "errors": []}
+            n = MANIFEST.get("trees", {}).get("count", 0)  # instancing needs the real editor (verified in UE)
+            ue._place_trees = lambda trees, *a: {"expected": n, "trunk": n, "crown_0": n}
             verdict = ue.build_level("nursery-lane")
         finally:
             sys.path.remove(str(UE_PY))

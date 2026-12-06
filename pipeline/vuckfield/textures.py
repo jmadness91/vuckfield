@@ -30,6 +30,8 @@ SPECS = {
     "roof_clay": Spec(2.0, 0.8),
     "roof_slate": Spec(2.0, 0.7),
     "roof_felt": Spec(2.0, 0.95),
+    "foliage": Spec(3.0, 0.95),
+    "bark": Spec(1.0, 0.95),
 }
 
 
@@ -93,6 +95,11 @@ def _make(name: str) -> np.ndarray:
         return _courses(10, 8, 2, (70, 74, 82), (40, 42, 48), 81)
     if name == "roof_felt":
         return _colour((58, 58, 60), _fbm(91), 0.25)
+    if name == "foliage":  # leafy clumps: strong high-frequency variation
+        # darker and more saturated than the grass, so canopy reads against lawns in full sun
+        return _colour((38, 66, 26), _fbm(101, octaves=(8, 32, 64, 128), gains=(0.3, 0.3, 0.25, 0.15)), 0.6)
+    if name == "bark":
+        return _colour((86, 70, 56), _fbm(111, octaves=(4, 16, 64), gains=(0.4, 0.35, 0.25)), 0.5)
     raise KeyError(name)
 
 

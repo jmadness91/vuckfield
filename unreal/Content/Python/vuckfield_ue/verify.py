@@ -89,11 +89,12 @@ def _centre_m(bounds):
     return {k: (v[0] + v[1]) / 2.0 for k, v in bounds.items()}
 
 
-def evaluate(manifest, measured, materials=None, ground=None, triangles=None):
+def evaluate(manifest, measured, materials=None, ground=None, triangles=None, trees=None):
     """manifest: parsed manifest.json (v2). measured: {file_key: {"centre": xyz_cm, "extent": xyz_cm}}.
     materials (optional): {file_key: {"slots": n, "textured": n, "default": n}} from the imported meshes.
     ground (optional): [{"id", "hit": bool, "distance_m", "eye_m"}], a downward trace at each street viewpoint.
     triangles (optional): {file_key: LOD0 triangles in Unreal}; must equal the glb's (no simplification).
+    trees (optional): {"expected": n, "trunk": n, "crown_<k>": n} instance counts from the level.
     Returns {"verdict": "PASS"|"FAIL", "checks": [...], "fit": {...}}."""
     checks = []
 
@@ -151,6 +152,12 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None):
                if k in files and abs(n - files[k]["triangles"]) > MAX_TRIANGLE_LOSS * files[k]["triangles"]}
         check("full detail: Unreal draws every triangle the pipeline made", not bad and triangles,
               f"problems: {bad}" if bad else f"{sum(triangles.values())} triangles across {len(triangles)} files")
+
+    if trees is not None:
+        crowns = sum(v for k, v in trees.items() if k.startswith("crown_"))
+        ok = trees.get("trunk") == trees["expected"] == crowns
+        check("every LIDAR tree placed (trunk and crown)", ok,
+              f"{trees['expected']} trees: {trees.get('trunk')} trunks, {crowns} crowns")
 
     if ground is not None:
         bad = [g for g in ground if not g["hit"] or abs(g["distance_m"] - g["eye_m"]) > MAX_GROUND_ERROR_M]

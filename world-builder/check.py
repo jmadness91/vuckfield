@@ -117,6 +117,9 @@ def check() -> list[str]:
         outputs = [(key, info["file"], info["bytes"]) for key, info in m.get("files", {}).items()]
         if "landscape" in m:
             outputs.append(("landscape", m["landscape"]["heightmap"], m["landscape"]["bytes"]))
+        if "trees" in m:
+            outputs.append(("trees", m["trees"]["file"], m["trees"]["bytes"]))
+            outputs += [(f"trees {k}", v["file"], v["bytes"]) for k, v in m["trees"]["prototypes"].items()]
         for key, name, size in outputs:
             f = build / name
             if not f.exists():

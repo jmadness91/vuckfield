@@ -19,6 +19,9 @@ EA_DTM_COVERAGE = "13787b9a-26a4-4775-8523-806d13af58fc__Lidar_Composite_Elevati
 # Last-return surface model: rooftops, with less tree canopy than first-return. Used for building heights.
 EA_DSM_URL = "https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-last-return-dsm-1m/wcs"
 EA_DSM_COVERAGE = "9ba4d5ac-d596-445a-9056-dae3ddec0178__Lidar_Composite_Elevation_LZ_DSM_1m"
+# First-return surface model: the top of the canopy (last return sees into trees, mostly flown leaf-off).
+EA_DSM_FIRST_URL = "https://environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs"
+EA_DSM_FIRST_COVERAGE = "df4e3ec3-315e-48aa-aaaf-b5ae74d7b2bb__Lidar_Composite_Elevation_FZ_DSM_1m"
 
 # Fetch a little beyond the region so roads and terrain don't stop short at the edge.
 OSM_MARGIN_M = 50.0
@@ -69,3 +72,7 @@ def fetch_dtm(region: Region, refresh: bool = False) -> Path:
 
 def fetch_dsm(region: Region, refresh: bool = False) -> Path:
     return _fetch_ea(region, EA_DSM_URL, EA_DSM_COVERAGE, region.cache_dir / "dsm_lz_1m.tif", refresh)
+
+
+def fetch_dsm_first(region: Region, refresh: bool = False) -> Path:
+    return _fetch_ea(region, EA_DSM_FIRST_URL, EA_DSM_FIRST_COVERAGE, region.cache_dir / "dsm_fz_1m.tif", refresh)

@@ -29,13 +29,14 @@ Last updated: 2026-12-06 (first local session, on the owner's PC; automation + s
 - Backlog (D14) and roadmap M5 + deferred human life (D15; owner weighing a zombie survival game, #0022).
 - Walking player (#0006 closed, D16): generated BP_Walker + Enhanced Input; spawns on the road; automated
   Play-in-Editor walks pass (Nursery Lane -> Highlands at walking pace; High Street over the bridge).
+- Trees (#0005 closed): 698 + 3146 LIDAR trees, instanced in UE (trunks collide, crowns don't); walks still pass.
 - Reviewer: code PASS; findings fixed. 92 tests, check OK. Python 3.12 + `pipeline/.venv` set up on this PC.
 
 ## Next
 Backlog: `world-builder/backlog/`. Top of it:
-1. #0005 trees from LIDAR canopy, then #0003 water (biggest "looks like Uckfield" gains).
+1. #0003 water: the River Uck is still a dry trench under the bridge.
 2. #0011 decide repo storage for generated outputs before the next big region.
-3. #0004 the tall thin building by the bridge; #0009 facades.
+3. #0009 facades, #0004 the tall thin building by the bridge, #0007 pavements/kerbs.
 
 ## Blocked / waiting on user
 - **Owner's eye** (only they know Uckfield): press Play and walk; look at `unreal/Saved/Vuckfield/screenshots/`.
