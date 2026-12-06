@@ -11,19 +11,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e "pipeline[dev]"
-      # Build outputs are not committed (D17). Cache the OSM + LIDAR downloads so CI does not hit the
-      # OSM API and the EA service on every push; a region definition change refreshes the cache.
-      - uses: actions/cache@v4
-        with:
-          path: data/cache
-          key: source-data-${{ hashFiles('regions/*.json', 'pipeline/vuckfield/sources.py') }}
-      # The Environment Agency throttles GitHub's runners (HTTP 429). If the build cannot download, the
-      # real-data tests are skipped with that reason; unit tests use committed fixtures and always run.
-      - run: python -m vuckfield build all
-        working-directory: pipeline
-        continue-on-error: true
       - run: python world-builder/check.py
+      # Build outputs are local (D17) and CI cannot build them: the Environment Agency answers GitHub's
+      # runners with 429 even after backoff. Unit tests use committed fixtures and run here; real-data tests
+      # are listed as skipped (-rs) and run on the owner's PC and in unreal/Scripts/build_headless.ps1.
+      # Seeding CI with the source data would run them here too: backlog #0025.
       - run: python -m pytest -q -rs
         working-directory: pipeline
         env:
-          VUCKFIELD_TEST_BUILD: "0"   # the build step above already tried
+          VUCKFIELD_TEST_BUILD: "0"
