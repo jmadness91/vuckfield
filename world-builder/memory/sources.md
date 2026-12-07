@@ -12,7 +12,9 @@ Attribution strings are also written into each region's `manifest.json`.
 | Environment Agency Vertical Aerial Photography RGB 2009, 10 cm (flown 2009-01-23) | Roof materials from roof colour (D35) | Survey tiles: POST a GeoJSON polygon (WGS84, `application/geo+json`) to `environment.data.gov.uk/tiles/collections/survey/search`, GET the result's `uri` (a zip of 1 km ECWs per 5 km OS tile; TQ4515 425 MB, TQ4520 313 MB). `pipeline/tools/aerial_photos.py` (QGIS's GDAL reads ECW) crops each region to `data/cache/<region>/aerial_rgb_2009.tif` (25 cm JPEG GeoTIFF + coverage mask), carried in the CI seed. The flight covers New Town and the south of the town centre only: roofs decided by it new-town 410 / 600 buildings, town-centre 265 / 1979, nursery-lane 8 / 373, harlands 5 / 928 | OGL v3.0 | Contains Environment Agency information (c) Environment Agency and database right |
 
 Town surveys that choose regions (D33) read the same OpenStreetMap data (ODbL, same attribution) through the
-Overpass API (`overpass.kumi.systems`; `overpass-api.de` answered 502 on 2026-12-07); nothing built comes from them.
+Overpass API (`overpass.kumi.systems`; `overpass-api.de` answered 502 on 2026-12-07), or the core API `/map` per box
+when Overpass is down (ringles-cross, 2026-12-07); landmark positions are looked up with Nominatim
+(`nominatim.openstreetmap.org`, the same OSM data). Nothing built comes from them.
 
 ## Candidates (not yet used)
 - Environment Agency survey tiles (OGL v3.0), by 5 km OS tile: POST a GeoJSON polygon (WGS84) to

@@ -1,0 +1,39 @@
+{
+  "id": "ringles-cross",
+  "name": "Ringles Cross and Manor Park: London Road north from the town centre to the Ringles Cross pub",
+  "description": "Region 6. North of the town centre: London Road from the top of the High Street north past the Snatts Road cemeteries to the Ringles Cross pub at its fork with Coopers Green Road; the Lealands Drive and The Drive estate with Margaret House to the west; the Manor Park estate (Browns Lane, Tower Ride, Nevill Road, Nevill Green, Senlac Green) and the Woodland Trust's Views Wood to the east; Paygate Wood and Budletts Farm to the north-west. Abuts town-centre along N 122000 (E 546900-547900) and touches west-park only at its corner (546900, 122000); the rest of N 122000 (E 547900-548350) is the world's edge until the region east of the centre lands. The outer edges stay off buildings (D40): every grid line from E 547700 to 548300 cuts houses on Tower Ride, The Dene, Nevill Road or Senlac Green (E 547900 7, E 547950 11), so the east edge is E 548350, in Views Wood; N 122700-122950 cut houses on London Road and Coopers Green Road and Budletts Farm House, so the north edge is N 123000.",
+  "crs": "EPSG:27700",
+  "bbox_bng": { "min_e": 546900, "min_n": 122000, "max_e": 548350, "max_n": 123000 },
+  "origin_bng": { "e": 547630, "n": 122500 },
+  "terrain": { "source": "ea-lidar-dtm-1m", "mesh_spacing_m": 2.0 },
+  "landmarks": [
+    { "id": "ringles-cross-pub", "name": "Ringles Cross", "osm": "amenity=pub", "lat": 50.9834241, "lon": 0.1013872 },
+    { "id": "margaret-house", "name": "Margaret House", "osm": "amenity=social_facility", "lat": 50.9797274, "lon": 0.0974538 }
+  ],
+  "start_view": {"from": "margaret-house", "look_at": "ringles-cross-pub"},
+  "viewpoints": [
+    {"id": "ringles-cross", "from": [547615, 122460], "look_at": [547600, 122551], "snap_to_road": true, "note": "The Ringles Cross pub from London Road, looking north past the Snatts Road junction to the fork with Coopers Green Road"},
+    {"id": "margaret-house", "from": [547280, 122077], "look_at": [547320, 122125], "snap_to_road": true, "note": "Margaret House from Lealands Drive"},
+    {"id": "snatts-road", "from": [547250, 122262], "look_at": [547450, 122385], "snap_to_road": true, "note": "Snatts Road between its two cemeteries, looking east towards London Road"},
+    {"id": "nevill-road", "from": [547800, 122323], "look_at": [547933, 122258], "snap_to_road": true, "note": "Nevill Road in the Manor Park estate, looking east"},
+    {"id": "london-road-north", "from": [547500, 122850], "look_at": [547600, 122620], "snap_to_road": true, "note": "London Road near the north edge, looking south-east down to Ringles Cross"},
+    {"id": "seam-south-london-road", "from": [547552, 122045], "look_at": [547524, 121899], "snap_to_road": true, "note": "Looking south down London Road across the town-centre seam (N 122000) to the top of the High Street; judge in the world level"},
+    {"id": "seam-south-browns-lane", "from": [547680, 122032], "look_at": [547800, 121960], "snap_to_road": true, "note": "Looking south-east down Browns Lane across the town-centre seam (N 122000) to its shops; judge in the world level"},
+    {"id": "aerial", "from": [548300, 122050], "look_at": [547550, 122550], "eye_m": 120, "note": "Aerial from the south-east over Manor Park and London Road to Ringles Cross"}
+  ],
+  "walks": [
+    {"id": "london-road", "from": [547543.2, 122000.0], "to": [547615, 122496], "note": "World walk leg 2 of high-street-to-ringles-cross: the town-centre seam on London Road (N 122000) north up London Road to the Ringles Cross pub"}
+  ],
+  "acceptance": [
+    "Terrain mesh covers the full bbox with no holes",
+    "Terrain heights match town-centre along N 122000 (E 546900-547900): a seam without a step",
+    "London Road and Coopers Green Road (tertiary), Snatts Road and Ringles Cross (unclassified), Browns Lane, Tower Ride, Nevill Road, Nevill Green, Parkview Road, Queens Approach, Manor End, Uplands Drive, Uplands Close, Cambridge Way, Lealands Drive, The Drive, Campbell Close and Claremont Rise are present as road meshes",
+    "Road meshes crossing the seam meet town-centre's within 0.5 m with no gap: at N 122000 Snatts Road, Lealands Drive, The Drive, Manor End, London Road, Queens Approach and Browns Lane among others",
+    "The Ringles Cross pub (building w462613686, amenity=pub) and Margaret House (building w460347880, amenity=social_facility) are present and highlighted as landmarks",
+    "Every OSM building whose centroid is inside the bbox is extruded (869 in the 2026-12-07 OSM extract; no multipolygon relations), and none crosses the west (E 546900), north (N 123000) or east (E 548350) edge",
+    "No building is extruded twice or dropped at the seam: every building crossing N 122000 (E 546900-547900; 24 in the 2026-12-07 extract) is extruded by exactly one of ringles-cross and town-centre",
+    "The 6 buildings this region owns that cross N 122000 east of E 547900 (Senlac Green, Nevill Road, Cuckmere Path; the world's edge until the region east of the centre lands) stand whole on its apron (D41)",
+    "In Unreal, the level opens and a camera can fly from Margaret House up London Road to the Ringles Cross pub",
+    "In the joined world, a walker goes from the top of the High Street up London Road across the town-centre seam (N 122000) to the Ringles Cross pub with no visible step at the seam"
+  ]
+}
