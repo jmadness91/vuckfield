@@ -29,7 +29,8 @@
   "walks": [
     {"id": "new-town-to-london-road", "from": [547313.2, 120700.0], "to": [547515, 121845], "note": "World walk leg 3: New Town seam (N 120700) up the High Street to London Road"},
     {"id": "high-street", "from": [547275, 120880], "to": [547515, 121845], "note": "The High Street end to end, over the River Uck bridge, to the London Road junction"},
-    {"id": "to-west-park", "from": [547320, 121290], "to": [546900.0, 121540.0], "note": "World walk leg 1 of high-street-to-west-park: the High Street at Church Street, along Church Street and Rocks Road to the west-park seam (E 546900)"}
+    {"id": "to-west-park", "from": [547320, 121290], "to": [546900.0, 121540.0], "note": "World walk leg 1 of high-street-to-west-park: the High Street at Church Street, along Church Street and Rocks Road to the west-park seam (E 546900)"},
+    {"id": "to-ringles-cross", "from": [547515, 121845], "to": [547543.2, 122000.0], "note": "World walk leg 1 of high-street-to-ringles-cross: the London Road junction north up London Road to the ringles-cross seam (N 122000)"}
   ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",

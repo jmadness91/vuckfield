@@ -11,7 +11,8 @@
     "new-town",
     "town-centre",
     "harlands",
-    "west-park"
+    "west-park",
+    "ringles-cross"
   ],
   "start_region": "nursery-lane",
   "walks": [
@@ -74,6 +75,19 @@
           "rocks-road"
         ]
       ]
+    },
+    {
+      "id": "high-street-to-ringles-cross",
+      "legs": [
+        [
+          "town-centre",
+          "to-ringles-cross"
+        ],
+        [
+          "ringles-cross",
+          "london-road"
+        ]
+      ]
     }
   ],
   "viewpoints": [
@@ -115,6 +129,18 @@
     ],
     [
       "west-park",
+      "aerial"
+    ],
+    [
+      "ringles-cross",
+      "seam-south-london-road"
+    ],
+    [
+      "ringles-cross",
+      "seam-south-browns-lane"
+    ],
+    [
+      "ringles-cross",
       "aerial"
     ]
   ]
