@@ -17,8 +17,8 @@ Grants Hill Court (3-storey apartments) is probably pitched.
 `manifest.json` `roof_sources.lidar-percentiles`; The Highlands is the reference case.
 
 ## Done when
-Footprints are split by LIDAR roof planes before fitting; The Highlands has its real roof sections; a test
-covers an L-shaped building.
+Footprints are split into wings chosen by their fit to the LIDAR (owner-accepted wording, D29; was "split by LIDAR
+roof planes before fitting"); The Highlands has its real roof sections; a test covers an L-shaped building.
 
 ## Progress (2026-12-07)
 Built: roofs no single shape fits are fitted as wings (D27, D28; `pipeline/vuckfield/wings.py`): 107 / 204 / 796
@@ -33,3 +33,7 @@ Not met as written, owner to decide:
   gable; the second front gable and the dormers are missing (the 1 m LIDAR cannot place them, #0030), and a flat
   roof at eave height covers 35 % of the footprint, mostly where its oversized outline (#0018) or lower parts are.
   Owner to compare with the pub.
+
+## Owner (2026-12-07)
+Accepted the wings wording (D29); met. The L-plan test is met. The Highlands: the owner cannot judge it yet and
+asked for more work; it is the one open criterion, to be worked on with the point cloud and aerial photos (#0030).

@@ -257,3 +257,11 @@ again after refitting. Consequence: 107 / 204 / 796 of 373 / 600 / 1979 building
 triangle is drawn twice, no wall stands above the roof, no roof tile stands on end, and every open edge closes
 within 1 mm (strictly watertight on 468 rotated synthetic cases); doors as before #0008. Not modelled: a gable
 whose ridge is off-centre on its outline (it may fit as a pair of lean-tos, or two wings).
+
+## D29: #0008 is done when footprints are split into wings chosen by their fit to the LIDAR
+2026-12-07. The owner accepted D27's wings in place of #0008's "footprints are split by LIDAR roof planes before
+fitting": a footprint is split into wings (simple roofs over rectangles) chosen by how well their upper envelope
+fits the LIDAR. Why: roof planes found by slope direction were prototyped on the real 1 m LIDAR and paired too
+unreliably to build from (D27); the wings fit is what was built, reviewed and passed (D28). The owner could not yet
+judge The Highlands against the pub and asked for more work on it, so #0008 stays open on that criterion alone;
+the finer data (EA point cloud, 10 cm aerial photos, #0030) is the route to its second gable and dormers.
