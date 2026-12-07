@@ -362,6 +362,9 @@ def _roof_uv(v3: np.ndarray, f: np.ndarray) -> np.ndarray:
 FACADE_MIN_M = 1.5  # walls shorter than this (porch returns, offsets) get no windows
 DOOR_SPAN = (0.2, 0.8)  # of its bay: the door tile's door and lintel, clear of the bay's edges
 EPS_M = 1e-6
+Z_TOL_M = 1e-3  # heights this close are one (where two wings' roofs meet, or a wall's top meets an eave cut)
+OVERSHOOT_M = 0.0   # ridge, hip and valley lines run on past their ends, so after snapping they still meet the lines
+                    # they end on (a line ending a hair short is dropped, leaving a face of two wings)
 
 
 def building_parts(footprint: Polygon, roof: Roof, base: float, origin: tuple[float, float]) -> tuple[Part, Part]:
@@ -418,7 +421,10 @@ def _with_joins(pts: list, length: float, joins) -> tuple[list, bool]:
         for end, s in ((0, 0.0), (1, length)):
             if abs(p[0] - s) <= EPS_M and abs(q[0] - s) <= EPS_M and joins[end]:
                 lo, hi = sorted((p[1], q[1]))
-                mid = [z for z in joins[end] if lo + 1e-5 < z < hi - 1e-5]
+                mid = []
+                for z in sorted(z for z in joins[end] if lo + 1e-5 < z < hi - 1e-5):
+                    if not mid or z - mid[-1] > 1e-5:
+                        mid.append(z)
                 if mid:
                     out += [(s, z) for z in sorted(mid, reverse=p[1] > q[1])]
                     added = True
@@ -509,12 +515,13 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
     lo = None
     top = max(z0, z1)
     for cut, role in cuts:
-        if cut <= (min(zb0, zb1) if lo is None else lo) + EPS_M or cut >= top - EPS_M:
+        # Within a millimetre counts as level: heights where wings meet agree only that closely (_roof_faces).
+        if cut <= (min(zb0, zb1) if lo is None else lo) + Z_TOL_M or cut >= top - Z_TOL_M:
             continue  # nothing of this wall below (or above) the cut
         band(lo, cut, role)
         lo = cut
     floor = min(zb0, zb1) if lo is None else lo
-    if abs(z0 - floor) < EPS_M and abs(z1 - floor) < EPS_M:
+    if z0 - floor < Z_TOL_M and z1 - floor < Z_TOL_M:
         return out
     # the band up to the first cut not yet applied takes that cut's role (flat roofs: the top is the eave);
     # above every cut (gable triangles) it is plain
@@ -559,42 +566,86 @@ def _roof_faces(local: Polygon, wings: list[Wing], ground: float) -> list[tuple[
                 pieces.append((orient(piece, 1.0), _plane(w, ground, piece), k))
     if len(wings) == 1:
         return pieces
-    lines = [local.boundary] + [p.boundary for p, _, _ in pieces]
-    reach = 4 * (local.length + 10)
-    for i, (pi, li, ki) in enumerate(pieces):
-        for pj, lj, kj in pieces[i + 1:]:
-            if kj == ki or not pi.intersects(pj):
+    # One network of lines: the outline, each wing's rectangle and its ridge and hip lines, and where two wings'
+    # planes cross. Snap-rounded together, so lines that meet share their vertices exactly (pieces snapped one by
+    # one leave hair-thin slivers along a rotated outline).
+    lines = [local.boundary]
+    for w in wings:
+        rect = w.frame.rectangle()
+        lines.append(rect.boundary)
+        for region_ab in _regions(w.shape, w.frame):
+            region = Polygon(np.column_stack(w.frame.from_ab(*np.asarray(region_ab.exterior.coords).T)))
+            lines.append(region.boundary.intersection(rect.buffer(OVERSHOOT_M)))
+    reach = local.length + 10
+    exact = []  # the same pieces unsnapped: snapped in plan their sides move, and a valley clipped to them ends short
+    for k, w in enumerate(wings):
+        dom = local.intersection(w.frame.rectangle())
+        for region_ab in _regions(w.shape, w.frame):
+            region = Polygon(np.column_stack(w.frame.from_ab(*np.asarray(region_ab.exterior.coords).T)))
+            for piece in _polygons(dom.intersection(region)):
+                exact.append((piece, _plane(w, ground, piece), k))
+    for i, (pi, li, ki) in enumerate(exact):
+        for pj, lj, kj in exact[i + 1:]:
+            if kj == ki or pi.distance(pj) > 1e-3:  # (touching wings are often a float's width apart)
                 continue
             both = pi.intersection(pj)
             d = lj - li  # z_j - z_i = d0 + dx x + dy y: they cross where it is 0
-            if both.area < 1e-8 or math.hypot(d[1], d[2]) < 1e-9:
+            if math.hypot(d[1], d[2]) < 1e-9:
                 continue
-            n = d[1:] / math.hypot(d[1], d[2])
-            p = -d[0] / math.hypot(d[1], d[2]) * n  # a point on the line
-            t = np.array([-n[1], n[0]])
-            cross = shapely.LineString([p - reach * t, p + reach * t]).intersection(both)
+            if both.area < 1e-8:  # wings that only touch: a stub across their common side marks where they cross
+                both = pi.buffer(1e-3).intersection(pj.buffer(1e-3))
+                if both.is_empty:
+                    continue
+            g = d[1:]
+            c = np.asarray(both.centroid.coords[0])
+            p = c - (d[0] + g @ c) / (g @ g) * g  # the point of the line nearest the overlap
+            t = np.array([-g[1], g[0]]) / math.hypot(*g)
+            cross = shapely.LineString([p - reach * t, p + reach * t]).intersection(both.buffer(OVERSHOOT_M))
             if not cross.is_empty and cross.length > GRID_M:
                 lines.append(cross)
-    net = shapely.union_all([g for g in lines if not g.is_empty], grid_size=GRID_M)
+    # Noded in the wings' frame (they share its axes): there, edges meant to coincide (a rectangle's side on the
+    # outline, two wings' common side) snap to one line; rotated in plan they leave slivers that take the wrong
+    # wing's height.
+    F = wings[0].frame
+    to_f = lambda g: shapely.transform(g, lambda c: np.column_stack(F.to_ab(c[:, 0], c[:, 1])))
+    from_f = lambda g: shapely.transform(g, lambda c: np.column_stack(F.from_ab(c[:, 0], c[:, 1])))
+    net = shapely.union_all([to_f(g) for g in lines if not g.is_empty], grid_size=GRID_M)
+    local_f = shapely.set_precision(to_f(local), GRID_M)  # the outline as the network has it
     faces = []
     for f in shapely.get_parts(shapely.polygonize(list(shapely.get_parts(net)))):
-        if f.area < 1e-9:
+        if f.area < 1e-12 or not local_f.covers(f.representative_point()):
+            continue  # outside the outline, or a courtyard
+        rp_f = f.representative_point()
+        f = from_f(f)
+        x, y = (float(v) for v in F.from_ab(rp_f.x, rp_f.y))
+        z, k = max((float(_wing_z(w, ground, x, y)), k) for k, w in enumerate(wings) if _covers_point(w.frame, x, y))             if any(_covers_point(w.frame, x, y) for w in wings) else             max((float(_wing_z(w, ground, x, y)), k) for k, w in enumerate(wings))
+        faces.append((orient(f, 1.0), _plane(wings[k], ground, f), k))
+    # A face under 5 mm wide (a wing's rectangle a hair short of a skewed outline) takes the wing of the
+    # neighbour it shares most edge with: a step that small is rounding, and its walls would only make T-junctions.
+    owner = {}
+    for i, (f, _, _) in enumerate(faces):
+        for ring in [f.exterior, *f.interiors]:
+            c = np.asarray(ring.coords)
+            for p0, p1 in zip(c[:-1], c[1:]):
+                owner[(_key(p0), _key(p1))] = i
+    for i, (f, plane, k) in enumerate(faces):
+        if 2 * f.area / max(f.length, 1e-12) >= 5e-3:
             continue
-        rp = f.representative_point()
-        if not local.buffer(GRID_M).covers(rp):
-            continue  # a courtyard
-        x, y = rp.x, rp.y
-        best = None
-        for piece, plane, k in pieces:
-            if piece.buffer(GRID_M).covers(rp):
-                z = float(_z(plane, x, y))
-                if best is None or z > best[0] + 1e-9:
-                    best = (z, plane, k)
-        if best is None:  # a sliver no wing's rectangle quite reaches: the highest wing there
-            k = int(np.argmax([float(_wing_z(w, ground, x, y)) for w in wings]))
-            best = (0.0, np.array([float(_wing_z(wings[k], ground, x, y)), 0.0, 0.0]), k)
-        faces.append((orient(f, 1.0), best[1], best[2]))
+        shared: dict[int, float] = {}
+        c = np.asarray(f.exterior.coords)
+        for p0, p1 in zip(c[:-1], c[1:]):
+            j = owner.get((_key(p1), _key(p0)))
+            if j is not None and j != i:
+                shared[j] = shared.get(j, 0.0) + float(np.hypot(*(p1 - p0)))
+        if shared:
+            kj = faces[max(shared, key=shared.get)][2]
+            faces[i] = (f, _plane(wings[kj], ground, f), kj)
     return faces
+
+
+def _covers_point(frame: Frame, x: float, y: float) -> bool:
+    a, b = frame.to_ab(x, y)
+    return abs(float(a)) <= frame.hl + 1e-6 and abs(float(b)) <= frame.hw + 1e-6
 
 
 def _key(p) -> tuple[float, float]:
@@ -615,6 +666,7 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
     ox, oy = origin
     local = Polygon([(x - ox, y - oy) for x, y in footprint.exterior.coords],
                     [[(x - ox, y - oy) for x, y in r.coords] for r in footprint.interiors]).buffer(0)
+    raw = local  # several wings: snapped with them in their own frame (_roof_faces), not on its own here
     local = shapely.set_precision(local, GRID_M)
     if roof.wings:
         wings = [Wing(w.frame.shifted(-ox, -oy), w.shape, w.eave, w.rise) for w in roof.wings]
@@ -628,15 +680,17 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
     door_xy = None if door is None else np.array([door[0] - ox, door[1] - oy])
     floor_z = base if floor_z is None else floor_z
     eaves = [roof.ground + w.eave for w in wings]
-    shop_top = (floor_z + shop_band if (facade and shop_band and floor_z + shop_band < min(eaves) - 0.5)
-                else None)
+
+    def shop_top_of(k):  # each wing's walls: a shop band only under eaves high enough for it
+        return floor_z + shop_band if (facade and shop_band and floor_z + shop_band < eaves[k] - 0.5) else None
 
     def cuts_of(k):
         if not facade:
             return []
-        return ([(shop_top, "shopfront")] if shop_top is not None else []) + [(eaves[k], "facade")]
+        st = shop_top_of(k)
+        return ([(st, "shopfront")] if st is not None else []) + [(eaves[k], "facade")]
 
-    faces = _roof_faces(local, wings, roof.ground)
+    faces = _roof_faces(local if len(wings) == 1 else raw, wings, roof.ground)
     edges = {}
     for i, (face, _, _) in enumerate(faces):
         for ring in [face.exterior, *face.interiors]:
@@ -682,21 +736,26 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
                                                                                     pts[:, 0], pts[:, 1])))]
             for (p0, z0), (p1, z1) in zip(zip(pts[:-1], zs[:-1]), zip(pts[1:], zs[1:])):
                 length = float(np.hypot(*(p1 - p0)))
-                if length < GRID_M:
-                    continue
-                if boundary.distance(shapely.Point((p0 + p1) / 2)) <= 2 * GRID_M:
-                    walls.append((p0, p1, length, z0, z1, None, k, True))
+                if length < 1e-9:
                     continue
                 j = edges.get((_key(p1), _key(p0)))
+                # Several wings: an edge with no face beyond it is the outline (exact, from one network). One wing:
+                # its pieces are snapped one by one, so the outline is found by distance, as it always was.
+                outer = j is None if len(wings) > 1 else                     boundary.distance(shapely.Point((p0 + p1) / 2)) <= 2 * GRID_M
+                if outer:
+                    walls.append((p0, p1, length, z0, z1, None, k, True))
+                    continue
                 if j is None:
                     continue  # (an edge of a face the network did not pair; creases never are)
                 kj = faces[j][2]
                 y0 = unify(p0, float(_wing_z(wings[kj], roof.ground, *p0)))
                 y1 = unify(p1, float(_wing_z(wings[kj], roof.ground, *p1)))
                 d0, d1 = z0 - y0, z1 - y1
-                if d0 <= 1e-4 and d1 <= 1e-4:
+                if d0 <= 1e-3 and d1 <= 1e-3:
                     continue  # a crease, or the other side is the higher one and draws this step
-                if d0 < -1e-4 or d1 < -1e-4:  # the planes cross along this edge: wall only where this side is higher
+                if -1e-3 <= min(d0, d1):  # the step closes to nothing at one end (rounding): no new vertex there
+                    y0, y1 = min(y0, z0), min(y1, z1)
+                else:  # the planes cross along this edge (the network splits edges there, so only by rounding)
                     t = d0 / (d0 - d1)
                     pm = p0 + (p1 - p0) * t
                     zm = z0 + (z1 - z0) * t
@@ -715,8 +774,8 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
         b0, b1 = bottom if bottom is not None else (base, base)
         for p, zb, zt in ((p0, b0, z0), (p1, b1, z1)):
             hs = joins.setdefault(_key(p), set())
-            hs.update((round(zb, 6), round(zt, 6)))
-            hs.update(round(c, 6) for c, _ in (cuts_of(k) if outer else []) if zb + EPS_M < c < zt - EPS_M)
+            hs.update((zb, zt))  # exact: a rounded copy can fall either side of a rounding when meshes are merged
+            hs.update(c for c, _ in (cuts_of(k) if outer else []) if zb + EPS_M < c < zt - EPS_M)
 
     for p0, p1, length, z0, z1, bottom, k, outer in walls:
         door_s = None
@@ -725,10 +784,11 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
             off = float(np.hypot(*(p0 + (p1 - p0) * (s_along / length) - door_xy)))
             if off < 0.01 and 0 <= s_along <= length:
                 door_s, door_xy = s_along, None  # one door, on the first wall piece it lies on
+        shop_top = shop_top_of(k) if outer else None
         street = street_wall(p0, p1) if (street_wall is not None and shop_top is not None) else True
         ends = (sorted(joins.get(_key(p0), ())), sorted(joins.get(_key(p1), ())))
         for role, part in _wall_bands(p0, p1, length, base, z0, z1, cuts_of(k) if outer else [], floor_z,
-                                      shop_top if outer else None, street, door_s, bottom, ends):
+                                      shop_top, street, door_s, bottom, ends):
             groups[role].append(part)
     return {"plain": Part.join(groups["plain"] + floors), "facade": Part.join(groups["facade"]),
             "shopfront": Part.join(groups["shopfront"]), "door": Part.join(groups["door"]),

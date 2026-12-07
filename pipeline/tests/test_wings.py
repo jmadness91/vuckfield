@@ -124,6 +124,56 @@ def test_complex_building_is_closed_outward_with_roof_up(name):
     assert np.allclose(c[:, 2] - GROUND, envelope_z(truth, c[:, 0], c[:, 1]), atol=1e-3)
 
 
+def _turned(poly, ws, deg, about=(49.0, 44.0)):
+    """A case rotated about a point: its outline and its wings' frames."""
+    from shapely import affinity
+    c, s = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+    out = []
+    for w in ws:
+        f = w.frame
+        dx, dy = f.cx - about[0], f.cy - about[1]
+        out.append(roofs.Wing(U(about[0] + c * dx - s * dy, about[1] + s * dx + c * dy,
+                                c * f.ux - s * f.uy, s * f.ux + c * f.uy, f.hl, f.hw), w.shape, w.eave, w.rise))
+    return affinity.rotate(poly, deg, origin=about), out
+
+
+@pytest.mark.parametrize("deg", [17.37, 28.37, 61.67, 140.37])
+@pytest.mark.parametrize("name", list(CASES))
+def test_rotated_complex_building_is_closed_with_each_wall_once(name, deg):
+    # Reviewer finding (#0008): pieces snapped one by one left 0.05 mm slivers along a rotated outline, every edge of
+    # which became an outer wall: walls drawn three times, holes. Region origin as in a real build.
+    poly, truth = _turned(*CASES[name], deg)
+    walls, top = roofs.building_parts(poly, roofs.complex_roof(truth, GROUND), GROUND - 0.5, (547600.0, 119800.0))
+    m = trimesh.Trimesh(*_geometry(roofs.Part.join([walls, top])), process=False)
+    m.merge_vertices(digits_vertex=5)
+    assert m.is_watertight
+    upright, _ = roofs.building_parts(CASES[name][0], roofs.complex_roof(CASES[name][1], GROUND), GROUND - 0.5,
+                                      (0.0, 0.0))
+    area = lambda p: trimesh.Trimesh(p.verts, p.faces, process=False).area
+    assert area(walls) == pytest.approx(area(upright), abs=0.05)  # each wall once, whatever the angle
+
+
+def test_touching_wings_whose_roofs_cross_close_up():
+    # Two lean-tos side by side, sloping different ways: along their common side one is higher, then the other.
+    poly = Polygon([(40, 40), (52, 40), (52, 46), (40, 46)])
+    ws = [roofs.Wing(U(43, 43, 1, 0, 3, 3), "shed_x", 3.0, 3.0), roofs.Wing(U(49, 43, 0, 1, 3, 3), "shed", 3.5, 2.0)]
+    poly, ws = _turned(poly, ws, 23.0)
+    walls, top = roofs.building_parts(poly, roofs.complex_roof(ws, GROUND), GROUND - 0.5, (547600.0, 119800.0))
+    m = trimesh.Trimesh(*_geometry(roofs.Part.join([walls, top])), process=False)
+    m.merge_vertices(digits_vertex=5)
+    assert m.is_watertight and m.volume > 0
+
+
+def test_a_low_wing_keeps_the_shopfronts_of_the_rest():
+    # Reviewer finding (#0009 regression): the shop band was tested against the lowest wing's eaves, so a low
+    # back extension took the shopfronts off the whole building.
+    roof = roofs.complex_roof([box_wing(40, 50, 44, 52, "gabled", 6.0, 3.0), box_wing(40, 50, 40, 44, "flat", 2.5, 0.0)],
+                              GROUND)
+    g = roofs.building_part_groups(EXT_PLAN, roof, GROUND - 0.5, (0.0, 0.0), floor_z=GROUND, facade=True, shop_band=3.3)
+    shop = g["shopfront"].verts
+    assert len(shop) and (shop[:, 1] >= 44.0 - 1e-6).all()  # on the tall wing's walls, not the extension's
+
+
 def test_extension_meets_the_wall_above_it():
     walls, _ = roofs.building_parts(EXT_PLAN, roofs.complex_roof(EXT_ROOF, GROUND), GROUND - 0.5, (0.0, 0.0))
     # the house's back wall stands on the extension's flat roof, up to the house's eaves (and the gable above)
@@ -164,3 +214,42 @@ def test_the_highlands_gets_its_roof_sections():
     assert roof.shape == "complex"
     pitched = [w for w in roof.wings if w.shape != "flat"]
     assert len(pitched) >= 2  # the main roof and at least one cross gable
+
+
+@pytest.mark.skipif(not (REGION_CACHE / "dsm_lz_1m.tif").exists(), reason="needs cached region 1 LIDAR")
+def test_region_1_complex_roofs_draw_each_wall_once_without_cracks():
+    # Reviewer finding (#0008): on real outlines only 25 of 128 complex buildings were closed and most had walls
+    # drawn three times. Now: no triangle drawn twice, and every open edge closes against another within 1 mm
+    # (T-junctions where wings' heights agree to rounding), with facades, shop bands and doors.
+    from collections import Counter
+    from vuckfield import align, build, osm, sources, textures
+    from vuckfield.region import Region
+    region = Region.load("nursery-lane")
+    dtm = Terrain.from_geotiff(sources.fetch_dtm(region))
+    dsm = Terrain.from_geotiff(sources.fetch_dsm(region))
+    ways = osm.read_ways(sources.fetch_osm(region))
+    a = align.estimate_offset(osm.buildings(ways, region), dtm, dsm)
+    n = 0
+    for w in osm.buildings(align.shift_ways(ways, a.dx, a.dy), region):
+        r = roofs.fit_roof(w, dtm, dsm)
+        if r is None or r.shape != "complex":
+            continue
+        n += 1
+        ring = np.asarray(w.polygon().exterior.coords)
+        i = int(np.argmax(np.hypot(*(ring[1:] - ring[:-1]).T)))
+        g = roofs.building_part_groups(w.polygon(), r, r.ground - 0.5, (region.origin_e, region.origin_n),
+                                       floor_z=r.ground, facade=True, shop_band=textures.SHOP_BAND_M if n % 2 else None,
+                                       door=None if n % 2 else tuple((ring[i] + ring[i + 1]) / 2))
+        part = roofs.Part.join(list(g.values()))
+        tri = part.verts[part.faces]
+        big = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1) > 1e-2  # (sub-mm slivers at corners may round alike)
+        keys = Counter(tuple(sorted(map(tuple, np.round(t, 3)))) for t in tri[big])
+        assert max(keys.values()) == 1, f"way {w.id} draws a triangle twice"
+        m = trimesh.Trimesh(part.verts, part.faces, process=False)
+        m.merge_vertices(digits_vertex=5)
+        ec = Counter(map(tuple, np.sort(m.edges, axis=1)))
+        open_e = [shapely.LineString(m.vertices[list(k)]) for k, c in ec.items() if c == 1]
+        for j, e in enumerate(open_e):
+            rest = shapely.union_all([o for i2, o in enumerate(open_e) if i2 != j and o.distance(e) < 1e-3])
+            assert e.difference(rest.buffer(1e-3)).length < 1e-3, f"way {w.id} has a crack at {e}"
+    assert n > 50
