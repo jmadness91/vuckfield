@@ -16,7 +16,9 @@ PC. Queue: `gh issue list --label lane:unreal`.
 ## Done this session
 - Unreal checks, all AUTOMATION PASS: 0434a77 (second run in the fresh folder), 253f1a9 (harlands), 44cd7b0 (#29,
   surround v1), 0958504 (railway, photo roofs, #31, #34, west-park, surround v2), 5db6a4a (west-park water),
-  27273e0 (#20 aprons, 72ebe0a) - details in STATE.md.
+  27273e0 (#20 aprons, 72ebe0a), c309a4b (#28/#37, ringles-cross alone, surround v3) - details in STATE.md.
+- Surround v3 (c309a4b) after a second review (PASS-WITH-UNVERIFIED): under the aprons by the least it must (max
+  1.20 m, was 5.87 m), holes in the regions' union get an edge and skirt, extent check.
 - Automation (253f1a9): `_walk_level` waits for Play to end after an early return; reports record the game mode's
   pawn class. #33 opened (a fresh folder's first run spawns a DefaultPawn).
 - `experiment.ps1` + `vuckfield_ue/experiment.py` (c9b9f5e): variants of a view in one built level (hide / noshadow

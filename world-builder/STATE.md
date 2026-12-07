@@ -26,7 +26,10 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 -Rebuild`.
-- Last run: 2026-12-07 on 27273e0 (main 1d7e7d2: #20 aprons and their review fixes, #31 review fixes 72ebe0a; with
+- Last run: 2026-12-07 on c309a4b (main: bridges and rivers across seams #28/#37 61de910 + 472ab1d, region 6
+  `ringles-cross` defined, surround v3; `-Rebuild`): **AUTOMATION PASS**: all six regions (ringles-cross on its own,
+  not yet in the world: london-road walk 500/504 m) and the world PASS; every walk passes, figures as below.
+- 27273e0 (main 1d7e7d2: #20 aprons and their review fixes, #31 review fixes 72ebe0a; with
   the surround kept under the aprons; pipeline rebuilt from 27273e0 just before, `c:\source\vuckfield-unreal`):
   **AUTOMATION PASS**: harlands, new-town, nursery-lane, town-centre, west-park and world all PASS; walker on the
   road in all six; every walk passes: harlands eastbourne-road-to-old-common-way 822/835 m, mallard-drive 515/519;
@@ -39,7 +42,7 @@ Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 
 - Earlier the same day, all PASS: 5db6a4a (west-park water, ac73783), 0958504 (railway, photo roofs, #31, #34,
   west-park, #29 fix, surround v2), 44cd7b0, 253f1a9 (harlands), 0434a77 (second run; the first, in the fresh folder,
   spawned a DefaultPawn, #33).
-- Commits after 27273e0 that change pipeline or `unreal/` output are unverified in Unreal until the next run.
+- Commits after c309a4b that change pipeline or `unreal/` output are unverified in Unreal until the next run.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
