@@ -455,6 +455,7 @@ reach was flat for the same reason), and Rocks Road's deck over the A22 ended 3.
 fitting a river on the whole OSM way from a wider DTM download (more data per region for every river; the 60 m
 reach already puts both neighbours on the same LIDAR near their seam). Consequence: a water seam test
 (test_world.py); every region with a river or a bridge near an edge was rebuilt.
+Superseded in part by D41 (past the edge: the region's own grid carried on over the DTM, not the raw DTM).
 
 ## D41: A building past the world's edge stands on ground its region draws there, on its own grid carried on
 2026-12-07. #20. A region draws a building by its raw centroid (D21), so 31 buildings on the world's outer edge hung
@@ -469,7 +470,10 @@ region whose apron lies in a region added since. Why: the building stays whole, 
 too. Rejected: dropping edge buildings (31 gaps along the world's edge, 9 at Nursery Lane); clipping them (open
 walls); relying on the surround (D37): region levels have none, and its 25 m ring sags under a 5 m overhang.
 Consequences: adding a region makes its neighbours' aprons stale, like their shifts (D22): rebuild them. In
-`L_uckfield` an apron lies over the surround's first ring, which may show through it where the two cross.
+`L_uckfield` an apron lies over the surround's first ring, which may show through it where the two cross; where
+the ring is lower (up to 2.55 m), a 3 m skirt round the apron's open edge hides the gap. A building's base is the
+lowest ground along its walls (1 m steps), not at its corners. The ground beyond stops where the DTM raster does
+(nursery-lane's old cache reaches 10 m, so 8 m there).
 
 ## D42: Free-ridge gables must look like roofs: pitches within 20 degrees, eaves within 1.5 m and above 2.5 m
 2026-12-07. Refines D38 after its review. A ridge roof is now considered only if both slopes are 12-60 degrees and

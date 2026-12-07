@@ -34,6 +34,7 @@ LIFT_ROAD_M = 0.03
 LIFT_FOOTWAY_M = 0.15
 RIBBON_STEP_M = 2.0
 BUILDING_SINK_M = 0.5
+WALL_STEP_M = 1.0  # a building's base is the lowest ground along its walls, sampled this often
 
 
 # Untextured materials. Landmarks stay a flat, unmistakable red (region acceptance criterion).
@@ -118,8 +119,10 @@ class TerrainSurface:
 
 def terrain_mesh(region: Region, surface: TerrainSurface, apron: tuple | None = None) -> trimesh.Trimesh:
     """The region's grid, and with `apron` = (grid, cells) (apron_cells) those cells of the wider grid past its
-    edge too. Vertices: the region's grid first, row-major south -> north, then the apron's own; an apron cell
-    on the edge uses the region's edge vertices, so the two are one surface with no crack."""
+    edge too, with a skirt APRON_SKIRT_M deep round the apron's open edge (in the world level the surround's coarse
+    ring lies under it, metres lower in places). Vertices: the region's grid first, row-major south -> north, then
+    the apron's own, then the skirt's; an apron cell on the edge uses the region's edge vertices, so the two are one
+    surface with no crack."""
     x, y = region.to_local(surface.E, surface.N)
     verts = np.column_stack([x.ravel(), y.ravel(), surface.Z.ravel()])
     rows, cols = surface.E.shape
@@ -127,7 +130,8 @@ def terrain_mesh(region: Region, surface: TerrainSurface, apron: tuple | None = 
     a, b = idx[:-1, :-1].ravel(), idx[:-1, 1:].ravel()
     c, d = idx[1:, :-1].ravel(), idx[1:, 1:].ravel()
     # Counter-clockwise seen from above (+z) so normals face up. Must match TerrainSurface.sample.
-    faces = [np.column_stack([a, b, d]), np.column_stack([a, d, c])]
+    faces = np.concatenate([np.column_stack([a, b, d]), np.column_stack([a, d, c])])
+    uv = verts[:, :2]
     if apron is not None and apron[1].any():
         grid, cells = apron
         j0 = int(round((region.min_e - grid.es[0]) / grid.spacing))
@@ -141,19 +145,36 @@ def terrain_mesh(region: Region, surface: TerrainSurface, apron: tuple | None = 
         nx, ny = region.to_local(grid.E[new[:, 0], new[:, 1]], grid.N[new[:, 0], new[:, 1]])
         verts = np.vstack([verts, np.column_stack([nx, ny, grid.Z[new[:, 0], new[:, 1]]])])
         a, b, c, d = wide[ii, jj], wide[ii, jj + 1], wide[ii + 1, jj], wide[ii + 1, jj + 1]
-        faces += [np.column_stack([a, b, d]), np.column_stack([a, d, c])]
-    return _finish(trimesh.Trimesh(verts, np.concatenate(faces), process=False), "grass", uv_m=verts[:, :2])
+        first = len(faces)
+        faces = np.concatenate([faces, np.column_stack([a, b, d]), np.column_stack([a, d, c])])
+        # The apron's open edge: directed edges of its faces (the surface on their left) that no other face shares.
+        directed = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+        owner = np.tile(np.arange(len(faces)), 3)
+        _, inverse, counts = np.unique(np.sort(directed, axis=1), axis=0, return_inverse=True, return_counts=True)
+        rim = directed[(counts[inverse.ravel()] == 1) & (owner >= first)]
+        top = verts[rim.ravel()]  # a0, b0, a1, b1, ...: the skirt's own vertices, so its UVs run along and down
+        k, n0 = len(rim), len(verts)
+        verts = np.vstack([verts, top, top - [0.0, 0.0, APRON_SKIRT_M]])
+        ia, ib = n0 + 2 * np.arange(k), n0 + 2 * np.arange(k) + 1
+        # Outward is to the right of a -> b, away from the apron (as streets.surface_mesh's skirts).
+        faces = np.concatenate([faces, np.column_stack([ia, ia + 2 * k, ib + 2 * k]),
+                                np.column_stack([ia, ib + 2 * k, ib])])
+        skirt = verts[n0:]
+        uv = np.vstack([verts[:n0, :2], np.column_stack([skirt[:, 0] + skirt[:, 1], skirt[:, 2]])])
+    return _finish(trimesh.Trimesh(verts, faces, process=False), "grass", uv_m=uv)
 
 
-APRON_PAD_M = 2.0  # ground drawn this far round the part of a building past the world's edge
+APRON_PAD_M = 2.0    # ground drawn this far round the part of a building past the world's edge
+APRON_SKIRT_M = 3.0  # the apron's skirt reaches this far down (it stood up to 2.55 m above the surround, D37)
 
 
-def apron_cells(grid: TerrainSurface, footprints: list, world) -> np.ndarray:
+def apron_cells(grid: TerrainSurface, footprints: list, world, limit=None) -> np.ndarray:
     """Cells of `grid` (the region's grid carried on past its edge) to draw beyond the region (#20): those under, or
     within APRON_PAD_M of, the parts of `footprints` (the region's own buildings, BNG polygons; D21 gives it a
     building by its centroid, so one on the edge hangs over it) that no region of the world covers. `world`: the
     union of the world's region boxes, this region's included. At a seam the neighbour's terrain is there already
-    and draws the same heights, so no cell inside any region is drawn. Returns (rows - 1, cols - 1) booleans."""
+    and draws the same heights, so no cell inside any region is drawn. limit: cells must lie inside it
+    (GroundBeyond.extent(): where the DTM was downloaded). Returns (rows - 1, cols - 1) booleans."""
     keep = np.zeros((len(grid.ns) - 1, len(grid.es) - 1), bool)
     past = shapely.union_all(footprints).difference(world) if footprints else shapely.Polygon()
     if past.is_empty or past.area < 1e-6:
@@ -168,6 +189,8 @@ def apron_cells(grid: TerrainSurface, footprints: list, world) -> np.ndarray:
     cells = shapely.box(grid.es[jj], grid.ns[ii], grid.es[jj] + s, grid.ns[ii] + s)
     under = shapely.area(shapely.intersection(cells, pad)) > 1e-6
     taken = shapely.area(shapely.intersection(cells, world)) > 1e-6
+    if limit is not None:
+        taken |= ~shapely.covers(limit, cells)
     keep[ii[under & ~taken], jj[under & ~taken]] = True
     return keep
 
@@ -239,30 +262,50 @@ REACH_BEYOND_M = 60.0  # the DTM is fetched 64 m past the region (sources.DTM_MA
 
 
 class GroundBeyond:
-    """The drawn surface inside the region and, up to REACH_BEYOND_M past its edge (where the drawn surface only
-    repeats its edge), the same grid carried on over the DTM (`grid`): exactly what a neighbour on that grid draws
-    there, and the region's own apron under buildings past the world's edge (#20). For fits that look past the edge
-    (a river's level, a bridge's abutments) and for the ground under a building on the edge, so neighbours read the
-    same heights near their seam."""
+    """The drawn surface inside the region and, past its edge (where the drawn surface only repeats its edge), the
+    same grid carried on over the DTM (`grid`): exactly what a neighbour on that grid draws there, and the region's
+    own apron under buildings past the world's edge (#20, D41). For fits that look past the edge (a river's level, a
+    bridge's abutments) and for the ground under a building on the edge, so neighbours read the same heights near
+    their seam. It reaches REACH_BEYOND_M past each edge, or less where the DTM raster stops sooner (an old cache
+    holds 10 m), in whole grid cells; past that it repeats its own edge, like the drawn surface."""
 
     def __init__(self, region: Region, surface: TerrainSurface, terrain: Terrain, reach: float = REACH_BEYOND_M):
-        self.region, self.surface, self.terrain, self.reach = region, surface, terrain, reach
-        self.grid = TerrainSurface(region, terrain, margin_m=reach)
+        self.region, self.surface, self.terrain = region, surface, terrain
+        s = region.mesh_spacing_m
+        # (west, south, east, north), in whole cells
+        self.reaches = tuple(math.floor(min(reach, max(r, 0.0)) / s + 1e-9) * s for r in _raster_room(region, terrain))
+        self.reach = max(self.reaches)
+        self.grid = TerrainSurface(region, terrain, margin_m=self.reach)
+
+    def _box(self):
+        r, (w, s, e, n) = self.region, self.reaches
+        return r.min_e - w, r.min_n - s, r.max_e + e, r.max_n + n
 
     def covers(self, e, n):
-        r, m = self.region, self.reach
-        return (np.asarray(e) >= r.min_e - m) & (np.asarray(e) <= r.max_e + m) & \
-            (np.asarray(n) >= r.min_n - m) & (np.asarray(n) <= r.max_n + m)
+        w, s, e_, n_ = self._box()
+        return (np.asarray(e) >= w) & (np.asarray(e) <= e_) & (np.asarray(n) >= s) & (np.asarray(n) <= n_)
 
     def extent(self):
-        r, m = self.region, self.reach
-        return box(r.min_e - m, r.min_n - m, r.max_e + m, r.max_n + m)
+        return box(*self._box())
 
     def sample(self, e, n):
         e, n = np.asarray(e, dtype=np.float64), np.asarray(n, dtype=np.float64)
         r = self.region
         inside = (e >= r.min_e) & (e <= r.max_e) & (n >= r.min_n) & (n <= r.max_n)
-        return np.where(inside, self.surface.sample(e, n), self.grid.sample(e, n))
+        w, s, e_, n_ = self._box()
+        return np.where(inside, self.surface.sample(e, n), self.grid.sample(np.clip(e, w, e_), np.clip(n, s, n_)))
+
+
+def _raster_room(region: Region, terrain) -> tuple[float, float, float, float]:
+    """How far past each edge (west, south, east, north) the DTM raster has data: to its outermost cell centres.
+    Unlimited for a height function that is not a raster (tests)."""
+    h = getattr(terrain, "h", None)
+    if h is None:
+        return (math.inf,) * 4
+    rows, cols = h.shape
+    half = terrain.res / 2
+    return (region.min_e - (terrain.west + half), region.min_n - (terrain.north - rows * terrain.res + half),
+            (terrain.west + cols * terrain.res - half) - region.max_e, (terrain.north - half) - region.max_n)
 
 
 def _clip_lines(way: Way, region: Region) -> list[LineString]:
@@ -504,7 +547,9 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         return bool(np.isfinite(_facing(a, b, street, SHOP_REACH_M)[0]))
 
     for way in ways:
-        ring = np.asarray(way.polygon().exterior.coords)
+        # The ground along every wall, not just at the corners: it dips between them (a 0.5 m gap under the Police
+        # Station's wall at the town-centre|new-town seam).
+        ring = np.asarray(way.polygon().exterior.segmentize(WALL_STEP_M).coords)
         lowest = float(surface.sample(ring[:, 0], ring[:, 1]).min())
         base = lowest - BUILDING_SINK_M
         roof = building_roof(way, surface, fitted)

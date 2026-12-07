@@ -163,7 +163,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     world_area = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n)
                                     for r in [region, *world.nearby_regions(region, meshes.REACH_BEYOND_M)]])
     footprints = {w.id: shapely.make_valid(w.polygon()) for w in buildings}
-    apron = meshes.apron_cells(beyond.grid, list(footprints.values()), world_area)
+    apron = meshes.apron_cells(beyond.grid, list(footprints.values()), world_area, limit=beyond.extent())
     files["terrain"] = _export([meshes.terrain_mesh(region, surface, (beyond.grid, apron))], out / "terrain.glb",
                                "Terrain")
     pieces, profiles, flats = water.build(region, ways, surface, beyond)

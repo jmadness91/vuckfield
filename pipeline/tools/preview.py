@@ -30,7 +30,10 @@ def main():
     manifest = json.loads((d / "manifest.json").read_text())
     fig, ax = plt.subplots(figsize=(8, 12), dpi=110)
     t = load(d / "terrain.glb")[0]
+    ext = manifest["coordinates"]["extent_local_m"]
     v = t.vertices  # glTF: x east, y up, z south
+    v = v[(v[:, 0] >= ext["x_east"][0]) & (v[:, 0] <= ext["x_east"][1]) &  # the grid, not the apron past the edge
+          (-v[:, 2] >= ext["y_north"][0]) & (-v[:, 2] <= ext["y_north"][1])]
     sc = ax.tricontourf(v[:, 0], -v[:, 2], v[:, 1], levels=30, cmap="terrain")
     fig.colorbar(sc, ax=ax, shrink=0.5, label="height m (OD)")
     style = {"roads": ("#333", 1.0), "rail": ("#8a6d55", 1.0), "buildings": ("#d9cbb6", 1.0)}

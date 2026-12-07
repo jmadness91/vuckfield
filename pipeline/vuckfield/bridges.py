@@ -135,9 +135,10 @@ def _abutment(line: LineString, start: float, stop: float, half_width: float, su
 
 def find_decks(roads: list[Way], surface, dsm, width_of, region, beyond=None) -> list[Deck]:
     """roads: the drawn road ways (OSM already shifted). width_of(way) -> full width in metres.
-    Only bridges that cross the region get a deck. beyond (meshes.GroundBeyond): the raw DTM past the region's
-    edge, so a bridge running out of the region finds its abutment there (Rocks Road over the A22 at west-park's
-    edge sat 3.4 m low on the clamped edge); without it heights outside the region are not known."""
+    Only bridges that cross the region get a deck. beyond (meshes.GroundBeyond): the ground past the region's edge
+    (its grid carried on over the DTM, D41), so a bridge running out of the region finds its abutment there (Rocks
+    Road over the A22 at west-park's edge sat 3.4 m low on the clamped edge); without it heights outside the region
+    are not known."""
     bbox = shapely.box(region.min_e, region.min_n, region.max_e, region.max_n)
     if beyond is not None:
         surface = beyond
