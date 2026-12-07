@@ -49,6 +49,7 @@ class FakeActor:
 def fake_unreal(saved_dir, fail_import=None):
     u = types.ModuleType("unreal")
     u.Vector, u.Rotator = Vec, lambda *a, **kw: (a, kw)
+    u.LinearColor = lambda *a: a
     u.StaticMesh = type("StaticMesh", (), {})
     for cls in ("DirectionalLight", "SkyAtmosphere", "SkyLight", "ExponentialHeightFog", "PlayerStart", "PostProcessVolume"):
         setattr(u, cls, type(cls, (), {}))

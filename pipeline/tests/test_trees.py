@@ -117,9 +117,12 @@ def test_crowns_are_unit_sized_foliage_cards_cut_out_and_lit_on_both_sides(k):
     """#0024: solid crowns were black underneath; cards let light and sky through."""
     m = trees.crown_mesh(k)
     v = m.vertices  # glTF y-up
-    base = trees.CROWN_BASE if trees.CROWN_KINDS[k] == "broadleaf" else trees.CONIFER_BASE
+    broad = trees.CROWN_KINDS[k] == "broadleaf"
+    base = trees.CROWN_BASE if broad else trees.CONIFER_BASE
+    reach = trees.BROADLEAF_REACH if broad else trees.CONIFER_REACH
     assert v[:, 1].max() == pytest.approx(1.0) and v[:, 1].min() == pytest.approx(base)
-    assert np.hypot(v[:, 0], v[:, 2]).max() == pytest.approx(1.0)  # the LIDAR crown radius, diagonals included
+    # Card corners reach `reach` (diagonals included); the opaque leaves on them about the LIDAR radius, 1.
+    assert np.hypot(v[:, 0], v[:, 2]).max() == pytest.approx(reach)
     mat = m.visual.material
     assert mat.alphaMode == "MASK" and mat.doubleSided
     assert np.asarray(mat.baseColorTexture).shape[-1] == 4  # the cut-out is the texture's alpha
@@ -202,3 +205,13 @@ def test_a_leaf_on_survey_draws_no_conifers_rather_than_all():
     assert not trees.surveyed_leaf_off(dense)
     leaf_off = [trees.Tree(i * 10.0, 0.0, 0.0, 10.0, 3.0, 0, 0.0, deep=0.8) for i in range(25)]
     assert trees.surveyed_leaf_off(leaf_off)
+
+
+
+@pytest.mark.parametrize("k", [0, trees.CROWN_KINDS.index("conifer")])
+def test_no_leaf_faces_steeply_down_once_the_tree_stands_in_the_world(k):
+    """Reviewer: lower leaves facing 64 degrees down saw neither sun nor sky: 73-89 % black under crowns."""
+    n = _exported(trees.crown_mesh(k)).vertex_normals
+    world = n / [1.0, trees.TYPICAL_STRETCH, 1.0]  # normals under the (r, h, r) stretch, h = 3 r
+    down = np.degrees(np.arctan2(-world[:, 1], np.hypot(world[:, 0], world[:, 2])))
+    assert down.max() <= trees.MAX_DOWN_DEG + 0.5

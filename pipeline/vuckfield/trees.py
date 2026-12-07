@@ -50,6 +50,8 @@ CROWN_KINDS = ["broadleaf"] * BROADLEAF_VARIANTS + ["conifer"] * CONIFER_VARIANT
 EVERGREEN_MAX_DEEP = 0.3  # a conifer: under this share of its crown lets the last return into the lower half
 LEAF_OFF_MIN_MEDIAN_DEEP, LEAF_OFF_MIN_TREES = 0.4, 20  # in these surveys the median crown is 0.64 - 0.91
 TYPICAL_STRETCH = 3.0     # height / crown radius of a typical tree: how much instances stretch crowns upwards
+MAX_DOWN_DEG = 20.0       # leaves face no further down than this in the world, so they still see the sky
+BROADLEAF_REACH, CONIFER_REACH = 1.18, 1.25  # card corners are transparent: the leaves themselves reach radius 1
 
 TRUNK_TOP = 0.45          # prototype, in units of tree height
 CROWN_BASE, CROWN_TOP = 0.24, 1.0
@@ -252,6 +254,11 @@ def _radial_normals(m: trimesh.Trimesh, centre_y: float, axis_only: bool = False
     normals = np.zeros_like(v)
     normals[m.faces.ravel()] = face  # each card has its own vertices: one face normal per vertex
     blended = (1 - RADIAL_NORMALS) * normals + RADIAL_NORMALS * out
+    # Normals scale by the inverse of the instance stretch, so a prototype slope k is k / TYPICAL_STRETCH in the
+    # world: keep world normals within MAX_DOWN_DEG of level (the reviewer measured 73-89 % black pixels under
+    # crowns whose lower leaves faced 64 degrees down).
+    level = np.hypot(blended[:, 0], blended[:, 2])
+    blended[:, 1] = np.maximum(blended[:, 1], -np.tan(np.radians(MAX_DOWN_DEG)) * TYPICAL_STRETCH * level)
     m.vertex_normals = blended / np.maximum(np.linalg.norm(blended, axis=1), 1e-9)[:, None]
     return m
 
@@ -270,12 +277,12 @@ def _unit(v):
     return v / np.linalg.norm(v)
 
 
-def _fit(v: np.ndarray, base: float) -> np.ndarray:
-    """Centred on the trunk, reaching radius 1 (the LIDAR crown radius) in plan and base..1 up (the top is the
-    LIDAR height). Radial, so the crown's diagonals do not reach past the radius."""
+def _fit(v: np.ndarray, base: float, reach: float = 1.0) -> np.ndarray:
+    """Centred on the trunk, card corners reaching `reach` in plan (so the leaves on them reach about 1, the
+    LIDAR crown radius; radial, so diagonals do not overshoot) and base..1 up (the top is the LIDAR height)."""
     lo, hi = v.min(axis=0), v.max(axis=0)
     out = v - [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, 0.0]
-    out[:, :2] /= np.hypot(out[:, 0], out[:, 1]).max()
+    out[:, :2] *= reach / np.hypot(out[:, 0], out[:, 1]).max()
     out[:, 2] = base + (v[:, 2] - lo[2]) / (hi[2] - lo[2]) * (1.0 - base)
     return out
 
@@ -297,7 +304,7 @@ def broadleaf_crown(variant: int) -> trimesh.Trimesh:
         size = rng.uniform(0.3, 0.42)
         cards.append((centre * [1, 1, 1 / BROADLEAF_ASPECT] * squash, a * size * squash, b * size * squash))
     v, f, uv = _cards(cards)
-    m = trimesh.Trimesh(_fit(v, CROWN_BASE), f, process=False)
+    m = trimesh.Trimesh(_fit(v, CROWN_BASE, BROADLEAF_REACH), f, process=False)
     return _radial_normals(meshes._finish(m, "leaves", uv_m=uv * meshes._tile("leaves")), (CROWN_BASE + 1) / 2)
 
 
@@ -326,7 +333,7 @@ def conifer_crown(variant: int) -> trimesh.Trimesh:
         side = np.array([np.cos(ang), np.sin(ang), 0.0]) * 0.18
         cards.append((np.array([0.0, 0.0, 0.97]), side, np.array([0.0, 0.0, 0.1])))
     v, f, uv = _cards(cards)
-    m = trimesh.Trimesh(_fit(v, CONIFER_BASE), f, process=False)
+    m = trimesh.Trimesh(_fit(v, CONIFER_BASE, CONIFER_REACH), f, process=False)
     return _radial_normals(meshes._finish(m, "needles", uv_m=uv * meshes._tile("needles")), 0.0, axis_only=True)
 
 

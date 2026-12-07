@@ -24,6 +24,7 @@ PLAYER_START_LIFT_CM = 100.0  # PlayerStart above the road surface: the walker's
 # Auto-exposure range (EV100; DefaultEngine.ini extends the luminance range). Unclamped, standing under a
 # tree's dark crown pushed exposure so far up that sunlit grass rendered white (seen by the river).
 EXPOSURE_EV100 = (1.0, 3.0)
+GROUND_BOUNCE = (0.16, 0.18, 0.12)  # linear: sunlit grass and paving bouncing light back up
 
 
 def _full(path):
@@ -175,6 +176,10 @@ def _spawn_environment(actors):
     sky = _spawn(actors, unreal.SkyLight, "SkyLight", "Environment")
     sky.light_component.set_editor_property("real_time_capture", True)
     sky.light_component.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+    # Light from below is the ground's bounce, not black: without it every downward face (leaves under a crown,
+    # eaves, bridge undersides) gets neither sun nor sky and renders near-black (#0024).
+    sky.light_component.set_editor_property("lower_hemisphere_is_black", True)
+    sky.light_component.set_editor_property("lower_hemisphere_color", unreal.LinearColor(*GROUND_BOUNCE, 1.0))
     _spawn(actors, unreal.ExponentialHeightFog, "HeightFog", "Environment")
     ppv = _spawn(actors, unreal.PostProcessVolume, "Exposure", "Environment")
     ppv.set_editor_property("unbound", True)
