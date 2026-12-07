@@ -19,7 +19,7 @@ seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, street
   except its east 50 m (#35, which also holds the bed floating on the bridge approaches). #10 stays open until the
   unreal lane's `station` screenshot.
 - #32 region 5 `west-park` (dc4d6ee, review fixes ac73783, D40): E 546100-546900 x N 120500-122000, West Park,
-  Rocks Park, Bellbrook, the A22 bypass and Copwood roundabout; 663 buildings, 304 road ways, River Uck, 6 bridge
+  Rocks Park, Bellbrook, the A22 bypass and Copwood roundabout; 663 buildings, 304 road ways, River Uck, 7 bridge
   decks; landmarks Rocks Park Primary School (site) and West Park Pavilion. World walk high-street-to-west-park
   (949 m, seam gap 0.0). OSM shift not applied (best (-1.0, +0.5) gains 2.8 points < D9's 5; #36). No 2009 aerial
   photo covers it. Seed refreshed (41.6 MB, 5 regions).
@@ -28,7 +28,9 @@ seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, street
     1.4 m at the seam; it now meets at 15.02 / 14.88 m, and town-centre's reach is no longer flat at 17.35 m. Rocks
     Road's deck over the A22 ends at 39.5 m, not 35.1 m. The south edge moved off Bellbrook (N 120700 cut it).
     New tests: bridge past the edge, river past the edge, water across every seam.
-- pytest 395 passed, check OK on ac73783. Issues: opened #35, #36; commented on #19, #32, #10, #35.
+- pytest 395 passed, check OK, CI green on ac73783; west-park re-review PASS-WITH-UNVERIFIED (no regressions from
+  GroundBeyond). Issues: opened #35, #36, #37 (0.15 m water lip at the town-centre|west-park seam); commented on
+  #19, #32, #10, #35.
 - **UNVERIFIED in Unreal** (no run since 253f1a9; rebuild all):
   - The railway (#10 checklist, with the orchestrator).
   - west-park: its level, `rocks-road` walk (382 m), town-centre `to-west-park` (566 m), world walk
