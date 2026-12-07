@@ -21,19 +21,18 @@ seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, street
   - 9 new seam tests pass (terrain, buildings, roads x 3 seams); pytest 332 passed, check OK; CI green on 1a9bfc1.
   - CI seed refreshed: `source-data` release, 27.7 MB, 4 regions. Overpass noted in sources.md.
   - Reviewer: PASS-WITH-UNVERIFIED; its findings fixed in 0a79b1e (D33 figures, landmark edge cases, viewpoint).
-- #10 railway and platforms (D34): `rail.py` -> `rail.glb` (811e1cd, review fixes a4a8bb0). town-centre: 7 rail
+- #10 railway and platforms (D34): `rail.py` -> `rail.glb` (811e1cd, review fixes 681b12b). town-centre: 7 rail
   ways, 3 rail bridges (the River Uck twice), 895 m2 of platform, 13,212 triangles; sleepered ballast bed and
   platform top on the terrain's own triangles (nothing pokes through); platform within 0.08 m of the DSM except the
   east 50 m (#35); no tree trunk on bed or platform. New textures track, ballast, rail. 7 tests in test_rail.py.
-  Reviewer: PASS-WITH-UNVERIFIED on 811e1cd; its findings fixed in a4a8bb0 (minor left: bed approaches to the
+  Reviewer: PASS-WITH-UNVERIFIED on 811e1cd; its findings fixed in 681b12b (minor left: bed approaches to the
   bridges up to ~0.7 m above cut ground under the 0.8 m slab). #10 stays open until the Unreal screenshot.
-- **UNVERIFIED in Unreal** (last run on 0434a77, before all of this): `L_harlands` opens; harlands placed in
-  `L_uckfield` at [80000, 65000, 0] cm; walks `eastbourne-road-to-old-common-way`, `mallard-drive`, both
-  `to-harlands`, both new world walks; the 4 `harlands--*` viewpoints show no step at the seams; red on all hospital
-  parts and the school; Framfield Stream without collision. town-centre's new `rail` file passes the import and
-  material checks (T_track, T_ballast, T_rail, T_render, T_paving); the `station` screenshot shows the platform
-  and track bed (#10's last check); the bed stays ~20 m over the Uck; the step from the High Street footway onto
-  the platform's west end (up to ~0.8 m in places). All 4 regions rebuilt (neighbours moved 0.1-0.3 m by harlands).
+- Unreal check on 253f1a9 (unreal lane): **PASS** for harlands and the world with it: placed, every harlands walk and
+  both new world walks pass. How harlands LOOKS (seams, red hospital and school) is the owner's (STATE.md ask).
+- **UNVERIFIED in Unreal**: the railway (811e1cd, 681b12b; not in any run yet). Check: town-centre's `rail` file
+  passes the import and material checks (T_track, T_ballast, T_rail, T_render, T_paving); the `station` screenshot
+  shows platform and track bed (#10's last check); the bed stays ~20 m over the Uck; the step from the High Street
+  footway onto the platform's west end (up to ~0.8 m in places); existing walks still pass.
 
 ## Next
 1. Close #10 once the unreal lane's `station` screenshot shows platform and track (pipeline side done).
