@@ -351,10 +351,27 @@ def _slab(top: trimesh.Trimesh) -> tuple[trimesh.Trimesh, np.ndarray]:
     return trimesh.util.concatenate([m for m, _ in pieces]), np.vstack([uv for _, uv in pieces])
 
 
+def _clip_to_region(mesh: trimesh.Trimesh, uv: np.ndarray, region: Region) -> tuple[trimesh.Trimesh, np.ndarray]:
+    """A z-up local mesh's triangles cut exactly on the region's edge (UVs carried along), slivers dropped."""
+    x0, y0 = region.to_local(region.min_e, region.min_n)
+    x1, y1 = region.to_local(region.max_e, region.max_n)
+    v, f, t = np.asarray(mesh.vertices, float), np.asarray(mesh.faces), np.asarray(uv, float)
+    for normal, origin in (((1, 0, 0), (x0, 0, 0)), ((-1, 0, 0), (x1, 0, 0)),
+                           ((0, 1, 0), (0, y0, 0)), ((0, -1, 0), (0, y1, 0))):
+        if not len(f):
+            break
+        v, f, t = trimesh.intersections.slice_faces_plane(v, f, np.array(normal, float), np.array(origin, float), uv=t)
+    cut = trimesh.Trimesh(v, f, process=False)
+    keep = cut.area_faces > 1e-8 if len(f) else np.zeros(0, bool)
+    return trimesh.Trimesh(v, f[keep], process=False), t
+
+
 def road_meshes(ways: list[Way], region: Region, terrain: Terrain | TerrainSurface, material: str | None = None,
                 decks: list | tuple = ()) -> list[trimesh.Trimesh]:
     """Ribbons, one per way: what draws a bridge deck's span (streets.street_meshes). decks: bridges.Deck
-    list; each way rides over the decks of its own road (bridges.py)."""
+    list; each way rides over the decks of its own road (bridges.py). A bridge on a deck is drawn whole (its
+    slab too) and then cut exactly on the region's edge, so a deck over a seam meets its neighbour's there (#28);
+    past the edge `terrain` should be the ground there (GroundBeyond), as both sides then draw the same ribbon."""
     parts: dict[str, list[tuple[trimesh.Trimesh, np.ndarray]]] = {"road": [], "footway": [], "structure": []}
     for way in ways:
         width = road_width(way)
@@ -364,6 +381,15 @@ def road_meshes(ways: list[Way], region: Region, terrain: Terrain | TerrainSurfa
         lift = LIFT_FOOTWAY_M if kind == "footway" else LIFT_ROAD_M
         mine = bridges.decks_for(way, list(decks))
         ground = bridges.DeckedSurface(terrain, mine) if mine else terrain
+        if mine and bridges.is_bridge(way):
+            r = _ribbon(way.line(), width, lift, region, ground)
+            if r is None or len(r[0].vertices) < 4:
+                continue
+            for k, piece in ((kind, r), ("structure", _slab(r[0]))):
+                m, uv = _clip_to_region(*piece, region)
+                if len(m.faces):
+                    parts[k].append((m, uv))
+            continue
         for line in _clip_lines(way, region):
             r = _ribbon(line, width, lift, region, ground)
             if r is not None:

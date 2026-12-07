@@ -7,6 +7,12 @@ curve through those (isotonic regression) is the level, so weirs become steps an
 drags the rest of the river down. Lines drawn against the slope are reversed. Ponds and reservoirs with no
 waterway get one flat level.
 
+Where a waterway crosses the region's edge, its level is pinned to the median of the readings PIN_STATIONS
+stations either side of the crossing, on the ground both neighbours read there (meshes.GroundBeyond), and each
+stretch between pins is fitted on its own between their levels. Neighbours fit their never-rising curves over
+different reaches, so without the pins a bad reading one region sees and the other does not set different levels
+at the seam (#37: 0.15 m at town-centre|west-park); with them both meet at the same level by construction.
+
 The outline is the OSM water areas (natural=water, waterway=riverbank, reservoirs and basins) plus each
 waterway line widened to its width (tag, or a default by kind), so streams without a mapped area still
 show. The surface is meshed on the terrain's grid so it can follow the river's fall, sits LIFT_M above the
@@ -32,6 +38,7 @@ LIFT_M = 0.15            # above the level: the drawn 2 m ground is not perfectl
 LEVEL_PERCENTILE = 25
 MEDIAN_STATIONS = 5      # a one-off deep hole (a pool, a LIDAR void) must not set the level for the reach
 REVERSE_M = 0.3          # a line whose end is this much higher than its start is drawn against the flow
+PIN_STATIONS = 10        # an edge's level: the median of the readings this many stations either side (#37)
 SEARCH_M = 30.0  # outline pieces take the level of the nearest waterway within this distance
 WIDTH_M = {"river": 6.0, "canal": 6.0, "stream": 2.0, "ditch": 1.0, "drain": 1.0}
 AREA_TAGS = (("natural", "water"), ("waterway", "riverbank"), ("landuse", "reservoir"), ("landuse", "basin"))
@@ -51,6 +58,26 @@ def width(way: Way) -> float | None:
     return WIDTH_M.get(way.tags.get("waterway", ""))
 
 
+def _fit(c: np.ndarray, z: np.ndarray, pins: list[tuple[float, float]]) -> tuple[np.ndarray, np.ndarray]:
+    """Never-rising levels at chainages c from filtered readings z, passing exactly through each pin (chainage,
+    level; in order, levels never rising): each stretch between pins is fitted on its own and kept between the
+    levels of the pins either side. Returns (chainages, levels) with a station at every pin."""
+    if not pins:
+        return c, _non_increasing(z)
+    cuts, levels = [pc for pc, _ in pins], [lv for _, lv in pins]
+    bounds, upper, lower = [-np.inf, *cuts, np.inf], [np.inf, *levels], [*levels, -np.inf]
+    out_c, out_z = [], []
+    for k in range(len(bounds) - 1):
+        sel = (c > bounds[k] + 1e-6) & (c < bounds[k + 1] - 1e-6)
+        if sel.any():
+            out_c.append(c[sel])
+            out_z.append(np.clip(_non_increasing(z[sel]), lower[k], upper[k]))
+        if k < len(cuts):
+            out_c.append(np.array([cuts[k]]))
+            out_z.append(np.array([levels[k]]))
+    return np.concatenate(out_c), np.concatenate(out_z)
+
+
 def _non_increasing(y: np.ndarray) -> np.ndarray:
     """Least-squares non-increasing fit (pool adjacent violators)."""
     blocks: list[list[float]] = []  # [mean, weight]
@@ -64,21 +91,41 @@ def _non_increasing(y: np.ndarray) -> np.ndarray:
 
 
 class Profile:
-    """Water level along one waterway, falling (never rising) in its direction of flow."""
+    """Water level along one waterway, falling (never rising) in its direction of flow. edges: lines (the region's
+    outline) where the level is pinned so that the neighbour across meets it (#37)."""
 
-    def __init__(self, line: LineString, half_width: float, surface):
+    def __init__(self, line: LineString, half_width: float, surface, edges=None):
         raw = self._raw(line, half_width, surface)
         if raw[-1] > raw[0] + REVERSE_M:  # drawn uphill: flow runs the other way
             line = LineString(list(line.coords)[::-1])
             raw = self._raw(line, half_width, surface)
         self.line = line
-        self.c = np.arange(0.0, line.length + STEP_M / 2, STEP_M)
-        self.z = _non_increasing(ndimage.median_filter(raw, size=MEDIAN_STATIONS, mode="nearest"))
+        c = np.arange(0.0, line.length + STEP_M / 2, STEP_M)
+        self.pins = self._pins(line, half_width, surface, edges)
+        self.c, self.z = _fit(c, ndimage.median_filter(raw, size=MEDIAN_STATIONS, mode="nearest"), self.pins)
+
+    @classmethod
+    def _pins(cls, line: LineString, half_width: float, surface, edges) -> list[tuple[float, float]]:
+        """(chainage, level) where the line crosses `edges`: the median reading at stations PIN_STATIONS x STEP_M
+        either side of the crossing, placed from the crossing itself so a neighbour (whose line starts elsewhere)
+        samples the same points. In flow order, levels made never rising."""
+        if edges is None:
+            return []
+        hits = line.intersection(edges)
+        points = [g for g in getattr(hits, "geoms", [hits]) if g.geom_type == "Point" and not g.is_empty]
+        at = sorted({round(line.project(p), 6) for p in points})
+        pins = []
+        for c in at:
+            cs = c + STEP_M * np.arange(-PIN_STATIONS, PIN_STATIONS + 1)
+            cs = cs[(cs >= 0.0) & (cs <= line.length)]
+            pins.append((c, float(np.median(cls._raw(line, half_width, surface, cs)))))
+        level = np.minimum.accumulate([lv for _, lv in pins]) if pins else []
+        return [(c, float(lv)) for (c, _), lv in zip(pins, level)]
 
     @staticmethod
-    def _raw(line: LineString, half_width: float, surface) -> np.ndarray:
+    def _raw(line: LineString, half_width: float, surface, chainages=None) -> np.ndarray:
         levels = []
-        for c in np.arange(0.0, line.length + STEP_M / 2, STEP_M):
+        for c in (np.arange(0.0, line.length + STEP_M / 2, STEP_M) if chainages is None else chainages):
             p = line.interpolate(min(c, line.length))
             a, b = line.interpolate(max(c - 0.5, 0)), line.interpolate(min(c + 0.5, line.length))
             t = np.array([b.x - a.x, b.y - a.y])
@@ -106,7 +153,8 @@ def build(region: Region, ways: list[Way], surface, beyond=None) -> tuple[list[P
         line = w.line() if beyond is None else w.line().intersection(beyond.extent())
         for part in getattr(line, "geoms", [line]):
             if isinstance(part, LineString) and part.length > 2 * STEP_M:
-                profiles.append(Profile(part, width(w) / 2, beyond if beyond is not None else surface))
+                profiles.append(Profile(part, width(w) / 2, beyond if beyond is not None else surface,
+                                        edges=bbox.boundary if beyond is not None else None))
     flats = []  # (polygon, level): water areas no waterway runs through (ponds, reservoirs)
     for a in areas:
         poly = a.polygon()

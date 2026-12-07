@@ -259,7 +259,8 @@ def test_roads_carry_on_across_every_seam_without_a_gap_or_step(a, b, axis, valu
 
 def test_water_carries_on_across_every_seam_at_the_same_level():
     """The River Uck crosses town-centre|west-park. Each region fitted its level on its own surface, which
-    repeats its edge past the region, and the river stepped 1.4 m at the seam (GroundBeyond fixed it)."""
+    repeats its edge past the region, and the river stepped 1.4 m at the seam (GroundBeyond fixed it); then 0.15 m,
+    each fitting over its own reach (#37: the level is now pinned where the river crosses an edge)."""
     if not all(regions.built(r) for a, b, _, _ in SEAMS for r in (a, b)):
         pytest.skip("every world region must be built")
 
@@ -278,7 +279,7 @@ def test_water_carries_on_across_every_seam_at_the_same_level():
         if len(za) and len(zb):
             crossed.append(f"{a}|{b}")
             step = abs(float(np.median(za)) - float(np.median(zb)))
-            assert step < 0.15, f"water steps {step:.2f} m across the {a}|{b} seam"
+            assert step < 0.05, f"water steps {step:.3f} m across the {a}|{b} seam"
     assert crossed, "no water crosses any seam: the River Uck crosses town-centre|west-park"
 
 
@@ -426,10 +427,12 @@ def _ground_at(tris, pts):
 def test_every_building_past_the_worlds_edge_stands_on_its_regions_ground():
     """#20 on the built world: every vertex of a building that lies outside every region of the world lies over its
     own region's terrain (the apron), and every such building's walls reach down into that ground all along the
-    part of them past the edge (the footprints warped as the build warped them, D22)."""
+    part of them past the edge (the footprints warped as the build warped them, D22); its base is the lowest ground
+    along its walls as GroundBeyond has it, not the region's edge repeated (the 0.5 m sink alone hid that)."""
     import shapely
-    from vuckfield import align, osm
+    from vuckfield import align, meshes, osm, sources
     from vuckfield.region import Region
+    from vuckfield.terrain import Terrain
     d = json.loads((ROOT / "world.json").read_text())
     if not all(regions.built(r) for r in d["regions"]):
         pytest.skip("every world region must be built")
@@ -463,13 +466,20 @@ def test_every_building_past_the_worlds_edge_stands_on_its_regions_ground():
             (Region.load(o), (v["dx_east_m"], v["dy_north_m"])) for o, v in a.get("nearby", {}).items()])
         ids = set(m["building_ids"])
         mine = [w for w in osm.read_ways(r.cache_dir / "map.osm") if w.id in ids]
+        dtm = Terrain.from_geotiff(sources.fetch_dtm(r))
+        beyond = meshes.GroundBeyond(r, meshes.TerrainSurface(r, dtm), dtm)
         for w in align.warp_ways(mine, field):
             poly = shapely.make_valid(w.polygon())
             if poly.difference(world_area).area < 1e-6:
                 continue
             ring = np.asarray(w.polygon().exterior.coords)
             near = np.min(np.hypot(pts[:, None, 0] - ring[None, :, 0], pts[:, None, 1] - ring[None, :, 1]), axis=1)
-            base = pts[near < 0.05, 2].min()
+            # Its base: the lowest ground along its walls as GroundBeyond has it, less the sink; a wall bottom there
+            # (a terraced neighbour sharing a corner may stand lower, so not just the lowest vertex at its corners).
+            along = np.asarray(w.polygon().exterior.segmentize(meshes.WALL_STEP_M).coords)
+            base = float(beyond.sample(along[:, 0], along[:, 1]).min()) - meshes.BUILDING_SINK_M
+            assert np.any(np.abs(pts[near < 0.05, 2] - base) < 0.01), (
+                f"{r.id}: building {w.id} has no wall bottom at {base:.2f} m, the lowest ground beyond its walls")
             wall = np.asarray(w.polygon().exterior.segmentize(0.25).coords)
             wall = wall[~shapely.contains_xy(world_area, wall[:, 0], wall[:, 1])]
             ground = _ground_at(tris, wall)
@@ -480,3 +490,111 @@ def test_every_building_past_the_worlds_edge_stands_on_its_regions_ground():
     if not checked:
         pytest.skip("no building crosses the world's outer edge")
     assert walls_checked > 0
+
+
+class _River:
+    """A river cut 5 m deep from e = 92 to 108 (the DTM has no deck there); 20 m either side."""
+
+    def sample(self, e, n):
+        e = np.asarray(e, dtype=float)
+        return np.where((e > 92) & (e < 108), 15.0, 20.0) + 0 * np.asarray(n, dtype=float)
+
+
+class _DeckSeen(_River):
+    """The surface model keeps the deck along the road."""
+
+    def __init__(self, road):
+        self.road = road
+
+    def sample(self, e, n):
+        import shapely
+        on = shapely.distance(self.road, shapely.points(np.asarray(e, float), np.asarray(n, float))) < 4.0
+        return np.where(on, 20.0, super().sample(e, n))
+
+
+def _slanted_bridge():
+    """A secondary road crossing e = 100 at 12 degrees, on a bridge from e = 88 to 112."""
+    from shapely.geometry import LineString
+    from vuckfield.osm import Way
+
+    def at(e):
+        return (e, 60.0 + (e - 40.0) * 25.5 / 120.0)
+    return LineString([at(40.0), at(160.0)]), [Way(1, {"highway": "secondary"}, [at(40.0), at(88.0)]),
+                                               Way(2, {"highway": "secondary", "bridge": "yes"}, [at(88.0), at(112.0)]),
+                                               Way(3, {"highway": "secondary"}, [at(112.0), at(160.0)])]
+
+
+def _drawn_with_deck(region):
+    from vuckfield import bridges, meshes, streets
+    line, roads = _slanted_bridge()
+    ground = _River()
+    surface = meshes.TerrainSurface(region, ground)
+    beyond = meshes.GroundBeyond(region, surface, ground)
+    (deck,) = bridges.find_decks(roads, surface, _DeckSeen(line), meshes.road_width, region, beyond)
+    out, _ = streets.street_meshes(streets.plan(roads, [], [deck], region), region, surface, roads, beyond=beyond)
+    tris = np.concatenate([_bng(m, region)[m.faces] for m in out])
+    normals = np.concatenate([m.face_normals[:, 1] for m in out])  # glTF y-up
+    areas = np.concatenate([m.area_faces for m in out])
+    return deck, tris, normals, areas
+
+
+def test_a_bridge_crossing_a_seam_is_drawn_up_to_the_line_from_both_sides():
+    """#28: a deck's span was clipped on its centreline and drawn square from there, so on a slanted seam half its
+    end fell short and half crossed into the neighbour (and its slab with it). It is now drawn whole and cut exactly
+    on the region's edge; both regions find the same deck, so the two halves meet at the same height."""
+    a, b, both = _box_region("a", 0, 100), _box_region("b", 100, 200), _box_region("ab", 0, 200)
+    (da, ta, na, aa), (db, tb, nb, ab), (dab, tab, nab, aab) = (_drawn_with_deck(r) for r in (a, b, both))
+    assert (da.c0, da.c1, da.z0, da.z1) == pytest.approx((db.c0, db.c1, db.z0, db.z1))
+    assert da.z0 == pytest.approx(20.0) and da.z1 == pytest.approx(20.0)
+    assert ta[:, :, 0].max() <= 100.0 + 1e-6 and tb[:, :, 0].min() >= 100.0 - 1e-6
+    for pick in (lambda n: n > 0.5, lambda n: n < -0.5):  # the road (and deck) on top; the slab's underside
+        assert aa[pick(na)].sum() + ab[pick(nb)].sum() == pytest.approx(aab[pick(nab)].sum(), rel=1e-6)
+    along = np.arange(0.01, 200.0, 0.02)
+    ha, za = _cover(ta[na > 0.5], along, "e", 100.0)
+    hb, zb = _cover(tb[nb > 0.5], along, "e", 100.0)
+    assert ha.sum() > 300 and np.array_equal(ha, hb)  # the same stretch of the line, from both sides
+    assert np.abs(za[ha] - zb[hb]).max() < 1e-4
+    deck_at_seam = ha & (za > 20.0)
+    assert deck_at_seam.sum() * 0.02 == pytest.approx(7.0 / np.cos(np.arctan(25.5 / 120.0)), abs=0.1)  # its width
+
+
+class _Channel:
+    """The River Uck's channel, falling westward 1 cm per metre (15 m at e = 100), with bad readings from e = 15 to 35
+    (16.5 m) that only a region reaching west of e = 40 sees."""
+
+    def sample(self, e, n):
+        e = np.asarray(e, dtype=float)
+        return np.where((e >= 15) & (e <= 35), 16.5, 14.0 + 0.01 * e) + 0 * np.asarray(n, dtype=float)
+
+
+def _river_levels(region, pins=True):
+    from shapely.geometry import LineString
+    from vuckfield import meshes, water
+    from vuckfield.osm import Way
+    ground = _Channel()
+    surface = meshes.TerrainSurface(region, ground)
+    beyond = meshes.GroundBeyond(region, surface, ground)
+    river = Way(5, {"waterway": "river"}, [(-300.0, 100.0), (500.0, 100.0)])
+    if pins:
+        _, (p,), _ = water.build(region, [river], surface, beyond)
+    else:
+        line = river.line().intersection(beyond.extent())
+        p = water.Profile(line, water.width(river) / 2, beyond)
+    return p
+
+
+def test_a_river_crossing_a_seam_meets_its_neighbour_at_the_same_level():
+    """#37: each region fitted its never-rising level over its own reach (60 m past its edge); one saw bad readings
+    downstream that the other did not, and the River Uck stepped 0.15 m at town-centre|west-park. Now each pins the
+    level where the river crosses its edge to the median reading round the crossing, which both read alike."""
+    a, b = _box_region("a", 0, 100), _box_region("b", 100, 200)
+    old_a, old_b = _river_levels(a, pins=False), _river_levels(b, pins=False)
+    assert abs(float(old_a.at([100.0], [100.0])[0]) - float(old_b.at([100.0], [100.0])[0])) > 0.05  # the bug: 0.1 m
+    pa, pb = _river_levels(a), _river_levels(b)
+    za, zb = float(pa.at([100.0], [100.0])[0]), float(pb.at([100.0], [100.0])[0])
+    assert za == pytest.approx(zb, abs=1e-6) and za == pytest.approx(15.0, abs=0.02)
+    for p in (pa, pb):
+        assert (np.diff(p.c) > 0).all() and (np.diff(p.z) <= 1e-9).all()  # still never rising
+    # either side of the seam, where both reach, the levels agree too
+    for e in (95.0, 105.0):
+        assert float(pa.at([e], [100.0])[0]) == pytest.approx(float(pb.at([e], [100.0])[0]), abs=0.05)

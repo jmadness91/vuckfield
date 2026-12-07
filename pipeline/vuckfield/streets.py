@@ -343,9 +343,11 @@ def surface_mesh(geom, region: Region, surface, lift: float, material: str) -> t
 
 
 def street_meshes(streets: Streets, region: Region, surface, roads: list[Way],
-                  landmark_ways: dict[str, set[int]] | None = None) -> tuple[list[trimesh.Trimesh], dict[str, list]]:
+                  landmark_ways: dict[str, set[int]] | None = None,
+                  beyond=None) -> tuple[list[trimesh.Trimesh], dict[str, list]]:
     """(meshes for roads.glb, {landmark id: meshes}): the merged surfaces, plus each deck's span as a ribbon
-    over the deck with its slab (in the landmark's colour if it carries a landmark road)."""
+    over the deck with its slab (in the landmark's colour if it carries a landmark road), cut exactly on the
+    region's edge; beyond (meshes.GroundBeyond): the ground under a span past the edge, as the neighbour has it."""
     out = [m for m in (surface_mesh(streets.carriageway, region, surface, LIFT_CARRIAGEWAY_M, "tarmac"),
                        surface_mesh(streets.paved, region, surface, LIFT_PAVED_M, "paving")) if m is not None]
     landmarks = {lid: [m] for lid, g in streets.landmarks.items()
@@ -358,6 +360,7 @@ def street_meshes(streets: Streets, region: Region, surface, roads: list[Way],
             continue
         lid = next((lid for lid, ids in (landmark_ways or {}).items() if deck.way_ids & set(ids)), None)
         way = Way(deck.bridge_id, bridge.tags, list(span.coords))
-        parts = meshes.road_meshes([way], region, surface, material="landmark" if lid else None, decks=[deck])
+        parts = meshes.road_meshes([way], region, beyond if beyond is not None else surface,
+                                   material="landmark" if lid else None, decks=[deck])
         (landmarks.setdefault(lid, []) if lid else out).extend(parts)
     return out, landmarks

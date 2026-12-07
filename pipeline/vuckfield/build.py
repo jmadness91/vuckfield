@@ -182,7 +182,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     shop_like = _buildings_containing(every_building, shop_points)  # every building, so neighbours agree (D22)
     frontages = [w for w in every_building if meshes.has_windows(w) and meshes.is_shop(w, shop_like)]
     street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks, frontages=frontages)
-    road_parts, landmark_road_parts = streets.street_meshes(street_plan, region, surface, drawn_roads, road_landmarks)
+    road_parts, landmark_road_parts = streets.street_meshes(street_plan, region, surface, drawn_roads, road_landmarks,
+                                                            beyond=beyond)
     street_surfaces = shapely.union_all([street_plan.roads_near, street_plan.paved_near])  # not cut at the seam
     door_stats: dict = {}
 
