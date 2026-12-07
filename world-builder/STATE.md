@@ -28,26 +28,30 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-07 on 7a8b4ef (hempstead joined c33a44d; trunks off every street surface bc1bff4/bf91464, #45;
-  `-Changed`): **AUTOMATION PASS**.
-  - Re-checked all seven regions and carried over none: #45 rebuilt every region's trees, and the join changed
-    hempstead's neighbours' aprons. 20 imported, 161 reused. The pipeline was not rerun; build/ was already made
-    from these inputs.
-  - World: 20 viewpoints (7 new for hempstead). All 8 world walks PASS (m reached of route):
+- Last run: 2026-12-07 on f427253 (buildings' D50 be1cbf6; region 8 ridgewood defined, alone, a00d442; `-Changed`;
+  recorded as 54c825b, the same tree before a rebase): **AUTOMATION PASS**.
+  - Re-checked all eight regions and carried over none: D50 changed every buildings.glb, and ridgewood is new.
+    22 imported, 172 reused.
+  - Walks:
+    - all 8 world walks PASS, each within 0.1 m of 7a8b4ef's below;
+    - ridgewood alone: lewes-road 544/547, new-road 155/160, eastbourne-road 40/43;
+    - nursery-lane-to-highlands 509/513, high-street 1013/1016.
+  - Time: 33.8 min (pipeline 5.7 for 8 regions, Unreal 28.1).
+  - From the shots (looks unverified):
+    - The Highlands and Holy Cross are unchanged since 33479c1;
+    - the London Road seam house went from hip to front gable;
+    - a white building at new-town's north seam (w449581729 or w424502977) lost its hipped roof: flat top now.
+  - Pairs: `pairs\buildings-d50-f427253\`.
+- 7a8b4ef (hempstead joined c33a44d; trunks off every street surface bc1bff4/bf91464, #45; `-Changed`): **PASS**.
+  - Re-checked all seven regions, none carried over. 26.4 min (pipeline 0.1, Unreal 26.3).
+  - World: 20 viewpoints. All 8 world walks PASS (m reached of route):
     - nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands 1499/1507;
     - high-street-to-west-park 946/949, -to-ringles-cross 656/660, -to-hempstead 1026/1031;
     - ringles-cross-to-hempstead 1141/1153, hospital-to-bird-in-eye 1095/1103.
-  - Region levels: nursery-lane-to-highlands 509/513 and high-street 1013/1016 PASS; 17 legs were walked only in
-    the world.
-  - Surround: v3 for all seven regions, 132,122 triangles.
-  - Time: 26.4 min (pipeline 0.1, Unreal 26.3), against 30.2 for 33479c1, which also re-checked all seven. The
-    one-region case is still not measured.
-  - From the shots (looks unverified):
-    - hempstead's five seams and the railway carry on with no step visible;
+  - Shots:
+    - hempstead's seams and railway carry on with no step visible;
     - trunks that stood on pavements are on the verge;
-    - the station view is unchanged since 29615e0;
-    - rail materials all textured (town-centre 9/9, hempstead 5/5);
-    - one trunk stands in the stream's water by Hempstead Lane (`hempstead\hempstead-lane-east`).
+    - one trunk stands in the stream's water by Hempstead Lane.
   - Pairs: `pairs\hempstead-join-7a8b4ef\`.
 - Earlier, all PASS (detail: this file at c404b21, and `unreal\Saved\Vuckfield\verified.json`):
   - `-Changed` runs: 33479c1 (D48/D49, all seven, 30.2 min);
@@ -55,8 +59,8 @@ re-checked in Unreal and which it carried over, and from which commit.
     27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9;
   - 0434a77: that run's first attempt spawned a DefaultPawn (#33).
   - Unchecked, because no viewpoint shows them: Buckswood Grange and town-centre way 424171404 (#18).
-- Commits after 7a8b4ef that change output are unverified in Unreal until the next run, now running: buildings' D50
-  (be1cbf6), and region 8 ridgewood, defined but not joined (a00d442).
+- Commits after f427253 that change output are unverified in Unreal until the next run, now running: ridgewood
+  joined to the world (4bc4d60).
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
