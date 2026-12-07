@@ -24,7 +24,7 @@ import traceback
 import unreal
 
 from . import _full, _load_manifest, _asset_name, _world_manifest, CONTENT_ROOT, available_regions, build_level
-from . import build_world, world_level_path
+from . import build_world, world_level_path, IMPORTED, IMPORTS, REUSE
 from . import player
 from . import walk as walk_mod
 
@@ -67,7 +67,9 @@ def _level(region):
     return f"{CONTENT_ROOT}/Maps/L_{_asset_name(region)}"
 
 
-def _steps(regions, screenshots, walks, summary, pace="sprint"):
+def _steps(regions, screenshots, walks, summary, pace="sprint", in_world=frozenset()):
+    """in_world: (region, walk id) pairs not walked in the region's own level, because they are legs of a world
+    walk, which walks them in the world level (a check of changed regions only, D47)."""
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     yield lambda: not registry.is_loading_assets()
 
@@ -86,8 +88,12 @@ def _steps(regions, screenshots, walks, summary, pace="sprint"):
     if walks:
         for region in regions:
             manifest = _load_manifest(region)
-            if manifest.get("walks"):
-                yield from _walk_level(_level(region), region, manifest, summary["regions"][region], pace)
+            out = summary["regions"][region]
+            mine = [w for w in manifest.get("walks", []) if (region, w["id"]) not in in_world]
+            if len(mine) < len(manifest.get("walks", [])):
+                out["walked_in_world"] = [w["id"] for w in manifest["walks"] if (region, w["id"]) in in_world]
+            if mine:
+                yield from _walk_level(_level(region), region, {**manifest, "walks": mine}, out, pace)
         if world and world.get("walks"):
             yield from _walk_level(world_level_path(world["world"]), "world", world, summary["world"], pace)
 
@@ -221,12 +227,22 @@ def _walk_routes(world, pawn, region, manifest, out, pace):
                    f" ({res['reached_m']} of {res['length_m']} m, max {res['max_off_route_m']} m off route)")
 
 
-def run(regions=None, screenshots=True, walks=True, pace="sprint"):
-    regions = regions or available_regions()
+def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None):
+    """plan: unreal/Scripts/check_plan.py's plan.json (D47): it names the regions to re-check (maybe none: the world
+    only), the import folders a passing run made (folder -> its meshes), and the world-walk legs it skips."""
+    in_world = frozenset()
+    if plan is not None:
+        regions = list(plan["recheck"])
+        REUSE.update(plan["reuse"])
+        in_world = frozenset(tuple(leg) for leg in plan["skip_walks"])
+    elif not regions:
+        regions = available_regions()
     summary = {"started": datetime.datetime.now().isoformat(timespec="seconds"),
                "engine_version": unreal.SystemLibrary.get_engine_version(),
-               "regions": {}, "error": None}
-    steps = _steps(regions, screenshots, walks, summary, pace)
+               "regions": {}, "error": None, "imports": IMPORTS, "import_folders": IMPORTED}
+    if plan is not None:
+        summary["plan"] = {k: plan[k] for k in ("mode", "why_full", "commit", "recheck", "carry")}
+    steps = _steps(regions, screenshots, walks, summary, pace, in_world)
     # busy: build_level's progress dialog pumps Slate, which calls tick() again while a step is still
     # running inside the previous tick. Re-entering the generator raises; quitting mid-import deadlocks.
     state = {"wait": lambda: True, "t0": time.time(), "handle": None, "done": False, "busy": False}

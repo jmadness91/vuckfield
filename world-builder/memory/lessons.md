@@ -87,3 +87,7 @@ Append-only. Things that cost time once and must not cost it twice.
   raised (roof edges, walls at 3-5 m): houses in a row were halved and the reviewer failed it. Before trusting a
   class split, measure each class's height above the DTM; and a contact sheet of the results (old outline, new
   outline, labels) catches shape faults (necks, staircases, run-ons) that totals never show.
+- **2026-12-07 (unreal): Read a run's time against its own limits.** The 5-region check finished 1 s inside the
+  automation's 30-minute limit (19:35:35 to 20:05:34) and nobody noticed; the 6-region run would have failed in its
+  last world walk, reporting a timeout as a FAIL of the world. The limit is now 90 min and `build_headless.ps1`
+  prints the pipeline and Unreal minutes of every run.

@@ -104,8 +104,31 @@ def _cleanup_imports(manifest, src, content):
     return {"removed": len(removed)}
 
 
+# A file's import folder is named by its content (_import_folder). The meshes an import put there are kept by folder:
+# those this editor session imported (the world level reuses what the region levels just imported), and REUSE, those a
+# passing check made with the same Unreal side (check_plan.py's plan, D47). Such a file is placed from its meshes, not
+# imported again. Never by listing the folder: an older import of the same file may have left other meshes there.
+IMPORTED = {}  # content folder -> object paths of its meshes, this session
+REUSE = {}
+IMPORTS = {"imported": 0, "reused": 0}
+
+
+def _load_meshes(paths):
+    """The meshes at `paths`, or [] if any is gone or is not a static mesh."""
+    lib = unreal.EditorAssetLibrary
+    if not paths or not all(lib.does_asset_exist(p) for p in paths):
+        return []
+    meshes = [lib.load_asset(p) for p in paths]
+    return meshes if all(isinstance(m, unreal.StaticMesh) for m in meshes) else []
+
+
 def _import_glb(path, dest):
     dest = _import_folder(path, dest)
+    meshes = _load_meshes(IMPORTED.get(dest) or REUSE.get(dest))
+    if meshes:
+        IMPORTED[dest] = [m.get_path_name() for m in meshes]
+        IMPORTS["reused"] += 1
+        return meshes
     task = unreal.AssetImportTask()
     task.set_editor_property("filename", path)
     task.set_editor_property("destination_path", dest)
@@ -118,6 +141,8 @@ def _import_glb(path, dest):
     meshes = [o for o in task.get_objects() if isinstance(o, unreal.StaticMesh)]
     if not meshes:
         raise RuntimeError(f"importing {path} produced no static meshes (check the Output Log)")
+    IMPORTED[dest] = [m.get_path_name() for m in meshes]
+    IMPORTS["imported"] += 1
     return meshes
 
 
@@ -144,13 +169,19 @@ def _prepare_mesh(mesh):
     Complex-as-simple: the default simple collision is one hull around the whole file - for terrain it
     fills the valleys, and all of a region's buildings import as one mesh, so their hull is an invisible
     lid over the town (both found by the in-editor checks)."""
+    changed = False
     nanite = mesh.get_editor_property("nanite_settings")
     if nanite.get_editor_property("enabled"):
         nanite.set_editor_property("enabled", False)
         mesh.set_editor_property("nanite_settings", nanite)  # PostEditChange rebuilds the mesh at full detail
+        changed = True
     body = mesh.get_editor_property("body_setup")
-    body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
-    unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+    complex_as_simple = unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE
+    if body.get_editor_property("collision_trace_flag") != complex_as_simple:
+        body.set_editor_property("collision_trace_flag", complex_as_simple)
+        changed = True
+    if changed:  # a reused import (D47) was prepared when it was made: not saved again
+        unreal.EditorAssetLibrary.save_loaded_asset(mesh)
 
 
 def _save_level(les):

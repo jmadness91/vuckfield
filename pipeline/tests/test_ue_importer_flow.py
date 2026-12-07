@@ -65,6 +65,19 @@ class FakeActor:
         return c, x
 
 
+class FakeSettings:
+    """A struct of editor properties (a mesh's Nanite settings, its body setup), as Interchange leaves them."""
+
+    def __init__(self, **props):
+        self.props = props
+
+    def get_editor_property(self, name):
+        return self.props[name]
+
+    def set_editor_property(self, name, value):
+        self.props[name] = value
+
+
 def fake_unreal(saved_dir, fail_import=None):
     u = types.ModuleType("unreal")
     u.Vector, u.Rotator = Vec, lambda *a, **kw: (a, kw)
@@ -95,7 +108,9 @@ def fake_unreal(saved_dir, fail_import=None):
     u.log_error = lambda m: u.logs.append(("error", m))
     u.log_warning = lambda m: u.logs.append(("warning", m))
 
-    imported = {}
+    imported = {}  # import folder -> the mesh imported there
+    meshes_at = {}  # object path -> mesh
+    u.saved = []  # meshes saved by save_loaded_asset
 
     class Task:
         objects = ()
@@ -113,30 +128,31 @@ def fake_unreal(saved_dir, fail_import=None):
                 raise RuntimeError("Interchange exploded")
             mesh = u.StaticMesh()
             mesh.key = key
-            mesh.get_path_name = lambda key=key: f"/Game/fake/{key}"
-            mesh.body_setup = mock.MagicMock()
+            path = f"{t.destination_path}/StaticMeshes/{key}.{key}"
+            mesh.get_path_name = lambda path=path: path
+            mesh.body_setup = FakeSettings(collision_trace_flag="default")
             mi = types.SimpleNamespace(get_path_name=lambda key=key: f"/Game/Vuckfield/Regions/x/{key}/MI_0",
                                        get_name=lambda: "MI_0")
             mesh.static_materials = [types.SimpleNamespace(get_editor_property=lambda n, mi=mi: mi)]
             mesh.get_editor_property = lambda name, mesh=mesh: getattr(mesh, name)
             mesh.set_editor_property = lambda name, value, mesh=mesh: setattr(mesh, name, value)
-            mesh.nanite_settings = mock.MagicMock()  # get_editor_property("enabled") -> truthy, as UE 5.8 imports
+            mesh.nanite_settings = FakeSettings(enabled=True)  # as UE 5.8 imports
             mesh.get_num_triangles = lambda lod, key=key: MANIFEST["files"].get(key, {}).get("triangles", 0)
-            imported[t.destination_path] = mesh
+            imported[t.destination_path] = meshes_at[path] = mesh
             t.objects = (mesh, object())  # plus a non-mesh (material) the importer must ignore
 
     u.AssetImportTask = Task
     u.AssetToolsHelpers = types.SimpleNamespace(
         get_asset_tools=lambda: types.SimpleNamespace(import_asset_tasks=import_asset_tasks))
     u.EditorAssetLibrary = types.SimpleNamespace(
-        does_asset_exist=lambda p: False,
-        does_directory_exist=lambda p: False,
+        does_asset_exist=lambda p: p in meshes_at,
+        does_directory_exist=lambda p: p in imported,
         delete_asset=lambda p: True,
         delete_directory=lambda p: True,
         list_assets=lambda d, recursive=True, include_folder=False: [d] if d in imported else [],
         # import destinations are <content>/<key>/<hash>: the key is the parent folder
-        load_asset=lambda p: imported[p],
-        save_loaded_asset=lambda a: True,
+        load_asset=lambda p: meshes_at[p] if p in meshes_at else imported[p],
+        save_loaded_asset=lambda a: u.saved.append(a) or True,
     )
 
     def spawn_obj(obj, loc, rot):
@@ -413,3 +429,140 @@ def test_world_catches_a_region_that_lands_in_the_wrong_place(tmp_path):
     assert verdict == "FAIL"
     assert report["regions"]["r0"]["verdict"] == "PASS"   # at the origin anyway
     assert report["regions"]["r1"]["verdict"] == "FAIL"   # 1.6 km out
+
+
+
+def counting_imports(u):
+    """Wrap the fake's import so a test sees every destination it was asked to fill."""
+    calls = []
+    real = u.AssetToolsHelpers.get_asset_tools().import_asset_tasks
+
+    def import_asset_tasks(tasks):
+        calls.extend(t.destination_path for t in tasks)
+        real(tasks)
+
+    u.AssetToolsHelpers = types.SimpleNamespace(
+        get_asset_tools=lambda: types.SimpleNamespace(import_asset_tasks=import_asset_tasks))
+    return calls
+
+
+def session(tmp_path, u, world_regions=("nursery-lane",)):
+    """vuckfield_ue loaded once against `u`, as in one editor session; the caller must remove UE_PY from sys.path."""
+    for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+        del sys.modules[m]
+    sys.path.insert(0, str(UE_PY))
+    ue = importlib.import_module("vuckfield_ue")
+    ue.player.ensure_player = lambda: {"rebuilt": False, "recipe": "fake", "errors": []}
+    ue._load_manifest = lambda region_id: MANIFEST
+    ue._world_manifest = lambda: {"world": "uckfield", "name": "Uckfield", "origin_bng": {"e": 547400, "n": 120750},
+                                  "player_start": {"location_cm": [0.0, 0.0, 5000.0], "yaw_deg": 0.0}, "walks": [],
+                                  "regions": [{"id": r, "name": r, "offset_cm": [0.0, 0.0, 0.0]} for r in world_regions]}
+    ue._repo_root = lambda: str(tmp_path)
+    ue._import_folder = lambda path, dest: f"{dest}/fakehash"
+    n = MANIFEST.get("trees", {}).get("count", 0)
+    ue._place_trees = lambda trees, *a: {"expected": n, "trunk": n, "crown_0": n}
+    return ue
+
+
+def test_a_fresh_import_is_prepared_and_saved(tmp_path):
+    u = fake_unreal(tmp_path)
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        try:
+            assert session(tmp_path, u).build_level("nursery-lane") == "PASS"
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert len(u.saved) == len(MANIFEST["files"])
+    assert all(m.nanite_settings.get_editor_property("enabled") is False for m in u.saved)
+    assert all(m.body_setup.get_editor_property("collision_trace_flag") == "complex_as_simple" for m in u.saved)
+
+
+def test_the_world_reuses_what_the_region_levels_imported_in_the_same_session(tmp_path):
+    """D47: the world level used to import every region's files a second time, minutes of a full check."""
+    u = fake_unreal(tmp_path)
+    calls = counting_imports(u)
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        try:
+            ue = session(tmp_path, u)
+            assert ue.build_level("nursery-lane") == "PASS"
+            first, saved = len(calls), len(u.saved)
+            assert ue.build_world() == "PASS"
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert first == len(MANIFEST["files"]) and len(calls) == first  # the world imported nothing again
+    assert len(u.saved) == saved  # and saved none of them again: they were prepared when imported
+    assert ue.IMPORTS == {"imported": first, "reused": first}
+    assert set(ue.IMPORTED) == set(calls)
+
+
+def test_reuse_is_by_the_meshes_a_passing_run_recorded_and_anything_else_is_imported(tmp_path):
+    u = fake_unreal(tmp_path)
+    calls = counting_imports(u)
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        try:
+            first = session(tmp_path, u)
+            assert first.build_level("nursery-lane") == "PASS"
+            made = dict(first.IMPORTED)  # what a passing run records, folder -> meshes
+            n = len(calls)
+            ue = session(tmp_path, u)  # a new editor session with no plan: imports again
+            assert ue.build_level("nursery-lane") == "PASS" and len(calls) == 2 * n
+            ue = session(tmp_path, u)
+            ue.REUSE.update(made)  # the plan: a passing run made these folders
+            assert ue.build_level("nursery-lane") == "PASS" and len(calls) == 2 * n
+            assert ue.IMPORTS == {"imported": 0, "reused": n}
+            ue = session(tmp_path, u)
+            gone = next(iter(made))
+            ue.REUSE.update({**made, gone: [made[gone][0] + "_deleted"]})  # one mesh no longer there
+            assert ue.build_level("nursery-lane") == "PASS" and calls[2 * n:] == [gone]
+        finally:
+            sys.path.remove(str(UE_PY))
+
+
+def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_world(tmp_path):
+    u = fake_unreal(tmp_path)
+    u.Paths.project_dir = lambda: str(tmp_path / "unreal") + "/"  # its ../build/world, not this checkout's
+    (tmp_path / "build" / "world").mkdir(parents=True)
+    (tmp_path / "build" / "world" / "manifest.json").write_text("{}")
+    callbacks = []
+    u.register_slate_post_tick_callback = lambda cb: callbacks.append(cb) or "handle"
+    u.unregister_slate_post_tick_callback = lambda h: None
+    u.AssetRegistryHelpers = types.SimpleNamespace(
+        get_asset_registry=lambda: types.SimpleNamespace(is_loading_assets=lambda: False))
+    u.SystemLibrary.quit_editor = lambda: u.logs.append(("info", "QUIT"))
+    built, walked = [], []
+    manifest = {"walks": [{"id": "leg"}, {"id": "own"}], "viewpoints": []}
+    reuse = {"/Game/Vuckfield/Regions/a/terrain/0123456789": ["/Game/x.x"]}
+    plan = {"mode": "changed", "why_full": None, "commit": "c2", "recheck": ["b"], "carry": {"a": {"commit": "c1"}},
+            "reuse": reuse, "skip_walks": [["b", "leg"], ["a", "leg"]]}
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+                del sys.modules[m]
+            automation = importlib.import_module("vuckfield_ue.automation")
+            automation.build_level = lambda region: built.append(region) or "PASS"
+            automation.build_world = lambda: built.append("world") or "PASS"
+            automation._world_manifest = lambda: {"world": "uckfield", "walks": [{"id": "w"}], "viewpoints": []}
+            automation._load_manifest = lambda region: manifest
+            automation._after = lambda seconds: (lambda: True)
+
+            def walk_level(level, region, m, out, pace="sprint"):
+                walked.append((region, [w["id"] for w in m["walks"]]))
+                out["walks"] = [{"id": w["id"], "ok": True} for w in m["walks"]]
+                yield lambda: True
+
+            automation._walk_level = walk_level
+            automation.run(["a", "b"], screenshots=False, walks=True, plan=plan)
+            for _ in range(50):
+                callbacks[0](0.0)
+                if any(m == "QUIT" for _, m in u.logs):
+                    break
+            reused = dict(sys.modules["vuckfield_ue"].REUSE)
+        finally:
+            sys.path.remove(str(UE_PY))
+    summary = json.loads((tmp_path / "Vuckfield" / "automation.json").read_text())
+    assert summary["error"] is None and summary["verdict"] == "PASS", summary
+    assert built == ["b", "world"]  # the plan's regions, not the ones asked for on the command line
+    assert walked == [("b", ["own"]), ("world", ["w"])]
+    assert summary["regions"]["b"]["walked_in_world"] == ["leg"]
+    assert summary["plan"]["carry"] == {"a": {"commit": "c1"}} and reused == reuse
+    assert summary["import_folders"] == {} and summary["imports"] == {"imported": 0, "reused": 0}

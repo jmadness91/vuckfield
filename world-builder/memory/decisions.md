@@ -593,3 +593,30 @@ there, so both sides of a seam draw the same ramp; access is a highway on the gr
 Rail sides now start at the head's edges (a 2 cm slit showed under the bright head). Why: each was a measured fault.
 Rejected: segmentising the outline (walls still miss where the top's triangles kink); levelling the rails across
 the bed (the bed follows the DTM, so a level rail floats over it or sinks into it).
+
+
+## D47: The Unreal check re-checks only what changed since the last passing run; `-Rebuild` stays the full check
+2026-12-07. `unreal\Scripts\build_headless.ps1 -Changed` (`unreal/Scripts/check_plan.py`) fingerprints what Unreal
+imports: per region its manifest (less `built_at`) and every file the importer loads; the world's manifest and
+surround. It compares them with `unreal/Saved/Vuckfield/verified.json`, which only a complete passing run writes.
+A region whose fingerprint matches and whose level exists is carried over, with the commit it was verified on. A
+changed region is re-checked in its own level: import, verify, screenshots, and the walks that are not legs of a
+world walk; its legs are walked only in `L_uckfield`. The world level is rebuilt, with every viewpoint and walk,
+whenever anything changed; if nothing changed, no editor starts. Before the editor starts, the record forgets what
+the run will rebuild, so a failed or killed run leaves those levels unvouched for. Imports are reused from the exact
+meshes a passing run recorded for each content-hash folder, and the world reuses what the region levels imported in
+the same session (full runs too). Pipeline builds run 3 at a time, after every region's OSM shift is settled. They
+are skipped when the committed pipeline trees, `data/cache` and the venv's packages are those `build/` was made
+from. A change on the Unreal side (`unreal/Config`, `Content/Python`, the uproject, `build_headless.*`,
+`check_plan.py`) or to the engine makes it a full check with fresh imports, as `-Rebuild` always is. Why: a full
+check of six regions took 42 min: pipeline 9; Unreal 33 (region levels 5.5, world level 4.9, screenshots 7.7, region
+walks 7.7, world walks 6.4). Lanes push output-changing commits every hour or two, while a commit touching one region
+leaves the others' imports, screenshots and walks the same: 316b726's screenshots of unchanged regions differed
+from c309a4b's by 0.2 of 255. Rejected: choosing regions from git diffs (only a build shows what a commit changes;
+the buildings lane's code changes every region); skipping the world walks (the world is what the owner plays);
+faster walks (time dilation above 3 changes the test). A review found, before first use, that a failed run then
+reverted read as "as verified", and that a partial `-Rebuild` marked regions it had not built as current; hence
+`begin`, and recording only regions built from those inputs. Consequences: STATE's "Unreal check" says, per run,
+which regions were re-checked and which were carried over from which commit. A carried region's own walks are not
+re-run (its outputs are identical). Builds from the editor's menu bypass the record. Any lane's download into the
+shared cache makes the next `-Changed` rebuild every region. Revisit with World Partition (M5).
