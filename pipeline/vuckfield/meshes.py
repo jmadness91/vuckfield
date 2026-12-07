@@ -55,6 +55,11 @@ Z_UP_TO_Y_UP = np.array([
 
 
 def _material(name: str) -> trimesh.visual.material.PBRMaterial:
+    if name in textures.ALPHA:  # foliage cards: cut out by the texture's alpha, lit on both sides
+        return trimesh.visual.material.PBRMaterial(
+            name=f"M_{name}", baseColorTexture=textures.image(name), baseColorFactor=(255, 255, 255, 255),
+            metallicFactor=0.0, roughnessFactor=textures.SPECS[name].roughness,
+            alphaMode="MASK", alphaCutoff=0.5, doubleSided=True)
     if name in textures.SPECS:
         return trimesh.visual.material.PBRMaterial(
             name=f"M_{name}", baseColorTexture=textures.image(name), baseColorFactor=(255, 255, 255, 255),

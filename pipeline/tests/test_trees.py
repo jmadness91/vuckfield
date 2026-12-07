@@ -106,12 +106,48 @@ def test_export_writes_the_list_and_unit_prototypes(tmp_path):
         assert (tmp_path / p["file"]).stat().st_size == p["bytes"]
 
 
-@pytest.mark.parametrize("make", [trees.trunk_mesh] + [lambda k=k: trees.crown_mesh(k) for k in range(3)])
-def test_prototypes_are_unit_sized_closed_and_outward(make):
-    m = make()
-    v = m.vertices  # glTF y-up
+def test_trunk_is_a_closed_unit_prototype():
+    m = trees.trunk_mesh()
     assert m.is_watertight and m.volume > 0
-    assert v[:, 1].max() <= 1.0 + 1e-9 and np.abs(v[:, [0, 2]]).max() <= 1.0 + 1e-9
+    assert m.vertices[:, 1].max() <= 1.0 + 1e-9 and np.abs(m.vertices[:, [0, 2]]).max() <= 1.0 + 1e-9
+
+
+@pytest.mark.parametrize("k", range(trees.CROWN_VARIANTS))
+def test_crowns_are_unit_sized_foliage_cards_cut_out_and_lit_on_both_sides(k):
+    """#0024: solid crowns were black underneath; cards let light and sky through."""
+    m = trees.crown_mesh(k)
+    v = m.vertices  # glTF y-up
+    base = trees.CROWN_BASE if trees.CROWN_KINDS[k] == "broadleaf" else trees.CONIFER_BASE
+    assert v[:, 1].max() == pytest.approx(1.0) and v[:, 1].min() == pytest.approx(base)
+    assert np.abs(v[:, [0, 2]]).max() == pytest.approx(1.0)
+    mat = m.visual.material
+    assert mat.alphaMode == "MASK" and mat.doubleSided
+    assert np.asarray(mat.baseColorTexture).shape[-1] == 4  # the cut-out is the texture's alpha
+
+
+def test_conifers_narrow_to_a_tip_and_broadleaves_are_round():
+    def spread(k, lo, hi):
+        v = trees.crown_mesh(k).vertices
+        band = (v[:, 1] >= lo) & (v[:, 1] <= hi)
+        return np.hypot(v[band, 0], v[band, 2]).max()
+    conifer, broadleaf = trees.CROWN_KINDS.index("conifer"), trees.CROWN_KINDS.index("broadleaf")
+    assert spread(conifer, 0.85, 1.0) < 0.35 and spread(conifer, 0.12, 0.3) > 0.8
+    assert spread(broadleaf, 0.85, 1.0) > 0.4
+
+
+def test_a_crown_that_stops_the_pulses_high_up_is_a_conifer_and_a_leaf_off_one_broadleaf():
+    def first(ee, nn):
+        return GROUND + np.maximum(crown(ee, nn, 30, 30, 10, 4), crown(ee, nn, 80, 80, 10, 4))
+
+    def last(ee, nn):  # winter survey: through a bare broadleaf to the ground; an evergreen stops them near the top
+        evergreen = np.hypot(ee - 80, nn - 80) < 5
+        return np.where(evergreen, np.maximum(GROUND, first(ee, nn) - 1.0), GROUND)
+
+    ts = trees.detect(region(), raster(lambda ee, nn: np.full(ee.shape, GROUND)), raster(last), raster(first),
+                      [], [], Flat())
+    (bare,) = near(ts, 30, 30)
+    (dense,) = near(ts, 80, 80)
+    assert trees.CROWN_KINDS[bare.variant] == "broadleaf" and trees.CROWN_KINDS[dense.variant] == "conifer"
 
 
 def test_crown_top_is_the_tree_height_and_trunk_reaches_below_ground():

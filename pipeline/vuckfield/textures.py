@@ -30,7 +30,9 @@ SPECS = {
     "roof_clay": Spec(2.0, 0.8),
     "roof_slate": Spec(2.0, 0.7),
     "roof_felt": Spec(2.0, 0.95),
-    "foliage": Spec(3.0, 0.95),
+    # Foliage cards (#0024): one texture per card, alpha cut out (ALPHA), both sides drawn.
+    "leaves": Spec(1.0, 0.8),
+    "needles": Spec(1.0, 0.85),
     "bark": Spec(1.0, 0.95),
     # Facades: one tile is one window bay (BAY_M wide) by one storey (STOREY_M high); meshes write their UVs
     # in bays and storeys directly, so tile_m is 1. Shopfronts: one bay by the shop band (SHOP_BAND_M).
@@ -41,6 +43,7 @@ SPECS = {
     # Front doors: a facade bay x storey with a door in place of the window (#0026), in DOORS colours.
     **{f"door_{wall}_{k}": Spec(1.0, 0.85) for wall in ("brick_red", "brick_buff", "render") for k in range(4)},
 }
+ALPHA = {"leaves", "needles"}  # cut-out (glTF alphaMode MASK) and double-sided
 BAY_M, STOREY_M, SHOP_BAND_M = 3.0, 2.7, 3.3
 WINDOW = {"x": (0.9, 2.1), "y": (0.9, 2.25)}  # metres within a bay, from the floor
 FASCIAS = [(32, 72, 52), (28, 42, 78), (98, 28, 38), (36, 36, 40)]  # green, navy, burgundy, black
@@ -184,9 +187,10 @@ def _make(name: str) -> np.ndarray:
         return _courses(10, 8, 2, (70, 74, 82), (40, 42, 48), 81)
     if name == "roof_felt":
         return _colour((58, 58, 60), _fbm(91), 0.25)
-    if name == "foliage":  # leafy clumps: strong high-frequency variation
-        # darker and more saturated than the grass, so canopy reads against lawns in full sun
-        return _colour((38, 66, 26), _fbm(101, octaves=(8, 32, 64, 128), gains=(0.3, 0.3, 0.25, 0.15)), 0.6)
+    if name == "leaves":
+        return _leaves()
+    if name == "needles":
+        return _needles()
     if name.startswith("facade_"):
         return _facade(name[len("facade_"):])
     if name.startswith("shopfront_"):
@@ -199,6 +203,64 @@ def _make(name: str) -> np.ndarray:
     raise KeyError(name)
 
 
+def _leaves() -> np.ndarray:
+    """A spray of broad leaves on twigs, RGBA: dense in the middle, ragged at the edges so a card's outline
+    never shows. Darker and more saturated than the grass, so canopy reads against lawns in sun."""
+    rng = np.random.default_rng(201)
+    a = np.zeros((SIZE, SIZE, 4))
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE] + 0.5
+    for _ in range(9):  # twigs
+        x0, y0 = rng.normal(SIZE / 2, SIZE / 7, 2)
+        ang, length = rng.uniform(0, 2 * np.pi), rng.uniform(40, 90)
+        t = np.linspace(0, 1, 60)[:, None]
+        pts = np.column_stack([x0 + np.cos(ang) * length * t[:, 0], y0 + np.sin(ang) * length * t[:, 0]])
+        for px, py in pts:
+            m = (xx - px) ** 2 + (yy - py) ** 2 < 2.0
+            a[m] = [70, 54, 38, 255]
+    for _ in range(170):  # leaves: ellipses with a darker midrib and a lit side
+        cx, cy = np.clip(rng.normal(SIZE / 2, SIZE / 5.5, 2), 12, SIZE - 12)
+        ang = rng.uniform(0, np.pi)
+        L, W = rng.uniform(9, 15), rng.uniform(4, 7)
+        u = (xx - cx) * np.cos(ang) + (yy - cy) * np.sin(ang)
+        v = -(xx - cx) * np.sin(ang) + (yy - cy) * np.cos(ang)
+        inside = (u / L) ** 2 + (v / W) ** 2 < 1
+        shade = rng.uniform(0.75, 1.15)
+        base = np.array([46, 82, 30]) * shade
+        colour = np.where((v > 0)[..., None], base * 1.18, base)
+        colour = np.where((np.abs(v) < 0.8)[..., None] & inside[..., None], base * 0.7, colour)
+        a[inside, :3] = np.clip(colour[inside], 0, 255)
+        a[inside, 3] = 255
+    return a
+
+
+def _needles() -> np.ndarray:
+    """Conifer sprays, RGBA: a branch with dense dark blue-green needles either side."""
+    rng = np.random.default_rng(211)
+    a = np.zeros((SIZE, SIZE, 4))
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE] + 0.5
+    def line(x0, y0, x1, y1, width, colour):
+        dx, dy = x1 - x0, y1 - y0
+        t = np.clip(((xx - x0) * dx + (yy - y0) * dy) / max(dx * dx + dy * dy, 1e-9), 0, 1)
+        m = (xx - (x0 + t * dx)) ** 2 + (yy - (y0 + t * dy)) ** 2 < width ** 2
+        a[m] = [*colour, 255]
+    for _ in range(13):  # branches fanning out from the bottom centre of the image (the trunk end of a card)
+        x0, y0 = SIZE / 2 + rng.normal(0, 12), SIZE * 0.95
+        ang = rng.uniform(-2.5, -0.65)
+        length = rng.uniform(150, 235)
+        x1, y1 = x0 + np.cos(ang) * length, y0 + np.sin(ang) * length
+        line(x0, y0, x1, y1, 1.8, (66, 50, 36))
+        for t in np.linspace(0.04, 1, 60):
+            bx, by = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+            for side in (-1, 1):
+                na = ang + side * rng.uniform(0.5, 1.1)
+                nl = rng.uniform(10, 17) * (1.1 - 0.4 * t)
+                shade = rng.uniform(0.8, 1.15)
+                line(bx, by, bx + np.cos(na) * nl, by + np.sin(na) * nl, 1.1,
+                     np.clip(np.array([30, 58, 42]) * shade, 0, 255))
+    return a
+
+
 @lru_cache(maxsize=None)
 def image(name: str) -> Image.Image:
-    return Image.fromarray(_make(name).astype(np.uint8), "RGB")
+    a = _make(name).astype(np.uint8)
+    return Image.fromarray(a, "RGBA" if a.shape[-1] == 4 else "RGB")
