@@ -13,9 +13,10 @@ Nursery Lane to The Highlands, Ridgewood.
 - [x] OSM aligned to LIDAR (per-region shift, D9)
 - [x] Building heights from LIDAR DSM - DTM (371/373 in region 1)
 - [x] Pitched roofs: gabled / gabled-across / hipped / flat fitted to LIDAR; OSM `roof:shape` wins
-- [x] Textured materials (brick, render, clay tile, slate, felt, tarmac, paving, grass); UNVERIFIED in UE
+- [x] Textured materials (brick, render, clay tile, slate, felt, tarmac, paving, grass); seen in UE screenshots
 - [ ] Complex roofs (multi-section, e.g. The Highlands): segment footprint by LIDAR before fitting
-- [ ] Pavements/kerbs alongside residential roads; road junction cleanup
+- [x] Pavements/kerbs alongside residential roads; road junction cleanup (D23, #0007)
+- [x] Facades: windows by storey, shopfronts on the street side, front doors (#0009, #0026, D24)
 - Terrain as a UE Landscape (heightmap export) so foliage and paint layers work
 - Exit test: side-by-side screenshot against Street View at 3 chosen spots is recognisable
 
