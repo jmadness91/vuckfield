@@ -28,8 +28,33 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-07 on 33479c1 (main with The Highlands' gables back, D48 cfa4ecd, and outlines offset with their
-  neighbours left as OSM draws them, D49 dc3d019; `-Changed`, D47): **AUTOMATION PASS**.
+- Last run: 2026-12-07 on 7a8b4ef (main with hempstead joined, c33a44d; tree trunks off every street surface,
+  bc1bff4/bf91464, #45; `-Changed`): **AUTOMATION PASS**.
+  - Re-checked all seven regions and carried over none: #45 rebuilt every region's trees, and the join changed
+    hempstead's neighbours' aprons. 20 imported, 161 reused. The pipeline was not rerun; build/ was already made
+    from these inputs.
+  - The world: 20 viewpoints PASS, 7 of them new for hempstead (five seams, the railway, the aerial). All 8 world
+    walks PASS:
+    - nursery-lane-to-london-road 2419/2427 m, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands
+      1499/1507;
+    - high-street-to-west-park 946/949, high-street-to-ringles-cross 656/660, high-street-to-hempstead 1026/1031;
+    - ringles-cross-to-hempstead 1141/1153, hospital-to-bird-in-eye 1095/1103.
+  - Walks in region levels: 17 legs were walked only in the world. The other two PASS: nursery-lane-to-highlands
+    509/513, high-street 1013/1016.
+  - Surround: v3 for all seven regions, 132,122 triangles.
+  - Time: 26.4 min (pipeline 0.1, Unreal 26.3), against 30.2 for 33479c1, which also re-checked all seven. The
+    one-region case is still not measured.
+  - From the shots (looks unverified):
+    - hempstead's five seams and the railway carry on into town-centre, harlands and ringles-cross with no step
+      visible;
+    - trunks that stood on pavements are on the verge (Snatts Road, West Park school, Nursery Lane);
+    - the station view is unchanged since 29615e0;
+    - rail materials: town-centre 9/9 textured, hempstead 5/5;
+    - hempstead's three landmarks are flat red, which renders salmon (#16);
+    - a trunk stands in the stream's water beside Hempstead Lane (`hempstead\hempstead-lane-east`).
+  - Pairs: `pairs\hempstead-join-7a8b4ef\` (12 jpgs and captions).
+- 33479c1 (main with The Highlands' gables back, D48 cfa4ecd, and outlines offset with their neighbours left as OSM
+  draws them, D49 dc3d019; `-Changed`, D47): **AUTOMATION PASS**.
   - Re-checked all seven regions, because the buildings lane's code changed every region's buildings.glb. Carried
     over none. Terrain, water and trees were byte-identical, so their imports were reused: 14 imported, 153 reused.
   - The world: every viewpoint, and every walk PASS with the same figures as below.
@@ -65,7 +90,8 @@ re-checked in Unreal and which it carried over, and from which commit.
     above; Rocks Road's deck capped. Shots: `unreal\Saved\Vuckfield\before-316b726\`, `experiments\checklist-316b726\`.
 - Earlier, all PASS: c309a4b (#28/#37, ringles-cross alone), 27273e0 (#20 aprons), 5db6a4a, 0958504, 44cd7b0,
   253f1a9, 0434a77 (that run's first attempt spawned a DefaultPawn, #33).
-- Commits after 33479c1 that change pipeline or `unreal/` output are unverified in Unreal until the next run (hempstead joined, c33a44d; tree trunks, #45).
+- Commits after 7a8b4ef that change pipeline or `unreal/` output are unverified in Unreal until the next run, which
+  is running now: buildings' D50 (be1cbf6) and region 8 ridgewood, defined but not yet joined (a00d442).
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -84,6 +110,11 @@ re-checked in Unreal and which it carried over, and from which commit.
   Judge after the next Unreal check.
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - #27 + #16: keep the red landmark highlights (they stop at seams, render salmon), or drop them?
+- Unreal (2026-12-07, newest): `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\hempstead-join-7a8b4ef\`
+  (12 jpgs and captions.txt):
+  - Do hempstead's five seams and the railway read as one town (01-06, 12)?
+  - Do the trunks moved off the pavements look right (08-10)?
+  - The flat green past the world's edge (07) is #54: woods, fields or aerial imagery?
 - Unreal (2026-12-07): `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\station-and-outlines-29615e0\`
   (station west end #10; The Highlands in three steps #8/#18/D48; Holy Cross #18, #47): do they read right?
   And `...\pairs\ringles-cross-join\` (4 jpgs,
