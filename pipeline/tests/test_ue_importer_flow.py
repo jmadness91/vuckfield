@@ -259,6 +259,41 @@ def test_automation_survives_reentrant_ticks(tmp_path):
     assert [m for _, m in u.logs].count("QUIT") == 1
 
 
+def test_walk_waits_for_play_to_end_even_without_a_walker(tmp_path):
+    """2026-12-07: the game mode spawned a DefaultPawn, _walk_level returned early without waiting for Play to end,
+    and the next level would not load ('The Editor is currently in a play mode'): the whole check failed."""
+    u = fake_unreal(tmp_path)
+    playing = {"on": False}
+    les = u.get_editor_subsystem("LevelEditorSubsystem")
+    les.editor_request_begin_play = lambda: playing.update(on=True)
+    les.editor_request_end_play = lambda: None  # Play ends a few frames later, not at once
+    les.is_in_play_in_editor = lambda: playing["on"]
+    pawn = types.SimpleNamespace(get_actor_location=lambda: Vec(0, 0, 100),
+                                 get_class=lambda: types.SimpleNamespace(get_name=lambda: "DefaultPawn"))
+    u.GameplayStatics = types.SimpleNamespace(get_player_pawn=lambda w, i: pawn, get_game_mode=lambda w: None,
+                                              set_global_time_dilation=lambda w, d: None)
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+                del sys.modules[m]
+            automation = importlib.import_module("vuckfield_ue.automation")
+            automation._after = lambda seconds: (lambda: True)
+            out = {}
+            steps = automation._walk_level("/Game/L_x", "x", {"walks": []}, out)
+            waits = []
+            for wait in steps:
+                waits.append(wait)
+                if not wait():
+                    break
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert out["spawn"]["ok"] is False and out["spawn"]["class"] == "DefaultPawn"
+    assert playing["on"] and not waits[-1]()  # still waiting for Play to end, not loading the next level
+    playing["on"] = False
+    assert waits[-1]()
+
+
 def run_world(tmp_path, offsets, ignore_spawn_location=False):
     u = fake_unreal(tmp_path)
     if ignore_spawn_location:  # an injected bug: every actor lands at the level origin

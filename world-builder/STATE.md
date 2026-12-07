@@ -26,9 +26,12 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 -Rebuild`.
-- Last run: 2026-12-07 on 2c6c6a2: **AUTOMATION PASS**, all 3 regions + world; walks pass (Nursery Lane to The
-  Highlands 509/513 m, High Street 1013/1016 m, the world walk 2419/2427 m). Screenshots:
-  `unreal/Saved/Vuckfield/screenshots/` in the folder that ran it.
+- Last run: 2026-12-07 on 0434a77 (`c:\source\vuckfield-unreal`, pipeline rebuilt): **AUTOMATION PASS**, new-town,
+  nursery-lane, town-centre and world all PASS; walker spawns on the road in all four; walks pass (ridgewood-to-town
+  585/590 m, to-new-town 634/637 m, Nursery Lane to The Highlands 509/513 m, new-town-to-london-road 1195/1200 m,
+  High Street 1013/1016 m, the world walk 2419/2427 m). Screenshots: `unreal/Saved/Vuckfield/screenshots/` there.
+  The first run in the fresh folder failed the walks: a DefaultPawn spawned (#33, fresh folders only), then the
+  next level would not load while Play was still ending (fixed in automation.py).
 - Commits after 2c6c6a2 that change pipeline or `unreal/` output are unverified in Unreal until the next run.
 
 ## Owner asks

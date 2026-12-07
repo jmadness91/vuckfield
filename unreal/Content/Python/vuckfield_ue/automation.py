@@ -153,61 +153,72 @@ def _walk_level(level_path, region, manifest, out, pace="sprint"):
 
     yield pawn_ready
     world, pawn = state["world"], state["pawn"]
-    results = out["walks"] = []
     try:
-        if pawn is None:
-            out["spawn"] = {"ok": False, "reason": "no player pawn in Play-in-Editor after 90 s"}
-            return
-        yield _after(2.0)  # land on the road
-        loc = pawn.get_actor_location()
-        cls = pawn.get_class().get_name()
-        spawn = {"class": cls, "location_cm": [round(loc.x), round(loc.y), round(loc.z)]}
-        ps = manifest.get("player_start")
-        if ps:
-            x, y, z = ps["location_cm"]
-            spawn["from_player_start_cm"] = round(((loc.x - x) ** 2 + (loc.y - y) ** 2) ** 0.5)
-            spawn["above_road_cm"] = round(loc.z - z)
-        spawn["ok"] = (cls == WALKER_CLASS and (not ps or (spawn["from_player_start_cm"] < 200
-                                                            and 50 < spawn["above_road_cm"] < 200)))
-        out["spawn"] = spawn
-        unreal.log(f"VUCKFIELD SPAWN {region}: {spawn}")
-        if cls != WALKER_CLASS:
-            return
-
-        pc = gs.get_player_controller(world, 0)
-        gs.set_global_time_dilation(world, WALK_DILATION)
-        pawn.call_method("VF_SetSprint", (pace == "sprint",))
-        speed_m_s = (player.SPRINT_CM_S if pace == "sprint" else player.WALK_CM_S) / 100.0
-        for route in manifest["walks"]:
-            pts = route["points_cm"]
-            pawn.set_actor_location(unreal.Vector(pts[0][0], pts[0][1], pts[0][2] + WALK_SPAWN_LIFT_CM), False, True)
-            yield _after(0.5)
-            follower = walk_mod.RouteFollower(pts)
-            t0, real_deadline = time.time(), time.time() + route["length_m"] / (speed_m_s * WALK_DILATION) * 4 + 30
-            st = None
-            while True:
-                p = pawn.get_actor_location()
-                st = follower.update(p.x, p.y, p.z, gs.get_time_seconds(world))
-                if st["done"] or st["fail"]:
-                    break
-                if time.time() > real_deadline:
-                    st["fail"] = f"timed out at {st['progress_m']:.0f} of {follower.length_m:.0f} m"
-                    break
-                pc.set_control_rotation(unreal.Rotator(roll=0, pitch=0, yaw=st["yaw"]))
-                pawn.call_method("VF_Move", (unreal.Vector2D(0.0, 1.0),))
-                yield lambda: True  # next frame
-            res = {"id": route["id"], "pace": pace, "ok": bool(st["done"]), "reason": st["fail"], "length_m": route["length_m"],
-                   "reached_m": st["progress_m"], "max_off_route_m": round(follower.max_off_m, 2),
-                   "real_s": round(time.time() - t0, 1)}
-            results.append(res)
-            unreal.log(f"VUCKFIELD WALK {region}/{route['id']}: {'PASS' if res['ok'] else 'FAIL - ' + str(res['reason'])}"
-                       f" ({res['reached_m']} of {res['length_m']} m, max {res['max_off_route_m']} m off route)")
+        yield from _walk_routes(world, pawn, region, manifest, out, pace)
     finally:
         if world is not None:
             gs.set_global_time_dilation(world, 1.0)
         les.editor_request_end_play()
+    # Also after an early return (no walker): loading the next level while still in Play fails (seen 2026-12-07).
     yield lambda: not les.is_in_play_in_editor()
     yield _after(1.0)
+
+
+def _walk_routes(world, pawn, region, manifest, out, pace):
+    """In Play: record where the pawn spawned, then walk every route; returns early if there is no walker."""
+    gs = unreal.GameplayStatics
+    results = out["walks"] = []
+    if pawn is None:
+        out["spawn"] = {"ok": False, "reason": "no player pawn in Play-in-Editor after 90 s"}
+        return
+    yield _after(2.0)  # land on the road
+    loc = pawn.get_actor_location()
+    cls = pawn.get_class().get_name()
+    spawn = {"class": cls, "location_cm": [round(loc.x), round(loc.y), round(loc.z)]}
+    gm = gs.get_game_mode(world)
+    if gm is not None:  # which game mode ran, and which pawn it was told to spawn (DefaultPawn on 2026-12-07)
+        pawn_cls = gm.get_editor_property("default_pawn_class")
+        spawn["game_mode"] = [gm.get_class().get_name(), pawn_cls.get_name() if pawn_cls else None]
+    ps = manifest.get("player_start")
+    if ps:
+        x, y, z = ps["location_cm"]
+        spawn["from_player_start_cm"] = round(((loc.x - x) ** 2 + (loc.y - y) ** 2) ** 0.5)
+        spawn["above_road_cm"] = round(loc.z - z)
+    spawn["ok"] = (cls == WALKER_CLASS and (not ps or (spawn["from_player_start_cm"] < 200
+                                                        and 50 < spawn["above_road_cm"] < 200)))
+    out["spawn"] = spawn
+    unreal.log(f"VUCKFIELD SPAWN {region}: {spawn}")
+    if cls != WALKER_CLASS:
+        return
+
+    pc = gs.get_player_controller(world, 0)
+    gs.set_global_time_dilation(world, WALK_DILATION)
+    pawn.call_method("VF_SetSprint", (pace == "sprint",))
+    speed_m_s = (player.SPRINT_CM_S if pace == "sprint" else player.WALK_CM_S) / 100.0
+    for route in manifest["walks"]:
+        pts = route["points_cm"]
+        pawn.set_actor_location(unreal.Vector(pts[0][0], pts[0][1], pts[0][2] + WALK_SPAWN_LIFT_CM), False, True)
+        yield _after(0.5)
+        follower = walk_mod.RouteFollower(pts)
+        t0, real_deadline = time.time(), time.time() + route["length_m"] / (speed_m_s * WALK_DILATION) * 4 + 30
+        st = None
+        while True:
+            p = pawn.get_actor_location()
+            st = follower.update(p.x, p.y, p.z, gs.get_time_seconds(world))
+            if st["done"] or st["fail"]:
+                break
+            if time.time() > real_deadline:
+                st["fail"] = f"timed out at {st['progress_m']:.0f} of {follower.length_m:.0f} m"
+                break
+            pc.set_control_rotation(unreal.Rotator(roll=0, pitch=0, yaw=st["yaw"]))
+            pawn.call_method("VF_Move", (unreal.Vector2D(0.0, 1.0),))
+            yield lambda: True  # next frame
+        res = {"id": route["id"], "pace": pace, "ok": bool(st["done"]), "reason": st["fail"], "length_m": route["length_m"],
+               "reached_m": st["progress_m"], "max_off_route_m": round(follower.max_off_m, 2),
+               "real_s": round(time.time() - t0, 1)}
+        results.append(res)
+        unreal.log(f"VUCKFIELD WALK {region}/{route['id']}: {'PASS' if res['ok'] else 'FAIL - ' + str(res['reason'])}"
+                   f" ({res['reached_m']} of {res['length_m']} m, max {res['max_off_route_m']} m off route)")
 
 
 def run(regions=None, screenshots=True, walks=True, pace="sprint"):

@@ -196,13 +196,19 @@ def _errors(bp):
     return out
 
 
+def _pawn_class(gm):
+    cls = unreal.get_default_object(BEL.generated_class(gm)).get_editor_property("default_pawn_class")
+    return cls.get_name() if cls else None
+
+
 def ensure_player():
     """Build (or reuse) the player assets. Returns a summary for the build report; raises on failure."""
     lib = unreal.EditorAssetLibrary
     if lib.does_asset_exist(asset("BP_Walker")):
         bp = lib.load_asset(asset("BP_Walker"))
         if lib.get_metadata_tag(bp, "vuckfield_recipe") == RECIPE and lib.does_asset_exist(asset("GM_Vuckfield")):
-            return {"rebuilt": False, "recipe": RECIPE, "errors": _errors(bp)}
+            return {"rebuilt": False, "recipe": RECIPE, "errors": _errors(bp),
+                    "pawn_class": _pawn_class(lib.load_asset(asset("GM_Vuckfield")))}
     for stale in (PATH, "/Game/Vuckfield/PlayerProbe"):
         if lib.does_directory_exist(stale):
             lib.delete_directory(stale)
@@ -218,4 +224,4 @@ def ensure_player():
         raise RuntimeError(f"BP_Walker compiled with errors: {errors}")
     if not lib.save_directory(PATH, only_if_is_dirty=False, recursive=True):
         raise RuntimeError(f"could not save {PATH}")
-    return {"rebuilt": True, "recipe": RECIPE, "errors": []}
+    return {"rebuilt": True, "recipe": RECIPE, "errors": [], "pawn_class": _pawn_class(gm)}
