@@ -171,16 +171,13 @@ def test_terraces_and_semis_keep_their_shared_walls():
     assert [w.coords for w in outlines.apply([west, east], checks)] == [west.coords, east.coords]
 
 
-def test_a_semi_drawn_off_its_building_is_offset_not_wrong():
-    """Both halves of a semi drawn 3 m north of it: a shift puts each right, and its neighbour wants the same one,
-    so both stay as OSM draws them, recorded as offset with the shift (local alignment is #43's)."""
+def test_a_semi_drawn_off_its_building_keeps_its_shared_walls_label():
+    """Both halves of a semi drawn 3 m north of it: OSM's outlines stay either way, and they stay in #41's queue as
+    shared walls; only a would-be redraw becomes an offset (review of D49)."""
     pc = _classes(buildings=[box(30, 40, 46, 49)])
     west, east = _way(box(30, 43, 38, 52), 1), _way(box(38, 43, 46, 52), 2)
     checks = outlines.check_all([west, east], pc)
-    assert {c.verdict for c in checks.values()} == {"offset"}
-    assert all(abs(c.shift[0]) <= 0.6 and c.shift[1] == pytest.approx(-3.0, abs=0.6) for c in checks.values())
-    assert checks[1].as_dict()["shift_m"] == [round(checks[1].shift[0], 2), round(checks[1].shift[1], 2)]
-    assert [w.coords for w in outlines.apply([west, east], checks)] == [west.coords, east.coords]
+    assert {c.verdict for c in checks.values()} == {"shared-walls"}
 
 
 def test_a_street_drawn_off_its_houses_stays_in_line():
@@ -191,7 +188,9 @@ def test_a_street_drawn_off_its_houses_stays_in_line():
     houses = [box(20 + 12 * i, 40, 30 + 12 * i, 50) for i in range(4)]
     drawn = [_way(shapely.affinity.translate(h, 0, 3), i + 1) for i, h in enumerate(houses)]
     checks = outlines.check_all(drawn, _classes(buildings=houses))
-    assert {k.verdict for k in checks.values()} == {"offset"}
+    assert {k.verdict for k in checks.values()} == {"offset"} and all(k.bad and k.outline is None for k in checks.values())
+    assert all(abs(k.shift[0]) <= 0.6 and k.shift[1] == pytest.approx(-3.0, abs=0.6) for k in checks.values())
+    assert checks[1].as_dict()["shift_m"] == [round(checks[1].shift[0], 2), round(checks[1].shift[1], 2)]
     ws = [_way(houses[0], 1), _way(shapely.affinity.translate(houses[1], 0, 3), 2), _way(houses[2], 3)]
     checks = outlines.check_all(ws, _classes(buildings=houses[:3]))
     assert checks[2].verdict == "redrawn" and checks[1].verdict == checks[3].verdict == "ok"
@@ -324,3 +323,17 @@ def test_few_outlines_are_redrawn_and_none_overlaps_or_meets_another():
                 if tree_ids[j] != wid:
                     assert polys[wid].distance(polys[tree_ids[j]]) >= 0.3 - 1e-6, (rid, wid, tree_ids[j])
     assert 30 <= redrawn <= 0.03 * total
+
+
+@regions.needs("ringles-cross")
+def test_the_ringles_cross_estate_stays_in_line():
+    """Review of D44: on this estate D44 redrew 9 houses 1.3-3.2 m south onto the point cloud while 8 neighbours, offset
+    alike, stayed: a stepped street. Now none is redrawn; the 9 are offsets, about 2.5 m south (D49, #43)."""
+    _need_classes("ringles-cross")
+    o = regions.manifest("ringles-cross")["outlines"]
+    estate = range(461011479, 461011515)
+    assert not [k["osm_way_id"] for k in o["redrawn"] if k["osm_way_id"] in estate]
+    offset = {k["osm_way_id"]: k["shift_m"] for k in o["left"] if k["verdict"] == "offset"}
+    nine = (461011479, 461011490, 461011496, 461011497, 461011502, 461011504, 461011506, 461011512, 461011514)
+    assert set(nine) <= set(offset)
+    assert all(-3.0 <= offset[i][1] <= -2.0 and abs(offset[i][0]) <= 0.6 for i in nine)

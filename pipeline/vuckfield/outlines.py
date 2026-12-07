@@ -14,12 +14,13 @@ An outline is redrawn only when the point cloud shows it is wrong, and then from
   roof or a carport is left alone;
 - OPEN ground lies more than 1 m inside the outline, over EVIDENCE_M2 and a share of its area (1 m: the 1 m disc
   and the outline's own fit blur its edge);
-- no shift of up to OFFSET_M puts it right as its neighbours' shift puts them (D49): an outline offset with its street
-  is left as OSM draws it, in line with neighbours offset alike (recorded as offset, with the shift, for #43);
 - it touches no other building: the building class does not split terraces and semis, so shared walls stay as
   OSM draws them (reported, not changed);
 - the new outline overlaps the old one by half the smaller, adds at most MAX_ADDED_SHARE of it, and is mostly
-  BUILDING.
+  BUILDING;
+- no shift of up to OFFSET_M puts OSM's outline right as its neighbours' shift puts them (D49): an outline offset
+  with its street is left as OSM draws it, in line with neighbours offset alike (recorded as offset, with the shift,
+  for #43).
 The new outline is the old one less the OPEN ground in it, plus the BUILDING cells next to it, out to GROW_M,
 that lie nearer to it than to any other outline and in no other outline, in parts that meet it along CONTACT_M
 and stop short of GROW_M (else the building class runs on into something else: rejected); smoothed, squared to the
@@ -171,7 +172,7 @@ class Check:
 
     @property
     def bad(self) -> bool:
-        return self.verdict in ("redrawn", "shared-walls", "rejected")
+        return self.verdict in ("redrawn", "offset", "shared-walls", "rejected")
 
     def as_dict(self) -> dict:
         d = {"osm_way_id": self.way_id, "verdict": self.verdict, "area_m2": round(self.area, 1),
@@ -458,10 +459,6 @@ def check(way: Way, others: list[Polygon], pc: PointClasses, avoid=None, neighbo
         mine &= shapely.distance(o, pts).reshape(A.shape) <= shapely.distance(rest, pts).reshape(A.shape)
     building = (lab == BUILDING) & inside(window) & mine
     rim = inside(window.difference(window.buffer(-STEP_M, **MITRE)))
-    shift = _offset(lab, in_o, deep, evidence, lambda x, y: (c.x + x * cos - y * sin, c.y + x * sin + y * cos),
-                    others if neighbours is None else neighbours, pc)
-    if shift is not None:  # right but for where it stands, as its neighbours are: left as they are
-        return Check(way.id, area, seen, open_deep, "offset", shift=shift)
     if near and min(q.distance(o) for q in near) < TOUCH_M:
         return Check(way.id, area, seen, open_deep, "shared-walls")
 
@@ -498,6 +495,11 @@ def check(way: Way, others: list[Polygon], pc: PointClasses, avoid=None, neighbo
               and share >= NEW_BUILDING_SHARE)
     if not ok:
         return rejected("checks")
+    # A redraw only: shared walls and rejected redraws keep OSM's outline anyway, and stay what they are (#41)
+    shift = _offset(lab, in_o, deep, evidence, lambda x, y: (c.x + x * cos - y * sin, c.y + x * sin + y * cos),
+                    others if neighbours is None else neighbours, pc)
+    if shift is not None:  # right but for where it stands, as its neighbours are: left as they are
+        return Check(way.id, area, seen, open_deep, "offset", shift=shift)
     return Check(way.id, area, seen, open_deep, "redrawn", orient(to_bng(new)), float(o.difference(new).area),
                  float(new.difference(o).area))
 

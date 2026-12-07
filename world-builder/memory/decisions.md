@@ -646,6 +646,7 @@ better by > 0.05 m (224 by > 0.1), 22 worse at all, 9 by > 0.02 m, the worst by 
 wings costs less in all); complex roofs 1,213 -> 1,579, none lost; rms 0.344 -> 0.332 (sample-weighted), better in
 every region; defects 0 on 3,571 roofs of several wings. Roof fitting is ~1.5x slower (new-town 45 -> 68 s): it runs
 two searches.
+Superseded in part by D50 (a wall must stand a wing's width inside the footprint; its numbers are D50's).
 
 ## D49: An outline a short shift puts right, as it does its neighbours, is offset, not wrong; missing point classes are said
 2026-12-07. Revises D44 after its second review.
@@ -683,3 +684,35 @@ Consequences (six regions):
 - the 14 owned outlines handed back to OSM fit their roofs worse until #43 aligns them: cover 1.00 -> 0.91, rms mean
   0.35 -> 0.41 (worst: ringles-cross 461011506, 0.17 -> 0.46). The roof is sampled within 1 m of the outline (D10),
   not at its recorded shift.
+Superseded in part by D50 (only a would-be redraw becomes an offset; its numbers are D50's).
+
+## D50: Review of D48/D49: a wall must stand a wing's width inside the footprint; an offset only replaces a redraw
+2026-12-07. Refines D48 and D49 after their review (FAIL).
+(1) D48's wall test mostly fired on buildings' own outer walls. 85-92 % of the walls it found lay within 1.5 m of the
+footprint's edge on their low side (eave blur, outlines over gardens). The wings it started there ended 0.3-2.9 m
+inside the outline, with the flat base filling the gap: a ledge, typically 1 m wide, with a 0.6-1 m step up. It lay
+in the 1 m rim the fit never samples, so neither rms nor `defects` saw it. Ledged roofs went 3 -> 44 (nursery-lane),
+8 -> 57 (new-town) and 17 -> 99 (ringles-cross), and most of D48's "487 better" was this. Now the lower roof in front
+of a wall must be a wing wide (MIN_WING_M, 3 m), as `_sliver` already asks of a refined end; a wall nearer the edge is
+the edge itself, which wings from the side cover.
+(2) D49's offset test ran before the shared-wall and redraw checks, so 12 shared-wall and 5 rejected outlines were
+relabelled `offset`, their geometry unchanged, and left #41's queue. Now only a would-be redraw can become an offset.
+`Check.bad` counts offsets, and a real-data test keeps the ringles-cross estate in line.
+Why: the wall boxes were meant for walls inside a footprint (The Highlands' front), not for its rim. Rejected: a cost
+term for ledges (the rim's samples are what the 1 m inset leaves out on purpose: eaves, gutters and ground blur
+there).
+Consequences:
+- roof_report on the six regions, same outlines: 55 of 5,258 roofs change, 14 fit better by > 0.05 m, 2 worse at
+  all (the worst by 0.033 m); complex roofs 1,203 -> 1,206, none lost; rms 0.344 -> 0.343;
+- defects 0 on 3,322 roofs of several wings; ledged roofs 4 / 10 / 20 (3 / 8 / 17 with no wall boxes);
+- The Highlands keeps its two front gables (rms 0.457);
+- roof fitting ~1.1-1.2x slower;
+- outlines: redrawn 33, offset 14 (all formerly redrawn), shared walls 39, rejected 27.
+Known and left:
+- the 14 offset outlines' roofs fit worse until #43 aligns them: rms mean 0.35 -> 0.47, cover 1.00 -> 0.91 (worst:
+  ringles-cross 461011506, 0.17 -> 0.46). The roof is sampled within 1 m of the outline (D10), not at its recorded
+  shift (issue #52);
+- the 15 m radius is a choice some cases depend on: ringles-cross 464200419, 532763616 and 462613725 are redrawn again
+  at 17.5-20 m, and the estate holds at 15-20 m;
+- a redraw beside an offset neighbour can still step: town-centre 623918442 beside 623918441, west-park 454735516
+  beside 454735518.

@@ -273,9 +273,10 @@ def _wall_boxes(narrow: list[tuple], height, inside) -> list[_Box]:
     until refined, and the beam dropped it (D48). Along each narrow strip's ridge line (a pair of gables: both ridge
     lines, at the same line), a climb of WALL_RISE_M within WALL_RUN_M, steeper than a roof's slope, is such a wall;
     it must also show (WALL_EAVE_M) just inside the strip's sides, as a wall runs across the whole wing, so a strip
-    wider than the wing is not offered. From it a gable, a pair of gables or a hip runs to each cut line on the high
-    side; least squares chooses among them as for every other box. `height(a, b)`: the LIDAR above the ground;
-    `inside(a, b)`: in the footprint."""
+    wider than the wing is not offered; and the lower roof must be a wing wide (MIN_WING_M, as `_sliver` asks of a
+    refined end), else the wall is the footprint's own edge. From it a gable, a pair of gables or a hip runs to each
+    cut line on the high side; least squares chooses among them as for every other box. `height(a, b)`: the LIDAR
+    above the ground; `inside(a, b)`: in the footprint."""
     out = set()
     half = WALL_RUN_M / 2
     for axis, t0, t1, c0, c1, cuts in narrow:
@@ -299,6 +300,9 @@ def _wall_boxes(narrow: list[tuple], height, inside) -> list[_Box]:
             if found[0] and sides is None:
                 sides = [rise_along(t0 + WALL_SIDE_M), rise_along(t1 - WALL_SIDE_M)]
             for y, sign in found[0]:
+                if (y - c0 if sign > 0 else c1 - y) < MIN_WING_M - 1e-6:
+                    continue  # the lower roof is no wing wide: the footprint's own edge (eave blur, an outline over
+                    # the garden), which wings from the side cover; a wing ending here draws a ledge (review of D48)
                 near = np.abs(ys - y) <= half
                 if any((sign * r[near]).max(initial=0.0) < WALL_EAVE_M for r in sides):
                     continue  # no wall at the strip's sides: the wing is narrower than the strip
