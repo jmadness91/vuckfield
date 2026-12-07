@@ -12,7 +12,7 @@ import numpy as np
 import shapely
 import trimesh
 
-from . import align, bridges, glb, heightmap, meshes, osm, rail, roofs, routes, sources, streets, trees, viewpoints, water, world
+from . import aerial, align, bridges, glb, heightmap, meshes, osm, rail, roofs, routes, sources, streets, trees, viewpoints, water, world
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -71,6 +71,14 @@ def _buildings_containing(buildings: list[osm.Way], points: list[tuple[float, fl
     tree = shapely.STRtree(polys)
     hits = tree.query(shapely.points(np.array(points)), predicate="within")  # (point index, polygon index)
     return frozenset(buildings[i].id for i in set(hits[1].tolist()))
+
+
+def _roof_material_counts(buildings, surface, fitted, seen) -> dict:
+    choices = [meshes.roof_choice(w, meshes.building_roof(w, surface, fitted), seen.get(w.id)) for w in buildings]
+    return {
+        "roof_materials": dict(sorted(Counter(m for m, _ in choices).items())),
+        "roof_material_sources": dict(sorted(Counter(src for _, src in choices).items())),
+    }
 
 
 _ALIGNMENTS: dict[str, align.Alignment] = {}
@@ -140,6 +148,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     shop_points = list(zip((raw_shops[:, 0] + sdx).tolist(), (raw_shops[:, 1] + sdy).tolist()))
     shops = _buildings_containing(buildings, shop_points)
     fitted = {w.id: r for w in buildings if (r := roofs.fit_roof(w, terrain, dsm)) is not None}
+    photo = aerial.load(region.cache_dir)  # roof colours from the 2009 aerial photo where it reaches (D33)
+    seen = {w.id: s for w in buildings if (s := aerial.roof_seen(photo, w.polygon())) is not None}
 
     # First, so a heightmap that would run past the LIDAR fails before any glb is overwritten.
     landscape = heightmap.export(region, terrain, out)
@@ -198,7 +208,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     files["buildings"] = _export(
         meshes.building_meshes([w for w in buildings if w.id not in claimed], region, surface, fitted, shops=shops,
                                street=street_surfaces, roads=street_plan.roads_near,
-                               public=street_plan.public_near, stats=door_stats),
+                               public=street_plan.public_near, stats=door_stats, seen=seen),
         out / "buildings.glb", "Buildings")
 
     grid = terrain.sample(*np.meshgrid(np.linspace(region.min_e, region.max_e, 50),
@@ -240,6 +250,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                             for shape in (*roofs.SHAPES, "complex")},
             # complex roofs (#0008) by their number of wings
             "roof_wings": dict(sorted(Counter(len(r.wings) for r in fitted.values() if r.shape == "complex").items())),
+            # by building, landmarks included (they draw red): what each roof is and where that came from (D33)
+            **_roof_material_counts(buildings, surface, fitted, seen),
             "roof_sources": {src: sum(1 for w in buildings
                                       if meshes.building_roof(w, surface, fitted).source == src)
                              for src in ("lidar", "lidar-percentiles", "tags", "default")},

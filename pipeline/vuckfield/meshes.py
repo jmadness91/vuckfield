@@ -13,7 +13,7 @@ import trimesh
 from shapely.geometry import LineString, MultiLineString, Polygon, box
 from shapely.geometry.polygon import orient
 
-from . import bridges, roofs, textures
+from . import aerial, bridges, roofs, textures
 from .osm import Way
 from .region import Region
 from .terrain import Terrain
@@ -275,15 +275,26 @@ def wall_material(way: Way) -> str:
     return _pick(way, 0, WALL_MIX)
 
 
-def roof_material(way: Way, roof: roofs.Roof) -> str:
+def roof_choice(way: Way, roof: roofs.Roof, seen: aerial.Seen | None = None) -> tuple[str, str]:
+    """(material, where it came from) for a building's roof: a flat roof is felt; an OSM roof:material that fixes
+    the colour wins (mapped now); then the colour in the 2009 aerial photo (`seen`, D33; it also colours a plain
+    "tiles" tag); else the tag's clay, else a weighted pick per building."""
     mat = way.tags.get("roof:material", "")
     if roof.shape == "flat":
-        return "roof_felt"
+        return "roof_felt", "flat"
     if mat in ("slate", "concrete"):
-        return "roof_slate"
-    if mat in ("roof_tiles", "tile", "clay"):
-        return "roof_clay"
-    return _pick(way, 7, ROOF_MIX)
+        return "roof_slate", "tags"
+    if mat == "clay":
+        return "roof_clay", "tags"
+    if seen is not None:
+        return seen.material, "photo"
+    if mat in ("roof_tiles", "tile"):
+        return "roof_clay", "tags"
+    return _pick(way, 7, ROOF_MIX), "default"
+
+
+def roof_material(way: Way, roof: roofs.Roof, seen: aerial.Seen | None = None) -> str:
+    return roof_choice(way, roof, seen)[0]
 
 
 NO_WINDOWS = {"garage", "garages", "shed", "industrial", "warehouse", "roof", "carport", "hut", "greenhouse",
@@ -371,14 +382,16 @@ def building_roof(way: Way, surface: TerrainSurface, fitted: dict[int, roofs.Roo
 def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                     fitted: dict[int, roofs.Roof] | None = None,
                     override: str | None = None, shops: frozenset[int] = frozenset(),
-                    street=None, roads=None, public=None, stats: dict | None = None) -> list[trimesh.Trimesh]:
+                    street=None, roads=None, public=None, stats: dict | None = None,
+                    seen: dict[int, aerial.Seen] | None = None) -> list[trimesh.Trimesh]:
     """One mesh per material (walls incl. floors, roofs). `fitted` holds LIDAR roofs by way id;
     buildings without one get tag/default heights. `override` forces one material for walls and
     roof (landmarks: the whole building stays highlighted). street: the street and path surfaces, roads: the
     carriageways (BNG, not cut to the region, so a road across a seam still counts): a house gets its front door
     on its front wall (front_door), a shop its shopfronts only on walls facing a street, and both count their
-    storeys from the ground at the front (#0026). stats: gets "front_doors", the doors drawn."""
-    fitted = fitted or {}
+    storeys from the ground at the front (#0026). stats: gets "front_doors", the doors drawn. seen: roofs seen in
+    the aerial photo by way id (roof_choice)."""
+    fitted, seen = fitted or {}, seen or {}
     groups: dict[str, list[roofs.Part]] = {}
     if street is not None and not street.is_empty:
         shapely.prepare(street)
@@ -422,7 +435,7 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
             groups.setdefault(f"door_{wall}_{_pick(way, 17, DOOR_MIX)}", []).append(g["door"])
             if stats is not None and len(g["door"].faces):
                 stats["front_doors"] = stats.get("front_doors", 0) + 1
-        groups.setdefault(override or roof_material(way, roof), []).append(g["roof"])
+        groups.setdefault(override or roof_material(way, roof, seen.get(way.id)), []).append(g["roof"])
         groups.setdefault(override or "roof_felt", []).append(g["roof_flat"])  # flat parts of any roof: felt
     out = []
     for material in sorted(groups):

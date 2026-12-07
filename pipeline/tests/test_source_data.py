@@ -48,3 +48,17 @@ def test_offline_mode_refuses_to_download(tmp_path, monkeypatch):
     monkeypatch.setenv("VUCKFIELD_OFFLINE", "1")
     with pytest.raises(RuntimeError, match="refresh the CI seed"):
         sources._download("https://example.invalid", {}, tmp_path / "x.tif")
+
+
+def test_pack_carries_the_aerial_photo_crops_where_made(tmp_path):
+    """Optional files (D33) go in for the regions that have them; a region without one is not incomplete."""
+    rdir, cdir = fake_repo(tmp_path)
+    (cdir / "a" / sources.AERIAL_FILE).write_bytes(b"photo")
+    out = tmp_path / "seed.tar.gz"
+    index = pub.pack(out, cdir, rdir)
+    with tarfile.open(out) as tar:
+        names = set(tar.getnames())
+        notice = tar.extractfile("data/cache/NOTICE.txt").read().decode()
+    assert f"data/cache/a/{sources.AERIAL_FILE}" in names and f"data/cache/b/{sources.AERIAL_FILE}" not in names
+    assert sources.AERIAL_FILE in index["regions"]["a"]["sha256"]
+    assert "Aerial Photography" in notice

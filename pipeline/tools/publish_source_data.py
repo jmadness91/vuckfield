@@ -1,6 +1,7 @@
 """Pack the downloaded source data (data/cache) and publish it as the `source-data` GitHub release, which CI
 downloads to build every region without contacting OSM or the Environment Agency (EA throttles GitHub's
-runners; D19). Run after adding a region or changing a region's bbox:
+runners; D19). Optional files (the aerial photo crops, D33) go in where a region has them. Run after adding a
+region or changing a region's bbox (and tools/aerial_photos.py first, where QGIS is installed):
 
     python tools/publish_source_data.py            # pack + upload (needs `gh`, logged in)
     python tools/publish_source_data.py --dry-run  # pack only; prints what would be published
@@ -19,11 +20,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "pipeline"))
 from vuckfield.region import CACHE_DIR, REGIONS_DIR  # noqa: E402
-from vuckfield.sources import CACHE_FILES  # noqa: E402
+from vuckfield.sources import CACHE_FILES, OPTIONAL_CACHE_FILES  # noqa: E402
 
 TAG = "source-data"
 ASSET = "source-data.tar.gz"
-NOTICE = """Source data for the Vuckfield pipeline (raw downloads, unmodified).
+NOTICE = """Source data for the Vuckfield pipeline (raw downloads, unmodified, except the aerial photo crops).
 
 OpenStreetMap extracts (map.osm): (c) OpenStreetMap contributors.
 Available under the Open Database Licence 1.0 (https://opendatacommons.org/licenses/odbl/1-0/);
@@ -32,6 +33,10 @@ see https://www.openstreetmap.org/copyright.
 Environment Agency LIDAR Composite DTM 1 m and DSM 1 m, first and last return (*.tif): Contains Environment
 Agency information (c) Environment Agency and database right. Open Government Licence v3.0
 (https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+
+Environment Agency Vertical Aerial Photography RGB 2009, 10 cm (aerial_rgb_2009.tif, where present): cropped to
+the region and averaged to 25 cm. Contains Environment Agency information (c) Environment Agency and database
+right. Open Government Licence v3.0.
 """
 
 
@@ -44,10 +49,11 @@ def pack(out: Path, cache_dir: Path = CACHE_DIR, regions_dir: Path = REGIONS_DIR
             rid = region_file.stem
             bbox = json.loads(region_file.read_text())["bbox_bng"]
             files = {}
-            for name in CACHE_FILES:
+            for name in CACHE_FILES + OPTIONAL_CACHE_FILES:
                 src = cache_dir / rid / name
                 if not src.exists():
-                    missing.append(f"{rid}/{name}")
+                    if name in CACHE_FILES:
+                        missing.append(f"{rid}/{name}")
                     continue
                 files[name] = hashlib.sha256(src.read_bytes()).hexdigest()
                 tar.add(src, arcname=f"data/cache/{rid}/{name}")
@@ -63,12 +69,12 @@ def pack(out: Path, cache_dir: Path = CACHE_DIR, regions_dir: Path = REGIONS_DIR
 
 
 def publish(asset: Path, index: dict) -> None:
-    notes = (f"Raw OSM and EA LIDAR downloads for regions {', '.join(index['regions'])}, packed "
+    notes = (f"Raw OSM and EA LIDAR downloads (and EA aerial photo crops) for regions {', '.join(index['regions'])}, packed "
              f"{index['packed_at']}. Used by CI (see .github/workflows/ci.yml); refreshed by "
              f"pipeline/tools/publish_source_data.py.\n\n" + NOTICE)
     exists = subprocess.run(["gh", "release", "view", TAG], cwd=ROOT, capture_output=True).returncode == 0
     if not exists:
-        subprocess.run(["gh", "release", "create", TAG, str(asset), "--title", "Source data (OSM + EA LIDAR)",
+        subprocess.run(["gh", "release", "create", TAG, str(asset), "--title", "Source data (OSM + EA LIDAR + aerial photos)",
                         "--notes", notes, "--target", "main"], cwd=ROOT, check=True)
     else:
         subprocess.run(["gh", "release", "upload", TAG, str(asset), "--clobber"], cwd=ROOT, check=True)
