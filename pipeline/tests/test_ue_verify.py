@@ -189,3 +189,11 @@ def test_every_crown_prototype_must_be_on_the_foliage_material(foliage, ok):
     trees = {"expected": 10, "trunk": 10, "crown_0": 4, "crown_1": 6, "foliage": foliage}
     r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), trees=trees)
     assert _check(r, "tree crowns let light through") is ok and _check(r, "every LIDAR tree")
+
+
+
+def test_crowns_that_still_occlude_through_distance_fields_fail():
+    """Distance fields turned every crown into an opaque blob for Lumen: black inside (median luminance 2)."""
+    trees = {"expected": 10, "trunk": 10, "crown_0": 4, "crown_1": 6, "foliage": 2, "no_distance_field": 1}
+    r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), trees=trees)
+    assert _check(r, "tree crowns let light through") is False

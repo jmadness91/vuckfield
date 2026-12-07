@@ -25,6 +25,8 @@ PLAYER_START_LIFT_CM = 100.0  # PlayerStart above the road surface: the walker's
 # tree's dark crown pushed exposure so far up that sunlit grass rendered white (seen by the river).
 EXPOSURE_EV100 = (1.0, 3.0)
 GROUND_BOUNCE = (0.16, 0.18, 0.12)  # linear: sunlit grass and paving bouncing light back up
+# Sky light: measured on river-uck, shaded crowns median luminance 15 at 1.0, 31 at 2.0 (sunlit grass 141 -> 149).
+SKY_INTENSITY = 2.0
 FOLIAGE_MATERIAL = f"{CONTENT_ROOT}/Materials/M_Foliage"
 SUBSURFACE_TINT = (0.7, 1.0, 0.45)  # sunlight through a leaf comes out a yellower green than the leaf
 
@@ -178,6 +180,7 @@ def _spawn_environment(actors):
     sky = _spawn(actors, unreal.SkyLight, "SkyLight", "Environment")
     sky.light_component.set_editor_property("real_time_capture", True)
     sky.light_component.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+    sky.light_component.set_editor_property("intensity", SKY_INTENSITY)
     # Light from below is the ground's bounce, not black: without it every downward face (leaves under a crown,
     # eaves, bridge undersides) gets neither sun nor sky and renders near-black (#0024).
     sky.light_component.set_editor_property("lower_hemisphere_is_black", True)
@@ -443,6 +446,10 @@ def _place_trees(trees, src, content, actors, offset=(0.0, 0.0, 0.0), prefix="")
         comp.set_static_mesh(mesh)
         comp.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS if collide
                                    else unreal.CollisionEnabled.NO_COLLISION)
+        if not collide:
+            # A crown of cards has a solid distance field: Lumen and sky occlusion then see each crown as an opaque
+            # blob, and everything inside it went black (median luminance 2 -> 15 with this off, river-uck).
+            comp.set_editor_property("affect_distance_field_lighting", False)
         return comp
 
     def transform(row):
@@ -461,6 +468,8 @@ def _place_trees(trees, src, content, actors, offset=(0.0, 0.0, 0.0), prefix="")
         comp = component(protos[key], False)
         comp.add_instances([transform(t) for t in rows if t[5] == variant], False, True)
         counts[key] = comp.get_instance_count()
+        counts["no_distance_field"] = counts.get("no_distance_field", 0) + int(
+            not comp.get_editor_property("affect_distance_field_lighting"))
     return counts
 
 

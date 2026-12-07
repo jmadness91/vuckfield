@@ -160,8 +160,11 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
               f"{trees['expected']} trees: {trees.get('trunk')} trunks, {crowns} crowns")
         if "foliage" in trees:
             n = sum(1 for k in trees if k.startswith("crown_"))
-            check("tree crowns let light through (two-sided foliage material)", trees["foliage"] == n,
-                  f"{trees['foliage']} of {n} crown prototypes on M_Foliage")
+            no_df = trees.get("no_distance_field", n)
+            check("tree crowns let light through (two-sided foliage material, no distance-field occlusion)",
+                  trees["foliage"] == n and no_df == n,
+                  f"{trees['foliage']} of {n} crown prototypes on M_Foliage; {no_df} of {n} without distance-field "
+                  f"lighting")
 
     if ground is not None:
         bad = [g for g in ground if not g["hit"] or abs(g["distance_m"] - g["eye_m"]) > MAX_GROUND_ERROR_M]
