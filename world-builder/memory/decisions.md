@@ -343,6 +343,7 @@ above our drawn rail head (DTM + 0.26 m), which gives DTM + 1.175 m, 0.1 m above
 width about the OSM line (the far 1.5 m floated over ground level, where the DSM sees no platform).
 Consequence: rail and platform ways are densified before the OSM shift warp, like roads (D22), so lines crossing a
 seam (town-centre's east edge) will meet; untested until a region lies east of it.
+Superseded in part by D45 (the bed's 3 cm lift; the platform's coping, surfaces and end ramps).
 
 ## D35: Roof materials come from roof colour in the EA's 2009 aerial photos, where the flight reached
 2026-12-07. A pitched roof is clay or slate by its colour in the Environment Agency's 10 cm vertical aerial photos
@@ -549,3 +550,25 @@ defects 0. The Highlands: 475 -> 544 m^2, north strip gone, south-east wing a fl
 its two front wings now fit as hips, not gables (D30's pair): for the owner's eye. A building rebuilt or extended
 since January 2020 may be trimmed to its 2020 shape. Revisit with a newer point cloud, and for terraces and
 rejected redraws (#41).
+
+## D45: A platform reads by its edge: coping strip, tarmac, brick face, ramps at its ends; the bed sits at a road's lift
+2026-12-07. #10, after the owner saw the Unreal screenshots: the platform read as a thick, pale, angular slab, its
+west end met the High Street footway with a bare 1 m wall, and the track and rails barely showed. (1) The top is
+tarmac; its first 1.2 m from the track edge is a coping strip (`platform_edge`: white edge line, concrete coping with
+joints, buff tactile paving, yellow line), u across from the edge and v along the joined track; the walls are brick
+under the coping's 0.12 m face (`platform_wall`, one 2.5 m tile down, so the face is always at the top). (2) Each end
+of a platform line that the drawn platform reaches ramps down: at 1:12 (the steepest step-free ramp) from 2 cm above
+the paving where any highway comes within 2 m of the end, else at 1:8 (a platform end ramp) to 5 cm above the
+ground; no ramp where the end is outside the region, cut away by a building, or more than 1.5 m above its ground
+(over a drop). Uckfield gets an access ramp at the High Street end and an end ramp at the east end. (3) The bed is
+drawn at a road's 3 cm lift (was 10 cm), so the rail head is 0.19 m above the DTM and the top, still 1.07 m above
+the DTM at the track where the DSM shows it (D34), is 0.88 m above the rail head (was 0.81 m): inside the UK's
+915 mm +0/-50 mm. Rail heads are their own bright material over rusty sides; sleepers are paler, with dark clips.
+Why: a UK platform reads by its edge markings, dark surface and brick face, not as a block; a footway meets a
+platform on a ramp. Rejected: 915 mm over the drawn rail head (with the 3 cm bed, DTM + 1.105 m: 0.035 m further
+above the DSM, which already reads 0.03-0.06 m below the drawn top where it sees the platform well); steps at the west end (Uckfield's station is
+step-free, and the DSM shows the footway rising to the platform); ramping wherever a footway touches a platform's
+side (only a line's ends ramp). Consequences: rail.glb has 8 material slots (was 6). The DSM check samples ten points
+per triangle: one point per triangle read E 547430-547500 as +0.08 m before and +0.15 m on the new
+triangulation; ten points per triangle read +0.17 m, so `WELL_SEEN` stops at E 547430 and #35 covers E 547430-547550. The west
+ramp's foot is up to 0.4 m below the DSM: the footway, on the DTM, dips there where the real one rises.
