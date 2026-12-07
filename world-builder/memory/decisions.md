@@ -572,3 +572,24 @@ side (only a line's ends ramp). Consequences: rail.glb has 8 material slots (was
 per triangle: one point per triangle read E 547430-547500 as +0.08 m before and +0.15 m on the new
 triangulation; ten points per triangle read +0.17 m, so `WELL_SEEN` stops at E 547430 and #35 covers E 547430-547550. The west
 ramp's foot is up to 0.4 m below the DSM: the footway, on the DTM, dips there where the real one rises.
+Superseded in part by D46 (the bed's lift, the rail head reference, walls, ramps' feet, the coping's edge).
+
+## D46: A platform's walls hang from its drawn top, which stands over the drawn near rail; ramps follow the ground
+2026-12-07. Refines D45 after its review (FAIL), which measured each of these at Uckfield. (1) Walls are drawn under
+every outline edge of the conformed top (the edges only one face uses), so they follow it ramps and all; they had
+run straight between outline corners up to 26 m apart and missed the ramps by up to 0.23 m (slits under the coping at
+the east end; a 16 cm fin where the High Street footway meets the west ramp). The underside is concrete (`render`),
+so the wall texture's coping face is only ever at a wall's top. (2) The top stands PLATFORM_ABOVE_RAIL_M = 0.89 m
+above the near rail's head as drawn (the ground under that rail, or its deck), not 1.07 m above the DTM at the
+centreline: each rail is draped on the DTM where it lies, up to 0.2 m higher under the near rail, so 37 % of the
+edge stood under 0.865 m. (3) A ramp's foot follows the ground across its whole width (the DTM falls 0.68 m across
+Uckfield's west end), and a platform stands at least 2 cm above any paving drawn on the ground under it (a highway's
+width, a road's pavements too). (4) The bed sits 2 cm above the DTM, 1 cm under a carriageway, so a level crossing's
+road lies over it and the rails show through; at 3 cm the two were coplanar (Hempstead Lane's crossing). (5) The
+coping strip runs in from the platform's actual edge along the track (outline edges within 2.45 m of a track and
+within 25 degrees of it), not from 1.45 m: Uckfield's east end stands 1.5-1.74 m off. (6) An end ramps only where no
+more platform lies within 2 m past it (a split way, an area); an end past the region's edge ramps on the ground
+there, so both sides of a seam draw the same ramp; access is a highway on the ground (no bridge, tunnel or layer).
+Rail sides now start at the head's edges (a 2 cm slit showed under the bright head). Why: each was a measured fault.
+Rejected: segmentising the outline (walls still miss where the top's triangles kink); levelling the rails across
+the bed (the bed follows the DTM, so a level rail floats over it or sinks into it).

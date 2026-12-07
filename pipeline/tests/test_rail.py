@@ -70,6 +70,12 @@ def test_the_platform_top_stands_a_uk_height_above_the_rail_head_and_rides_its_b
     z = rail.platform_top([TRACK], surface, [], np.array([60.0]), np.array([46.0]))
     assert z[0] == pytest.approx(11.07)  # Uckfield's platform over the track, from the DSM (D34)
     assert 0.865 <= z[0] - head <= 0.915  # the UK standard over the rail head: 915 mm +0/-50 mm (D45)
+
+    class _Tilt:  # the DTM 0.2 m higher under the near rail than at the centreline, as at E 547426
+        def sample(self, e, n):
+            return 10.0 + 0.2 * (np.asarray(n, dtype=float) < 49.5) + 0 * np.asarray(e, dtype=float)
+    z = rail.platform_top([TRACK], _Tilt(), [], np.array([60.0]), np.array([46.0]))
+    assert z[0] - (10.2 + rail.BED_LIFT_M + rail.RAIL_HEIGHT_M) == pytest.approx(rail.PLATFORM_ABOVE_RAIL_M)  # D46
     deck = bridges.Deck(1, frozenset({1}), TRACK.line(), 0.0, 300.0, 14.0, 14.0, rail.BED_WIDTH_M / 2)
     z = rail.platform_top([TRACK], surface, [deck], np.array([60.0, 60.0]), np.array([46.0, 0.0]))
     assert z[0] == pytest.approx(14.0 + rail.PLATFORM_ABOVE_TRACK_M)  # beside the track: on the deck
@@ -101,15 +107,18 @@ def test_bed_rails_and_platform_meshes_lie_where_they_should():
     assert covered.contains(shapely.Point(60, 46)) and covered.contains(shapely.Point(60, 50))  # trees keep off
     assert counts["rail_ways_drawn"] == 1 and counts["platform_area_m2"] > 0
     by = {p.visual.material.name: _bng(p, region) for p in parts}
-    assert {"M_track", "M_ballast", "M_rail", "M_rail_head", "M_tarmac", "M_platform_edge", "M_platform_wall"} == set(by)
+    assert {"M_track", "M_ballast", "M_rail", "M_rail_head", "M_tarmac", "M_platform_edge", "M_platform_wall",
+            "M_render"} == set(by)  # render: the platform's underside
     bed = by["M_track"]
     assert np.allclose(bed[:, 2], 10.0 + rail.BED_LIFT_M) and np.ptp(bed[:, 1]) == pytest.approx(rail.BED_WIDTH_M)
+    assert rail.BED_LIFT_M < meshes.LIFT_ROAD_M  # a road over a level crossing lies over the bed, not in it
     assert bed[:, 0].min() >= 0 - 1e-6 and bed[:, 0].max() <= 200 + 1e-6  # clipped to the region
     heads = by["M_rail_head"]  # the bright running heads, on rusty sides
     assert np.allclose(heads[:, 2], 10.0 + rail.BED_LIFT_M + rail.RAIL_HEIGHT_M)
     assert sorted(set(np.round(np.abs(heads[:, 1] - 50.0), 5))) == pytest.approx(
         [rail.RAIL_OFFSET_M - rail.RAIL_WIDTH_M / 2, rail.RAIL_OFFSET_M + rail.RAIL_WIDTH_M / 2], abs=1e-4)
-    assert by["M_rail"][:, 2].max() <= heads[:, 2].max() and by["M_rail"][:, 2].min() < 10.0
+    sides = by["M_rail"]
+    assert sides[:, 2].max() == pytest.approx(heads[:, 2].max()) and sides[:, 2].min() < 10.0  # no slit under the head
     full = 10.0 + rail.PLATFORM_ABOVE_TRACK_M
     for name in ("M_tarmac", "M_platform_edge"):
         top = parts[[p.visual.material.name for p in parts].index(name)]
@@ -121,9 +130,29 @@ def test_bed_rails_and_platform_meshes_lie_where_they_should():
     assert counts["platform_ramps"] == {"access": 0, "end": 2}
 
 
+def test_the_walls_follow_the_top_ramps_and_all():
+    """Walls hang from the top's own outline, so no slit opens under the coping and no fin stands above a ramp
+    (#10 review: wall tops drawn straight between outline corners up to 26 m apart missed the ramps by 0.23 m)."""
+    region = _region()
+
+    class _Cross:  # the ground falls 0.7 m across the platform towards the track, as at Uckfield's west end
+        def sample(self, e, n):
+            return 10.0 + 0.2 * (48.8 - np.asarray(n, dtype=float)) + 0 * np.asarray(e, dtype=float)
+    footway = Way(9, {"highway": "footway"}, [(10.0, 46.8), (40.0, 46.8)])
+    parts, _, _ = rail.build([TRACK, PLATFORM, footway], region, _Cross(), _Cross())
+    by = {p.visual.material.name: _bng(p, region) for p in parts}
+    top = np.vstack([by["M_tarmac"], by["M_platform_edge"]])
+    walls = by["M_platform_wall"]
+    known = {tuple(v) for v in np.round(top, 5)}
+    wall_mesh = parts[[p.visual.material.name for p in parts].index("M_platform_wall")]
+    tops = walls[np.isclose(wall_mesh.visual.uv[:, 1], 0.0)]  # v = 0: a wall's top edge
+    assert len(tops) and all(tuple(v) in known for v in np.round(tops, 5))
+    assert (walls[:, 2] <= top[:, 2].max() + 1e-9).all()
+
+
 def test_the_coping_strip_runs_along_the_track_edge():
-    """White line, coping, tactile paving and the yellow line: the first COPING_BAND_M of the platform from the
-    track edge, u in from the edge, v along the track; the tarmac top lies behind it."""
+    """White line, coping, tactile paving and the yellow line: the first COPING_BAND_M of the platform from its
+    edge along the track, u in from the edge, v along the track; the tarmac top lies behind it."""
     region = _region()
     parts, _, _ = rail.build([TRACK, PLATFORM], region, _Flat(10.0), _Flat(10.0))
     by = {p.visual.material.name: p for p in parts}
@@ -139,6 +168,13 @@ def test_the_coping_strip_runs_along_the_track_edge():
     a, b, c = plan[:, 0], plan[:, 1], plan[:, 2]
     area = np.abs((b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]).sum() / 2
     assert area == pytest.approx(80 * rail.COPING_BAND_M, rel=1e-6)
+    # A platform whose edge stands further off (Uckfield's east end: 1.5-1.74 m) has its white line on that edge.
+    wide = Way(13, {"railway": "platform"}, [(40.0, 45.4), (120.0, 45.4)])  # half width 2.5: edge 2.1 m off
+    parts, _, _ = rail.build([TRACK, wide], region, _Flat(10.0), _Flat(10.0))
+    edge = {p.visual.material.name: p for p in parts}["M_platform_edge"]
+    dist = np.abs(_bng(edge, region)[:, 1] - 50.0)
+    assert dist.min() == pytest.approx(2.1, abs=1e-6)
+    assert np.allclose(edge.visual.uv[:, 0] * rail.COPING_BAND_M, dist - 2.1, atol=1e-6)
 
 
 def test_a_footway_meets_the_platform_end_on_a_ramp_and_its_other_end_ramps_down():
@@ -147,8 +183,7 @@ def test_a_footway_meets_the_platform_end_on_a_ramp_and_its_other_end_ramps_down
     region = _region()
     footway = Way(9, {"highway": "footway"}, [(10.0, 30.0), (40.0, 46.8)])
     surface = _Flat(10.0)
-    area = rail.platform_outline([PLATFORM], [TRACK], region)
-    ends = rail.ramps([PLATFORM], [TRACK], [TRACK, PLATFORM, footway], region, surface, [], area)
+    ends = rail.ramps([PLATFORM], [TRACK], [TRACK, PLATFORM, footway], region, surface, [])
     assert sorted(r.gradient for r in ends) == [rail.RAMP_ACCESS, rail.RAMP_END]
     e = np.array([40.0, 46.0, 52.0, 80.0, 116.0, 120.0])
     n = np.full(len(e), 46.8)
@@ -167,25 +202,55 @@ def test_a_footway_meets_the_platform_end_on_a_ramp_and_its_other_end_ramps_down
     assert walls[at_foot, 2].max() == pytest.approx(foot)  # the end wall is only the lip and the kerb high
 
 
-def test_no_ramp_where_the_end_is_outside_the_region_in_a_building_or_over_a_drop():
+def test_a_ramp_foot_follows_the_ground_and_stands_over_the_paving():
+    """At Uckfield the ground falls 0.68 m across the platform's west end: the ramp's foot follows it, so it meets
+    the footway at the lip all along, and the platform stays RAMP_LIP_M above any paving drawn under it."""
+    region = _region()
+
+    class _Cross:  # 0.2 m per metre lower towards the track
+        def sample(self, e, n):
+            return 10.0 + 0.2 * (48.8 - np.asarray(n, dtype=float)) + 0 * np.asarray(e, dtype=float)
+    ground = _Cross()
+    footway = Way(9, {"highway": "footway"}, [(10.0, 46.8), (40.0, 46.8)])
+    ends = rail.ramps([PLATFORM], [TRACK], [TRACK, PLATFORM, footway], region, ground, [])
+    n = np.array([45.1, 46.8, 48.5])
+    z = rail.platform_top([TRACK], ground, [], np.full(3, 40.0), n, ends)
+    lip = meshes.LIFT_FOOTWAY_M + rail.RAMP_LIP_M
+    assert z == pytest.approx(ground.sample(40.0, n) + lip)  # the foot is the lip above the ground all across
+    paved = rail.paving([footway], shapely.box(30, 40, 60, 50))
+    assert paved.contains(shapely.Point(41.0, 46.8))
+    flat = rail.platform_top([TRACK], ground, [], np.array([40.5]), np.array([45.1]), ends, paved)
+    assert flat[0] >= ground.sample(40.5, 45.1) + lip - 1e-9
+
+
+def test_ramps_where_a_platform_ends_and_nowhere_else():
+    """No ramp where the end is in a building, where the platform carries on past it, or over a drop; an end past
+    the region's edge ramps on the ground there, so both sides of a seam draw the same ramp."""
     region = _region()
     surface = _Flat(10.0)
-    across = Way(10, {"railway": "platform"}, [(150.0, 46.8), (250.0, 46.8)])  # carries on past the east edge
-    area = rail.platform_outline([across], [TRACK], region)
-    ends = rail.ramps([across], [TRACK], [TRACK, across], region, surface, [], area)
-    assert [(r.e, r.gradient) for r in ends] == [(150.0, rail.RAMP_END)]
     station = Way(11, {"building": "train_station"}, [(110.0, 40.0), (130.0, 40.0), (130.0, 48.4), (110.0, 48.4), (110.0, 40.0)])
-    area = rail.platform_outline([PLATFORM], [TRACK], region, [station])
-    ends = rail.ramps([PLATFORM], [TRACK], [TRACK, PLATFORM, station], region, surface, [], area)
+    ends = rail.ramps([PLATFORM], [TRACK], [TRACK, PLATFORM, station], region, surface, [], buildings=[station])
     assert [r.e for r in ends] == [40.0]  # the east end is inside the station building
+    beyond = Way(14, {"railway": "platform"}, [(121.0, 46.8), (150.0, 46.8)])  # a gap of 1 m, then more platform
+    area = Way(15, {"railway": "platform"}, [(119.0, 45.0), (140.0, 45.0), (140.0, 48.5), (119.0, 48.5), (119.0, 45.0)])
+    for more in (beyond, area):
+        ends = rail.ramps([PLATFORM, more], [TRACK], [TRACK, PLATFORM, more], region, surface, [])
+        assert not {120.0, 121.0} & {r.e for r in ends}  # no cliff where the platform carries on
 
     class _Drop:  # the ground falls 3 m west of E 45: a river under the platform's end, the track on a bridge
         def sample(self, e, n):
             return 10.0 - 3.0 * (np.asarray(e, dtype=float) < 45.0)
     deck = bridges.Deck(1, frozenset({1}), TRACK.line(), 0.0, 300.0, 10.0, 10.0, rail.BED_WIDTH_M / 2)
-    area = rail.platform_outline([PLATFORM], [TRACK], region)
-    ends = rail.ramps([PLATFORM], [TRACK], [TRACK, PLATFORM], region, _Drop(), [deck], area)
+    ends = rail.ramps([PLATFORM], [TRACK], [TRACK, PLATFORM], region, _Drop(), [deck])
     assert [r.e for r in ends] == [120.0]
+
+    east = Region(id="r2", name="r2", min_e=200, min_n=0, max_e=400, max_n=100, origin_e=300, origin_n=50,
+                  mesh_spacing_m=2.0)
+    across = Way(10, {"railway": "platform"}, [(150.0, 46.8), (204.0, 46.8)])  # ends 4 m past the seam
+    seam = np.array([200.0, 200.0]), np.array([45.5, 48.0])
+    z = [rail.platform_top([TRACK], surface, [], *seam, rail.ramps([across], [TRACK], [TRACK, across], r, surface, []))
+         for r in (region, east)]
+    assert z[0] == pytest.approx(z[1]) and z[0] == pytest.approx(10.05 + 4 / 8)
 
 
 @regions.needs("town-centre")
@@ -210,12 +275,20 @@ def test_uckfield_station_has_its_track_and_platform_at_the_lidar_height_in_the_
     w = np.concatenate([np.repeat(g.area_faces / len(bary), len(bary)) for g in tops])
     e, n, z = c[:, 0] + o["e"], -c[:, 2] + o["n"], c[:, 1]
     dsm = Terrain.from_geotiff(sources.fetch_dsm(Region.load("town-centre")))
-    for lo, hi in WELL_SEEN:
+    for lo, hi, tolerance in WELL_SEEN:
         k = (e > lo) & (e < hi)
         d = z[k] - np.asarray(dsm.sample(e[k], n[k]))
         order = np.argsort(d)
         median = d[order][np.searchsorted(np.cumsum(w[k][order]), w[k].sum() / 2)]
-        assert abs(median) < 0.15, f"platform top {median:+.2f} m off the LIDAR at E {lo}-{hi}"
+        assert abs(median) < tolerance, f"platform top {median:+.2f} m off the LIDAR at E {lo}-{hi}"
+    # The High Street footway (w413710547) reaches the west end: the access ramp starts just above its paving.
+    from vuckfield.meshes import TerrainSurface
+    region = Region.load("town-centre")
+    ground = TerrainSurface(region, Terrain.from_geotiff(sources.fetch_dtm(region)))
+    near = np.hypot(e - 547288.79, n - 120900.0) < 0.5
+    paving = ground.sample(e[near], n[near]) + meshes.LIFT_FOOTWAY_M
+    above = z[near] - paving  # (the ramp rises 1:12 from there, so further in it stands higher)
+    assert near.any() and above.min() >= rail.RAMP_LIP_M - 0.01 and above.min() < rail.RAMP_LIP_M + 0.04
     vp = next(x for x in json.loads((ROOT / "regions" / "town-centre.json").read_text())["viewpoints"] if x["id"] == "station")
     eye, look = np.array(vp["from"], float), np.array(vp["look_at"], float)
     to = np.column_stack([e, n]) - eye
@@ -224,6 +297,6 @@ def test_uckfield_station_has_its_track_and_platform_at_the_lidar_height_in_the_
     assert ((dist < 60) & (cos > np.cos(np.radians(35)))).sum() > 10, "no platform within the station view"
 
 
-# Uckfield's platform from the High Street end (its access ramp included) over the River Uck; east of E 547430 it
-# sits 0.17-0.3 m higher than the DSM shows (#35).
-WELL_SEEN = [(547288, 547320), (547320, 547345), (547345, 547430)]
+# Uckfield's platform from the High Street end (its access ramp included) over the River Uck, within 0.15 m; east of
+# E 547430 it sits 0.19 m higher than the DSM shows (#35), held there.
+WELL_SEEN = [(547288, 547320, 0.15), (547320, 547345, 0.15), (547345, 547430, 0.15), (547430, 547500, 0.25)]

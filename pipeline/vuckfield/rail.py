@@ -19,7 +19,7 @@ fixed depth where the ground drops away, and an underside closes what spans a dr
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import shapely
@@ -33,7 +33,7 @@ from .region import Region
 
 LINE_CLASSES = {"rail", "light_rail", "narrow_gauge", "preserved"}
 BED_WIDTH_M = 3.25        # ballast shoulder to shoulder; one "track" texture tile across, 5 sleepers along
-BED_LIFT_M = meshes.LIFT_ROAD_M  # drawn ballast top above the DTM, which already holds the ballast: a road's lift
+BED_LIFT_M = meshes.LIFT_ROAD_M - 0.01  # ballast top above the DTM (which holds the ballast): a road lies over it
 BED_DEPTH_M = meshes.DECK_THICKNESS_M  # a bed spanning a drop is a deck this thick
 RAIL_OFFSET_M = 0.7525    # rail centre from the track centre: half of 1435 mm gauge + half a 70 mm rail head
 RAIL_WIDTH_M = 0.07
@@ -41,10 +41,11 @@ RAIL_HEIGHT_M = 0.16      # rail head above the ballast top (a 159 mm rail on it
 PLATFORM_WIDTH_M = 5.0    # a platform line with no track near
 PLATFORM_MIN_HALF_M = 1.0
 PLATFORM_EDGE_M = 1.45    # track centreline to platform edge (730 mm from the running edge of the rail)
-PLATFORM_ABOVE_TRACK_M = 1.07  # platform top above the DTM at the track, as Uckfield's last-return DSM shows it
-# 0.88 m above the drawn rail head: inside the UK standard's 915 mm +0/-50 mm (D45)
-PLATFORM_ABOVE_RAIL_M = PLATFORM_ABOVE_TRACK_M - BED_LIFT_M - RAIL_HEIGHT_M
+PLATFORM_ABOVE_RAIL_M = 0.89  # over the drawn near rail's head: the UK standard's 915 mm +0/-50 mm (D45, D46)
+# 1.07 m above the DTM at the track: where Uckfield's last-return DSM shows its platform (D34)
+PLATFORM_ABOVE_TRACK_M = BED_LIFT_M + RAIL_HEIGHT_M + PLATFORM_ABOVE_RAIL_M
 PLATFORM_ABOVE_GROUND_M = 0.05  # and at least this above the ground under it
+COPING_EDGE_M = PLATFORM_EDGE_M + 1.0  # a platform's boundary this close to a track, along it, is its edge
 PLATFORM_DEPTH_M = 2.0    # walls run at most this far below the top where the ground drops away (over the river)
 FOOT_M = 0.3              # walls run this far below the ground
 OPEN_BUILDINGS = {"roof", "canopy", "carport"}  # platforms run on under these
@@ -53,7 +54,8 @@ COPING_BAND_M = 1.2       # the strip along the track edge: white line, coping, 
 RAMP_ACCESS = 1 / 12      # where a footway reaches a platform's end: the steepest step-free ramp
 RAMP_END = 1 / 8          # a platform's other ends: the steepest end ramp the UK standard allows
 RAMP_JOIN_M = 2.0         # a footway (any highway) this close to a platform line's end reaches the platform there
-RAMP_LIP_M = 0.02         # an access ramp starts this far above the paving it meets
+RAMP_LIP_M = 0.02         # an access ramp starts this far above the paving it meets; a platform stands this far
+                          # above any paving under it
 RAMP_MAX_RISE_M = 1.5     # an end higher than this above its ground (over a drop) keeps its wall, no ramp
 
 def is_line(way: Way) -> bool:
@@ -98,6 +100,21 @@ def _solid(poly, region: Region, top: np.ndarray, verts: np.ndarray, faces: np.n
                             process=False)
         out.append((m, np.column_stack([lx, ly])))
     return out
+
+
+def _rail_body(head: trimesh.Trimesh) -> tuple[trimesh.Trimesh, np.ndarray]:
+    """A rail's sides and end caps, from its head ribbon's edges (no gap under the bright head) down through the
+    ballast into the ground."""
+    k = len(head.vertices) // 2
+    L, R = head.vertices[:k], head.vertices[k:]
+    down = np.array([0.0, 0.0, RAIL_HEIGHT_M + BED_LIFT_M + FOOT_M])
+    left = np.c_[(L - R)[:, :2], np.zeros(k)]
+    left /= np.maximum(np.linalg.norm(left, axis=1), 1e-9)[:, None]
+    fwd = np.c_[np.diff(L[:, :2], axis=0), np.zeros(k - 1)]
+    pieces = [meshes._strip(L, L - down, left[:-1]), meshes._strip(R, R - down, -left[:-1]),
+              meshes._strip(np.array([L[0], L[0] - down]), np.array([R[0], R[0] - down]), -fwd[0]),
+              meshes._strip(np.array([L[-1], L[-1] - down]), np.array([R[-1], R[-1] - down]), fwd[-1])]
+    return trimesh.util.concatenate([m for m, _ in pieces]), np.vstack([uv for _, uv in pieces])
 
 
 def _bed(line, region: Region, ground, surface) -> tuple[tuple, list]:
@@ -153,7 +170,7 @@ def track_meshes(lines: list[Way], region: Region, surface, decks) -> list[trime
                     rr = meshes._ribbon(part, RAIL_WIDTH_M, BED_LIFT_M + RAIL_HEIGHT_M, region, ground)
                     if rr is not None and len(rr[0].vertices) >= 4:
                         heads.append(rr)
-                        rails.append(meshes._slab(rr[0]))  # sides down through the ballast
+                        rails.append(_rail_body(rr[0]))
     out = []
     for material, parts in (("track", bed), *sides.items(), ("rail", rails), ("rail_head", heads)):
         if parts:
@@ -172,9 +189,10 @@ def _half_width(platform: Way, lines: list[Way]) -> float:
     return float(np.clip(d - PLATFORM_EDGE_M, PLATFORM_MIN_HALF_M, PLATFORM_WIDTH_M / 2))
 
 
-def platform_outline(platforms: list[Way], lines: list[Way], region: Region, buildings: list[Way] = ()):
+def platform_outline(platforms: list[Way], lines: list[Way], region: Region, buildings: list[Way] = (),
+                     clip: bool = True):
     """Platform areas (BNG): OSM lines widened about their centre, areas as mapped, clear of every track (also
-    past its end) and of buildings (not canopies), inside the region."""
+    past its end) and of buildings (not canopies), inside the region (unless not `clip`)."""
     shapes = [w.polygon() if w.closed and len(w.coords) >= 4
               else w.line().buffer(_half_width(w, lines), cap_style="flat") for w in platforms]
     shapes = [s for s in shapes if s.is_valid and not s.is_empty]
@@ -187,67 +205,102 @@ def platform_outline(platforms: list[Way], lines: list[Way], region: Region, bui
     walls = [b for b in walls if b.is_valid and b.intersects(area)]
     if walls:
         area = area.difference(shapely.union_all(walls))
-    area = area.intersection(box(region.min_e, region.min_n, region.max_e, region.max_n))
+    if clip:
+        area = area.intersection(box(region.min_e, region.min_n, region.max_e, region.max_n))
     return None if area.is_empty else area
+
+
+def _on_ground(way: Way) -> bool:
+    return (way.tags.get("bridge", "no") == "no" and way.tags.get("tunnel", "no") == "no"
+            and way.tags.get("layer", "0") == "0")
+
+
+def paving(ways: list[Way], near) -> object:
+    """Where streets.py may draw paving (or a carriageway) on the ground near `near`: each highway's width and, for
+    a road, a pavement each side. A platform stands RAMP_LIP_M above it, so no paving shows through a ramp."""
+    if near is None:
+        return None
+    reach = near.buffer(20.0)
+    shapes = []
+    for w in ways:
+        width = meshes.road_width(w) if "highway" in w.tags and len(w.coords) >= 2 and _on_ground(w) else None
+        if width is None or w.tags.get("highway") == "platform":
+            continue
+        g = w.polygon() if w.closed and w.tags.get("area") == "yes" else w.line()
+        if not g.intersects(reach):
+            continue
+        foot = w.tags.get("highway") in meshes.FOOTWAY_CLASSES
+        shapes.append(g.buffer(width / 2 + (0.5 if foot else streets.PAVEMENT_M + 0.5)))
+    return shapely.union_all(shapes).intersection(reach) if shapes else None
 
 
 @dataclass(frozen=True)
 class Ramp:
-    """The end of a platform line sloping down to the ground: `foot` (m AOD) at (e, n), rising `gradient` per metre
-    along (te, tn), into the platform, across `half` either side of the line."""
+    """The end of a platform line sloping down to the ground: across its foot (the line through (e, n) square to
+    (te, tn)) it stands `lift` above the ground, and it rises `gradient` per metre along (te, tn), into the platform,
+    across `half` either side of the line."""
     e: float
     n: float
     te: float
     tn: float
-    foot: float
+    lift: float
     gradient: float
     half: float
+    ground: object = field(compare=False, repr=False)
 
     def height(self, e, n) -> np.ndarray:
         """The ramp's surface at (e, n); +inf where it does not reach (behind its foot, or beside the platform)."""
-        de, dn = np.asarray(e, dtype=float) - self.e, np.asarray(n, dtype=float) - self.n
+        e, n = np.asarray(e, dtype=float), np.asarray(n, dtype=float)
+        de, dn = e - self.e, n - self.n
         s = de * self.te + dn * self.tn
         across = np.abs(dn * self.te - de * self.tn)
-        z = self.foot + self.gradient * np.maximum(s, 0.0)
+        foot = np.asarray(self.ground.sample(e - s * self.te, n - s * self.tn), dtype=float)
+        z = foot + self.lift + self.gradient * np.maximum(s, 0.0)
         return np.where((s >= -0.5) & (across <= self.half + 0.5), z, np.inf)
 
 
 def ramps(platforms: list[Way], lines: list[Way], ways: list[Way], region: Region, surface, decks,
-          area) -> list[Ramp]:
-    """A ramp at each end of each platform line that the drawn platform reaches: at RAMP_ACCESS up from the
-    paving where a footway (any highway) comes within RAMP_JOIN_M of the end, else at RAMP_END down to the ground.
-    None where the end is outside the region (the neighbour draws it), cut away (a building), or stands more than
-    RAMP_MAX_RISE_M above its ground (a platform end over a drop keeps its wall)."""
-    if area is None:
-        return []
-    bbox = box(region.min_e, region.min_n, region.max_e, region.max_n)
+          beyond=None, buildings: list[Way] = ()) -> list[Ramp]:
+    """A ramp at each end of each platform line: at RAMP_ACCESS up from the paving where a highway on the ground
+    comes within RAMP_JOIN_M of the end, else at RAMP_END up from the ground. None where the end is cut away (a
+    building), where the platform carries on past it (another platform way, or an area), or where it stands more than
+    RAMP_MAX_RISE_M above its ground (a platform end over a drop keeps its wall). An end past the region's edge gets
+    its ramp too, on the ground there (`beyond`), so both sides of a seam draw the same one."""
+    whole = platform_outline(platforms, lines, region, buildings, clip=False)
     open_lines = [w for w in platforms if not w.closed]
-    merged = shapely.line_merge(shapely.union_all([w.line() for w in open_lines])) if open_lines else None
-    paths = [w.line() for w in ways if "highway" in w.tags and w.tags.get("highway") != "platform" and len(w.coords) >= 2]
+    if whole is None or not open_lines:
+        return []
+    ground = beyond if beyond is not None else surface
+    merged = shapely.line_merge(shapely.union_all([w.line() for w in open_lines]))
+    paths = [w.polygon() if w.closed and w.tags.get("area") == "yes" else w.line() for w in ways
+             if "highway" in w.tags and w.tags.get("highway") != "platform" and len(w.coords) >= 2 and _on_ground(w)]
     out = []
-    for part in ([] if merged is None else [g for g in getattr(merged, "geoms", [merged]) if g.length > 1.0]):
+    for part in [g for g in getattr(merged, "geoms", [merged]) if g.length > 1.0]:
         for end, inward in ((0.0, 1.0), (part.length, part.length - 1.0)):
             p, q = part.interpolate(end), part.interpolate(inward)
-            if not bbox.contains(p) or area.distance(p) > 0.5:
-                continue
             t = np.array([q.x - p.x, q.y - p.y])
             t /= np.linalg.norm(t)
-            ground = float(surface.sample(p.x, p.y))
-            top = float(platform_top(lines, surface, decks, np.array([p.x]), np.array([p.y]))[0])
-            if top - ground > RAMP_MAX_RISE_M:
+            past = shapely.LineString([(p.x - 0.05 * t[0], p.y - 0.05 * t[1]), (p.x - 2 * t[0], p.y - 2 * t[1])])
+            if whole.distance(p) > 0.5 or whole.intersects(past):  # cut away, or more platform within 2 m past it
+                continue
+            rise = float(platform_top(lines, ground, decks, np.array([p.x]), np.array([p.y]))[0]
+                         - ground.sample(p.x, p.y))
+            if rise > RAMP_MAX_RISE_M:
                 continue
             way = min(open_lines, key=lambda w: w.line().distance(p))
             joined = any(path.distance(p) <= RAMP_JOIN_M for path in paths)
-            foot = ground + (meshes.LIFT_FOOTWAY_M + RAMP_LIP_M if joined else PLATFORM_ABOVE_GROUND_M)
-            out.append(Ramp(p.x, p.y, float(t[0]), float(t[1]), foot, RAMP_ACCESS if joined else RAMP_END,
-                            _half_width(way, lines)))
+            out.append(Ramp(p.x, p.y, float(t[0]), float(t[1]),
+                            meshes.LIFT_FOOTWAY_M + RAMP_LIP_M if joined else PLATFORM_ABOVE_GROUND_M,
+                            RAMP_ACCESS if joined else RAMP_END, _half_width(way, lines), surface))
     return out
 
 
-def platform_top(lines: list[Way], surface, decks, e: np.ndarray, n: np.ndarray, ramps: list[Ramp] = ()) -> np.ndarray:
-    """Platform top height at (e, n): PLATFORM_ABOVE_TRACK_M above the ground at the nearest point of the nearest
-    track (its deck on a bridge), down any ramp at a platform's end, and never less than PLATFORM_ABOVE_GROUND_M
-    above the ground under it; where no track is near, PLATFORM_ABOVE_TRACK_M above that ground."""
+def platform_top(lines: list[Way], surface, decks, e: np.ndarray, n: np.ndarray, ramps: list[Ramp] = (),
+                 paved=None) -> np.ndarray:
+    """Platform top height at (e, n): PLATFORM_ABOVE_RAIL_M above the head of the nearest track's near rail as
+    drawn (the ground under it, or its deck on a bridge), down any ramp at a platform's end, never less than
+    PLATFORM_ABOVE_GROUND_M above the ground under it, nor less than RAMP_LIP_M above any paving (`paved`) there;
+    where no track is near, PLATFORM_ABOVE_TRACK_M above that ground."""
     e, n = np.asarray(e, dtype=float), np.asarray(n, dtype=float)
     pts = shapely.points(e, n)
     best_d = np.full(len(e), np.inf)
@@ -261,11 +314,18 @@ def platform_top(lines: list[Way], surface, decks, e: np.ndarray, n: np.ndarray,
             continue
         q = shapely.line_interpolate_point(line, shapely.line_locate_point(line, pts[closer]))
         qe, qn = shapely.get_x(q), shapely.get_y(q)
-        z[closer] = np.asarray(_ground(way, surface, decks).sample(qe, qn), dtype=float) + PLATFORM_ABOVE_TRACK_M
+        de, dn = e[closer] - qe, n[closer] - qn
+        k = RAIL_OFFSET_M / np.maximum(np.hypot(de, dn), 1e-9)  # the near rail, between the track and the point
+        rail = np.asarray(_ground(way, surface, decks).sample(qe + de * k, qn + dn * k), dtype=float)
+        z[closer] = rail + BED_LIFT_M + RAIL_HEIGHT_M + PLATFORM_ABOVE_RAIL_M
         best_d[closer] = d[closer]
     for ramp in ramps:
         z = np.minimum(z, ramp.height(e, n))
-    return np.maximum(z, ground + PLATFORM_ABOVE_GROUND_M)
+    z = np.maximum(z, ground + PLATFORM_ABOVE_GROUND_M)
+    if paved is not None:
+        on = shapely.contains_xy(paved, e, n)
+        z[on] = np.maximum(z[on], ground[on] + meshes.LIFT_FOOTWAY_M + RAMP_LIP_M)
+    return z
 
 
 def _tracks(lines: list[Way]) -> list:
@@ -276,62 +336,146 @@ def _tracks(lines: list[Way]) -> list:
     return [g for g in getattr(merged, "geoms", [merged]) if g.length > 0]
 
 
-def coping_band(area, lines: list[Way]):
-    """The strip of the platform within COPING_BAND_M of its track edge, beside the track (not round its end)."""
+def platform_edges(area, lines: list[Way]):
+    """The platform's edges along the track: stretches of its boundary within COPING_EDGE_M of a track and
+    running with it (within 25 degrees)."""
     tracks = _tracks(lines)
     if area is None or not tracks:
         return None
-    zone = shapely.union_all([t.buffer(PLATFORM_EDGE_M + COPING_BAND_M, cap_style="flat") for t in tracks])
+    segments = []
+    for poly in streets._polygons(area):
+        for ring in [poly.exterior, *poly.interiors]:
+            c = np.asarray(ring.coords)
+            segments += [c[i:i + 2] for i in range(len(c) - 1) if np.linalg.norm(c[i + 1] - c[i]) > 1e-6]
+    if not segments:
+        return None
+    seg = np.array(segments)
+    mid = shapely.points(seg.mean(axis=1))
+    d = np.stack([shapely.distance(t, mid) for t in tracks])
+    k = np.argmin(d, axis=0)
+    keep = d[k, np.arange(len(seg))] <= COPING_EDGE_M
+    for i in np.flatnonzero(keep):
+        t = tracks[k[i]]
+        a = t.line_locate_point(mid[i])
+        p0, p1 = t.interpolate(max(a - 0.5, 0.0)), t.interpolate(min(a + 0.5, t.length))
+        along = np.array([p1.x - p0.x, p1.y - p0.y])
+        s = seg[i][1] - seg[i][0]
+        cos = abs(along @ s) / max(np.linalg.norm(along) * np.linalg.norm(s), 1e-12)
+        keep[i] = cos >= np.cos(np.radians(25))
+    if not keep.any():
+        return None
+    return shapely.line_merge(shapely.MultiLineString([s for s in seg[keep]]))
+
+
+def coping_band(area, lines: list[Way]):
+    """The strip of the platform within COPING_BAND_M of its edges along the track (not round a track's end)."""
+    edges = platform_edges(area, lines)
+    if edges is None:
+        return None, None
+    zone = shapely.union_all([g.buffer(COPING_BAND_M, cap_style="flat") for g in getattr(edges, "geoms", [edges])])
     band = area.intersection(zone)
-    return None if band.is_empty else band
+    return (None, None) if band.is_empty else (band, edges)
 
 
-def _coping_uv(verts: np.ndarray, tracks: list) -> np.ndarray:
-    """u: metres in from the platform edge; v: metres along the nearest track."""
+def _coping_uv(verts: np.ndarray, edges, tracks: list) -> np.ndarray:
+    """u: metres in from the platform's edge; v: metres along the nearest track."""
     pts = shapely.points(verts)
+    u = np.clip(shapely.distance(edges, pts), 0.0, COPING_BAND_M)
     d = np.stack([shapely.distance(t, pts) for t in tracks])
     k = np.argmin(d, axis=0)
     along = np.stack([shapely.line_locate_point(t, pts) for t in tracks])
-    u = np.clip(d[k, np.arange(len(verts))] - PLATFORM_EDGE_M, 0.0, COPING_BAND_M)
     return np.column_stack([u, along[k, np.arange(len(verts))]])
 
 
+def _merge(pieces: list[tuple[np.ndarray, np.ndarray, np.ndarray]]):
+    """Conformed pieces (verts BNG, faces, z) as one mesh, vertices shared where pieces meet (to 0.1 mm)."""
+    verts = np.vstack([v for v, _, _ in pieces])
+    z = np.concatenate([h for _, _, h in pieces])
+    offsets = np.cumsum([0] + [len(v) for v, _, _ in pieces[:-1]])
+    faces = np.vstack([f + o for (_, f, _), o in zip(pieces, offsets)])
+    _, first, inverse = np.unique(np.round(verts * 1e4).astype(np.int64), axis=0, return_index=True,
+                                  return_inverse=True)
+    return verts[first], z[first], inverse.reshape(-1)[faces]
+
+
+def _skirt(verts: np.ndarray, z: np.ndarray, faces: np.ndarray, region: Region, bottom_at):
+    """Walls under every edge of a conformed top (faces counter-clockwise from above) that only one face uses,
+    except along the region's own edge (the neighbour carries on from there): they follow the top exactly, ramps and
+    all. UVs in metres: u along the wall, v down from the top."""
+    e = np.vstack([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    key = np.sort(e, axis=1)
+    _, inverse, counts = np.unique(key, axis=0, return_inverse=True, return_counts=True)
+    e = e[counts[inverse.reshape(-1)] == 1]
+    a, b = verts[e[:, 0]], verts[e[:, 1]]
+    mid = (a + b) / 2
+    on_edge = ((np.abs(mid[:, 0] - region.min_e) < 1e-6) | (np.abs(mid[:, 0] - region.max_e) < 1e-6)
+               | (np.abs(mid[:, 1] - region.min_n) < 1e-6) | (np.abs(mid[:, 1] - region.max_n) < 1e-6))
+    e, a, b = e[~on_edge], a[~on_edge], b[~on_edge]
+    if not len(e):
+        return None
+    ta, tb = z[e[:, 0]], z[e[:, 1]]
+    ba = np.minimum(bottom_at(a[:, 0], a[:, 1], ta), ta)
+    bb = np.minimum(bottom_at(b[:, 0], b[:, 1], tb), tb)
+    ax, ay = region.to_local(a[:, 0], a[:, 1])
+    bx, by = region.to_local(b[:, 0], b[:, 1])
+    m = len(e)
+    v = np.vstack([np.column_stack([ax, ay, ta]), np.column_stack([bx, by, tb]),
+                   np.column_stack([ax, ay, ba]), np.column_stack([bx, by, bb])])
+    i = np.arange(m)
+    # a-top, b-top, b-bottom / a-top, b-bottom, a-bottom; turned to face out (right of a -> b, the top on its left)
+    f = np.vstack([np.column_stack([i, m + i, 3 * m + i]), np.column_stack([i, 3 * m + i, 2 * m + i])])
+    d = b - a
+    t = d / np.maximum(np.linalg.norm(d, axis=1), 1e-12)[:, None]
+    ua, ub = (a * t).sum(axis=1), (b * t).sum(axis=1)  # along the wall: runs on unbroken where it runs straight
+    uv = np.vstack([np.column_stack([ua, np.zeros(m)]), np.column_stack([ub, np.zeros(m)]),
+                    np.column_stack([ua, ta - ba]), np.column_stack([ub, tb - bb])])
+    mesh = trimesh.Trimesh(v, f, process=False)
+    out = np.column_stack([d[:, 1], -d[:, 0], np.zeros(m)])
+    flip = np.einsum("ij,ij->i", mesh.face_normals, np.vstack([out, out])) < 0
+    mesh.faces[flip] = mesh.faces[flip][:, ::-1]
+    return mesh, uv
+
+
 def platform_meshes(area, lines: list[Way], region: Region, surface, decks,
-                    ramps: list[Ramp] = ()) -> list[trimesh.Trimesh]:
-    """A tarmac top conformed to the terrain triangles with the coping strip along the track edge, brick walls
-    into the ground (capped by the coping's face) and an underside, so it is solid where the ground drops away
-    beneath it (the platform over the River Uck)."""
+                    ramps: list[Ramp] = (), paved=None) -> list[trimesh.Trimesh]:
+    """A tarmac top conformed to the terrain triangles with the coping strip along the track edge; brick walls
+    under its outline into the ground (capped by the coping's face), following the top; a concrete underside, so it
+    is solid where the ground drops away beneath it (the platform over the River Uck)."""
     if area is None:
         return []
 
     def top_at(e, n):
-        return platform_top(lines, surface, decks, e, n, ramps)
+        return platform_top(lines, surface, decks, e, n, ramps, paved)
 
     def bottom_at(e, n, top):
         return np.maximum(np.asarray(surface.sample(e, n), dtype=float) - FOOT_M, top - PLATFORM_DEPTH_M)
 
     tracks = _tracks(lines)
-    band = coping_band(area, lines)
-    tops, edges, walls = [], [], []
-    for poly in streets._polygons(area):
-        poly = orient(Polygon(poly.exterior, poly.interiors), 1.0)  # CCW outside, CW holes
-        mine = None if band is None else band.intersection(poly)
-        for part, into, edge in ((poly if mine is None else poly.difference(mine), tops, False), (mine, edges, True)):
-            if part is None or part.is_empty:
-                continue
-            verts, faces = streets.conform(part, region)
-            if not len(faces):
-                continue
-            z = top_at(verts[:, 0], verts[:, 1])
-            lx, ly = region.to_local(verts[:, 0], verts[:, 1])
-            into.append((trimesh.Trimesh(np.column_stack([lx, ly, z]), faces, process=False),
-                         _coping_uv(verts, tracks) if edge else np.column_stack([lx, ly])))
-        verts, faces = streets.conform(poly, region)
-        if len(faces):
-            walls += _solid(poly, region, top_at(verts[:, 0], verts[:, 1]), verts, faces, top_at, bottom_at, True)
+    band, edges = coping_band(area, lines)
+    tops, copings, pieces = [], [], []
+    for part, into, edge in ((area if band is None else area.difference(band), tops, False), (band, copings, True)):
+        if part is None or part.is_empty:
+            continue
+        verts, faces = streets.conform(part, region)
+        if not len(faces):
+            continue
+        z = top_at(verts[:, 0], verts[:, 1])
+        pieces.append((verts, faces, z))
+        lx, ly = region.to_local(verts[:, 0], verts[:, 1])
+        into.append((trimesh.Trimesh(np.column_stack([lx, ly, z]), faces, process=False),
+                     _coping_uv(verts, edges, tracks) if edge else np.column_stack([lx, ly])))
+    if not pieces:
+        return []
+    verts, z, faces = _merge(pieces)
+    lx, ly = region.to_local(verts[:, 0], verts[:, 1])
+    under = trimesh.Trimesh(np.column_stack([lx, ly, np.minimum(bottom_at(verts[:, 0], verts[:, 1], z), z)]),
+                            faces[:, ::-1].copy(), process=False)
+    walls = _skirt(verts, z, faces, region, bottom_at)
     out = [meshes._finish(trimesh.util.concatenate([m for m, _ in parts]), material,
                           uv_m=np.vstack([uv for _, uv in parts]))
-           for material, parts in (("tarmac", tops), ("platform_edge", edges), ("platform_wall", walls)) if parts]
+           for material, parts in (("tarmac", tops), ("platform_edge", copings),
+                                   ("platform_wall", [walls] if walls else []),
+                                   ("render", [(under, np.column_stack([lx, ly]))])) if parts]
     return out
 
 
@@ -344,12 +488,16 @@ def build(ways: list[Way], region: Region, surface, dsm, beyond=None):
     every_building = [w for w in ways if "building" in w.tags and w.closed and len(w.coords) >= 4]
     platforms = [w for w in ways if is_platform(w)]
     area = platform_outline(platforms, lines, region, every_building)
-    ends = ramps(platforms, lines, ways, region, surface, decks, area)
-    parts = track_meshes(drawn, region, surface, decks) + platform_meshes(area, lines, region, surface, decks, ends)
+    ends = ramps(platforms, lines, ways, region, surface, decks, beyond, every_building) if area is not None else []
+    paved = paving(ways, area)
+    parts = track_meshes(drawn, region, surface, decks) + platform_meshes(area, lines, region, surface, decks, ends,
+                                                                          paved)
     beds = [w.line().buffer(BED_WIDTH_M / 2 + 0.5, cap_style="flat") for w in drawn]
     covered = shapely.union_all(beds + ([area] if area is not None else [])) if (beds or area is not None) else None
     counts = {"rail_ways_drawn": len(drawn), "rail_bridges": len(decks),
               "platform_area_m2": round(float(area.area), 1) if area is not None else 0.0,
-              "platform_ramps": {"access": sum(r.gradient == RAMP_ACCESS for r in ends),
-                                 "end": sum(r.gradient == RAMP_END for r in ends)}}
+              # ramps whose foot is in this region (a ramp from a neighbour's end may reach in too)
+              "platform_ramps": {kind: sum(r.gradient == g and region.min_e <= r.e <= region.max_e
+                                         and region.min_n <= r.n <= region.max_n for r in ends)
+                                 for kind, g in (("access", RAMP_ACCESS), ("end", RAMP_END))}}
     return parts, counts, covered
