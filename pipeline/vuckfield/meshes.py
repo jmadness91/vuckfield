@@ -259,10 +259,11 @@ def _pick(way: Way, salt: int, table: list[tuple[int, str]]) -> str:
     return table[-1][1]
 
 
-# Ridgewood estates: mostly red/brown brick, some buff brick and white render; clay tile roofs
-# dominate, with concrete/slate grey. OSM material tags win where mappers recorded them.
+# Ridgewood estates: mostly red/brown brick, some buff brick and white render. OSM material tags win where mappers
+# recorded them. Roofs the 2009 aerial photo does not reach (D35) follow its mix where it does: 42 % of the pitched
+# roofs it saw are clay (red, brown), the rest slate or grey concrete tiles, so 45 % clay (owner, #34, D39).
 WALL_MIX = [(60, "brick_red"), (80, "brick_buff"), (100, "render")]
-ROOF_MIX = [(70, "roof_clay"), (100, "roof_slate")]
+ROOF_MIX = [(45, "roof_clay"), (100, "roof_slate")]
 
 
 def wall_material(way: Way) -> str:

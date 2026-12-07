@@ -422,3 +422,14 @@ complex roofs 319 / 259 / 150 / 1003 -> 165 / 143 / 87 / 495 (harlands / new-tow
 fit rms 0.360 / 0.360 / 0.323 / 0.392 -> 0.346 / 0.345 / 0.299 / 0.379; 473 buildings better by > 0.1 m, none
 worse; complex roofs that are just two lean-tos 300 -> 17, ridge steps > 0.3 m 40 -> 10; no triangle drawn twice
 and no crack on any of the 2,479 roofs of two or more wings. The Highlands keeps its wings.
+
+## D39: Roofs the 2009 aerial photo does not reach are 45 % clay, as the photo saw, not 70 %
+2026-12-07. The owner's choice (#34): a pitched roof with no colour-fixing OSM tag and no answer from the photo
+(D35) is clay or slate by the per-building pick at 45 % clay / 55 % slate (`meshes.ROOF_MIX`, was 70 / 30). Why:
+where the photo sees them, 42 % of Uckfield's pitched roofs are clay (new-town 50 %, town-centre 28 %), and the
+eye agreed with it on 77 of 81 roofs, so the old 70 % (an early guess at "Ridgewood estates") drew too many red
+roofs over the 3,747 buildings it decides. Rejected: a mix per area (the photo samples only New Town and the south
+edge of the centre; nothing to set Ridgewood, harlands or west-park by); keeping 70 %. Consequence: clay roofs in
+the five regions 2,924 -> 1,995 of 4,517 buildings (65 % -> 44 %), slate 1,548 -> 2,477; felt (flat roofs) 45 as
+before; the pick is still by way id, so a building keeps its roof across rebuilds unless it crosses the new cut.
+Revisit if newer aerial photography covers the rest of the town.

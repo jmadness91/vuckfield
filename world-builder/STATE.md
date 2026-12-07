@@ -42,7 +42,6 @@ Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 
 - Town: new region `harlands` (D33): from Nursery Lane walk east along Eastbourne Road, or from the roundabout along
   Mallard Drive, into the estate to the hospital. Does it read as Harlands? (Unreal check passed on 253f1a9.)
 - #8 (buildings): does The Highlands read as the pub now (two front gables; screenshot pair sent 2026-12-07)?
-- #34 (buildings): roofs the 2009 aerial photo does not reach are 70 % clay; where it sees them, 42 %. Follow the photo?
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - #27 + #16: keep the red landmark highlights (they stop at seams, render salmon), or drop them?
 - #13 Street View comparison at three viewpoints (M1 exit test); #22 what Vuckfield becomes.

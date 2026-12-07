@@ -199,3 +199,13 @@ def test_new_town_roofs_come_from_the_photo():
     counts = regions.manifest("new-town")["counts"]
     assert counts["roof_material_sources"].get("photo", 0) >= 300  # 2026-12-07: ~400 of 600
     assert sum(counts["roof_materials"].values()) == counts["buildings"]
+
+
+def test_roofs_the_photo_misses_follow_its_mix():
+    """#34 (owner, D39): unseen pitched roofs are 45 % clay, as the photo saw (42 %), not 70 %."""
+    assert meshes.ROOF_MIX == [(45, "roof_clay"), (100, "roof_slate")]
+    gable = roofs.Roof("gabled", 5.0, 3.0, 2.0, "lidar")
+    picks = [meshes.roof_choice(Way(i, {"building": "house"}, [(0, 0), (9, 0), (9, 7), (0, 7), (0, 0)]), gable)
+             for i in range(1, 4001)]
+    assert {src for _, src in picks} == {"default"}
+    assert sum(m == "roof_clay" for m, _ in picks) / len(picks) == pytest.approx(0.45, abs=0.02)

@@ -28,10 +28,8 @@ Queue: `gh issue list --label lane:buildings`.
   checks every roof of two or more wings.
 
 ## Next
-1. #34 (needs owner): the default roof mix outside the photo (70 % clay; the photo shows 42 %).
-2. #18 The Highlands' outline (the point cloud's building class can trim it); #8 waits on the owner.
-3. Speed: roof fitting ~3x slower since D30, a little more with D38 (`_refine`, `_fit_all`, `fit_ridge`).
+1. #18 The Highlands' outline (the point cloud's building class can trim it); #8 waits on the owner.
+2. Speed: roof fitting ~3x slower since D30, a little more with D38 (`_refine`, `_fit_all`, `fit_ridge`).
 
 ## Blocked / waiting on user
 - #8: does The Highlands now read as the pub (screenshot pair sent 2026-12-07)? Then #8 can close.
-- #34: should roofs the 2009 photo does not reach follow its mix (about 45 % clay) instead of 70 % clay?
