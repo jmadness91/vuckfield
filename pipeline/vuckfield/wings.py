@@ -270,13 +270,22 @@ def _overlap(p: _Box, q: _Box) -> float:
 
 def _compatible(p: _Box, q: _Box) -> bool:
     """A lean-to over part of a pitched wing must sit below its eaves (an extension's roof); one higher is the
-    other half of an off-centre gable, which the LIDAR fit only half-explains."""
+    other half of an off-centre gable, which the LIDAR fit only half-explains. Two lean-tos back to back (high edges
+    on one line) must meet at their ridge: apart, they draw a step along it."""
     for shed, other in ((p, q), (q, p)):
         if shed.shape == "shed" and other.shape in ("gabled", "hipped"):
             area = (shed.a1 - shed.a0) * (shed.b1 - shed.b0)
             if _overlap(shed, other) > 0.1 * area and shed.eave > other.eave + 0.3:
                 return False
+    if p.shape == q.shape == "shed" and p.along == q.along and abs(p.high - q.high) < 0.6:
+        lo_p, hi_p, lo_q, hi_q = ((p.a0, p.a1, q.a0, q.a1) if p.along == "a" else (p.b0, p.b1, q.b0, q.b1))
+        if min(hi_p, hi_q) - max(lo_p, lo_q) > 0 and abs((p.eave + p.rise) - (q.eave + q.rise)) > 0.3:
+            return False
     return True
+
+
+def _all_compatible(boxes: list[_Box]) -> bool:
+    return all(_compatible(p, q) for i, p in enumerate(boxes) for q in boxes[i + 1:])
 
 
 def _search(hyps: list[_Box], Z: np.ndarray, h: np.ndarray, base: _Box, lam: float) -> list[tuple[int, ...]]:
@@ -392,9 +401,13 @@ def fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
     best = None
     for picked in _search(hyps, Z, h, base, lam):
         boxes = _refine([base] + [hyps[k] for k in picked], a, b, h, whole, frame, poly, total)
+        if not _all_compatible(boxes):
+            continue  # refitting moved a lean-to above its neighbour's eaves, or apart from its partner's ridge
         t = total(boxes)
         if best is None or t < best[0]:
             best = (t, boxes)
+    if best is None:
+        return None
     boxes = best[1]
     if len(boxes) < 2 or _cost(_envelope(boxes, a, b), h) > ACCEPT * single:
         return None

@@ -240,6 +240,11 @@ def test_region_1_complex_roofs_draw_each_wall_once_without_cracks():
         g = roofs.building_part_groups(w.polygon(), r, r.ground - 0.5, (region.origin_e, region.origin_n),
                                        floor_z=r.ground, facade=True, shop_band=textures.SHOP_BAND_M if n % 2 else None,
                                        door=None if n % 2 else tuple((ring[i] + ring[i + 1]) / 2))
+        top = roofs.Part.join([g["roof"], g["roof_flat"]])
+        rm = trimesh.Trimesh(top.verts, top.faces, process=False)
+        # Reviewer finding: a strip one snap step wide along a side took one wing's heights whole, standing roof
+        # tiles on end against the gable wall (they flicker) or a wall fin above the roof.
+        assert rm.area_faces[np.abs(rm.face_normals[:, 2]) < 0.05].sum() < 0.05, f"way {w.id} has tiles on end"
         part = roofs.Part.join(list(g.values()))
         tri = part.verts[part.faces]
         big = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1) > 1e-2  # (sub-mm slivers at corners may round alike)

@@ -239,3 +239,21 @@ plain greedy selection (it took a big averaged lean-to first). Consequence: 26-4
 (nursery-lane 128, new-town 231, town-centre 885 of 370 / 600 / 1959); `build all` takes ~100 s (was ~40 s).
 Wings cannot be narrower than 3 m or leave a gap under 3 m to the footprint's edge, so details smaller than that
 (dormers, porches, chimneys) are not modelled; the 1 m LIDAR cannot place them. Revisit with the EA point cloud.
+
+## D28: Complex roofs, after review: one face network in the wings' frame; LIDAR ground does not vote
+2026-12-07. Refines D27. The reviewer failed D27's first version: on real (rotated, not quite square) outlines the
+envelope faces left 0.05 mm slivers along the outline, every edge of which became an outer wall (walls drawn three
+times, 25 of 128 complex buildings closed), a low wing took the shopfronts off a building, and doors were lost. Now:
+the faces come from one network (outline, wing rectangles, ridge and hip lines, lines where two wings' roofs cross,
+also for wings that only touch), snapped once in the wings' own frame, where edges meant to coincide do; a wall is
+an outer wall only where no face lies beyond its edge; heights within 1 mm are one. The fit no longer lets LIDAR
+ground inside an outline vote (it invented wings round oversized outlines); strips end on their cut lines and the
+outline's corners are cut lines, so wings meet exactly where the building turns; a lean-to over a pitched wing sits
+below its eaves; the flat base stays under the pitched wings' eaves (above them it sliced the foot off every
+slope). Why: geometry must be right on real outlines, not only on the synthetic rectangles the first tests used.
+A wing's rectangle side running along the outline is grown 5 mm outward (else a strip one snap step wide took one
+wing's heights whole: wall fins, tiles on end); lean-tos back to back must meet at the ridge (0.3 m), checked
+again after refitting. Consequence: 107 / 204 / 796 of 373 / 600 / 1979 buildings are complex; on all of them no
+triangle is drawn twice, no wall stands above the roof, no roof tile stands on end, and every open edge closes
+within 1 mm (strictly watertight on 468 rotated synthetic cases); doors as before #0008. Not modelled: a gable
+whose ridge is off-centre on its outline (it may fit as a pair of lean-tos, or two wings).

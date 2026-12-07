@@ -363,8 +363,6 @@ FACADE_MIN_M = 1.5  # walls shorter than this (porch returns, offsets) get no wi
 DOOR_SPAN = (0.2, 0.8)  # of its bay: the door tile's door and lintel, clear of the bay's edges
 EPS_M = 1e-6
 Z_TOL_M = 1e-3  # heights this close are one (where two wings' roofs meet, or a wall's top meets an eave cut)
-OVERSHOOT_M = 0.0   # ridge, hip and valley lines run on past their ends, so after snapping they still meet the lines
-                    # they end on (a line ending a hair short is dropped, leaving a face of two wings)
 
 
 def building_parts(footprint: Polygon, roof: Roof, base: float, origin: tuple[float, float]) -> tuple[Part, Part]:
@@ -569,17 +567,18 @@ def _roof_faces(local: Polygon, wings: list[Wing], ground: float) -> list[tuple[
     # One network of lines: the outline, each wing's rectangle and its ridge and hip lines, and where two wings'
     # planes cross. Snap-rounded together, so lines that meet share their vertices exactly (pieces snapped one by
     # one leave hair-thin slivers along a rotated outline).
+    margins = [_reach(w.frame, local) for w in wings]
     lines = [local.boundary]
-    for w in wings:
-        rect = w.frame.rectangle()
+    for w, m in zip(wings, margins):
+        rect = _rectangle(w.frame, m)
         lines.append(rect.boundary)
         for region_ab in _regions(w.shape, w.frame):
             region = Polygon(np.column_stack(w.frame.from_ab(*np.asarray(region_ab.exterior.coords).T)))
-            lines.append(region.boundary.intersection(rect.buffer(OVERSHOOT_M)))
+            lines.append(region.boundary.intersection(rect))
     reach = local.length + 10
     exact = []  # the same pieces unsnapped: snapped in plan their sides move, and a valley clipped to them ends short
     for k, w in enumerate(wings):
-        dom = local.intersection(w.frame.rectangle())
+        dom = local.intersection(_rectangle(w.frame, margins[k]))
         for region_ab in _regions(w.shape, w.frame):
             region = Polygon(np.column_stack(w.frame.from_ab(*np.asarray(region_ab.exterior.coords).T)))
             for piece in _polygons(dom.intersection(region)):
@@ -600,7 +599,7 @@ def _roof_faces(local: Polygon, wings: list[Wing], ground: float) -> list[tuple[
             c = np.asarray(both.centroid.coords[0])
             p = c - (d[0] + g @ c) / (g @ g) * g  # the point of the line nearest the overlap
             t = np.array([-g[1], g[0]]) / math.hypot(*g)
-            cross = shapely.LineString([p - reach * t, p + reach * t]).intersection(both.buffer(OVERSHOOT_M))
+            cross = shapely.LineString([p - reach * t, p + reach * t]).intersection(both)
             if not cross.is_empty and cross.length > GRID_M:
                 lines.append(cross)
     # Noded in the wings' frame (they share its axes): there, edges meant to coincide (a rectangle's side on the
@@ -618,7 +617,8 @@ def _roof_faces(local: Polygon, wings: list[Wing], ground: float) -> list[tuple[
         rp_f = f.representative_point()
         f = from_f(f)
         x, y = (float(v) for v in F.from_ab(rp_f.x, rp_f.y))
-        z, k = max((float(_wing_z(w, ground, x, y)), k) for k, w in enumerate(wings) if _covers_point(w.frame, x, y))             if any(_covers_point(w.frame, x, y) for w in wings) else             max((float(_wing_z(w, ground, x, y)), k) for k, w in enumerate(wings))
+        over = [k for k in range(len(wings)) if _covers_point(wings[k].frame, x, y, margins[k])] or range(len(wings))
+        z, k = max((float(_wing_z(wings[k], ground, x, y)), k) for k in over)
         faces.append((orient(f, 1.0), _plane(wings[k], ground, f), k))
     # A face under 5 mm wide (a wing's rectangle a hair short of a skewed outline) takes the wing of the
     # neighbour it shares most edge with: a step that small is rounding, and its walls would only make T-junctions.
@@ -643,9 +643,33 @@ def _roof_faces(local: Polygon, wings: list[Wing], ground: float) -> list[tuple[
     return faces
 
 
-def _covers_point(frame: Frame, x: float, y: float) -> bool:
-    a, b = frame.to_ab(x, y)
-    return abs(float(a)) <= frame.hl + 1e-6 and abs(float(b)) <= frame.hw + 1e-6
+def _covers_point(frame: Frame, x: float, y: float, margins=(0.0, 0.0, 0.0, 0.0)) -> bool:
+    a, b = (float(v) for v in frame.to_ab(x, y))
+    return (-frame.hl - margins[0] - 1e-6 <= a <= frame.hl + margins[1] + 1e-6
+            and -frame.hw - margins[2] - 1e-6 <= b <= frame.hw + margins[3] + 1e-6)
+
+
+def _rectangle(frame: Frame, margins) -> Polygon:
+    a = np.array([-frame.hl - margins[0], frame.hl + margins[1], frame.hl + margins[1], -frame.hl - margins[0]])
+    b = np.array([-frame.hw - margins[2], -frame.hw - margins[2], frame.hw + margins[3], frame.hw + margins[3]])
+    return Polygon(np.column_stack(frame.from_ab(a, b)))
+
+
+def _reach(frame: Frame, local: Polygon, near: float = 2e-3, grow: float = 5e-3) -> tuple[float, float, float, float]:
+    """Margins (-a, +a, -b, +b) growing a wing's rectangle outward on each side that runs along the outline (within
+    `near` wherever it is inside it): a side a hair inside a skewed outline otherwise leaves a strip a snap step wide
+    that one wing takes whole, standing a wall fin or vertical tiles along the building. The roof's heights do not
+    move; only where the wing applies."""
+    t = np.linspace(-1, 1, 21)
+    sides = [(np.full(21, -frame.hl), t * frame.hw), (np.full(21, frame.hl), t * frame.hw),
+             (t * frame.hl, np.full(21, -frame.hw)), (t * frame.hl, np.full(21, frame.hw))]
+    out = []
+    for a, b in sides:
+        x, y = frame.from_ab(a, b)
+        inside = shapely.contains_xy(local, x, y)
+        d = shapely.distance(local.boundary, shapely.points(x[inside], y[inside])) if inside.any() else np.zeros(0)
+        out.append(grow if (d <= near).all() else 0.0)
+    return tuple(out)
 
 
 def _door_piece(walls, door_xy) -> tuple[int, float] | None:
@@ -767,7 +791,10 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
                 j = edges.get((_key(p1), _key(p0)))
                 # Several wings: an edge with no face beyond it is the outline (exact, from one network). One wing:
                 # its pieces are snapped one by one, so the outline is found by distance, as it always was.
-                outer = j is None if len(wings) > 1 else                     boundary.distance(shapely.Point((p0 + p1) / 2)) <= 2 * GRID_M
+                if len(wings) > 1:
+                    outer = j is None
+                else:
+                    outer = boundary.distance(shapely.Point((p0 + p1) / 2)) <= 2 * GRID_M
                 if outer:
                     walls.append((p0, p1, length, z0, z1, None, k, True))
                     continue
