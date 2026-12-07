@@ -72,6 +72,10 @@ def _apply(kind, arg):
         name, value = arg.split("=", 1)
         old = unreal.SystemLibrary.get_console_variable_float_value(name)
         _cvar(name, value)
+        now = unreal.SystemLibrary.get_console_variable_float_value(name)
+        if abs(now - float(value)) > 1e-6:  # unknown (reads 0), read-only, or clamped: the variant would be a no-op
+            _cvar(name, _number(old))
+            raise RuntimeError(f"{name} reads {now} after setting it to {value}: unknown or read-only")
         return lambda: _cvar(name, _number(old))
     comps = _components(arg)
     if kind == "hide":

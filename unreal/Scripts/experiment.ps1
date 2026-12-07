@@ -7,7 +7,9 @@
   unreal\Scripts\experiment.ps1 -Name close -Level world -Camera "eaves=12000,-3400,5200,-5,130" -Variants base,"hide:crown_"
 .NOTES
   Variant syntax (ops joined by '+'): base | hide:<mesh path text> | noshadow:<text> | nodf:<text> | cvar:<name>=<value>;
-  see unreal/Content/Python/vuckfield_ue/experiment.py. Shoot `base` first and last: the two differ only by noise.
+  see unreal/Content/Python/vuckfield_ue/experiment.py. Shoot `base` first and last: the two differ only by noise,
+  and a variant no further from base than that may simply have done nothing (r.Lumen.DiffuseIndirect.Allow=0 took,
+  yet changed nothing measurable on 2026-12-07): say so rather than count it as evidence.
   Uses the levels the last build_headless.ps1 run built and saves nothing; never run it while that runs.
   Outputs unreal\Saved\Vuckfield\experiments\<Name>\<view>--<i>-<variant>.png and summary.json.
   Measure and pair the shots with unreal\Scripts\compare_shots.py.

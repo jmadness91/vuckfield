@@ -29,6 +29,7 @@ GROUND_BOUNCE = (0.16, 0.18, 0.12)  # linear: sunlit grass and paving bouncing l
 SKY_INTENSITY = 2.0
 FOLIAGE_MATERIAL = f"{CONTENT_ROOT}/Materials/M_Foliage"
 SURROUND_CONTENT = f"{CONTENT_ROOT}/World/surround"
+SURROUND_VERSION = 2  # pipeline/vuckfield/surround.py: rings with holes and skirts, not sunk under the regions
 SUBSURFACE_TINT = (0.7, 1.0, 0.45)  # sunlight through a leaf comes out a yellower green than the leaf
 
 
@@ -448,9 +449,10 @@ def _place_surround(actors, wm):
         return None
     with open(path, encoding="utf-8") as f:
         info = json.load(f)
-    regions = [r["id"] for r in wm["regions"]]
-    if info.get("regions") != regions:  # e.g. a region added since: the old surround would cover it at full height
-        raise RuntimeError(f"surround.json was made for {info.get('regions')}, the world has {regions}: "
+    made_for = (info.get("surround_version"), info.get("regions"), info.get("origin_bng"))
+    world_is = (SURROUND_VERSION, [r["id"] for r in wm["regions"]], wm.get("origin_bng"))
+    if made_for != world_is:  # e.g. a region added since: the old surround would cover it at full height
+        raise RuntimeError(f"surround.json (version, regions, origin) {made_for} does not fit the world {world_is}: "
                            "python -m vuckfield surround")
     src = os.path.join(os.path.dirname(path), info["file"])
     meshes = _import_glb(src, SURROUND_CONTENT)

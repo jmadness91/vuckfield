@@ -89,6 +89,12 @@ foreach ($r in $parts) {
   foreach ($w in $r.Value.walks) { Write-Host ("  walk {0}: {1} ({2} of {3} m{4})" -f $w.id, $(if ($w.ok) { "PASS" } else { "FAIL" }), $w.reached_m, $w.length_m, $(if ($w.reason) { ", " + $w.reason } else { "" })) }
   foreach ($shot in $r.Value.screenshots) { Write-Host ("  {0,-22} {1}" -f $shot.id, ($(if ($shot.ok) { $shot.file } else { "MISSING" }))) }
 }
+# The world's PASS does not need the surround (#17): say whether it is there, so a check never claims it silently.
+$rw = Join-Path $saved "Vuckfield\report_world.json"
+if ($s.world -and (Test-Path $rw)) {
+  $sur = (Get-Content $rw -Raw | ConvertFrom-Json).surround
+  Write-Host ("surround: {0}" -f $(if ($sur) { "$($sur.triangles) triangles, rings $($sur.rings -join ' / ') m" } else { "NONE (python -m vuckfield surround)" }))
+}
 if ($s.error) { Write-Host "ERROR: $($s.error)" }
 Write-Host "AUTOMATION: $($s.verdict)"
 if ($s.verdict -ne "PASS") { exit 1 }

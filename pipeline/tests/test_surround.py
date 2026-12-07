@@ -1,68 +1,149 @@
-"""The coarse ground round the world (#17), on synthetic terrain: no download, so it runs in CI too."""
+"""The coarse ground round the world (#17): rings that never stand above a finer layer, with no crack to the sky.
+
+Synthetic terrain runs everywhere (CI too); the same checks on the real cached DTMs run where they are cached.
+The synthetic terrain is rough on purpose: smooth hills let the first version (rings sunk by fixed drops) pass while
+on real data its rings stood up to 3 m above the regions and 20 m above the finer ring (reviewer, 2026-12-07).
+"""
+import dataclasses
 import json
 
 import numpy as np
+import pytest
 import shapely
 
-from vuckfield import surround, world
+from vuckfield import meshes, surround, world
+from vuckfield.region import Region
 from vuckfield.terrain import Terrain
 
-BOXES = [(547400, 119500, 547800, 120150), (547200, 120150, 547800, 120700), (546900, 120700, 547900, 122000),
-         (547800, 119500, 548600, 120700)]  # the four regions of 2026-12-07
+WORLD = world.load_definition()
+REGIONS = [Region.load(r) for r in WORLD["regions"]]
+BOXES = [(r.min_e, r.min_n, r.max_e, r.max_n) for r in REGIONS]
+UNION = shapely.union_all([shapely.box(*b) for b in BOXES])
 
 
-def hills(box, cell):
-    """A rolling synthetic DTM over box (plus a margin), 30-80 m like the Weald round Uckfield."""
-    west, south, east, north = box[0] - 2 * cell, box[1] - 2 * cell, box[2] + 2 * cell, box[3] + 2 * cell
+def smooth(e, n):
+    e, n = np.asarray(e, dtype=float), np.asarray(n, dtype=float)
+    return 55 + 20 * np.sin(e / 900.0) * np.cos(n / 700.0)
+
+
+def rough(e, n):
+    """Weald-like hills, 2.5 m bumps a few metres across, and a 15 m deep valley 60 m wide that a coarse cell spans."""
+    e, n = np.asarray(e, dtype=float), np.asarray(n, dtype=float)
+    valley = 15.0 * np.clip(1 - np.abs(e - 547013.0) / 30.0, 0, None)
+    return smooth(e, n) + 2.5 * np.sin(e / 3.1) * np.cos(n / 4.7) - valley
+
+
+def raster(height, box, cell, margin=2):
+    """A DTM over box at `cell`, each cell one point of the surface (as the WCS picks one pixel)."""
+    west, south, east, north = box[0] - margin * cell, box[1] - margin * cell, box[2] + margin * cell, box[3] + margin * cell
     es = np.arange(west, east, cell) + cell / 2
     ns = np.arange(north, south, -cell) - cell / 2
     E, N = np.meshgrid(es, ns)
-    return Terrain(55 + 20 * np.sin(E / 900.0) * np.cos(N / 700.0), west, north, cell)
+    return Terrain(height(E, N), west, north, cell)
+
+
+def sources_for(height):
+    surfaces = {r.id: meshes.TerrainSurface(r, raster(height, (r.min_e, r.min_n, r.max_e, r.max_n), 1.0)) for r in REGIONS}
+    return (lambda box, cell: raster(height, box, cell)), (lambda r: surfaces[r.id])
+
+
+def finer_layers(layers, surface_for):
+    """(geometry, profile, fine step) of what each ring lies round."""
+    out = [(UNION, surround.regions_profile(REGIONS, surface_for), surround.REGION_OUTLINE_STEP_M)]
+    for layer, ring in zip(layers, surround.RINGS):
+        out.append((shapely.box(*layer.box), layer.grid.sample, ring.cell_m))
+    return out
+
+
+def assert_rings_fit(layers, surface_for):
+    for layer, ring, (finer, profile, fine) in zip(layers, surround.RINGS, finer_layers(layers, surface_for)):
+        g, h = layer.grid, ring.cell_m / 2
+        drawn = shapely.points(g.E[:-1, :-1][layer.keep] + h, g.N[:-1, :-1][layer.keep] + h)
+        assert not shapely.contains(finer, drawn).any(), "a ring cell drawn over a finer layer"
+        assert (~layer.keep).sum() == shapely.contains_xy(finer, g.E[:-1, :-1] + h, g.N[:-1, :-1] + h).sum()
+        for loop, (pts, top, bottom) in zip(surround.outline_loops(finer), layer.skirts):
+            edge = g.sample(pts[:, 0], pts[:, 1])  # the ring's own edge along the outline
+            assert np.allclose(top, profile(pts[:, 0], pts[:, 1]))
+            over = edge - top
+            assert over.max() <= 1e-6, f"{ring.cell_m:g} m ring edge {over.max():.2f} m above the finer edge"
+            assert (bottom <= edge - surround.SKIRT_BELOW_M + 1e-6).all(), "skirt stops short of the ring: a crack"
 
 
 def test_rings_nest_and_each_outline_lies_on_the_next_rings_grid():
     boxes = surround.ring_boxes(BOXES)
-    inner = shapely.union_all([shapely.box(*b) for b in BOXES])
+    inner = UNION
     for ring, box, nxt in zip(surround.RINGS, boxes, list(surround.RINGS[1:]) + [None]):
         assert shapely.box(*box).contains(inner)
         assert all(v % ring.cell_m == 0 for v in box)
         if nxt:  # so the coarser ring has vertices exactly on this ring's outline: no gap between them
             assert all(v % nxt.cell_m == 0 for v in box)
         inner = shapely.box(*box)
-    assert all(v % surround.RINGS[0].cell_m == 0 for b in BOXES for v in b)  # region outlines on the finest grid
 
 
-def test_vertices_sink_under_the_finer_layer_and_on_its_outline_only():
-    finer = shapely.union_all([shapely.box(*b) for b in BOXES])
-    ring = surround.RINGS[0]
-    e = np.array([547500.0, 547800.0, 547400.0, 547300.0, 547200.0, 549000.0])
-    n = np.array([119800.0, 120150.0, 119500.0, 120400.0, 120400.0, 120000.0])
-    # inside; on the seam between regions (inside the union); on the outline (twice); outside
-    assert surround.drops(e, n, finer, ring).tolist() == [ring.drop_m, ring.drop_m, ring.edge_drop_m, ring.drop_m,
-                                                          ring.edge_drop_m, 0.0]
+def test_every_region_lies_on_the_finest_rings_grid():
+    surround.check_aligned(REGIONS)  # the real regions/*.json
+    with pytest.raises(ValueError, match="25 m grid"):
+        surround.check_aligned([dataclasses.replace(REGIONS[0], max_e=REGIONS[0].max_e + 10)])
 
 
-def test_ring_faces_up_and_sits_on_the_terrain_outside_the_finer_layer():
-    finer = shapely.union_all([shapely.box(*b) for b in BOXES])
-    box = surround.ring_boxes(BOXES)[0]
-    terrain = hills(box, 25.0)
-    mesh = surround.ring_mesh(box, surround.RINGS[0], terrain, finer, (547400, 120750))
-    assert (mesh.face_normals[:, 1] > 0).all()  # glTF y-up: every triangle faces the sky
-    v = mesh.vertices
-    e, n, z = v[:, 0] + 547400, -v[:, 2] + 120750, v[:, 1]
-    outside = ~shapely.intersects_xy(finer, e, n)
-    assert np.allclose(z[outside], terrain.sample(e[outside], n[outside]))
-    assert np.allclose(z[~outside & shapely.contains_xy(finer, e, n)],
-                       terrain.sample(e, n)[~outside & shapely.contains_xy(finer, e, n)] - surround.RINGS[0].drop_m)
+def test_rings_fit_round_rough_terrain():
+    terrain_for, surface_for = sources_for(rough)
+    assert_rings_fit(surround.layers(REGIONS, terrain_for, surface_for), surface_for)
 
 
-def test_build_writes_glb_and_manifest(tmp_path, monkeypatch):
-    definition = world.load_definition()
-    out = surround.build(definition, out_dir=tmp_path, terrain_for=lambda box, cell: hills(box, cell))
+def test_where_the_edge_is_smooth_the_ring_meets_it():
+    """No ledge at the world's edge: on smooth ground the ring's outline is the regions' edge (less the margin)."""
+    terrain_for, surface_for = sources_for(smooth)
+    layer = surround.layers(REGIONS, terrain_for, surface_for)[0]
+    for pts, top, _ in layer.skirts:
+        gap = top - layer.grid.sample(pts[:, 0], pts[:, 1])
+        assert gap.max() < surround.OUTLINE_MARGIN_M + 0.05
+
+
+def test_away_from_the_outline_rings_are_the_resampled_terrain():
+    terrain_for, surface_for = sources_for(rough)
+    layer = surround.layers(REGIONS, terrain_for, surface_for)[0]
+    g = layer.grid
+    far = ~shapely.intersects_xy(UNION.buffer(1.0), g.E, g.N)
+    assert far.sum() > 0.5 * g.Z.size
+    assert np.allclose(g.Z[far], terrain_for(layer.box, surround.RINGS[0].cell_m).sample(g.E[far], g.N[far]))
+
+
+def test_mesh_faces_up_and_skirts_face_out():
+    terrain_for, surface_for = sources_for(rough)
+    layer = surround.layers(REGIONS, terrain_for, surface_for)[0]
+    origin = (547400, 120750)
+    mesh = surround.ring_mesh(layer, origin)
+    nrm = mesh.face_normals  # glTF y-up: east x, up y, north -z
+    ground, wall = nrm[:, 1] > 0.5, np.abs(nrm[:, 1]) < 1e-6
+    assert (ground | wall).all() and ground.sum() == 2 * layer.keep.sum()
+    c = mesh.triangles_center[wall]
+    out = np.column_stack([c[:, 0] + origin[0] + 0.5 * nrm[wall, 0], -c[:, 2] + origin[1] - 0.5 * nrm[wall, 2]])
+    back = np.column_stack([c[:, 0] + origin[0] - 0.5 * nrm[wall, 0], -c[:, 2] + origin[1] + 0.5 * nrm[wall, 2]])
+    assert not shapely.intersects_xy(UNION, out[:, 0], out[:, 1]).any()  # a step out lands outside the world
+    assert shapely.contains_xy(UNION, back[:, 0], back[:, 1]).all()       # and a step back lands inside it
+
+
+def test_build_writes_glb_and_manifest(tmp_path):
+    terrain_for, surface_for = sources_for(rough)
+    out = surround.build(WORLD, out_dir=tmp_path, terrain_for=terrain_for, surface_for=surface_for)
     assert (tmp_path / "surround.glb").stat().st_size > 0
     saved = json.loads((tmp_path / "surround.json").read_text())
     assert saved["triangles"] == out["triangles"] == sum(r["triangles"] for r in out["rings"])
-    assert len(out["rings"]) == len(surround.RINGS)
+    assert saved["regions"] == WORLD["regions"] and saved["surround_version"] == surround.SURROUND_VERSION
     assert out["triangles"] < 250_000  # coarse: about as much as one region's terrain
     reach = surround.RINGS[-1].reach_m
     assert out["bounds_local_m"]["x_east"][1] - out["bounds_local_m"]["x_east"][0] >= 2 * reach
+
+
+def test_rings_fit_round_the_real_data():
+    """The real cached DTMs (EA WCS resamples, regions' 1 m DTMs), where this machine has them."""
+    boxes = surround.ring_boxes(BOXES)
+    cached = [surround.CACHE_DIR / "surround" / f"dtm_{ring.cell_m:g}m_{b[0]:.0f}_{b[1]:.0f}_{b[2]:.0f}_{b[3]:.0f}.tif"
+              for ring, b in zip(surround.RINGS, boxes)]
+    cached += [r.cache_dir / "dtm_1m.tif" for r in REGIONS]
+    if not all(p.exists() for p in cached):
+        pytest.skip("surround or region DTMs not cached here (python -m vuckfield surround fetches them)")
+    terrain_for, surface_for = surround.default_sources()
+    surfaces = {r.id: surface_for(r) for r in REGIONS}
+    assert_rings_fit(surround.layers(REGIONS, terrain_for, lambda r: surfaces[r.id]), lambda r: surfaces[r.id])

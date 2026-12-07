@@ -1,10 +1,13 @@
 """Low-detail ground round the world, so the horizon is land and not the sky's empty lower half (#17).
 
-Rings of coarse EA LIDAR DTM (the same OGL source as the regions, fetched resampled by the WCS) out to RINGS'
-reach beyond the world's regions. Each ring is a full grid; under every finer layer (the regions, then the finer
-rings) it is sunk by its `drop_m`, and on that layer's outline by `edge_drop_m`, so a crack between layers shows
-ground underneath instead of sky and a coarse ring never pokes through a finer one. Boxes are snapped to the next
-ring's cell, so every outline falls on grid lines.
+Rings of coarse EA LIDAR DTM (the same OGL source as the regions, resampled by the EA's WCS) out to RINGS' reach
+beyond the world's regions. Each ring has a hole where the finer layer is (the regions' drawn terrain, then the finer
+ring), so it can never stand above it. Along that layer's outline the ring takes the layer's own edge heights,
+lowered where the layer dips between two ring vertices (a straight ring edge would stand above the dip), and a skirt
+hangs from the layer's edge to just below the ring, facing out, so a crack between them shows ground, not sky.
+Heights away from the outline are the WCS resample, which picks single 1 m pixels (up to 7 m off a cell's mean), so
+the first version, sunk under the finer layers by fixed drops, still stood up to 3 m above a region and 20 m above
+the finer ring (reviewer, 2026-12-07). Boxes are snapped to the next ring's cell, so every outline lies on grid lines.
 
     python -m vuckfield surround   ->  build/world/surround.glb + surround.json (local metres from the world origin)
 
@@ -20,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely
+import shapely.geometry
 import trimesh
 
 from . import meshes, sources, world
@@ -27,20 +31,39 @@ from .build import _export
 from .region import CACHE_DIR, Region
 from .terrain import Terrain
 
-SURROUND_VERSION = 1
+SURROUND_VERSION = 2
+OUTLINE_MARGIN_M = 0.05  # a ring's outline vertices sit this far below the finer layer's edge
+SKIRT_BELOW_M = 1.0      # a skirt reaches this far below the ring's edge
+REGION_OUTLINE_STEP_M = 1.0  # the regions' edge is walked at 1 m: exact, as it is straight between its 2 m vertices
 
 
 @dataclass(frozen=True)
 class Ring:
-    cell_m: float       # grid spacing
-    reach_m: float      # how far beyond the world's regions
-    drop_m: float       # how far it is sunk under the finer layer
-    edge_drop_m: float  # ... and on that layer's outline
+    cell_m: float   # grid spacing
+    reach_m: float  # how far beyond the world's regions
 
 
 # Reaches stop short of the coast (Seaford is ~21 km south of the town): the DTM has no data on the sea, and filled
 # gaps would draw the Channel as land.
-RINGS = (Ring(25.0, 1000.0, 5.0, 1.5), Ring(100.0, 5000.0, 15.0, 3.0), Ring(400.0, 15000.0, 40.0, 8.0))
+RINGS = (Ring(25.0, 1000.0), Ring(100.0, 5000.0), Ring(400.0, 15000.0))
+
+
+class Grid(meshes.TerrainSurface):
+    """Heights on a regular grid, sampled on the same two triangles per cell as the drawn mesh."""
+
+    def __init__(self, es: np.ndarray, ns: np.ndarray, Z: np.ndarray):
+        self.es, self.ns, self.Z = es, ns, Z  # rows run south -> north
+        self.E, self.N = np.meshgrid(es, ns)
+        self.spacing = float(es[1] - es[0])
+
+
+@dataclass
+class Layer:
+    """A ring: its grid, which cells it draws, and the skirts along the finer layer's outline."""
+    box: tuple
+    grid: Grid
+    keep: np.ndarray                 # (rows - 1, cols - 1): cells outside the finer layer
+    skirts: list[tuple[np.ndarray, np.ndarray, np.ndarray]]  # (points (k, 2), top z, bottom z) per outline loop
 
 
 def _snap_out(box, step):
@@ -63,26 +86,124 @@ def ring_boxes(region_boxes: list[tuple[float, float, float, float]], rings=RING
     return out
 
 
-def drops(e: np.ndarray, n: np.ndarray, finer: shapely.Geometry, ring: Ring) -> np.ndarray:
-    """How far each vertex sinks: drop_m inside the finer layer, edge_drop_m on its outline, 0 outside."""
-    inside = shapely.contains_xy(finer, e, n)
-    touching = shapely.intersects_xy(finer, e, n)
-    return np.where(inside, ring.drop_m, np.where(touching, ring.edge_drop_m, 0.0))
+def outline_loops(geom) -> list[np.ndarray]:
+    """Each polygon's exterior, counter-clockwise (the layer on its left), as closed (k, 2) corner arrays."""
+    polys = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
+    return [np.asarray(shapely.geometry.polygon.orient(p, 1.0).exterior.coords) for p in polys]
 
 
-def ring_mesh(box, ring: Ring, terrain: Terrain, finer: shapely.Geometry, origin: tuple[float, float]) -> trimesh.Trimesh:
-    """A grid over `box` at the ring's cell, heights from `terrain`, sunk under `finer`; local metres from origin."""
+def densify(loop: np.ndarray, step: float) -> np.ndarray:
+    """Points every `step` along a closed loop whose edge lengths are multiples of step; last point = first."""
+    pts = []
+    for a, b in zip(loop[:-1], loop[1:]):
+        k = int(round(math.dist(a, b) / step))
+        if k:
+            pts.append(a + (b - a) * (np.arange(k) / k)[:, None])
+    return np.vstack(pts + [loop[:1]])
+
+
+def outline(loop: np.ndarray, cell: float, fine: float, profile):
+    """Along one outline loop of the finer layer: the fine points, their heights (the layer's edge), the ring's
+    vertex indices among them, the ring's heights there (the edge, lowered by the largest dip under a straight ring
+    edge either side, then OUTLINE_MARGIN_M) and the ring's own edge height at every fine point."""
+    pts = densify(loop, fine)
+    top = profile(pts[:, 0], pts[:, 1])
+    k = int(round(cell / fine))
+    idx = np.arange(0, len(pts), k)
+    if idx[-1] != len(pts) - 1:
+        raise ValueError(f"outline not on the {cell:g} m grid")
+    lower = np.zeros(len(idx))
+    for s, (i0, i1) in enumerate(zip(idx[:-1], idx[1:])):
+        t = np.linspace(0.0, 1.0, i1 - i0 + 1)
+        sag = max(0.0, float((top[i0] * (1 - t) + top[i1] * t - top[i0:i1 + 1]).max()))
+        lower[s], lower[s + 1] = max(lower[s], sag), max(lower[s + 1], sag)
+    lower[0] = lower[-1] = max(lower[0], lower[-1])  # the loop's first and last vertex are one point
+    ring_z = top[idx] - lower - OUTLINE_MARGIN_M
+    edge = np.interp(np.arange(len(pts)), idx, ring_z)
+    return pts, top, idx, ring_z, edge
+
+
+def ring_layer(box, ring: Ring, terrain: Terrain, finer: shapely.Geometry, profile, fine: float) -> Layer:
+    """The ring over `box`: heights from `terrain`, a hole where `finer` is, its outline on the finer edge."""
     west, south, east, north = box
     es = np.arange(west, east + ring.cell_m / 2, ring.cell_m)
     ns = np.arange(south, north + ring.cell_m / 2, ring.cell_m)
-    E, N = np.meshgrid(es, ns)  # rows run south -> north
-    Z = terrain.sample(E, N) - drops(E.ravel(), N.ravel(), finer, ring).reshape(E.shape)
-    verts = np.column_stack([(E - origin[0]).ravel(), (N - origin[1]).ravel(), Z.ravel()])
-    idx = np.arange(E.size).reshape(E.shape)
-    a, b = idx[:-1, :-1].ravel(), idx[:-1, 1:].ravel()
-    c, d = idx[1:, :-1].ravel(), idx[1:, 1:].ravel()
+    E, N = np.meshgrid(es, ns)
+    Z = terrain.sample(E, N)
+    on_outline = np.full(Z.shape, np.inf)
+    skirts = []
+    for loop in outline_loops(finer):
+        pts, top, idx, ring_z, edge = outline(loop, ring.cell_m, fine, profile)
+        col = np.rint((pts[idx, 0] - west) / ring.cell_m).astype(int)
+        row = np.rint((pts[idx, 1] - south) / ring.cell_m).astype(int)
+        np.minimum.at(on_outline, (row, col), ring_z)
+        skirts.append((pts, top, np.minimum(top, edge) - SKIRT_BELOW_M))
+    Z = np.where(np.isfinite(on_outline), on_outline, Z)
+    h = ring.cell_m / 2
+    keep = ~shapely.contains_xy(finer, E[:-1, :-1] + h, N[:-1, :-1] + h)
+    return Layer(box, Grid(es, ns, Z), keep, skirts)
+
+
+def ring_mesh(layer: Layer, origin: tuple[float, float]) -> trimesh.Trimesh:
+    """The kept cells (two triangles each, split as Grid.sample splits them) and the skirts, in local metres."""
+    g = layer.grid
+    idx = np.arange(g.E.size).reshape(g.E.shape)
+    a, b = idx[:-1, :-1][layer.keep], idx[:-1, 1:][layer.keep]
+    c, d = idx[1:, :-1][layer.keep], idx[1:, 1:][layer.keep]
     faces = np.concatenate([np.column_stack([a, b, d]), np.column_stack([a, d, c])])  # counter-clockwise from above
-    return meshes._finish(trimesh.Trimesh(verts, faces, process=False), "grass", uv_m=verts[:, :2])
+    used, faces = np.unique(faces, return_inverse=True)
+    faces = faces.reshape(-1, 3)
+    verts = [np.column_stack([g.E.ravel()[used], g.N.ravel()[used], g.Z.ravel()[used]])]
+    uv = [verts[0][:, :2]]
+    n = len(verts[0])
+    for pts, top, bottom in layer.skirts:  # vertical strips facing out (the layer is on the loop's left)
+        k = len(pts)
+        verts.append(np.vstack([np.column_stack([pts, top]), np.column_stack([pts, bottom])]))
+        along = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
+        uv.append(np.vstack([np.column_stack([along, top]), np.column_stack([along, bottom])]))
+        i = np.arange(k - 1) + n
+        faces = np.vstack([faces, np.column_stack([i, i + k, i + 1]), np.column_stack([i + 1, i + k, i + k + 1])])
+        n += 2 * k
+    v = np.vstack(verts)
+    v[:, 0] -= origin[0]
+    v[:, 1] -= origin[1]
+    return meshes._finish(trimesh.Trimesh(v, faces, process=False), "grass", uv_m=np.vstack(uv))
+
+
+def regions_profile(regions: list[Region], surface_for):
+    """Height of the regions' drawn terrain at points on their outline (each point from a region holding it)."""
+    surfaces = [(r, surface_for(r)) for r in regions]
+
+    def profile(e, n):
+        z = np.full(np.shape(e), np.nan)
+        for r, s in surfaces:
+            m = np.isnan(z) & (e >= r.min_e) & (e <= r.max_e) & (n >= r.min_n) & (n <= r.max_n)
+            z[m] = s.sample(e[m], n[m])
+        if np.isnan(z).any():
+            raise ValueError("an outline point lies in no region")
+        return z
+    return profile
+
+
+def check_aligned(regions: list[Region], rings=RINGS) -> None:
+    """Region outlines must lie on the finest ring's grid lines, and their terrain's edge vertices on the 1 m walk."""
+    bad = [r.id for r in regions if any(v % rings[0].cell_m for v in (r.min_e, r.min_n, r.max_e, r.max_n))
+           or r.mesh_spacing_m % REGION_OUTLINE_STEP_M]
+    if bad:
+        raise ValueError(f"regions {bad}: bbox not on a {rings[0].cell_m:g} m grid, which the surround needs (#17)")
+
+
+def layers(regions: list[Region], terrain_for, surface_for) -> list[Layer]:
+    """One Layer per ring, finest first."""
+    check_aligned(regions)
+    finer = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n) for r in regions])
+    profile, fine = regions_profile(regions, surface_for), REGION_OUTLINE_STEP_M
+    out = []
+    for ring, box in zip(RINGS, ring_boxes([(r.min_e, r.min_n, r.max_e, r.max_n) for r in regions])):
+        layer = ring_layer(box, ring, terrain_for(box, ring.cell_m), finer, profile, fine)
+        out.append(layer)
+        finer, profile, fine = shapely.box(*box), layer.grid.sample, ring.cell_m
+    return out
 
 
 def fetch(box, cell_m: float, refresh: bool = False) -> Path:
@@ -101,20 +222,24 @@ def fetch(box, cell_m: float, refresh: bool = False) -> Path:
     return sources._download(sources.EA_WCS_URL, params, dest)
 
 
+def default_sources(refresh: bool = False):
+    """(terrain_for, surface_for): the EA's WCS resample per ring; each region's drawn terrain from its 1 m DTM."""
+    return ((lambda box, cell: Terrain.from_geotiff(fetch(box, cell, refresh))),
+            (lambda r: meshes.TerrainSurface(r, Terrain.from_geotiff(sources.fetch_dtm(r)))))
+
+
 def build(definition: dict | None = None, out_dir: Path = world.WORLD_BUILD, refresh: bool = False,
-          terrain_for=None) -> dict:
-    """terrain_for(box, cell_m) -> Terrain; default: fetch from the EA (tests pass synthetic terrain)."""
+          terrain_for=None, surface_for=None) -> dict:
+    """terrain_for(box, cell_m) -> Terrain; surface_for(region) -> its drawn terrain (default_sources; tests pass
+    synthetic ones)."""
     definition = definition or world.load_definition()
     origin = (definition["origin_bng"]["e"], definition["origin_bng"]["n"])
     regions = [Region.load(rid) for rid in definition["regions"]]
-    boxes = [(r.min_e, r.min_n, r.max_e, r.max_n) for r in regions]
-    terrain_for = terrain_for or (lambda box, cell: Terrain.from_geotiff(fetch(box, cell, refresh)))
-    finer = shapely.union_all([shapely.box(*b) for b in boxes])
-    parts, rings = [], []
-    for ring, box in zip(RINGS, ring_boxes(boxes)):
-        parts.append(ring_mesh(box, ring, terrain_for(box, ring.cell_m), finer, origin))
-        rings.append({"cell_m": ring.cell_m, "box_bng": list(box), "triangles": len(parts[-1].faces)})
-        finer = shapely.box(*box)
+    default_terrain, default_surface = default_sources(refresh)
+    rings_ = layers(regions, terrain_for or default_terrain, surface_for or default_surface)
+    parts = [ring_mesh(layer, origin) for layer in rings_]
+    rings = [{"cell_m": ring.cell_m, "box_bng": list(layer.box), "triangles": len(part.faces)}
+             for ring, layer, part in zip(RINGS, rings_, parts)]
     out_dir.mkdir(parents=True, exist_ok=True)
     info = _export(parts, out_dir / "surround.glb", "Surround")
     manifest = {"surround_version": SURROUND_VERSION, "world": definition["id"], "origin_bng": definition["origin_bng"],

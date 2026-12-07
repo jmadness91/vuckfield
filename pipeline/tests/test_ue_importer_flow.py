@@ -337,7 +337,8 @@ def run_world(tmp_path, offsets, ignore_spawn_location=False, surround=None):
     u = fake_unreal(tmp_path)
     if ignore_spawn_location:  # an injected bug: every actor lands at the level origin
         u.get_editor_subsystem("EditorActorSubsystem").spawn_actor_from_object = lambda obj, loc, rot: FakeActor(obj)
-    world = {"world": "uckfield", "name": "Uckfield", "player_start": {"location_cm": [0.0, 0.0, 5000.0], "yaw_deg": 0.0},
+    world = {"world": "uckfield", "name": "Uckfield", "origin_bng": {"e": 547400, "n": 120750},
+             "player_start": {"location_cm": [0.0, 0.0, 5000.0], "yaw_deg": 0.0},
              "regions": [{"id": f"r{i}", "name": f"R{i}", "offset_cm": o} for i, o in enumerate(offsets)], "walks": []}
     with mock.patch.dict(sys.modules, {"unreal": u}):
         sys.path.insert(0, str(UE_PY))
@@ -374,8 +375,22 @@ def test_world_places_every_region_at_its_offset_and_verifies_each(tmp_path):
     assert starts == want
 
 
-def surround_manifest(regions, triangles):
-    return {"file": "surround.glb", "regions": regions, "triangles": triangles, "rings": [{"cell_m": 25.0}]}
+def surround_manifest(regions, triangles, version=2, origin=None):
+    return {"file": "surround.glb", "surround_version": version, "regions": regions, "triangles": triangles,
+            "origin_bng": origin or {"e": 547400, "n": 120750}, "rings": [{"cell_m": 25.0}]}
+
+
+def test_the_importer_knows_the_pipelines_surround_version():
+    import re
+    from vuckfield import surround
+    src = (UE_PY / "vuckfield_ue" / "__init__.py").read_text(encoding="utf-8")
+    assert int(re.search(r"^SURROUND_VERSION = (\d+)", src, re.M).group(1)) == surround.SURROUND_VERSION
+
+
+def test_world_refuses_a_surround_of_another_version_or_origin(tmp_path):
+    for bad in (surround_manifest(["r0"], 0, version=1), surround_manifest(["r0"], 0, origin={"e": 0, "n": 0})):
+        verdict, report, _ = run_world(tmp_path / str(len(bad)) / str(id(bad)), [[0.0, 0.0, 0.0]], surround=bad)
+        assert verdict == "FAIL"
 
 
 def test_world_places_the_surround_when_it_was_made_for_its_regions(tmp_path):

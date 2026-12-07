@@ -378,26 +378,34 @@ none over Uckfield, 2026-12-07), and the default mix outside the photo (the phot
 2026-12-07. Every region file wider than 100 m (terrain, roads, buildings, water, rail, a landmark road) is placed
 with affect_distance_field_lighting off, and the verifier requires it (`verify.wide_files`); small meshes (landmark
 buildings, trunks) keep their fields. Why: Unreal gives a mesh's distance field at most 126 voxels a side (the editor
-log's "126x126x126 sparse distance field"), about 5 m for a 600 m region file, so Lumen and sky occlusion read a band
-along every wall and slope as solid; wherever the sun was blocked, mostly in crown shadows, walls and banks rendered
-near black (#29). Found by variants of one view shot in one level (`unreal/Scripts/experiment.ps1`, new-town
-roundabout): the gable smudge measured 18 as built, 18 with the sun's shadows off, 16-18 with crowns or trunks hidden
-or Lumen's screen traces or GI off, 84 with the buildings out of distance-field lighting, 95 with terrain, roads and
-buildings out; a shaded bank's median 2 -> 51; sunlit walls 218 in every variant. Rejected: a finer field per mesh
+log's "126x126x126 sparse distance field"), about 5 m for a 600 m region file, so distance-field occlusion of the sky
+and bounce light read a band along every wall and slope as solid; wherever the sun was blocked, mostly in crown
+shadows, walls and banks rendered near black (#29). Found by variants of one view shot in one level
+(`unreal/Scripts/experiment.ps1`, new-town roundabout): the gable smudge measured 18 as built, 18 with the sun's
+shadows off, 16-18 with crowns or trunks hidden, 84 with the buildings out of distance-field lighting, 95 with terrain,
+roads and buildings out; a shaded bank's median 2 -> 51; sunlit walls 218 in every variant. Which consumer of the
+fields it is (Lumen, or the sky light's distance-field AO) is not settled: r.Lumen.DiffuseIndirect.Allow=0 and
+screen traces off were set but left the whole frame within noise of as built (reviewer), so they say nothing either
+way. Rejected: a finer field per mesh
 (capped per mesh; a 600 m mesh at 0.3 m voxels would need 2,000 a side); region files split into tiles by the
 pipeline (every lane's output format and many more meshes, for an Unreal-only problem); Lumen hardware ray tracing
-(SM6 and a full shader rebuild; D13 keeps SM5). Consequences: off-screen buildings and terrain no longer shade Lumen's
-sky and bounce light, only what is on screen does, so narrow gaps and undersides are lit a little more than they
-should be. Revisit with tiles (M5, World Partition) or hardware ray tracing.
+(SM6 and a full shader rebuild; D13 keeps SM5). Consequences: off-screen buildings and terrain no longer shade the
+sky and bounce light, so narrow gaps and undersides are lit a little more than they should be. Revisit with tiles
+(M5, World Partition) or hardware ray tracing.
 
-## D37: The horizon is coarse LIDAR ground in rings, sunk under finer layers, in the world level only
+## D37: The horizon is coarse LIDAR ground in rings round the world level, with holes and skirts
 2026-12-07. `python -m vuckfield surround` (run by build_headless.ps1) writes `build/world/surround.glb`: grids of
 the EA DTM resampled by its own WCS (SCALEFACTOR) at 25 m to 1 km beyond the regions, 100 m to 5 km and 400 m to
-15 km (97,120 triangles), each sunk 5 / 15 / 40 m under the finer layer and 1.5 / 3 / 8 m on its outline,
-grass-textured, with no distance-field lighting (D36) and no shadows. The importer places it in `L_uckfield` only and
-refuses one made for other regions. Why: past the world's edge the sky atmosphere's lower half showed and read as
-sea (#17). Sunk layers instead of holes: a crack between layers shows ground, not sky, and 2 m region edges need no
-stitching to 25 m cells. Rejected: a flat plane (wrong heights at the edge, no hills on the horizon); OS Terrain 50
+15 km, each with a hole where the finer layer is (the regions, then the finer ring); its outline vertices take the
+finer layer's edge heights, lowered where a dip lies under a straight 25 / 100 / 400 m ring edge; a skirt hangs from
+the finer edge to 1 m below the ring, facing out. Grass-textured, no distance-field lighting (D36), no shadows; the
+importer places it in `L_uckfield` only and refuses one made for another version, origin or set of regions. Why:
+past the world's edge the sky atmosphere's lower half showed and read as sea (#17). Holes, because rings sunk under
+the finer layers by fixed drops still stood up to 3 m above a region and 20 m above the finer ring on real data
+(the WCS picks single 1 m pixels, up to 7 m off a cell's mean; a long cell's span sags over a valley; reviewer
+2026-12-07), and sinking them far enough left a 2.4 m median ledge at the world's edge; now the ring meets the edge
+(median 0.28 m below it, the skirt covering the rest). Rejected: a flat plane (wrong heights at the edge, no hills on
+the horizon); OS Terrain 50
 (another download and licence for what the EA WCS already serves); waiting for neighbouring regions (the town fills
 in, the countryside never will). Consequences: beyond the regions the land is bare grass (no buildings, trees, roads
 or fields); the reach stops short of the coast (~21 km south; the DTM has no sea, and a filled gap would draw land);
