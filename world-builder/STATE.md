@@ -7,9 +7,10 @@ own state (Now / Done / Next / Blocked) is in `world-builder/lanes/<lane>.md`, p
 file. The backlog is GitHub Issues (D32): `gh issue list --label lane:<lane>`; issue #N is old backlog item N.
 
 ## Now
-- Milestones: **M1** "looks like Ridgewood" (built; exit test #13 is the owner's) and **M5** "the whole town" (#32).
-- World: `nursery-lane` (Ridgewood), `new-town`, `town-centre` joined in `L_uckfield` (D20). Play starts on Nursery
-  Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
+- Milestones: **M1** "looks like Ridgewood" (built; exit test #13 is the owner's) and **M5** "the whole town" (#32;
+  4 regions, the rest in the order D33 sets).
+- World: `nursery-lane` (Ridgewood), `new-town`, `town-centre`, `harlands` (Ridgewood east) joined in `L_uckfield`
+  (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
 - History before the lanes (2026-12-07): git log and decisions D1-D30.
 
 ## Lanes
@@ -33,6 +34,8 @@ Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
   Street. Does it read as Uckfield? Seams, pavements, doors, roofs right? Walking speed, eye height, mouse feel?
+- Town: new region `harlands` (D33): from Nursery Lane walk east along Eastbourne Road, or from the roundabout along
+  Mallard Drive, into the estate to the hospital. Does it read as Harlands? (After the unreal lane's next check.)
 - #8 (buildings): does The Highlands read as the pub now (two front gables; screenshot pair sent 2026-12-07)?
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - #27 + #16: keep the red landmark highlights (they stop at seams, render salmon), or drop them?
