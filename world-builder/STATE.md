@@ -27,9 +27,18 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-07 on 316b726 (main 35bbb0f: ringles-cross joined 581a186, surround v3, #28/#37, plus the run's
-  90-min limit; pipeline rebuilt from 35bbb0f's code; full check, all re-checked, none carried):
-  **AUTOMATION PASS**: all six regions and the world PASS, the walker on the road in all seven levels. Every walk
+- Last run: 2026-12-07 on 29615e0 (main with the #18 outlines 852fb4b, the station platform #10 c42b6ae/61691ae/9b6ec44,
+  rail ends #39 7e98821, region 7 hempstead defined, and D47's check itself; `-Rebuild`, full: all re-checked, none
+  carried): **AUTOMATION PASS**: all seven regions (hempstead on its own, not yet in the world) and the world PASS.
+  The walker is on the road in all eight levels. Every walk passes, the same figures as 316b726's below, plus hempstead
+  downsview-crescent 408/410 m, nevill-road 283/294, bird-in-eye-hill 784/789.
+  - Time: pipeline 4.3 min (7 regions, 3 at a time), Unreal 32.6. The world level was built in 13 s (76 imports
+    reused), against 4.9 min before.
+  - Changed views (pairs `unreal\Saved\Vuckfield\pairs\station-and-outlines-29615e0\`): the station's west end
+    (#10), The Highlands (hipped front; superseded by cfa4ecd), Holy Cross (outline; its paved forecourt is gone, #47).
+    Every other region view is the same as 316b726's.
+  - Not in any viewpoint, so unchecked: Buckswood Grange and town-centre way 424171404 (#18).
+- 316b726 (ringles-cross joined, surround v3, #28/#37; full): **PASS**, all six regions and the world; every walk
   passes:
   - harlands: eastbourne-road-to-old-common-way 822/835 m, mallard-drive 515/519
   - new-town: ridgewood-to-town 585/590, to-harlands 349/351
