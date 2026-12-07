@@ -550,6 +550,7 @@ defects 0. The Highlands: 475 -> 544 m^2, north strip gone, south-east wing a fl
 its two front wings now fit as hips, not gables (D30's pair): for the owner's eye. A building rebuilt or extended
 since January 2020 may be trimmed to its 2020 shape. Revisit with a newer point cloud, and for terraces and
 rejected redraws (#41).
+Superseded in part by D48 (The Highlands' front wings are gables again).
 
 ## D45: A platform reads by its edge: coping strip, tarmac, brick face, ramps at its ends; the bed sits at a road's lift
 2026-12-07. #10, after the owner saw the Unreal screenshots: the platform read as a thick, pale, angular slab, its
@@ -620,3 +621,27 @@ reverted read as "as verified", and that a partial `-Rebuild` marked regions it 
 which regions were re-checked and which were carried over from which commit. A carried region's own walks are not
 re-run (its outputs are identical). Builds from the editor's menu bypass the record. Any lane's download into the
 shared cache makes the next `-Changed` rebuild every region. Revisit with World Partition (M5).
+
+## D48: A roof wing may end at a wall the LIDAR shows inside the footprint; such wings only add to the search
+2026-12-07. Refines D27/D30 (#8; second review of D44). Wing hypotheses also start at a wall inside the footprint.
+Along a narrow strip's ridge line (a pair of gables: both ridge lines, within 1 m of each other), the LIDAR climbing
+2 m within 1.5 m marks a wall: that is steeper than a roof's slope (a 45-degree slope, blurred by the 1 m LIDAR,
+climbs about 1.5 m). It must also climb 1 m just inside both sides of the strip, as a wall runs across the whole wing.
+From it a gable, a pair of gables or a hip runs to each cut line on the high side (`wings._wall_boxes`), and least
+squares chooses among them as among all boxes. The search runs without these boxes and again with them, and both
+runs' finalists are refined, so no building's chosen set costs more for them. Why: D44 redrew The Highlands' outline,
+and its two front gables then fitted as two hips (rms 0.460; 0.451 for the gables on D44's first, near-identical
+outline), though its LIDAR shows gable ends (the ridge line steps 4.7 -> 7.1 m within 1 m). The gables stand up from
+the single-storey front and stop at the main ridge, so their box is inside the footprint at both ends. Every
+hypothesis started at a footprint side, and the one running on over the front fitted badly until refined, so the
+beam dropped it (rank 55 of the sets seen). Built by hand and refined, the gables beat the hips (total 226 against
+244). Rejected: a wider beam or more finalists (D30: results jumped); every box between two cut lines (some 10x the
+hypotheses); gables only (a hip whose eaves stand 2 m over the lower roof shows the same wall); a preference for gable
+ends in the cost (given the right box, least squares already prefers them); one search with the new boxes in it (a
+beam is not monotone: on nursery-lane 4 roofs fitted worse by > 0.05 m and one lost its wings). Consequences: The
+Highlands fits its two front gables on OSM's outline, on D44's first one and on the one drawn now (rms 0.539 / 0.451 /
+0.460 -> 0.523 / 0.452 / 0.457). roof_report on the six regions, same outlines: 751 of 5,258 roofs change, 487 fit
+better by > 0.05 m (224 by > 0.1), 22 worse at all, 9 by > 0.02 m, the worst by 0.085 m (near ties: a set with fewer
+wings costs less in all); complex roofs 1,213 -> 1,579, none lost; rms 0.344 -> 0.332 (sample-weighted), better in
+every region; defects 0 on 3,571 roofs of several wings. Roof fitting is ~1.5x slower (new-town 45 -> 68 s): it runs
+two searches.

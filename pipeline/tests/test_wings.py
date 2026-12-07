@@ -197,23 +197,71 @@ def _geometry(part):
 REGION_CACHE = Path(__file__).resolve().parents[2] / "data" / "cache" / "nursery-lane"
 
 
+def _highlands_like(front):
+    """In a frame (a, b): a 34 x 18 m plan, a single-storey front (flat, 3 m) across it, a hipped main roof over the
+    back half (ridge 6 m at b = 5) and `front` wings standing up from the front's roof at b = -3."""
+    boxes = [wings._Box(-17, 17, -9, 9, None, "flat", 0.0, 3.0, 0.0),
+             wings._Box(-17, 17, 1, 9, "a", "hipped", 0.0, 3.3, 2.7), *front]
+    height = lambda a, b: wings._envelope(boxes, np.asarray(a, float), np.asarray(b, float))  # noqa: E731
+    inside = lambda a, b: (np.abs(a) <= 17) & (np.abs(b) <= 9)  # noqa: E731
+    return height, inside
+
+
+def _strip(a0, a1):
+    return [("a", a0, a1, -9.0, 9.0, np.arange(-9.0, 9.01, 1.0))]
+
+
+def test_a_pair_of_gables_behind_a_lower_front_is_offered_from_its_wall():
+    # The Highlands (D30, D48): two front gables stand up from the single-storey front and stop at the main ridge;
+    # no hypothesis started inside the footprint, so the search lost them to hips on the redrawn outline.
+    pair = wings._Box(-9, 1.5, -3, 5, "b", "gabled", 0.0, 5.1, 2.0, 2)
+    height, inside = _highlands_like([pair])
+    got = wings._wall_boxes(_strip(-9.0, 1.5), height, inside)
+    pairs = [w for w in got if w.n == 2 and w.along == "b"]
+    assert any(abs(w.b0 + 3) <= 0.25 and w.b1 == 5.0 for w in pairs)  # from the wall to the main ridge
+    assert not any(abs(w.b1 + 3) <= 0.25 for w in got)  # and only towards the high side, never over the front
+
+
+def test_no_wall_boxes_for_a_ramp_or_a_strip_wider_than_the_wing():
+    hip = wings._Box(-6, 0, -3, 5, "b", "hipped", 0.0, 3.0, 3.0)  # 45 degrees up from the front's roof: no wall
+    assert wings._wall_boxes(_strip(-6.0, 0.0), *_highlands_like([hip])) == []
+    pair = wings._Box(-9, 1.5, -3, 5, "b", "gabled", 0.0, 5.1, 2.0, 2)
+    assert wings._wall_boxes(_strip(-12.0, 1.5), *_highlands_like([pair])) == []  # its west side is over the front
+
+
+def test_wall_boxes_offer_a_gable_and_a_hip_alike():
+    gable = wings._Box(-6, 0, -3, 5, "b", "gabled", 0.0, 5.1, 2.0)
+    got = wings._wall_boxes(_strip(-6.0, 0.0), *_highlands_like([gable]))
+    assert {w.shape for w in got if w.n == 1} == {"gabled", "hipped"}  # least squares chooses, not the wall
+
+
 @pytest.mark.skipif(not (REGION_CACHE / "dsm_lz_1m.tif").exists(), reason="needs cached region 1 LIDAR")
-def test_the_highlands_gets_its_roof_sections():
-    # #0008's reference case: a long hipped main roof with cross gables at the front (photos on Wikimedia
-    # Commons, Category:Highlands Inn, Uckfield), which no single roof fits.
-    from vuckfield import align, osm, sources
-    from vuckfield.region import Region
-    region = Region.load("nursery-lane")
-    dtm = Terrain.from_geotiff(sources.fetch_dtm(region))
-    dsm = Terrain.from_geotiff(sources.fetch_dsm(region))
-    ways = osm.read_ways(sources.fetch_osm(region))
-    a = align.estimate_offset(osm.buildings(ways, region), dtm, dsm)
-    pub = next(w for w in osm.buildings(align.shift_ways(ways, a.dx, a.dy), region)
-               if w.tags.get("name") == "The Highlands")
+def test_the_highlands_gets_its_two_front_gables():
+    # #0008's reference case: a long hipped main roof with two cross gables side by side at the front (photos on
+    # Wikimedia Commons, Category:Highlands Inn, Uckfield; LIDAR profiles: the ridge line steps 4.7 -> 7.1 m within
+    # 1 m at their front wall), which no single roof fits. Fitted on the outline the build draws (D44: from the point
+    # cloud), where the search had lost them to two hips (D48).
+    import importlib.util
+    from test_outlines import _need_classes
+    _need_classes("nursery-lane")
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    _, dtm, dsm, ways = roof_report.region_buildings("nursery-lane")
+    pub = next(w for w in ways if w.tags.get("name") == "The Highlands")
     roof = roofs.fit_roof(pub, dtm, dsm)
     assert roof.shape == "complex"
     pitched = [w for w in roof.wings if w.shape != "flat"]
-    assert len(pitched) >= 2  # the main roof and at least one cross gable
+    main = max(pitched, key=lambda w: max(w.frame.hl, w.frame.hw))
+    ridge = lambda w: (np.array([-w.frame.uy, w.frame.ux]) if w.shape == "gabled_x"  # noqa: E731
+                       else np.array([w.frame.ux, w.frame.uy]))
+    front = [w for w in pitched if w is not main and abs(ridge(w) @ ridge(main)) < 0.2
+             and w.frame.cy < main.frame.cy - 2]  # ridges across the main one, south of it (the pub faces south)
+    assert len(front) == 2 and all(w.shape in ("gabled", "gabled_x") for w in front), roof.wings
+    (w0, w1) = front
+    assert abs(np.hypot(w0.frame.cx - w1.frame.cx, w0.frame.cy - w1.frame.cy) - 2 * min(w0.frame.hl, w0.frame.hw)) < 1.0
+    assert min(w.ridge for w in front) > main.ridge  # their ridges stand above the main one, as the LIDAR shows
 
 
 @pytest.mark.skipif(not (REGION_CACHE / "dsm_lz_1m.tif").exists(), reason="needs cached region 1 LIDAR")

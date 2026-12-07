@@ -91,3 +91,8 @@ Append-only. Things that cost time once and must not cost it twice.
   automation's 30-minute limit (19:35:35 to 20:05:34) and nobody noticed; the 6-region run would have failed in its
   last world walk, reporting a timeout as a FAIL of the world. The limit is now 90 min and `build_headless.ps1`
   prints the pipeline and Unreal minutes of every run.
+- 2026-12-07 (buildings, D48): when a fit loses a known shape, find out whether the cost or the search is to blame
+  before changing the cost. The Highlands' front gables cost less than the hips it got once given the right box; only
+  the search missed them, because no hypothesis could start inside the footprint. And a beam search is not monotone:
+  the new boxes alone made 4 nursery-lane roofs worse and cost one its wings by crowding out sets that would have won,
+  so new hypotheses are searched as extra finalists (once without them, once with), never in place of the old search.

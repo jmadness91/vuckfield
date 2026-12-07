@@ -8,7 +8,9 @@ decomposition approach"), chosen greedily against the LIDAR:
 
 1. Hypotheses: every strip of the footprint between cut lines (1 m apart) along either axis of its frame, boxed
    tight to the footprint inside the strip, as each simple shape (gabled along or across, hipped, flat, a lean-to
-   high on any side). Each gets its eave and rise by least squares on the LIDAR inside its box.
+   high on any side); narrow strips also from a side to a cut line inside (D30), and from a wall the LIDAR shows
+   inside the footprint (a wing's end standing up from a lower roof) to a cut line, as a gable, a pair or a hip.
+   Each gets its eave and rise by least squares on the LIDAR inside its box.
 2. Selection: from a flat roof at the lowest heights, add the hypothesis that most lowers the error of the
    envelope, while that pays a penalty per wing (PENALTY: no wing for edge blur or a chimney).
 3. Refinement: refit each wing where it is the highest; slide its ridge ends along the ridge (a cross gable stops
@@ -51,6 +53,12 @@ SHED_PENALTY = 1.5       # lean-tos pay more: most are small extensions, not the
 BEAM = 6                 # sets of wings kept at each size in the search
 FINALISTS = 6            # best sets refined
 SAME_IOU = 0.6           # two wings overlapping this much (intersection over union) are near copies
+WALL_RISE_M = 2.0        # a wing's end inside the footprint, a wall up from a lower roof: its ridge line climbs this
+WALL_RUN_M = 1.5         # ... within this (a 45-degree slope, blurred by the 1 m LIDAR, climbs ~1.5 m)
+WALL_STEP_M = 0.25       # ridge lines are read this often
+WALL_PAIR_M = 1.0        # a pair of gables' two ridge lines must step within this of each other
+WALL_SIDE_M = 0.75       # and lines this far inside the strip's sides (its eaves) must step up there too ...
+WALL_EAVE_M = 1.0        # ... by this much: the wall runs across the wing's whole width
 
 
 @dataclass(frozen=True)
@@ -187,14 +195,15 @@ def _cuts(lo: float, hi: float, corners: np.ndarray) -> np.ndarray:
     return np.array(sorted([lo, hi, *keep, *grid]))
 
 
-def _boxes(ring_ab: np.ndarray, whole, corners_ab) -> tuple[list[tuple], list[tuple]]:
+def _boxes(ring_ab: np.ndarray, whole, corners_ab) -> tuple[list[tuple], list[tuple], list[tuple]]:
     """Every strip between cut lines along a and along b, ending at its cut lines and tight across to the footprint
     inside it (its outline sampled every 0.1 m); and, as projecting wings, each such strip from one side of the
     footprint to a cut line inside it (a front gable that stops at the main ridge, a rear extension), with the side
-    it projects to: (box, axis across, the cut it stops at)."""
+    it projects to: (box, axis across, the cut it stops at). Also the narrow strips themselves, for wings ending at
+    a wall inside the footprint (_wall_boxes): (axis, t0, t1, c0, c1, the cut lines across)."""
     A0, A1, B0, B1 = whole
     ra, rb = ring_ab
-    out, projecting = set(), set()
+    out, projecting, narrow = set(), set(), set()
     all_cuts = {"a": _cuts(A0, A1, corners_ab[0]), "b": _cuts(B0, B1, corners_ab[1])}
 
     def snap(c, axis, out):  # an extent just short of a cut line (the outline sampled every 0.1 m) is that line:
@@ -226,13 +235,87 @@ def _boxes(ring_ab: np.ndarray, whole, corners_ab) -> tuple[list[tuple], list[tu
                 out.add(tuple(round(float(x), 4) for x in bx))
                 if t1 - t0 > PROJECT_MAX_M + 1e-6:
                     continue
+                narrow.add((axis, round(float(t0), 4), round(float(t1), 4), round(float(c0), 4), round(float(c1), 4)))
                 for c in all_cuts[other]:  # stop short on a cut line, at least a wing from either side
                     for p0, p1 in ((c0, c), (c, c1)):
                         if p1 - p0 < MIN_WING_M - 1e-6 or (c - c0) < MIN_WING_M - 1e-6 or (c1 - c) < MIN_WING_M - 1e-6:
                             continue
                         bx = (t0, t1, p0, p1) if axis == "a" else (p0, p1, t0, t1)
                         projecting.add((tuple(round(float(x), 4) for x in bx), other, round(float(c), 4)))
-    return sorted(out), sorted(projecting)
+    return sorted(out), sorted(projecting), [(*s, all_cuts["b" if s[0] == "a" else "a"]) for s in sorted(narrow)]
+
+
+def _steps(ys: np.ndarray, rise: np.ndarray) -> list[tuple[float, int]]:
+    """Where a line climbs WALL_RISE_M within WALL_RUN_M: (position, +1 if it climbs towards +y). The position is the
+    middle of where the climb is (nearly) greatest: a sharp wall climbs the same over a whole WALL_RUN_M."""
+    out = []
+    for sign in (1, -1):
+        hit = sign * rise >= WALL_RISE_M
+        labels, n = _runs(hit)
+        for j in range(1, n + 1):
+            k = np.flatnonzero(labels == j)
+            top = k[sign * rise[k] >= 0.9 * (sign * rise[k]).max()]
+            out.append((float(ys[top].mean()), sign))
+    return out
+
+
+def _runs(hit: np.ndarray) -> tuple[np.ndarray, int]:
+    """Consecutive True entries numbered 1, 2, ... (0 elsewhere), and how many runs."""
+    start = hit & ~np.concatenate([[False], hit[:-1]])
+    labels = np.cumsum(start) * hit
+    return labels, int(start.sum())
+
+
+def _wall_boxes(narrow: list[tuple], height, inside) -> list[_Box]:
+    """Wings whose end is a wall inside the footprint, standing up from a lower roof (The Highlands' two front gables
+    behind its single-storey front, a house's gable or hip behind a front extension): every other hypothesis starts at
+    the footprint's sides, so such a wing was only searched as a box running on over the lower roof, which fits badly
+    until refined, and the beam dropped it (D48). Along each narrow strip's ridge line (a pair of gables: both ridge
+    lines, at the same line), a climb of WALL_RISE_M within WALL_RUN_M, steeper than a roof's slope, is such a wall;
+    it must also show (WALL_EAVE_M) just inside the strip's sides, as a wall runs across the whole wing, so a strip
+    wider than the wing is not offered. From it a gable, a pair of gables or a hip runs to each cut line on the high
+    side; least squares chooses among them as for every other box. `height(a, b)`: the LIDAR above the ground;
+    `inside(a, b)`: in the footprint."""
+    out = set()
+    half = WALL_RUN_M / 2
+    for axis, t0, t1, c0, c1, cuts in narrow:
+        ys = np.arange(c0 + half, c1 - half + 1e-9, WALL_STEP_M)
+        if len(ys) < 2:
+            continue
+
+        def rise_along(x0):  # the climb over WALL_RUN_M along the line at x0 (0 where it leaves the footprint)
+            x = np.full(len(ys), x0)
+            lo, hi = ((x, ys - half), (x, ys + half)) if axis == "a" else ((ys - half, x), (ys + half, x))
+            return np.where(inside(*lo) & inside(*hi), height(*hi) - height(*lo), 0.0)
+
+        sides = None
+        for k in (1, 2):
+            if (t1 - t0) / k < MIN_WING_M - 1e-6:
+                continue
+            found = [_steps(ys, rise_along(t0 + (i + 0.5) * (t1 - t0) / k)) for i in range(k)]
+            if k == 2:  # both ridges step at the same line
+                found = [[((y + q) / 2, s) for y, s in found[0] for q, r in found[1]
+                          if r == s and abs(y - q) <= WALL_PAIR_M]]
+            if found[0] and sides is None:
+                sides = [rise_along(t0 + WALL_SIDE_M), rise_along(t1 - WALL_SIDE_M)]
+            for y, sign in found[0]:
+                near = np.abs(ys - y) <= half
+                if any((sign * r[near]).max(initial=0.0) < WALL_EAVE_M for r in sides):
+                    continue  # no wall at the strip's sides: the wing is narrower than the strip
+                ends = [float(c) for c in cuts if c0 < c < c1] + [c0, c1]
+                for c in ends:
+                    if sign * (c - y) < MIN_WING_M - 1e-6:
+                        continue  # on the low side, or too short
+                    p0, p1 = sorted((round(y, 4), round(c, 4)))
+                    bx = (t0, t1, p0, p1) if axis == "a" else (p0, p1, t0, t1)
+                    out.add((bx, "b" if axis == "a" else "a", k))
+    shapes = []
+    for bx, along, k in sorted(out):
+        shapes.append(_Box(*bx, along, "gabled", 0.0, 0.0, 1.0, k))
+        if k == 1:  # a hip whose eaves stand well above the lower roof shows the same wall: the fit decides
+            a0, a1, b0, b1 = bx
+            shapes.append(_Box(*bx, "a" if (a1 - a0) >= (b1 - b0) else "b", "hipped", 0.0, 0.0, 1.0))
+    return shapes
 
 
 def _masks_and_heights(hyps: list[_Box], a, b) -> tuple[np.ndarray, np.ndarray]:
@@ -526,12 +609,36 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
     whole = (float(ring_ab[0].min()), float(ring_ab[0].max()), float(ring_ab[1].min()), float(ring_ab[1].max()))
 
     corners = np.vstack([np.asarray(r.coords) for r in (poly.exterior, *poly.interiors)])
-    full, projecting = _boxes(ring_ab, whole, frame.to_ab(corners[:, 0], corners[:, 1]))
+    full, projecting, narrow = _boxes(ring_ab, whole, frame.to_ab(corners[:, 0], corners[:, 1]))
     candidates = [w for bx in full for w in _shapes(*bx)]
     candidates += [w for bx, across, stop in projecting for w in _projecting_shapes(*bx, across, stop)]
+
+    # the LIDAR above the ground (read where the samples are: the building's own offset), and the footprint, on a grid
+    # WALL_STEP_M apart in the building's frame, read at the nearest point: the ridge lines are read thousands of times
+    ga = np.arange(whole[0] - 1.0, whole[1] + 1.0 + WALL_STEP_M, WALL_STEP_M)
+    gb = np.arange(whole[2] - 1.0, whole[3] + 1.0 + WALL_STEP_M, WALL_STEP_M)
+    gx, gy = frame.from_ab(*np.meshgrid(ga, gb))
+    grids = dsm.sample(gx + dx, gy + dy) - dtm.sample(gx + dx, gy + dy), shapely.contains_xy(poly, gx, gy)
+
+    def on_grid(k):
+        def read(a_, b_):
+            i = np.clip(np.rint((np.asarray(b_) - gb[0]) / WALL_STEP_M).astype(int), 0, len(gb) - 1)
+            j = np.clip(np.rint((np.asarray(a_) - ga[0]) / WALL_STEP_M).astype(int), 0, len(ga) - 1)
+            return grids[k][i, j]
+        return read
+
+    known = {(w.a0, w.a1, w.b0, w.b1, w.along, w.shape, w.n) for w in candidates}
+    ends = [w for w in _wall_boxes(narrow, on_grid(0), on_grid(1))
+            if (w.a0, w.a1, w.b0, w.b1, w.along, w.shape, w.n) not in known]
     if not candidates:
         return None  # narrower than a wing
     hyps, Z = _fit_all(candidates, a, b, h)
+    extra = np.zeros(len(hyps), bool)  # wings from a wall inside the footprint: searched as extra options
+    if ends:
+        ends, Z_ends = _fit_all(ends, a, b, h)
+        if ends:
+            extra = np.r_[extra, np.ones(len(ends), bool)]
+            hyps, Z = hyps + ends, np.vstack([Z, Z_ends]) if len(Z) else Z_ends
     singles = [_refit_one(w, a, b, h, np.ones(len(h), bool)) for w in hyps
                if (w.a0, w.a1, w.b0, w.b1) == tuple(round(x, 4) for x in whole) and w.n == 1]
     if not singles:
@@ -547,9 +654,15 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
     # A wing that does not pay for itself over the base alone is left out of the search (it is the flat base's job)
     alone = np.minimum((np.maximum(Z, base.eave) - h[None, :]) ** 2, CLIP_M ** 2).sum(1)
     useful = alone + np.array([_penalty(w, lam) for w in hyps]) < _cost(np.full(len(h), base.eave), h)
-    hyps, Z = [w for w, u in zip(hyps, useful) if u], Z[useful]
+    hyps, Z, extra = [w for w, u in zip(hyps, useful) if u], Z[useful], extra[useful]
+    # The search without the wall boxes, then with them: a beam is not monotone (new boxes can crowd out the
+    # sets that would have won), so they only ever add finalists: no building's chosen set costs more for them.
+    old = np.flatnonzero(~extra)
+    finalists = [tuple(sorted(int(old[k]) for k in s)) for s in _search([hyps[i] for i in old], Z[old], h, base, lam)]
+    if extra.any():
+        finalists += [s for s in _search(hyps, Z, h, base, lam) if extra[list(s)].any()]
     best = None
-    for picked in _search(hyps, Z, h, base, lam):
+    for picked in finalists:
         boxes = _refine([base] + [hyps[k] for k in picked], a, b, h, whole, frame, poly, total)
         boxes = _without_clashes(boxes, a, b, h, frame, poly, total)
         if boxes is None or sum(w.n for w in boxes) < 2:
