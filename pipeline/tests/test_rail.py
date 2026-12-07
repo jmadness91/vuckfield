@@ -262,17 +262,25 @@ def test_a_railway_crossing_a_seam_at_a_slant_is_drawn_up_to_the_line_from_both_
                   mesh_spacing_m=2.0)
     t = np.tan(np.radians(35))
     slant = Way(12, {"railway": "rail"}, [(100.0, 100.0 - 100 * t), (300.0, 100.0 + 100 * t)])
-    beds, heads = [], []
+    beds, heads, sleepers = [], [], []
+
+    def inside(v, region):
+        return ((v[:, 0] >= region.min_e - 1e-6) & (v[:, 0] <= region.max_e + 1e-6)
+                & (v[:, 1] >= region.min_n - 1e-6) & (v[:, 1] <= region.max_n + 1e-6)).all()
     for region in (west, east):
         parts = {p.visual.material.name: p for p in rail.track_meshes([slant], region, _Flat(10.0), [])}
         bed, head = _bng(parts["M_track"], region), _bng(parts["M_rail_head"], region)
         for v in (bed, head, _bng(parts["M_rail"], region), _bng(parts["M_ballast"], region)):
-            assert v[:, 0].min() >= region.min_e - 1e-6 and v[:, 0].max() <= region.max_e + 1e-6
+            assert inside(v, region)
+        on = np.isclose(bed[:, 0], 200.0)  # the bed's cut: v (along the whole way) sets the sleepers' phase
+        sleepers.append(dict(zip(np.round(bed[on, 1], 4), parts["M_track"].visual.uv[on, 1])))
         tri = bed[parts["M_track"].faces][:, :, :2]
         beds.append(shapely.union_all([shapely.Polygon(t) for t in tri]))
         heads.append(head[np.isclose(head[:, 0], 200.0)][:, 1:])
     near = slant.line().buffer(rail.BED_WIDTH_M / 2, cap_style="flat").intersection(shapely.box(190, 0, 210, 200))
     joined = shapely.union_all(beds).intersection(shapely.box(190, 0, 210, 200))
+    shared = set(sleepers[0]) & set(sleepers[1])
+    assert len(shared) >= 2 and all(sleepers[0][k] == pytest.approx(sleepers[1][k], abs=1e-6) for k in shared)
     assert beds[0].intersection(beds[1]).area < 1e-6  # nothing drawn twice
     assert joined.symmetric_difference(near).area < 1e-4  # nothing missing either side of the seam
     for rail_side in (lambda n: n < 100.0, lambda n: n > 100.0):  # the track crosses E 200 at N 100
@@ -288,8 +296,7 @@ def test_a_railway_crossing_a_seam_at_a_slant_is_drawn_up_to_the_line_from_both_
     for region in (west, east):
         parts = {p.visual.material.name: p for p in rail.track_meshes([span], region, _Flat(10.0), [deck])}
         for p in parts.values():
-            v = _bng(p, region)
-            assert v[:, 0].min() >= region.min_e - 1e-6 and v[:, 0].max() <= region.max_e + 1e-6
+            assert inside(_bng(p, region), region)
         assert np.allclose(_bng(parts["M_track"], region)[:, 2], 14.0 + rail.BED_LIFT_M)
         assert (parts["M_render"].face_normals[:, 1] < -0.99).any()  # closed underneath
 

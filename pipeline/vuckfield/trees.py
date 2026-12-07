@@ -142,8 +142,12 @@ def detect(region: Region, dtm: Terrain, dsm_last: Terrain, dsm_first: Terrain, 
 
     keep_off = [w.line().buffer(meshes.road_width(w) / 2 + 0.5) for w in roads] + ([clear] if clear is not None else [])
     road_area = unary_union(keep_off) if keep_off else None
+    near_road = None
     if road_area is not None:
         shapely.prepare(road_area)
+        near_road = road_area.buffer(TRUNK_RADIUS * 10.0)  # within a trunk's radius (crowns reach 10 m at most)
+        shapely.prepare(near_road)
+    walls = unary_union([w.polygon() for w in buildings]) if buildings else None  # a moved trunk must not land in one
     out = []
     for r, c in zip(rows, cols):
         top = float(veg[r, c])
@@ -159,14 +163,23 @@ def detect(region: Region, dtm: Terrain, dsm_last: Terrain, dsm_first: Terrain, 
             continue  # solid: an unmapped shed, a van, a wall
         deep = float((pen[win][canopy] > 0.5 * veg[win][canopy]).mean())
         e, n = float(E[r, c]), float(N[r, c])
-        if road_area is not None and road_area.contains(Point(e, n)):
+        foot = TRUNK_RADIUS * radius  # the trunk's own radius at the ground: all of it clears the street
+        if near_road is not None and near_road.contains(Point(e, n)) and road_area.distance(Point(e, n)) < foot:
             q = nearest_points(road_area.boundary, Point(e, n))[0]
             d = math.hypot(q.x - e, q.y - n)
             if d > NUDGE_M:
                 continue
-            e, n = q.x + (q.x - e) / max(d, 1e-9) * 0.3, q.y + (q.y - n) / max(d, 1e-9) * 0.3
-            if road_area.contains(Point(e, n)):
-                continue  # pushed across a thin gap onto the next street surface (#45)
+            if d > 1e-6:  # into the street: out past the nearest edge; beside it: on away from it
+                inside = road_area.contains(Point(e, n))
+                out_e, out_n = ((q.x - e) / d, (q.y - n) / d) if inside else ((e - q.x) / d, (n - q.y) / d)
+            else:  # on the edge itself: whichever way leads off the street soonest
+                a = max(np.linspace(0, 2 * np.pi, 16, endpoint=False),
+                        key=lambda t: road_area.distance(Point(e + 0.5 * np.cos(t), n + 0.5 * np.sin(t))))
+                out_e, out_n = float(np.cos(a)), float(np.sin(a))
+            e, n = q.x + out_e * (0.3 + foot), q.y + out_n * (0.3 + foot)
+            moved = Point(e, n)
+            if road_area.distance(moved) < foot or (walls is not None and walls.distance(moved) < foot):
+                continue  # pushed across a thin gap onto the next street surface, or into a building (#45)
         seed = (int(round(e)) * 73856093) ^ (int(round(n)) * 19349663)  # stable per position
         out.append(Tree(e, n, float(surface.sample(e, n)), top, radius, seed, float(seed % 360), deep))
     leaf_off = surveyed_leaf_off(out)

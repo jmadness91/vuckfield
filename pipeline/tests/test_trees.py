@@ -221,25 +221,37 @@ WORLD = json.loads((ROOT / "world.json").read_text())["regions"]
 
 
 @pytest.mark.parametrize("region_id", WORLD)
-def test_no_trunk_stands_on_a_carriageway_or_a_pavement(region_id):
+def test_no_trunk_stands_on_a_street_surface_or_under_a_roof(region_id):
     """#45: trunks kept off the carriageway's centreline width only stood on pavements (ringles-cross: 78) and, near
-    edges, on the carriageway (3). Every drawn street surface in roads.glb is now kept clear."""
+    edges, on the carriageway (3). No trunk, its foot's radius included, now touches a carriageway or paving triangle
+    of roads.glb or a landmark road; and none stands under a roof (review: one moved off a pavement into the water
+    tower, its crown through the roof)."""
     import trimesh
     from shapely import STRtree, points, polygons
     if not regions.built(region_id):
         pytest.skip(f"{region_id} not built")
     m = regions.manifest(region_id)
     o = m["coordinates"]["origin_bng"]
-    scene = trimesh.load(regions.path(region_id) / m["files"]["roads"]["file"], force="scene")
-    tris = []
-    for g in scene.geometry.values():
-        if g.visual.material.name in ("M_tarmac", "M_paving", "M_landmark"):
-            up = g.face_normals[:, 1] > 0.5  # the surfaces, not their kerb skirts
-            v = g.vertices[g.faces[up]]
-            tris.append(np.stack([v[:, :, 0] + o["e"], -v[:, :, 2] + o["n"]], axis=2))
-    tris = np.concatenate(tris)
-    tree = STRtree(polygons(np.concatenate([tris, tris[:, :1]], axis=1)))
+
+    def plan(names, files, up):
+        tris = []
+        for f in files:
+            for g in trimesh.load(regions.path(region_id) / f, force="scene").geometry.values():
+                if names is None or g.visual.material.name in names:
+                    keep = g.face_normals[:, 1] > up  # surfaces (and roofs), not their skirts or walls
+                    v = g.vertices[g.faces[keep]]
+                    tris.append(np.stack([v[:, :, 0] + o["e"], -v[:, :, 2] + o["n"]], axis=2))
+        tris = np.concatenate(tris) if tris else np.empty((0, 3, 2))
+        return STRtree(polygons(np.concatenate([tris, tris[:, :1]], axis=1)))
+    landmarks = [x["file"] for x in m["landmarks"]]
+    streets_ = plan({"M_tarmac", "M_paving", "M_landmark"}, [m["files"]["roads"]["file"]], 0.5)
+    roads_ = plan({"M_landmark"}, [f for f in landmarks if "road" in f or "street" in f], 0.5)
+    roofs = plan(None, [m["files"]["buildings"]["file"]] + landmarks, 0.2)
     rows = json.loads((regions.path(region_id) / "trees.json").read_text())["trees"]
     xy = np.array([[r[0] / 100 + o["e"], -r[1] / 100 + o["n"]] for r in rows])
-    on = np.unique(tree.query(points(xy), predicate="within")[0])
-    assert len(on) == 0, f"{len(on)} trunks on a street surface, e.g. at {xy[on[:3]].round(1).tolist()}"
+    foot = np.array([r[4] for r in rows]) * trees.TRUNK_RADIUS
+    for name, tree, reach in (("a street surface", streets_, foot - 0.01), ("a landmark road", roads_, foot - 0.01),
+                              ("a roof", roofs, np.zeros(len(xy)))):
+        hits = tree.query(points(xy), predicate="dwithin", distance=np.maximum(reach, 0.0))
+        bad = np.unique(hits[0])
+        assert len(bad) == 0, f"{len(bad)} trunks on {name}, e.g. at {xy[bad[:3]].round(1).tolist()}"
