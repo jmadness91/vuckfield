@@ -6,23 +6,29 @@ roofs, wings, textures (facades, doors) and the building parts of meshes (shared
 Queue: `gh issue list --label lane:buildings`.
 
 ## Now
-- Roofs (#8): The Highlands is a main range plus two front gables (D30); the owner judges it from the screenshot.
+- #31 off-centre gables (single-roof fit with the ridge position as a parameter; lean-to pairs become one roof).
 
 ## Done this session
-- Complex roofs, round 2 (D30, 2c6c6a2): projecting wings (a front gable stopping at the main ridge, a rear
-  outshut), pairs of gables side by side, a diverse beam, best set chosen among those that pass ACCEPT. Fit rms
-  0.349 / 0.390 / 0.429 -> 0.323 / 0.360 / 0.392; complex roofs 151 / 259 / 1003. No wall drawn twice, no crack.
-  Fitting ~3x slower (`build all` ~4 min). Unreal AUTOMATION PASS on 2c6c6a2; walks pass.
-- #30: `laspy[lazrs]` installed in the pipeline venv; QGIS LTR installed (its GDAL reads ECW). The EA point cloud
-  is only 1.5 first returns/m^2 on roofs: no finer detail than the 1 m DSM, but classified.
-- `pipeline/tools/roof_report.py`: `fit` / `compare` (whole-town roof fit vs LIDAR, before and after a change) and
-  `defects` (complex roofs: triangles drawn twice, cracks). Run all three for every roof-fitting change.
+- #30, aerial-photo half (D35; 27cb135, 291f9ce): roof materials from roof colour in the EA's 2009 10 cm photos.
+  TQ42se downloaded on retry. `pipeline/tools/aerial_photos.py` (QGIS's GDAL reads ECW) crops each region to
+  `data/cache/<region>/aerial_rgb_2009.tif` (25 cm JPEG + coverage mask); `vuckfield/aerial.py` classifies (haze
+  removed, vegetation and shade dropped, sunlit half: clay if warm, else slate); `meshes.roof_choice`: flat -> felt,
+  colour tag, photo, tiles tag, old pick. Manifest counts `roof_materials`, `roof_material_sources`. CI seed
+  refreshed with the four crops (30.3 MB, 15:51) before the push; CI cache key follows sources.py.
+  Photo decides 688 roofs (new-town 410/600, town-centre 265/1979, nursery-lane 8, harlands 5): clay 72 % -> 42 %,
+  362 changed. Eye check (96 roofs at 10 cm, fixture): 37/39 tuning, 40/42 held out; 8 lawn outlines unanswered.
+  Reviewer: PASS-WITH-UNVERIFIED; its findings fixed (one haze for the flight, stale crop refused, offline tests
+  fail not skip, corrupt zip refused). Tests 351 passed; check OK.
+  UNVERIFIED in Unreal: more slate roofs in New Town (no new materials or files; same three roof textures).
+- `tools/roof_report.py`: `fit` records wing shapes, `compare` counts lean-to pairs; `defects` checks every roof of
+  two or more wings.
 
 ## Next
-1. #30 aerial photos: read the 10 cm ECW tile (TQ4515) through QGIS's GDAL, sample each roof's colour, pick its
-   material from it (clay / slate / felt) instead of at random; retry the TQ42se tile (404 on 2026-12-07).
-2. #31 off-centre gables; #18 The Highlands' outline (the point cloud's building class can trim it).
-3. Speed: roof fitting is ~3x slower since D30; profile `_refine` and `_fit_all` if `build all` hurts.
+1. #31: off-centre gables, then roof_report fit/compare/defects on all four regions, handoff.
+2. #34 (needs owner): the default roof mix outside the photo (70 % clay; the photo shows 42 %).
+3. #18 The Highlands' outline (the point cloud's building class can trim it); speed: roof fitting ~3x slower
+   since D30 (`_refine`, `_fit_all`).
 
 ## Blocked / waiting on user
 - #8: does The Highlands now read as the pub (screenshot pair sent 2026-12-07)? Then #8 can close.
+- #34: should roofs the 2009 photo does not reach follow its mix (about 45 % clay) instead of 70 % clay?
