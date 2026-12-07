@@ -63,3 +63,11 @@ Append-only. Things that cost time once and must not cost it twice.
   its inside black; two rounds of normals and material fixes barely moved the measured pixels. What found it:
   measuring luminance in fixed screenshot regions, then shooting several lighting variants in ONE level from a
   scratch script (minutes), instead of one full 25-minute run per guess.
+- **2026-12-07: Test geometry on real outlines, rotated, at the region origin.** The first complex-roof tests used
+  exact axis-aligned rectangles at (0, 0) and passed; on real outlines (rotated, not quite square, hundreds of
+  metres from the origin) 103 of 128 buildings were open, walls were drawn three times and valleys went missing
+  far from the origin. A sweep of the same cases rotated every 7 degrees at the real origin found each class in
+  seconds. Measure what can be seen (triangles drawn twice, cracks no edge closes, walls above the roof, tiles on
+  end), not strict vertex-merge watertightness, which flips on sub-millimetre rounding.
+- **2026-12-07: Keep the last run's screenshots before a new Unreal run.** It overwrites them; a before/after pair
+  needs the old set copied aside first (this time it was, with minutes to spare).
