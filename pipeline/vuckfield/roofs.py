@@ -47,8 +47,12 @@ RIDGE_GAIN = 0.85          # a gable fitted with its ridge anywhere and each slo
 RIDGE_MIN_RUN_M = 1.0      # ... with at least this much roof each side of its ridge, measured too (else a lean-to)
 RIDGE_STEP_M = 0.25        # ridge positions tried, this far apart
 RIDGE_MIN_GAIN_M = 0.03    # and by this much rms at least (on clean LIDAR both fit to noise)
-RIDGE_MIN_SLOPE = 0.1      # each slope rises at least this (6 degrees) to the ridge ...
-RIDGE_MAX_SLOPE = math.tan(math.radians(60))  # ... and at most this
+RIDGE_MIN_SLOPE = math.tan(math.radians(12))  # each slope rises at least this to the ridge ...
+RIDGE_MAX_SLOPE = math.tan(math.radians(60))  # ... and at most this,
+RIDGE_MAX_PITCH_DIFF_DEG = 20.0  # the two pitches at most this far apart (review of D38: 7 against 55 degrees),
+RIDGE_MAX_EAVE_DIFF_M = 1.5      # the two eaves at most this far apart,
+RIDGE_MIN_EAVE_M = 2.5           # neither eave lower than this (the fit leant on the 2 m floor),
+RIDGE_MIN_SIDE = 0.1             # and each slope stands on at least this share of the samples (at least 6)
 FIT_INSET_M = 1.0          # ignore 1 m round the edge: 1 m pixels there blend roof, gutter and ground
 TRIM_FRACTION = 0.15       # refit without the worst 15% of samples (trees, chimneys, dormers)
 LOCAL_SHIFT_M = 1.0        # per-building search radius for sampling (after the region-wide shift)
@@ -198,20 +202,29 @@ def fit_ridge(c, lo: float, hi: float, h: np.ndarray) -> tuple[float, Ridge] | N
     """The best Ridge over [lo, hi] (c: the samples' coordinate across): for each ridge position at least
     RIDGE_MIN_RUN_M inside both the outline and the samples, ridge height and the two pitches by trimmed least
     squares; the position by the untrimmed capped rms (trimming would throw away a narrow far slope). (capped rms,
-    ridge), or None if no position gives a plausible roof (both slopes rising to the ridge, eaves above 2 m)."""
+    ridge), or None if no position gives a plausible roof: both slopes 12-60 degrees and within 20 of each other,
+    both eaves above 2.5 m and within 1.5 m of each other, the rise within RISE_RANGE_M, each slope on at least a
+    tenth of the samples."""
     c = np.asarray(c, dtype=float)
     if len(c) < 12:
         return None
     ridges = np.arange(lo + RIDGE_MIN_RUN_M, hi - RIDGE_MIN_RUN_M + 1e-9, RIDGE_STEP_M)
     ridges = ridges[(ridges >= c.min() + RIDGE_MIN_RUN_M - 1e-9) & (ridges <= c.max() - RIDGE_MIN_RUN_M + 1e-9)]
     best = None
+    side = max(6, RIDGE_MIN_SIDE * len(c))
     for at in ridges:
+        if (c < at).sum() < side or (c > at).sum() < side:
+            continue
         X = np.column_stack([np.ones_like(c), -np.clip(at - c, 0, None), -np.clip(c - at, 0, None)])
         top, s_lo, s_hi = _trimmed_lstsq(X, h)
         if not (RIDGE_MIN_SLOPE <= s_lo <= RIDGE_MAX_SLOPE and RIDGE_MIN_SLOPE <= s_hi <= RIDGE_MAX_SLOPE):
             continue
+        if abs(math.degrees(math.atan(s_lo) - math.atan(s_hi))) > RIDGE_MAX_PITCH_DIFF_DEG:
+            continue
         r = Ridge(lo, hi, float(at), float(top), float(s_lo), float(s_hi))
-        if min(r.eaves) < EAVE_RANGE_M[0] or max(r.eaves) > EAVE_RANGE_M[1]:
+        e_lo, e_hi = r.eaves
+        if (min(e_lo, e_hi) < RIDGE_MIN_EAVE_M or max(e_lo, e_hi) > EAVE_RANGE_M[1]
+                or abs(e_lo - e_hi) > RIDGE_MAX_EAVE_DIFF_M or r.top - min(e_lo, e_hi) > RISE_RANGE_M[1]):
             continue
         score = _capped_rms(r.z(c), h)
         if best is None or score < best[0]:
@@ -343,11 +356,12 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain) -> Roof | None:
     if tag_shape is None and np.sqrt(np.mean(np.minimum(miss ** 2, 1.0))) > WINGS_MIN_RMS_M:
         # No one shape fits: try the roof as several wings (cross gables, extensions, L and T plans).
         from . import wings
-        sections = wings.fit(way, dtm, dsm, frame, (dx, dy), None if ridge is None else (ridge[2], ridge[1][1]))
+        sections = wings.fit(way, dtm, dsm, frame, (dx, dy),
+                             None if ridge is None or flat else (ridge[2], ridge[1][1]))
         if sections:
             return complex_roof(sections, float(np.median(ground)))
     if flat:
-        pitched, (rms, eave, rise) = "flat", fits["flat"]
+        pitched, (rms, eave, rise), ridge = "flat", fits["flat"], None
         spread = float(np.percentile(h, 95) - np.percentile(h, 5))
         if _is_house(way) and spread > HOUSE_SPREAD_M:
             # A roof too complex for one ridge (cross gables, extensions). A pitched roof at the

@@ -271,7 +271,7 @@ def offset_truth(ridge_y=45.5, eave=5.0, rise=3.0):
 OFFSET_PLAN = Polygon([(40, 40), (50, 40), (50, 48), (40, 48)])
 
 
-@pytest.mark.parametrize("ridge_y", [42.75, 45.5])  # 1.25 m and 1.5 m off the middle of 8 m
+@pytest.mark.parametrize("ridge_y", [42.75, 45.0])  # 1.25 m and 1 m off the middle of 8 m (pitches 18 and 14 degrees apart)
 def test_offcentre_gable_is_one_roof_with_level_eaves(ridge_y):
     truth = offset_truth(ridge_y)
     dtm, dsm = lidar_for(OFFSET_PLAN, truth)
@@ -343,3 +343,18 @@ def test_a_clean_gable_off_its_outline_is_one_roof():
     roof = roofs.fit_roof(house, dtm, dsm)
     assert roof.shape in ("gabled", "gabled_x") and len(roof.wings) == 2
     assert roof.wings[0].ridge == pytest.approx(roof.wings[1].ridge, abs=1e-9)
+
+
+def test_free_ridge_gables_stay_plausible():
+    """Review of D38: a 7 degree slope against a 55 degree one, eaves 2.1 and 7.7 m, is not a gable to draw. Ridge
+    roofs keep both pitches within 20 degrees, eaves above 2.5 m and within 1.5 m of each other."""
+    truth = [box_wing(40, 50, 40, 46, "shed", 7.0, 0.7),                                 # 6 m at 7 degrees
+             roofs.Wing(box_wing(40, 50, 46, 48, "shed", 4.85, 2.85).frame.flipped(), "shed", 4.85, 2.85)]
+    dtm, dsm = lidar_for(OFFSET_PLAN, truth)
+    roof = roofs.fit_roof(way_of(OFFSET_PLAN), dtm, dsm)
+    if roof.shape in ("gabled", "gabled_x") and len(roof.wings) == 2:
+        pitch = [np.degrees(np.arctan(w.rise / (2 * (w.frame.hw if w.shape == "shed" else w.frame.hl))))
+                 for w in roof.wings]
+        assert abs(pitch[0] - pitch[1]) <= roofs.RIDGE_MAX_PITCH_DIFF_DEG + 1e-6
+        assert min(w.eave for w in roof.wings) >= roofs.RIDGE_MIN_EAVE_M - 1e-6
+        assert abs(roof.wings[0].eave - roof.wings[1].eave) <= roofs.RIDGE_MAX_EAVE_DIFF_M + 1e-6

@@ -470,3 +470,21 @@ too. Rejected: dropping edge buildings (31 gaps along the world's edge, 9 at Nur
 walls); relying on the surround (D37): region levels have none, and its 25 m ring sags under a 5 m overhang.
 Consequences: adding a region makes its neighbours' aprons stale, like their shifts (D22): rebuild them. In
 `L_uckfield` an apron lies over the surround's first ring, which may show through it where the two cross.
+
+## D42: Free-ridge gables must look like roofs: pitches within 20 degrees, eaves within 1.5 m and above 2.5 m
+2026-12-07. Refines D38 after its review. A ridge roof is now considered only if both slopes are 12-60 degrees and
+within 20 of each other, both eaves are above 2.5 m and within 1.5 m of each other, the rise is within 8 m, and
+each slope stands on at least a tenth of the samples (at least 6); a roof judged flat never offers its ridge to the
+wings, and the percentile fallback drops it. The manifest counts them (`roof_free_ridge_gables`), since they stay
+"gabled" in `roof_shapes`. Why: the reviewer refitted every building with and without the ridge model and found
+what the rms hid: 15 roofs pairing a slope under 10 degrees with one over 40 (a house drawn at 7 and 55 degrees,
+eaves 7.7 / 2.1 m), 111 eaves below 2.5 m (32 on the 2 m floor), 55 former plain gables with eaves over 1.5 m
+apart, 6 roofs drawn with more rise than the 8 m Roof.rise recorded. D38's "none worse" held only at its 0.1 m
+cut, and its "~1,400 reshaped" was 1,585 in four regions. Now (all five regions): 1,711 ridge roofs, of which 818
+were plain gables and 880 complex; none of those faults remain (0 pitch pairs over 20 degrees apart, 0 eaves under
+2.5 m, 0 eave gaps over 1.5 m, 0 rise over 8 m). roof_report against before D38 (four regions): complex roofs
+319 / 259 / 150 / 1003 -> 170 / 148 / 94 / 560; rms 0.360 / 0.360 / 0.323 / 0.392 -> 0.348 / 0.349 / 0.301 /
+0.382; 419 buildings better by > 0.1 m; 159 worse at all, 17 by > 0.05 m, the worst by 0.074 m (complex roofs
+whose wings beat the ridge roof, but not by ACCEPT's 30 %; one roof where there were wings); two-lean-to complex
+roofs 300 -> 25, ridge steps 40 -> 12; defects 0 on 2,774 roofs of two or more wings (five regions). A step at the
+ridge cannot occur (both halves share one ridge height) and `defects` would not see one (a step gets a wall).

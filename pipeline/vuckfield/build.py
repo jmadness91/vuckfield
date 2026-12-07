@@ -261,6 +261,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                             for shape in (*roofs.SHAPES, "complex")},
             # complex roofs (#0008) by their number of wings
             "roof_wings": dict(sorted(Counter(len(r.wings) for r in fitted.values() if r.shape == "complex").items())),
+            # gables (counted above) whose ridge is off the middle or whose slopes differ, drawn as two lean-tos (D38)
+            "roof_free_ridge_gables": sum(1 for r in fitted.values() if r.shape != "complex" and len(r.wings) == 2),
             # by building, landmarks included (they draw red): what each roof is and where that came from (D35)
             **_roof_material_counts(buildings, surface, fitted, seen),
             "roof_sources": {src: sum(1 for w in buildings
