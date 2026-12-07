@@ -265,3 +265,20 @@ fits the LIDAR. Why: roof planes found by slope direction were prototyped on the
 unreliably to build from (D27); the wings fit is what was built, reviewed and passed (D28). The owner could not yet
 judge The Highlands against the pub and asked for more work on it, so #0008 stays open on that criterion alone;
 the finer data (EA point cloud, 10 cm aerial photos, #0030) is the route to its second gable and dormers.
+
+## D30: Roof wings may stop inside the footprint, come as a pair of gables, and are searched with a diverse beam
+2026-12-07. Refines D27/D28. Wing hypotheses also include projecting wings: a strip up to 12 m wide (PROJECT_MAX_M)
+from one side of the footprint to a cut line inside it, as a gable whose ridge runs in from that side, a hip, a
+flat roof or a lean-to high where it stops (a front gable meeting the main ridge, a rear outshut); and a pair of
+equal gables side by side over one box (a double-pile or M roof; one wing's penalty, drawn as two wings meeting in a
+valley). The beam keeps at most one of the same shape over nearly the same box (IoU > 0.6), so near copies do not
+crowd it; six finalists are refined; a refitted lean-to that breaks D28's rules is dropped rather than losing the
+whole set; the best set is chosen among those that pass ACCEPT (a refined set pruned to one roof, which pays no
+penalty, no longer wins and then fails). Why: The Highlands' front is two gables side by side stopping at the main
+ridge (LIDAR profiles); every earlier hypothesis ran the full depth of the footprint, so the fit drew one wide gable
+through the house. Hand-built two gables cut its error by a quarter. Rejected: a wider beam alone (results jumped
+between 12 and 24) and the EA point cloud as the fix (1.5 first returns/m^2 on roofs vs the 1 m DSM's 1/m^2: no
+new detail, #30). Consequence: fit rms (sample-weighted, capped 1 m) 0.349 / 0.390 / 0.429 -> 0.323 / 0.360 /
+0.392; complex roofs 107 / 204 / 796 -> 151 / 259 / 1003 (197 buildings fit better by > 0.1 m, 19 worse, near
+ties of the search); no wall drawn twice and no crack on any of them; roof fitting ~3x slower (`build all` ~4 min).
+Unreal AUTOMATION PASS on 2c6c6a2.

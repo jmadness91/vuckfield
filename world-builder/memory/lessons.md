@@ -71,3 +71,8 @@ Append-only. Things that cost time once and must not cost it twice.
   end), not strict vertex-merge watertightness, which flips on sub-millimetre rounding.
 - **2026-12-07: Keep the last run's screenshots before a new Unreal run.** It overwrites them; a before/after pair
   needs the old set copied aside first (this time it was, with minutes to spare).
+- 2026-12-07 (roofs): pick the best candidate among those that pass the acceptance test, not the best overall and
+  then test it. The wings fit chose its lowest-cost set, then rejected it (too little gain, or pruned to one roof
+  that paid no penalty) and fell back to one roof, while a near-equal set would have passed: 30-180 buildings per
+  region lost their wings this way. Compare a whole-town metric before and after every fitting change; one
+  building's fix (The Highlands) moved hundreds of others.

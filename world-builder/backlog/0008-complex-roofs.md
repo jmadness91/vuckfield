@@ -37,3 +37,8 @@ Not met as written, owner to decide:
 ## Owner (2026-12-07)
 Accepted the wings wording (D29); met. The L-plan test is met. The Highlands: the owner cannot judge it yet and
 asked for more work; it is the one open criterion, to be worked on with the point cloud and aerial photos (#0030).
+
+## Progress (2026-12-07, later)
+More work on The Highlands as the owner asked (D30): LIDAR profiles show its front is two gables side by side that
+stop at the main ridge; the fit now draws a main range plus those two front gables (was one wide gable through the
+house). Unreal PASS on 2c6c6a2; screenshot pair sent to the owner. Still missing: dormers (too small for the data).

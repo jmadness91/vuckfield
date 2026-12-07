@@ -25,3 +25,9 @@ tile TQ42se (New Town, town centre) returned 404 on 2026-12-07.
 The roof fit reads building-class points from the point cloud (denser and unblurred) instead of the raster DSM,
 with the same tests passing; and, if the photos can be read, each roof's material comes from its colour in the
 aerial photo. Sources attributed in sources.md.
+
+## Progress (2026-12-07)
+Owner approved the installs: `laspy[lazrs]` is in the pipeline venv; QGIS LTR is installed (winget OSGeo.QGIS_LTR),
+whose GDAL reads ECW. The point cloud is 2.2 points/m^2 (1.65 first returns/m^2; 1.46 on The Highlands' roof)
+against the 1 m DSM's 1/m^2: no finer roof detail, but it is classified (building / vegetation / ground), which
+could drop tree samples over roofs and trim outlines drawn too big (#18). The aerial photos are the next use.
