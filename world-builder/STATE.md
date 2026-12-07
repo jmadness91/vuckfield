@@ -8,9 +8,9 @@ file. The backlog is GitHub Issues (D32): `gh issue list --label lane:<lane>`; i
 
 ## Now
 - Milestones: **M1** "looks like Ridgewood" (built; exit test #13 is the owner's) and **M5** "the whole town" (#32;
-  5 regions, the rest in the order D33 sets, edges off buildings, D40).
-- World: `nursery-lane` (Ridgewood), `new-town`, `town-centre`, `harlands` (Ridgewood east), `west-park` joined in
-  `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
+  6 regions, the rest in the order D33 sets, edges off buildings, D40).
+- World: `nursery-lane` (Ridgewood), `new-town`, `town-centre`, `harlands` (Ridgewood east), `west-park`,
+  `ringles-cross` (north of the centre, 581a186; unverified in Unreal) joined in `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
 - History before the lanes (2026-12-07): git log and decisions D1-D30.
 
 ## Lanes
@@ -46,6 +46,8 @@ Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 
   Street. Does it read as Uckfield? Seams, pavements, doors, roofs right? Walking speed, eye height, mouse feel?
 - Town: new region `harlands` (D33): from Nursery Lane walk east along Eastbourne Road, or from the roundabout along
   Mallard Drive, into the estate to the hospital. Does it read as Harlands? (Unreal check passed on 253f1a9.)
+- Town: new region `ringles-cross` (after the next Unreal check): from the top of the High Street walk north up
+  London Road to the Ringles Cross pub, then into Manor Park. Does it read as north Uckfield?
 - #8 (buildings): does The Highlands read as the pub now (two front gables; screenshot pair sent 2026-12-07)?
 - #18 (buildings): The Highlands' OSM outline is 38 % not building and misses a wing (point cloud). Edit OSM, or let
   the pipeline draw it from the point cloud?

@@ -7,42 +7,56 @@ seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, street
 
 ## Now
 - M5 "the whole town": grow the world region by region (`add-region`, step 3a joins it to `L_uckfield`); order in D33,
-  edges per D40 (off buildings).
-- World today: `nursery-lane`, `new-town`, `town-centre`, `harlands`, `west-park`, joined; seams continuous.
+  edges per D40 (off buildings). Six regions joined; seams continuous (terrain, roads, buildings, water).
 
-## Done this session
-- #32 region 4 `harlands` (D33; 1a9bfc1, review fixes 0a79b1e): Ridgewood east, 928 buildings, hospital and school
-  as site landmarks (`build._landmark_hits`); world walks nursery-lane-to-harlands, roundabout-to-harlands.
-  **Unreal check PASS on 253f1a9** (placed, every walk); how it looks is the owner's (STATE ask).
-- #10 railway and platforms (D34; 811e1cd, review fixes 681b12b): `rail.py` -> town-centre `rail.glb`: sleepered
-  bed and platform on the terrain's own triangles, 3 rail bridges, 895 m2 of platform within 0.08 m of the DSM
-  except its east 50 m (#35, which also holds the bed floating on the bridge approaches). #10 stays open until the
-  unreal lane's `station` screenshot.
-- #32 region 5 `west-park` (dc4d6ee, review fixes ac73783, D40): E 546100-546900 x N 120500-122000, West Park,
-  Rocks Park, Bellbrook, the A22 bypass and Copwood roundabout; 663 buildings, 304 road ways, River Uck, 7 bridge
-  decks; landmarks Rocks Park Primary School (site) and West Park Pavilion. World walk high-street-to-west-park
-  (949 m, seam gap 0.0). OSM shift not applied (best (-1.0, +0.5) gains 2.8 points < D9's 5; #36). No 2009 aerial
-  photo covers it. Seed refreshed (41.6 MB, 5 regions).
-  - Reviewer: FAIL on dc4d6ee, fixed in ac73783 (D40): river levels and bridge abutments now read the raw DTM up to
-    60 m past an edge (`meshes.GroundBeyond`), not the clamped surface. The River Uck had floated 1.5 m and stepped
-    1.4 m at the seam; it now meets at 15.02 / 14.88 m, and town-centre's reach is no longer flat at 17.35 m. Rocks
-    Road's deck over the A22 ends at 39.5 m, not 35.1 m. The south edge moved off Bellbrook (N 120700 cut it).
-    New tests: bridge past the edge, river past the edge, water across every seam.
-- pytest 395 passed, check OK, CI green on ac73783; west-park re-review PASS-WITH-UNVERIFIED (no regressions from
-  GroundBeyond). Issues: opened #35, #36, #37 (0.15 m water lip at the town-centre|west-park seam); commented on
-  #19, #32, #10, #35.
-- **UNVERIFIED in Unreal** (no run since 253f1a9; rebuild all):
-  - The railway (#10 checklist, with the orchestrator).
-  - west-park: its level, `rocks-road` walk (382 m), town-centre `to-west-park` (566 m), world walk
-    high-street-to-west-park; screenshots `seam-east-rocks-road`, `seam-east-bell-lane`, aerial; the red school and
-    pavilion; the River Uck from its bank at the seam.
-  - Every region's water and bridge decks moved with GroundBeyond (town-centre's river ~2.5 m lower, now on its
-    channel): existing walks must still pass.
+## Done this session (second town session of 2026-12-07)
+- #20 closed: ground past the world's edge (D41; 4c4184c, review fixes 1d7e7d2, test tightened in 61de910).
+  - Each region draws its own 2 m grid, carried on past its edge, under its buildings that hang over the world's
+    outer edge: up to 10.0 m as drawn, 31 buildings. This "apron" goes 2 m round them, with a 3 m skirt round its
+    open edge.
+  - Walls stand on the lowest ground along them, read through `GroundBeyond`. Past the edge, `GroundBeyond` is now
+    that grid, not the raw DTM, and stops where the DTM raster stops (8 m at nursery-lane's old cache).
+  - The Police Station at the town-centre|new-town seam no longer floats 0.5 m.
+  - `world.build` refuses an apron that lies in a newer region.
+- #28 closed: a deck is drawn whole and cut exactly on the region's edge, with a cap on the cut (D43; 61de910,
+  472ab1d). The proof is a synthetic slanted seam bridge, since no real bridge crosses a seam. Rocks Road's deck
+  now ends capped on west-park's west edge.
+- #37 closed: a river's level is pinned where it crosses a seam with a world neighbour (D43). The River Uck at
+  town-centre|west-park is 14.808 m on both sides, every vertex equal (it was 14.89 / 15.03). The test now checks
+  vertex by vertex to 0.05 m. Outer edges get no pin.
+- #32: region 6 `ringles-cross` (dda8e77 definition by the cartographer, 581a186 join).
+  - E 546900-548350 x N 122000-123000: London Road to the Ringles Cross pub, Lealands Drive, Manor Park, Views Wood.
+  - 869 buildings; landmarks the Ringles Cross pub and Margaret House.
+  - World walk high-street-to-ringles-cross: 660 m, seam gap 0.0. The generated seam tests pass.
+  - Surround rebuilt for six regions; CI seed refreshed (55.2 MB).
+  - Survey (OSM `/map`; Overpass down): it beat east of the centre, 614 buildings to 587.
+- Reviewers (all PASS-WITH-UNVERIFIED):
+  - #20: twice; fixed the Police Station float, added the skirt and the raster limit, tightened the tests.
+  - #28/#37: twice; pins only at seams, symmetric windows, the deck cap, the vertex-wise test.
+  - ringles-cross: once.
+- Issues opened: #39 (rail ends square at an edge), #42 (a bridge road's pavements drawn under its deck), #43 (one
+  OSM shift per region: ringles-cross's two estates are 2.2 m apart), #44 (water up to 2 m above its bank), #45
+  (trees on pavements).
+- pytest 410 passed, check OK, CI green up to 472ab1d.
+- **UNVERIFIED in Unreal** (the last Unreal check was 27273e0, before 1d7e7d2). Rebuild all, then check:
+  - ringles-cross:
+    - its level, the walks london-road (504 m) and town-centre to-ringles-cross (156 m), and the world walk
+      high-street-to-ringles-cross (660 m);
+    - screenshots seam-south-london-road, seam-south-browns-lane, aerial;
+    - the pub and Margaret House red.
+  - Aprons, their skirts and the buildings on them against the surround:
+    - town-centre's N 122000 edge and nursery-lane's west edge;
+    - ringles-cross N 122000 at E 547900-548350, where three half-semis stand: their other halves are drawn by
+      nobody until the region east of the centre lands.
+  - Water: the River Uck seam at E 546900, N 120836-120845, no lip.
+  - Rocks Road's deck cap at E 546100.
+  - Every older walk still passes; town-centre and west-park were rebuilt.
 
 ## Next
-1. #32 next region per D33/D40: the gap south of town-centre and west of new-town (E 546100-547200 x N 120150-120500
-   /120700), or north of the centre (N 122000-122800); pick with a survey, edges off buildings.
-2. #20 / #28 / #27 (seam and edge bugs), then #35, #36.
+1. #32: the next region per D33 is east of the centre, E 547900-548700 x N 120700-122000, abutting town-centre,
+   harlands and ringles-cross. Its north edge stays N 122000; it draws the four buildings no region draws now.
+   Rebuild ringles-cross after it (its aprons there go stale).
+2. #43 (shift per estate), #44 (water above banks), #42, #39, then #35, #36.
 3. Close #10 when the unreal lane's `station` screenshot shows platform and track.
 
 ## Blocked / waiting on user
