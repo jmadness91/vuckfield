@@ -27,7 +27,15 @@ def test_variants_parse_into_ops(experiment):
     assert experiment.parse_variant("noshadow:/trees/+nodf:/buildings/") == [("noshadow", "/trees/"), ("nodf", "/buildings/")]
 
 
-@pytest.mark.parametrize("bad", ["hid:crown_", "hide:", "cvar:r.X", "base:x", ""])
+def test_a_property_variant_names_an_actor_and_its_property(experiment):
+    assert experiment.parse_variant("prop:SkyAtmosphere.transform_mode=PLANET_TOP_AT_COMPONENT_TRANSFORM+prop:SkyAtmosphere.z=-100000") == [
+        ("prop", "SkyAtmosphere.transform_mode=PLANET_TOP_AT_COMPONENT_TRANSFORM"), ("prop", "SkyAtmosphere.z=-100000")]
+    assert experiment.parse_variant("prop:HeightFog.fog_inscattering_luminance=0.5,0.6,0.7") == [
+        ("prop", "HeightFog.fog_inscattering_luminance=0.5,0.6,0.7")]
+
+
+@pytest.mark.parametrize("bad", ["hid:crown_", "hide:", "cvar:r.X", "base:x", "", "prop:HeightFog=1",
+                                 "prop:HeightFog.fog_density", "prop:.fog_density=1"])
 def test_a_typo_in_a_variant_is_refused(experiment, bad):
     with pytest.raises(ValueError):
         experiment.parse_variant(bad)

@@ -6,8 +6,9 @@
     -Variants base, "hide:crown_", "noshadow:crown_", "cvar:r.Lumen.ScreenProbeGather.ScreenTraces=0", base
   unreal\Scripts\experiment.ps1 -Name close -Level world -Camera "eaves=12000,-3400,5200,-5,130" -Variants base,"hide:crown_"
 .NOTES
-  Variant syntax (ops joined by '+'): base | hide:<mesh path text> | noshadow:<text> | nodf:<text> | cvar:<name>=<value>;
-  see unreal/Content/Python/vuckfield_ue/experiment.py. Shoot `base` first and last: the two differ only by noise,
+  Variant syntax (ops joined by '+'): base | hide:<mesh path text> | noshadow:<text> | nodf:<text> | cvar:<name>=<value>
+  | prop:<actor label>.<property>=<value> (Sun, SkyLight, SkyAtmosphere, HeightFog; .z=<cm> moves the actor);
+  see unreal/Content/Python/vuckfield_ue/experiment.py. A variant whose op fails is not shot (its error is printed). Shoot `base` first and last: the two differ only by noise,
   and a variant no further from base than that may simply have done nothing (r.Lumen.DiffuseIndirect.Allow=0 took,
   yet changed nothing measurable on 2026-12-07): say so rather than count it as evidence.
   Uses the levels the last build_headless.ps1 run built and saves nothing; never run it while that runs.
@@ -61,7 +62,7 @@ while (-not $p.HasExited -and -not (Test-Path $summary) -and (Get-Date) -lt $dea
 if (-not $p.WaitForExit(60 * 1000)) { Stop-Process -Id $p.Id -Force; Write-Host "(editor did not exit; stopped)" }
 if (-not (Test-Path $summary)) { Write-Host "No summary written; see unreal\Saved\Logs\Vuckfield.log"; exit 1 }
 $s = Get-Content $summary -Raw | ConvertFrom-Json
-foreach ($shot in $s.shots) { Write-Host ("  {0} [{1}] {2,-50} {3}" -f $shot.view, $shot.index, $shot.variant, $(if ($shot.ok) { $shot.file } else { "MISSING" })) }
+foreach ($shot in $s.shots) { Write-Host ("  {0} [{1}] {2,-50} {3}" -f $shot.view, $shot.index, $shot.variant, $(if ($shot.ok) { $shot.file } elseif ($shot.error) { "NOT SHOT: $($shot.error)" } else { "MISSING" })) }
 if ($s.error) { Write-Host "ERROR: $($s.error)" }
 Write-Host "EXPERIMENT: $($s.verdict)"
 if ($s.verdict -ne "PASS") { exit 1 }

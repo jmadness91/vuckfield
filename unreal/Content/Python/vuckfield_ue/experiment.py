@@ -10,6 +10,13 @@ A variant is ops joined by '+', each undone before the next variant:
   noshadow:<text>        those components cast no shadow
   nodf:<text>            those components do not affect distance-field lighting (Lumen, sky occlusion, DFAO)
   cvar:<name>=<value>    a console variable, e.g. cvar:r.Lumen.ScreenProbeGather.ScreenTraces=0, cvar:ShowFlag.X=0
+  prop:<actor label>.<property>=<value>
+                         a property of that actor's root component (Sun, SkyLight, SkyAtmosphere, HeightFog: the
+                         environment's own labels), e.g. prop:HeightFog.start_distance=200000,
+                         prop:SkyAtmosphere.transform_mode=PLANET_TOP_AT_COMPONENT_TRANSFORM (an enum by name),
+                         prop:HeightFog.fog_inscattering_luminance=0.5,0.6,0.7 (a colour or vector: 3 or 4 numbers);
+                         prop:<label>.z=<cm> moves the actor itself. Set with editor notification so the renderer
+                         sees it (the level is marked changed; nothing saves it)
 """
 import json
 import os
@@ -32,7 +39,9 @@ def parse_variant(text):
         kind, _, arg = op.partition(":")
         if kind == "base" and not arg:
             continue
-        if kind not in ("hide", "noshadow", "nodf", "cvar") or not arg or (kind == "cvar" and "=" not in arg):
+        target, eq, _ = arg.partition("=")
+        if (kind not in ("hide", "noshadow", "nodf", "cvar", "prop") or not arg or (kind in ("cvar", "prop") and not eq)
+                or (kind == "prop" and not re.fullmatch(r"[A-Za-z0-9_]+\.[a-z_]+", target))):
             raise ValueError(f"bad variant op {op!r} (see vuckfield_ue/experiment.py)")
         ops.append((kind, arg))
     return ops
@@ -66,8 +75,53 @@ def _components(text):
     return out
 
 
+def _actor(label):
+    for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
+        if a.get_actor_label() == label:
+            return a
+    raise RuntimeError(f"no actor labelled {label!r}")
+
+
+def parse_value(text, old):
+    """`text` as a value of the same kind as `old`: an enum member by name, a colour or vector from comma-separated
+    numbers, a bool, else a number."""
+    if isinstance(old, bool):
+        return text.lower() in ("1", "true")
+    if isinstance(old, unreal.EnumBase):
+        return getattr(type(old), text.upper())
+    nums = [float(x) for x in text.split(",")]
+    if isinstance(old, unreal.Color):  # FColor's fields are declared B, G, R, A: keywords, never positions
+        r, g, b, *a = (int(round(n)) for n in nums)
+        return unreal.Color(r=r, g=g, b=b, a=a[0] if a else 255)
+    if isinstance(old, unreal.LinearColor):
+        r, g, b, *a = nums
+        return unreal.LinearColor(r=r, g=g, b=b, a=a[0] if a else 1.0)
+    if isinstance(old, unreal.Vector):
+        x, y, z = nums
+        return unreal.Vector(x=x, y=y, z=z)
+    (n,) = nums
+    return n
+
+
+def _prop(arg):
+    target, _, text = arg.partition("=")
+    label, _, name = target.partition(".")
+    actor = _actor(label)
+    if name == "z":
+        old = actor.get_actor_location()
+        actor.set_actor_location(unreal.Vector(old.x, old.y, float(text)), False, True)
+        return lambda: actor.set_actor_location(old, False, True)
+    comp = actor.get_editor_property("root_component")
+    old = comp.get_editor_property(name)
+    comp.set_editor_property(name, parse_value(text, old))
+    unreal.log(f"VUCKFIELD EXPERIMENT {label}.{name}: {old} -> {comp.get_editor_property(name)}")
+    return lambda: comp.set_editor_property(name, old)
+
+
 def _apply(kind, arg):
-    """Apply one op through runtime setters (nothing marks the level dirty); return its undo."""
+    """Apply one op, through runtime setters where there are any (prop: the editor's own); return its undo."""
+    if kind == "prop":
+        return _prop(arg)
     if kind == "cvar":
         name, value = arg.split("=", 1)
         old = unreal.SystemLibrary.get_console_variable_float_value(name)
@@ -134,8 +188,14 @@ def _steps(spec, summary):
         for i, (name, ops) in enumerate(variants):
             undo = []
             try:
-                for kind, arg in ops:
-                    undo.append(_apply(kind, arg))
+                try:
+                    for kind, arg in ops:
+                        undo.append(_apply(kind, arg))
+                except Exception as exc:  # noqa: BLE001 - e.g. a misspelt property: this variant only, not the rest
+                    summary["shots"].append({"view": vid, "index": i, "variant": name, "file": None, "ok": False,
+                                             "error": f"{type(exc).__name__}: {exc}"})
+                    unreal.log_error(f"VUCKFIELD EXPERIMENT {vid} [{i}] {name}: {exc}")
+                    continue
                 yield _after(settle)
                 file = os.path.join(out_dir, f"{vid}--{i}-{slug(name)}.png")
                 since = time.time()
