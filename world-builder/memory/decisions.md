@@ -403,3 +403,22 @@ in, the countryside never will). Consequences: beyond the regions the land is ba
 or fields); the reach stops short of the coast (~21 km south; the DTM has no sea, and a filled gap would draw land);
 a separate command, so CI (offline seed) does not build it; region levels have no surround. Revisit when the bare
 grass is what stands out, e.g. with OSM landuse or woods on the near ring.
+
+## D38: A gable's ridge may lie anywhere across it and each slope take its own pitch; it is drawn as two lean-tos
+2026-12-07. Refines D27/D28 (#31). Besides the plain shapes, the single-roof fit tries a ridge line at every
+position (0.25 m apart) at least 1 m inside both the outline and the LIDAR samples, along and across the
+footprint, fitting the ridge height and the two pitches by trimmed least squares and choosing the position by the
+untrimmed rms (capped at 1 m; trimming would throw away a narrow far slope, so a lean-to would pass for a gable
+with its ridge by one eave). It must beat the plain gable or lean-to by 15 % and 3 cm, both pitches 6-60 degrees,
+both eaves 2-30 m. It is drawn as two lean-tos that reach the same ridge height (`roofs.ridge_wings`), so they meet
+with no step; the roof stays "gabled"/"gabled_x" in the counts. When it is chosen the wings must beat it, not the
+plain shapes, by ACCEPT. Why: a gable whose outline is offset from it, a house on a slope or a catslide fitted as
+two wings, mostly two lean-tos with eaves ~0.7 m apart and in 40 of 300 a step at the ridge. Rejected: both eaves
+level with only the ridge moving (the issue's first idea): #31's own example 449273799 has pitches 0.59 / 0.76
+and eaves ~1 m apart in its LIDAR profile, so a level-eave gable fitted it worse than the two lean-tos did and the
+wings then took three; the ridge model offered to the wings whether or not the single fit took it (the wings then
+lost to a roof that was not drawn: 36 roofs up to 0.3 m worse). Consequences (roof_report, all four regions):
+complex roofs 319 / 259 / 150 / 1003 -> 165 / 143 / 87 / 495 (harlands / new-town / nursery-lane / town-centre);
+fit rms 0.360 / 0.360 / 0.323 / 0.392 -> 0.346 / 0.345 / 0.299 / 0.379; 473 buildings better by > 0.1 m, none
+worse; complex roofs that are just two lean-tos 300 -> 17, ridge steps > 0.3 m 40 -> 10; no triangle drawn twice
+and no crack on any of the 2,479 roofs of two or more wings. The Highlands keeps its wings.
