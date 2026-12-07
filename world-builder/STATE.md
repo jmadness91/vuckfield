@@ -26,12 +26,14 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 -Rebuild`.
-- Last run: 2026-12-07 on 0434a77 (`c:\source\vuckfield-unreal`, pipeline rebuilt): **AUTOMATION PASS**, new-town,
-  nursery-lane, town-centre and world all PASS; walker spawns on the road in all four; walks pass (ridgewood-to-town
-  585/590 m, to-new-town 634/637 m, Nursery Lane to The Highlands 509/513 m, new-town-to-london-road 1195/1200 m,
-  High Street 1013/1016 m, the world walk 2419/2427 m). Screenshots: `unreal/Saved/Vuckfield/screenshots/` there.
-  The first run in the fresh folder failed the walks: a DefaultPawn spawned (#33, fresh folders only), then the
-  next level would not load while Play was still ending (fixed in automation.py).
+- Last run: 2026-12-07 on 253f1a9 (main with harlands, 224d5a1; pipeline rebuilt; `c:\source\vuckfield-unreal`):
+  **AUTOMATION PASS**: harlands, new-town, nursery-lane, town-centre and world all PASS; the walker spawns on the
+  road in all five; every walk passes: harlands eastbourne-road-to-old-common-way 822/835 m, mallard-drive 515/519 m;
+  new-town ridgewood-to-town 585/590, to-harlands 349/351; nursery-lane to-new-town 634/637, to-highlands 509/513,
+  to-harlands 530/536; town-centre new-town-to-london-road 1195/1200, high-street 1013/1016; world
+  nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands 1499/1507.
+  Screenshots: `unreal/Saved/Vuckfield/screenshots/` there. 0434a77 also passed (second run; the first run in the
+  fresh folder spawned a DefaultPawn, #33, and then could not load the next level; that cascade is fixed).
 - Commits after 2c6c6a2 that change pipeline or `unreal/` output are unverified in Unreal until the next run.
 
 ## Owner asks
