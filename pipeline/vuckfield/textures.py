@@ -217,8 +217,8 @@ def _leaves() -> np.ndarray:
         for px, py in pts:
             m = (xx - px) ** 2 + (yy - py) ** 2 < 2.0
             a[m] = [70, 54, 38, 255]
-    for _ in range(170):  # leaves: ellipses with a darker midrib and a lit side
-        cx, cy = np.clip(rng.normal(SIZE / 2, SIZE / 5.5, 2), 12, SIZE - 12)
+    for _ in range(320):  # leaves: ellipses with a darker midrib and a lit side
+        cx, cy = np.clip(rng.normal(SIZE / 2, SIZE / 5.0, 2), 12, SIZE - 12)
         ang = rng.uniform(0, np.pi)
         L, W = rng.uniform(9, 15), rng.uniform(4, 7)
         u = (xx - cx) * np.cos(ang) + (yy - cy) * np.sin(ang)

@@ -294,7 +294,7 @@ def broadleaf_crown(variant: int) -> trimesh.Trimesh:
         b = np.cross(normal, a)
         roll = rng.uniform(0, 2 * np.pi)
         a, b = a * np.cos(roll) + b * np.sin(roll), b * np.cos(roll) - a * np.sin(roll)
-        size = rng.uniform(0.26, 0.36)
+        size = rng.uniform(0.3, 0.42)
         cards.append((centre * [1, 1, 1 / BROADLEAF_ASPECT] * squash, a * size * squash, b * size * squash))
     v, f, uv = _cards(cards)
     m = trimesh.Trimesh(_fit(v, CROWN_BASE), f, process=False)
