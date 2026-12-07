@@ -186,7 +186,7 @@ def test_material_showing_another_materials_texture_fails():
 @pytest.mark.parametrize("foliage, ok", [(2, True), (1, False), (0, False)])
 def test_every_crown_prototype_must_be_on_the_foliage_material(foliage, ok):
     """#0024: a crown left on the default-lit glTF material renders black from below."""
-    trees = {"expected": 10, "trunk": 10, "crown_0": 4, "crown_1": 6, "foliage": foliage}
+    trees = {"expected": 10, "trunk": 10, "crown_0": 4, "crown_1": 6, "foliage": foliage, "no_distance_field": 2}
     r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), trees=trees)
     assert _check(r, "tree crowns let light through") is ok and _check(r, "every LIDAR tree")
 
@@ -195,5 +195,12 @@ def test_every_crown_prototype_must_be_on_the_foliage_material(foliage, ok):
 def test_crowns_that_still_occlude_through_distance_fields_fail():
     """Distance fields turned every crown into an opaque blob for Lumen: black inside (median luminance 2)."""
     trees = {"expected": 10, "trunk": 10, "crown_0": 4, "crown_1": 6, "foliage": 2, "no_distance_field": 1}
+    r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), trees=trees)
+    assert _check(r, "tree crowns let light through") is False
+
+
+
+def test_crown_lighting_unreported_is_not_a_pass():
+    trees = {"expected": 10, "trunk": 10, "crown_0": 4, "crown_1": 6, "foliage": 2}
     r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), trees=trees)
     assert _check(r, "tree crowns let light through") is False

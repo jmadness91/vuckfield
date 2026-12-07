@@ -58,3 +58,8 @@ Append-only. Things that cost time once and must not cost it twice.
 - **2026-12-06: Never rebuild `build/` while `build_headless.ps1` runs.** Unreal reads the glbs region by region
   over ~25 minutes; rebuilding underneath it mixed old and new inputs and the run had to be thrown away.
   Do pipeline work that does not write `build/` (tests on fakes, docs) while it runs.
+- **2026-12-07: See-through to the camera is not see-through to the lighting.** Card crowns with cut-out
+  leaves still had solid mesh distance fields, so Lumen and sky occlusion saw each crown as a blob and shaded
+  its inside black; two rounds of normals and material fixes barely moved the measured pixels. What found it:
+  measuring luminance in fixed screenshot regions, then shooting several lighting variants in ONE level from a
+  scratch script (minutes), instead of one full 25-minute run per guess.

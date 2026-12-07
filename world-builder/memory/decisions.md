@@ -211,3 +211,14 @@ Why: solid crowns were black underneath in shade (#0024). Rejected: a two-sided 
 Unreal (needs a hand-made material asset; the glTF route keeps everything generated); classifying by crown shape
 (cone vs dome at 1 m LIDAR did not separate the groups). Consequence: holly, laurel and other evergreen broadleaves
 are drawn as conifers; a leaf-on survey would make every tree a conifer, so revisit if the source data changes.
+
+## D26: Crowns get a generated Two Sided Foliage material, no distance-field lighting; the sky light is 2.0
+2026-12-07. Refines D25. The importer builds `/Game/Vuckfield/Materials/M_Foliage` in Python each run (masked,
+two-sided, MSM_TWO_SIDED_FOLIAGE, subsurface = leaf colour x yellow-green) and puts every crown on an instance of it
+with its imported texture; crown instance components have affect_distance_field_lighting off; the sky light runs at
+2.0 with a ground-bounce lower hemisphere. The verifier checks the material and the distance-field flag on every
+crown. Why: cards alone left 73-97 % of under-crown pixels below 25/255; a lighting experiment (variants shot in one
+level) showed the crowns' solid mesh distance fields made Lumen treat each crown as opaque (median luminance 2 ->
+15 with them off, 31 with the brighter sky). D25 rejected an Unreal material as hand-made; generated in Python it is
+not. Consequence: all shadows are a little lighter (sunlit grass 139 -> 149, shade lifted); crowns do not occlude
+distance-field AO or Lumen, so the ground under a tree is lit by the sky as if the crown were thinner.
