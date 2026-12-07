@@ -15,12 +15,17 @@ jobs:
       # Build outputs are local (D17) and the Environment Agency throttles GitHub's runners (HTTP 429), so CI
       # builds the regions from the published `source-data` release (D19): raw OSM + LIDAR downloads, refreshed
       # by pipeline/tools/publish_source_data.py whenever a region is added or its bbox changes. The key also
-      # follows sources.py, which lists the seed's files (a new kind of file, e.g. the aerial photo crops, D35).
+      # follows sources.py (the seed's kinds of file) and the release asset's upload time, so a refreshed seed (an
+      # aerial photo crop added, D35) reaches CI even when no region file changed.
+      - id: seed
+        run: echo "stamp=$(gh release view source-data --json assets -q '.assets[] | select(.name == "source-data.tar.gz") | .updatedAt')" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/cache@v4
         id: source-data
         with:
           path: data/cache
-          key: source-data-${{ hashFiles('regions/*.json', 'pipeline/vuckfield/sources.py') }}
+          key: source-data-${{ hashFiles('regions/*.json', 'pipeline/vuckfield/sources.py') }}-${{ steps.seed.outputs.stamp }}
       - if: steps.source-data.outputs.cache-hit != 'true'
         run: |
           gh release download source-data --pattern source-data.tar.gz --dir "$RUNNER_TEMP"
