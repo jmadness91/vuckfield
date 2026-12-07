@@ -520,6 +520,7 @@ def test_reuse_is_by_the_meshes_a_passing_run_recorded_and_anything_else_is_impo
 def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_world(tmp_path):
     u = fake_unreal(tmp_path)
     u.Paths.project_dir = lambda: str(tmp_path / "unreal") + "/"  # its ../build/world, not this checkout's
+    (tmp_path / "unreal").mkdir()  # Linux (CI) resolves unreal/.. only through a folder that exists
     (tmp_path / "build" / "world").mkdir(parents=True)
     (tmp_path / "build" / "world" / "manifest.json").write_text("{}")
     callbacks = []
