@@ -253,6 +253,47 @@ def test_ramps_where_a_platform_ends_and_nowhere_else():
     assert z[0] == pytest.approx(z[1]) and z[0] == pytest.approx(10.05 + 4 / 8)
 
 
+def test_a_railway_crossing_a_seam_at_a_slant_is_drawn_up_to_the_line_from_both_sides():
+    """#39: the bed and rails of a line crossing a seam at 35 degrees end exactly on the edge from both sides, so
+    nothing is missing or drawn twice at the seam, and the rail heads meet there end to end."""
+    west = Region(id="w", name="w", min_e=0, min_n=0, max_e=200, max_n=200, origin_e=100, origin_n=100,
+                  mesh_spacing_m=2.0)
+    east = Region(id="e", name="e", min_e=200, min_n=0, max_e=400, max_n=200, origin_e=300, origin_n=100,
+                  mesh_spacing_m=2.0)
+    t = np.tan(np.radians(35))
+    slant = Way(12, {"railway": "rail"}, [(100.0, 100.0 - 100 * t), (300.0, 100.0 + 100 * t)])
+    beds, heads = [], []
+    for region in (west, east):
+        parts = {p.visual.material.name: p for p in rail.track_meshes([slant], region, _Flat(10.0), [])}
+        bed, head = _bng(parts["M_track"], region), _bng(parts["M_rail_head"], region)
+        for v in (bed, head, _bng(parts["M_rail"], region), _bng(parts["M_ballast"], region)):
+            assert v[:, 0].min() >= region.min_e - 1e-6 and v[:, 0].max() <= region.max_e + 1e-6
+        tri = bed[parts["M_track"].faces][:, :, :2]
+        beds.append(shapely.union_all([shapely.Polygon(t) for t in tri]))
+        heads.append(head[np.isclose(head[:, 0], 200.0)][:, 1:])
+    near = slant.line().buffer(rail.BED_WIDTH_M / 2, cap_style="flat").intersection(shapely.box(190, 0, 210, 200))
+    joined = shapely.union_all(beds).intersection(shapely.box(190, 0, 210, 200))
+    assert beds[0].intersection(beds[1]).area < 1e-6  # nothing drawn twice
+    assert joined.symmetric_difference(near).area < 1e-4  # nothing missing either side of the seam
+    for rail_side in (lambda n: n < 100.0, lambda n: n > 100.0):  # the track crosses E 200 at N 100
+        ends = [h[rail_side(h[:, 0])] for h in heads]  # each rail head's cut on E 200, from each side
+        assert all(len(x) for x in ends)
+        (a0, a1), (b0, b1) = ((x[:, 0].min(), x[:, 0].max()) for x in ends)
+        assert a0 == pytest.approx(b0, abs=1e-4) and a1 == pytest.approx(b1, abs=1e-4)  # the same cut, end to end
+        assert a1 - a0 == pytest.approx(rail.RAIL_WIDTH_M / np.cos(np.radians(35)), abs=1e-4)
+        assert np.allclose(np.concatenate([x[:, 1] for x in ends]), 10.0 + rail.BED_LIFT_M + rail.RAIL_HEIGHT_M)
+    # A bridge over the seam: its bed, slab and underside stop on the edge from both sides too, at deck level.
+    span = Way(12, {"railway": "rail", "bridge": "yes"}, slant.coords)
+    deck = bridges.Deck(1, frozenset({12}), span.line(), 0.0, span.line().length, 14.0, 14.0, rail.BED_WIDTH_M / 2)
+    for region in (west, east):
+        parts = {p.visual.material.name: p for p in rail.track_meshes([span], region, _Flat(10.0), [deck])}
+        for p in parts.values():
+            v = _bng(p, region)
+            assert v[:, 0].min() >= region.min_e - 1e-6 and v[:, 0].max() <= region.max_e + 1e-6
+        assert np.allclose(_bng(parts["M_track"], region)[:, 2], 14.0 + rail.BED_LIFT_M)
+        assert (parts["M_render"].face_normals[:, 1] < -0.99).any()  # closed underneath
+
+
 @regions.needs("town-centre")
 def test_uckfield_station_has_its_track_and_platform_at_the_lidar_height_in_the_station_view():
     """#10's "done when": track bed and platform drawn and in the `station` viewpoint. The platform top is

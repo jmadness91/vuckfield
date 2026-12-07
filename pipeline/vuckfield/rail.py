@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import shapely
 import trimesh
-from shapely.geometry import Polygon, box
+from shapely.geometry import LineString, Polygon, box
 from shapely.geometry.polygon import orient
 
 from . import bridges, meshes, streets
@@ -50,6 +50,7 @@ PLATFORM_DEPTH_M = 2.0    # walls run at most this far below the top where the g
 FOOT_M = 0.3              # walls run this far below the ground
 OPEN_BUILDINGS = {"roof", "canopy", "carport"}  # platforms run on under these
 NEAR_TRACK_M = 15.0       # a platform further than this from any drawn track sits on its own ground
+REACH_M = 10.0            # a line is drawn this far past the region's edge and then cut exactly on it (#39)
 COPING_BAND_M = 1.2       # the strip along the track edge: white line, coping, tactile paving, yellow line
 RAMP_ACCESS = 1 / 12      # where a footway reaches a platform's end: the steepest step-free ramp
 RAMP_END = 1 / 8          # a platform's other ends: the steepest end ramp the UK standard allows
@@ -117,19 +118,42 @@ def _rail_body(head: trimesh.Trimesh) -> tuple[trimesh.Trimesh, np.ndarray]:
     return trimesh.util.concatenate([m for m, _ in pieces]), np.vstack([uv for _, uv in pieces])
 
 
-def _bed(line, region: Region, ground, surface) -> tuple[tuple, list]:
-    """The ballast top of one clipped line, conformed to the terrain triangles, with UVs across (u) and along (v)
-    the line; and its sides (a deck's slab and underside where it spans a drop)."""
+def _reach(way: Way, region: Region) -> list[LineString]:
+    """The way's line within REACH_M of the region, in the pieces that reach into it: drawn past the edge and cut on
+    it, so a line crossing a seam at a slant ends exactly on the edge from both sides (#39), as decks do (D43)."""
+    grown = box(region.min_e - REACH_M, region.min_n - REACH_M, region.max_e + REACH_M, region.max_n + REACH_M)
+    g = way.line().intersection(grown)
+    parts = [g] if isinstance(g, LineString) else [x for x in getattr(g, "geoms", []) if isinstance(x, LineString)]
+    bbox = box(region.min_e, region.min_n, region.max_e, region.max_n)
+    return [x for x in parts if not x.is_empty and x.length > 0 and x.intersects(bbox)]
+
+
+def _cut(piece: tuple[trimesh.Trimesh, np.ndarray], region: Region) -> tuple[trimesh.Trimesh, np.ndarray] | None:
+    """A mesh (z-up local) and its UVs cut exactly on the region's edge, with no vertex left past it."""
+    m, uv = meshes._clip_to_region(*piece, region)
+    if not len(m.faces):
+        return None
+    used = np.unique(m.faces)
+    remap = np.full(len(m.vertices), -1)
+    remap[used] = np.arange(len(used))
+    return trimesh.Trimesh(m.vertices[used], remap[m.faces], process=False), np.asarray(uv)[used]
+
+
+def _bed(line, region: Region, ground, surface, along=None) -> tuple[tuple, list]:
+    """The ballast top of one line, cut on the region's edge and conformed to the terrain triangles, with UVs across
+    (u) and along (v) the line (`along`: the whole way, so a seam's two sides keep the sleepers in step); and its
+    sides (a deck's slab and underside where it spans a drop)."""
     poly = line.buffer(BED_WIDTH_M / 2, cap_style="flat").intersection(
         box(region.min_e, region.min_n, region.max_e, region.max_n))
     verts, faces = streets.conform(poly, region)
     if not len(faces):
         return None, []
+    along = line if along is None else along
     pts = shapely.points(verts)
-    a = shapely.line_locate_point(line, pts)
-    p0 = shapely.line_interpolate_point(line, np.clip(a - 0.05, 0, line.length))
-    p1 = shapely.line_interpolate_point(line, np.clip(a + 0.05, 0, line.length))
-    q = shapely.line_interpolate_point(line, a)
+    a = shapely.line_locate_point(along, pts)
+    p0 = shapely.line_interpolate_point(along, np.clip(a - 0.05, 0, along.length))
+    p1 = shapely.line_interpolate_point(along, np.clip(a + 0.05, 0, along.length))
+    q = shapely.line_interpolate_point(along, a)
     tx, ty = shapely.get_x(p1) - shapely.get_x(p0), shapely.get_y(p1) - shapely.get_y(p0)
     dx, dy = verts[:, 0] - shapely.get_x(q), verts[:, 1] - shapely.get_y(q)
     u = BED_WIDTH_M / 2 + np.sign(tx * dy - ty * dx) * np.hypot(dx, dy)
@@ -152,14 +176,17 @@ def _bed(line, region: Region, ground, surface) -> tuple[tuple, list]:
     return top, sides
 
 
-def track_meshes(lines: list[Way], region: Region, surface, decks) -> list[trimesh.Trimesh]:
+def track_meshes(lines: list[Way], region: Region, surface, decks, beyond=None) -> list[trimesh.Trimesh]:
     """Bed (textured "track"), its sides (ballast; concrete on a bridge) and the two rails: a bright running head
-    ("rail_head", what makes a rail show from the platform or the bank) on rusty sides ("rail") down into the bed."""
+    ("rail_head", what makes a rail show from the platform or the bank) on rusty sides ("rail") down into the bed.
+    Each is drawn REACH_M past the region's edge and cut exactly on it (#39); the rails past the edge stand on the
+    ground there (`beyond`, D41), so both sides of a seam cut the same rail."""
     bed, heads, rails, sides = [], [], [], {"ballast": [], "render": []}
     for way in lines:
         ground = _ground(way, surface, decks)
-        for line in meshes._clip_lines(way, region):
-            top, walls = _bed(line, region, ground, surface)
+        past = _ground(way, beyond if beyond is not None else surface, decks)
+        for line in _reach(way, region):
+            top, walls = _bed(line, region, ground, surface, way.line())
             if top is None:
                 continue
             bed.append(top)
@@ -167,10 +194,13 @@ def track_meshes(lines: list[Way], region: Region, surface, decks) -> list[trime
             for side in (RAIL_OFFSET_M, -RAIL_OFFSET_M):
                 off = line.offset_curve(side)
                 for part in getattr(off, "geoms", [off]):
-                    rr = meshes._ribbon(part, RAIL_WIDTH_M, BED_LIFT_M + RAIL_HEIGHT_M, region, ground)
-                    if rr is not None and len(rr[0].vertices) >= 4:
-                        heads.append(rr)
-                        rails.append(_rail_body(rr[0]))
+                    rr = meshes._ribbon(part, RAIL_WIDTH_M, BED_LIFT_M + RAIL_HEIGHT_M, region, past)
+                    if rr is None or len(rr[0].vertices) < 4:
+                        continue
+                    for into, piece in ((heads, rr), (rails, _rail_body(rr[0]))):
+                        cut = _cut(piece, region)
+                        if cut is not None:
+                            into.append(cut)
     out = []
     for material, parts in (("track", bed), *sides.items(), ("rail", rails), ("rail_head", heads)):
         if parts:
@@ -490,7 +520,7 @@ def build(ways: list[Way], region: Region, surface, dsm, beyond=None):
     area = platform_outline(platforms, lines, region, every_building)
     ends = ramps(platforms, lines, ways, region, surface, decks, beyond, every_building) if area is not None else []
     paved = paving(ways, area)
-    parts = track_meshes(drawn, region, surface, decks) + platform_meshes(area, lines, region, surface, decks, ends,
+    parts = track_meshes(drawn, region, surface, decks, beyond) + platform_meshes(area, lines, region, surface, decks, ends,
                                                                           paved)
     beds = [w.line().buffer(BED_WIDTH_M / 2 + 0.5, cap_style="flat") for w in drawn]
     covered = shapely.union_all(beds + ([area] if area is not None else [])) if (beds or area is not None) else None
