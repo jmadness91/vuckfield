@@ -1,0 +1,166 @@
+"""Complex roofs (#0008): footprints fitted as several wings, and the geometry of their upper envelope."""
+from pathlib import Path
+
+import numpy as np
+import pytest
+import shapely
+import trimesh
+from shapely.geometry import Polygon
+
+from vuckfield import roofs, wings
+from vuckfield.osm import Way
+from vuckfield.terrain import Terrain
+
+GROUND = 40.0
+U = roofs.Frame  # Frame(cx, cy, ux, uy, hl, hw): u along the ridge
+
+
+def box_wing(x0, x1, y0, y1, shape, eave, rise, along="x"):
+    """A wing over an axis-aligned box; `along` is the axis its frame's u runs along."""
+    cx, cy, hx, hy = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
+    frame = U(cx, cy, 1.0, 0.0, hx, hy) if along == "x" else U(cx, cy, 0.0, 1.0, hy, hx)
+    return roofs.Wing(frame, shape, eave, rise)
+
+
+def envelope_z(ws, x, y):
+    """The true roof: the highest wing over each point (heights above ground)."""
+    z = np.full(np.shape(x), -np.inf)
+    for w in ws:
+        a, b = w.frame.to_ab(x, y)
+        m = (np.abs(a) <= w.frame.hl + 1e-9) & (np.abs(b) <= w.frame.hw + 1e-9)
+        z = np.where(m, np.maximum(z, roofs._wing_z(w, 0.0, x, y)), z)
+    return z
+
+
+def lidar_for(poly, ws, res=0.25):
+    n = int(120 / res)
+    dtm = Terrain(np.full((n, n), GROUND), west=0, north=120, res=res)
+    xs = np.arange(n) * res + res / 2
+    X, Y = np.meshgrid(xs, 120 - xs)
+    inside = shapely.contains_xy(poly, X, Y)
+    return dtm, Terrain(GROUND + np.where(inside, envelope_z(ws, X, Y), 0.0), west=0, north=120, res=res)
+
+
+def way_of(poly, wid=1, tags=None):
+    return Way(wid, tags or {"building": "house"}, list(poly.exterior.coords))
+
+
+def model_rms(roof, poly, truth):
+    """RMS of the fitted roof against the true one over the footprint (1 m in from the walls)."""
+    p = shapely.get_coordinates(shapely.points(np.mgrid[0:120:0.5, 0:120:0.5].reshape(2, -1).T))
+    p = p[shapely.contains_xy(poly.buffer(-1.0), p[:, 0], p[:, 1])]
+    ws = roof.wings or (roofs.Wing(roofs.Frame.of(poly), roof.shape, roof.eave, roof.rise),)
+    got = envelope_z(ws, p[:, 0], p[:, 1]) + (roof.ground - GROUND)
+    return float(np.sqrt(np.mean((got - envelope_z(truth, p[:, 0], p[:, 1])) ** 2)))
+
+
+L_PLAN = Polygon([(40, 40), (52, 40), (52, 46), (46, 46), (46, 56), (40, 56)])
+L_ROOF = [box_wing(40, 52, 40, 46, "gabled", 5.0, 3.0), box_wing(40, 46, 40, 56, "gabled", 5.0, 3.0, along="y")]
+CROSS_PLAN = Polygon([(40, 40), (58, 40), (58, 48), (40, 48)])
+CROSS_ROOF = [box_wing(40, 58, 40, 48, "gabled", 5.0, 3.0), box_wing(46, 52, 40, 48, "gabled", 5.0, 3.0, along="y")]
+EXT_PLAN = Polygon([(40, 40), (50, 40), (50, 52), (40, 52)])
+EXT_ROOF = [box_wing(40, 50, 44, 52, "gabled", 5.0, 3.0), box_wing(40, 50, 40, 44, "flat", 2.8, 0.0)]
+CASES = {"l_plan": (L_PLAN, L_ROOF), "cross_gable": (CROSS_PLAN, CROSS_ROOF), "extension": (EXT_PLAN, EXT_ROOF)}
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_complex_roof_is_fitted_as_wings(name):
+    poly, truth = CASES[name]
+    dtm, dsm = lidar_for(poly, truth)
+    roof = roofs.fit_roof(way_of(poly), dtm, dsm)
+    assert roof.shape == "complex" and len(roof.wings) >= 2
+    got = model_rms(roof, poly, truth)
+    assert got < 0.3, "the wings follow the true roof"
+    # ... far better than the main roof alone
+    assert got < 0.5 * model_rms(roofs.Roof("gabled", GROUND, 5.0, 3.0, "lidar"), poly, truth)
+
+
+def test_l_plan_gets_a_ridge_down_each_arm():
+    dtm, dsm = lidar_for(L_PLAN, L_ROOF)
+    roof = roofs.fit_roof(way_of(L_PLAN), dtm, dsm)
+    ridges = [w for w in roof.wings if w.shape in ("gabled", "gabled_x", "hipped")]
+    # one ridge runs east-west (the 12 m arm), one north-south (the 16 m arm)
+    dirs = set()
+    for w in ridges:
+        u = np.array([w.frame.ux, w.frame.uy]) if w.shape != "gabled_x" else np.array([-w.frame.uy, w.frame.ux])
+        dirs.add("ew" if abs(u[0]) > abs(u[1]) else "ns")
+    assert dirs == {"ew", "ns"}
+    assert max(w.ridge for w in roof.wings) == pytest.approx(8.0, abs=0.4)
+
+
+def test_simple_house_stays_one_roof():
+    poly = Polygon([(40, 40), (50, 40), (50, 47), (40, 47)])
+    truth = [box_wing(40, 50, 40, 47, "gabled", 5.0, 3.0)]
+    dtm, dsm = lidar_for(poly, truth)
+    assert roofs.fit_roof(way_of(poly), dtm, dsm).shape == "gabled"
+
+
+@pytest.mark.parametrize("high", ["north", "south", "east", "west"])
+def test_lean_to_is_fitted_high_on_the_right_side(high):
+    poly = Polygon([(40, 40), (48, 40), (48, 44), (40, 44)])
+    frames = {"north": U(44, 42, 1, 0, 4, 2), "south": U(44, 42, -1, 0, 4, 2),
+              "east": U(44, 42, 0, -1, 2, 4), "west": U(44, 42, 0, 1, 2, 4)}
+    truth = [roofs.Wing(frames[high], "shed", 2.5, 1.5)]  # "shed" is high along its frame's +b edge
+    dtm, dsm = lidar_for(poly, truth)
+    roof = roofs.fit_roof(way_of(poly), dtm, dsm)
+    assert roof.shape in ("shed", "shed_x") and len(roof.wings) == 1
+    assert model_rms(roof, poly, truth) < 0.1
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_complex_building_is_closed_outward_with_roof_up(name):
+    poly, truth = CASES[name]
+    roof = roofs.complex_roof(truth, GROUND)
+    walls, top = roofs.building_parts(poly, roof, GROUND - 0.5, (0.0, 0.0))
+    m = trimesh.Trimesh(*_geometry(roofs.Part.join([walls, top])), process=False)
+    m.merge_vertices(digits_vertex=5)
+    assert m.is_watertight, f"{name} has holes"
+    assert m.volume > 0
+    assert m.vertices[:, 2].max() == pytest.approx(GROUND + 8.0, abs=1e-6)
+    rm = trimesh.Trimesh(top.verts, top.faces, process=False)
+    assert (rm.face_normals[:, 2] > 0).all()
+    # the roof is the envelope: every point of it is at the true height
+    c = rm.triangles_center
+    assert np.allclose(c[:, 2] - GROUND, envelope_z(truth, c[:, 0], c[:, 1]), atol=1e-3)
+
+
+def test_extension_meets_the_wall_above_it():
+    walls, _ = roofs.building_parts(EXT_PLAN, roofs.complex_roof(EXT_ROOF, GROUND), GROUND - 0.5, (0.0, 0.0))
+    # the house's back wall stands on the extension's flat roof, up to the house's eaves (and the gable above)
+    tris = walls.verts[walls.faces]
+    step = tris[np.isclose(tris[:, :, 1], 44.0).all(1)]
+    assert len(step)
+    assert step[:, :, 2].min() == pytest.approx(GROUND + 2.8, abs=1e-6)
+    assert step[:, :, 2].max() == pytest.approx(GROUND + 5.0, abs=1e-6)
+
+
+def test_flat_pieces_of_a_complex_roof_are_kept_apart():
+    g = roofs.building_part_groups(EXT_PLAN, roofs.complex_roof(EXT_ROOF, GROUND), GROUND - 0.5, (0.0, 0.0))
+    assert np.allclose(g["roof_flat"].verts[:, 2], GROUND + 2.8)
+    assert len(g["roof"].faces) and (g["roof"].verts[:, 2] >= GROUND + 5.0 - 1e-6).all()
+
+
+def _geometry(part):
+    return part.verts, part.faces
+
+
+REGION_CACHE = Path(__file__).resolve().parents[2] / "data" / "cache" / "nursery-lane"
+
+
+@pytest.mark.skipif(not (REGION_CACHE / "dsm_lz_1m.tif").exists(), reason="needs cached region 1 LIDAR")
+def test_the_highlands_gets_its_roof_sections():
+    # #0008's reference case: a long hipped main roof with cross gables at the front (photos on Wikimedia
+    # Commons, Category:Highlands Inn, Uckfield), which no single roof fits.
+    from vuckfield import align, osm, sources
+    from vuckfield.region import Region
+    region = Region.load("nursery-lane")
+    dtm = Terrain.from_geotiff(sources.fetch_dtm(region))
+    dsm = Terrain.from_geotiff(sources.fetch_dsm(region))
+    ways = osm.read_ways(sources.fetch_osm(region))
+    a = align.estimate_offset(osm.buildings(ways, region), dtm, dsm)
+    pub = next(w for w in osm.buildings(align.shift_ways(ways, a.dx, a.dy), region)
+               if w.tags.get("name") == "The Highlands")
+    roof = roofs.fit_roof(pub, dtm, dsm)
+    assert roof.shape == "complex"
+    pitched = [w for w in roof.wings if w.shape != "flat"]
+    assert len(pitched) >= 2  # the main roof and at least one cross gable

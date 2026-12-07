@@ -423,6 +423,7 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
             if stats is not None and len(g["door"].faces):
                 stats["front_doors"] = stats.get("front_doors", 0) + 1
         groups.setdefault(override or roof_material(way, roof), []).append(g["roof"])
+        groups.setdefault(override or "roof_felt", []).append(g["roof_flat"])  # flat parts of any roof: felt
     out = []
     for material in sorted(groups):
         joined = roofs.Part.join(groups[material])

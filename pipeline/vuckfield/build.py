@@ -1,6 +1,8 @@
 """Region build: sources -> meshes -> glb files + manifest.json."""
 from __future__ import annotations
 
+from collections import Counter
+
 import hashlib
 import json
 from datetime import datetime, timezone
@@ -213,7 +215,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             "building_heights_from_lidar": len(fitted),
             "roof_shapes": {shape: sum(1 for w in buildings
                                        if meshes.building_roof(w, surface, fitted).shape == shape)
-                            for shape in roofs.SHAPES},
+                            for shape in (*roofs.SHAPES, "complex")},
+            # complex roofs (#0008) by their number of wings
+            "roof_wings": dict(sorted(Counter(len(r.wings) for r in fitted.values() if r.shape == "complex").items())),
             "roof_sources": {src: sum(1 for w in buildings
                                       if meshes.building_roof(w, surface, fitted).source == src)
                              for src in ("lidar", "lidar-percentiles", "tags", "default")},
