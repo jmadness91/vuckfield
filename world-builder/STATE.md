@@ -28,70 +28,35 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-07 on 7a8b4ef (main with hempstead joined, c33a44d; tree trunks off every street surface,
-  bc1bff4/bf91464, #45; `-Changed`): **AUTOMATION PASS**.
+- Last run: 2026-12-07 on 7a8b4ef (hempstead joined c33a44d; trunks off every street surface bc1bff4/bf91464, #45;
+  `-Changed`): **AUTOMATION PASS**.
   - Re-checked all seven regions and carried over none: #45 rebuilt every region's trees, and the join changed
     hempstead's neighbours' aprons. 20 imported, 161 reused. The pipeline was not rerun; build/ was already made
     from these inputs.
-  - The world: 20 viewpoints PASS, 7 of them new for hempstead (five seams, the railway, the aerial). All 8 world
-    walks PASS:
-    - nursery-lane-to-london-road 2419/2427 m, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands
-      1499/1507;
-    - high-street-to-west-park 946/949, high-street-to-ringles-cross 656/660, high-street-to-hempstead 1026/1031;
+  - World: 20 viewpoints (7 new for hempstead). All 8 world walks PASS (m reached of route):
+    - nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands 1499/1507;
+    - high-street-to-west-park 946/949, -to-ringles-cross 656/660, -to-hempstead 1026/1031;
     - ringles-cross-to-hempstead 1141/1153, hospital-to-bird-in-eye 1095/1103.
-  - Walks in region levels: 17 legs were walked only in the world. The other two PASS: nursery-lane-to-highlands
-    509/513, high-street 1013/1016.
+  - Region levels: nursery-lane-to-highlands 509/513 and high-street 1013/1016 PASS; 17 legs were walked only in
+    the world.
   - Surround: v3 for all seven regions, 132,122 triangles.
   - Time: 26.4 min (pipeline 0.1, Unreal 26.3), against 30.2 for 33479c1, which also re-checked all seven. The
     one-region case is still not measured.
   - From the shots (looks unverified):
-    - hempstead's five seams and the railway carry on into town-centre, harlands and ringles-cross with no step
-      visible;
-    - trunks that stood on pavements are on the verge (Snatts Road, West Park school, Nursery Lane);
+    - hempstead's five seams and the railway carry on with no step visible;
+    - trunks that stood on pavements are on the verge;
     - the station view is unchanged since 29615e0;
-    - rail materials: town-centre 9/9 textured, hempstead 5/5;
-    - hempstead's three landmarks are flat red, which renders salmon (#16);
-    - a trunk stands in the stream's water beside Hempstead Lane (`hempstead\hempstead-lane-east`).
-  - Pairs: `pairs\hempstead-join-7a8b4ef\` (12 jpgs and captions).
-- 33479c1 (main with The Highlands' gables back, D48 cfa4ecd, and outlines offset with their neighbours left as OSM
-  draws them, D49 dc3d019; `-Changed`, D47): **AUTOMATION PASS**.
-  - Re-checked all seven regions, because the buildings lane's code changed every region's buildings.glb. Carried
-    over none. Terrain, water and trees were byte-identical, so their imports were reused: 14 imported, 153 reused.
-  - The world: every viewpoint, and every walk PASS with the same figures as below.
-  - Region walks that are legs of world walks were walked only in the world (11 legs). The rest PASS:
-    nursery-lane-to-highlands 509/513 m, high-street 1013/1016, and hempstead's three.
-  - Time: 30.2 min (pipeline 6.8, slowed by other lanes' builds; Unreal 23.3), against 37 (4.3 + 32.6) for the full
-    check of 29615e0. A one-region change should take about 12 min in Unreal, but that is not measured yet.
-  - The Highlands now shows two front gables on the point-cloud outline (third frame of
-    `pairs\station-and-outlines-29615e0\02_highlands_before_after.jpg`).
-- 29615e0 (main with the #18 outlines 852fb4b, the station platform #10 c42b6ae/61691ae/9b6ec44,
-  rail ends #39 7e98821, region 7 hempstead defined, and D47's check itself; `-Rebuild`, full: all re-checked, none
-  carried): **AUTOMATION PASS**: all seven regions (hempstead on its own, not yet in the world) and the world PASS.
-  The walker is on the road in all eight levels. Every walk passes, the same figures as 316b726's below, plus hempstead
-  downsview-crescent 408/410 m, nevill-road 283/294, bird-in-eye-hill 784/789.
-  - Time: pipeline 4.3 min (7 regions, 3 at a time), Unreal 32.6. The world level was built in 13 s (76 imports
-    reused), against 4.9 min before.
-  - Changed views (pairs `unreal\Saved\Vuckfield\pairs\station-and-outlines-29615e0\`): the station's west end
-    (#10), The Highlands (hipped front; superseded by cfa4ecd), Holy Cross (outline; its paved forecourt is gone, #47).
-    Every other region view is the same as 316b726's.
-  - Not in any viewpoint, so unchecked: Buckswood Grange and town-centre way 424171404 (#18).
-- 316b726 (ringles-cross joined, surround v3, #28/#37; full): **PASS**, all six regions and the world; every walk
-  passes:
-  - harlands: eastbourne-road-to-old-common-way 822/835 m, mallard-drive 515/519
-  - new-town: ridgewood-to-town 585/590, to-harlands 349/351
-  - nursery-lane: to-new-town 634/637, nursery-lane-to-highlands 509/513, to-harlands 530/536
-  - ringles-cross: london-road 500/504; west-park: rocks-road 380/382; town-centre: new-town-to-london-road
-    1195/1200, high-street 1013/1016, to-west-park 564/566, to-ringles-cross 155/156
-  - world: nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands
-    1499/1507, high-street-to-west-park 946/949, high-street-to-ringles-cross 656/660
-  - Surround: 132,322 triangles. Time: 33 min in Unreal plus 9 min of pipeline.
-  - Town's ringles-cross list, from shots (looks unverified): no step at either south seam; Margaret House red
-    (salmon, #16), the pub hidden in its viewpoint (#46); aprons on the surround; the River Uck seam unbroken from
-    above; Rocks Road's deck capped. Shots: `unreal\Saved\Vuckfield\before-316b726\`, `experiments\checklist-316b726\`.
-- Earlier, all PASS: c309a4b (#28/#37, ringles-cross alone), 27273e0 (#20 aprons), 5db6a4a, 0958504, 44cd7b0,
-  253f1a9, 0434a77 (that run's first attempt spawned a DefaultPawn, #33).
-- Commits after 7a8b4ef that change pipeline or `unreal/` output are unverified in Unreal until the next run, which
-  is running now: buildings' D50 (be1cbf6) and region 8 ridgewood, defined but not yet joined (a00d442).
+    - rail materials all textured (town-centre 9/9, hempstead 5/5);
+    - one trunk stands in the stream's water by Hempstead Lane (`hempstead\hempstead-lane-east`).
+  - Pairs: `pairs\hempstead-join-7a8b4ef\`.
+- Earlier, all PASS (detail: this file at c404b21, and `unreal\Saved\Vuckfield\verified.json`):
+  - `-Changed` runs: 33479c1 (D48/D49, all seven, 30.2 min);
+  - full runs: 29615e0 (#18 outlines, the platform #10, D47; 36.9 min), 316b726 (ringles-cross joined), c309a4b,
+    27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9;
+  - 0434a77: that run's first attempt spawned a DefaultPawn (#33).
+  - Unchecked, because no viewpoint shows them: Buckswood Grange and town-centre way 424171404 (#18).
+- Commits after 7a8b4ef that change output are unverified in Unreal until the next run, now running: buildings' D50
+  (be1cbf6), and region 8 ridgewood, defined but not joined (a00d442).
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
