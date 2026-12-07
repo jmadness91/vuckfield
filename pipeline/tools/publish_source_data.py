@@ -1,7 +1,8 @@
 """Pack the downloaded source data (data/cache) and publish it as the `source-data` GitHub release, which CI
 downloads to build every region without contacting OSM or the Environment Agency (EA throttles GitHub's
-runners; D19). Optional files (the aerial photo crops, D35) go in where a region has them. Run after adding a
-region or changing a region's bbox (and tools/aerial_photos.py first, where QGIS is installed):
+runners; D19). Optional files (the aerial photo crops, D35; the point classes, D44) go in where a region has
+them. Run after adding a region or changing a region's bbox (and tools/aerial_photos.py first, where QGIS is
+installed, and tools/point_classes.py):
 
     python tools/publish_source_data.py            # pack + upload (needs `gh`, logged in)
     python tools/publish_source_data.py --dry-run  # pack only; prints what would be published
@@ -23,9 +24,10 @@ from vuckfield.region import CACHE_DIR, REGIONS_DIR  # noqa: E402
 from vuckfield.sources import CACHE_FILES, OPTIONAL_CACHE_FILES  # noqa: E402
 
 TAG = "source-data"
-TITLE = "Source data (OSM, EA LIDAR, EA aerial photo crops)"
+TITLE = "Source data (OSM, EA LIDAR, EA aerial photo crops, EA point classes)"
 ASSET = "source-data.tar.gz"
-NOTICE = """Source data for the Vuckfield pipeline (raw downloads, unmodified, except the aerial photo crops).
+NOTICE = """Source data for the Vuckfield pipeline (raw downloads, unmodified, except the aerial photo crops and
+the point classes).
 
 OpenStreetMap extracts (map.osm): (c) OpenStreetMap contributors.
 Available under the Open Database Licence 1.0 (https://opendatacommons.org/licenses/odbl/1-0/);
@@ -38,6 +40,10 @@ Agency information (c) Environment Agency and database right. Open Government Li
 Environment Agency Vertical Aerial Photography RGB 2009, 10 cm (aerial_rgb_2009.tif, where present): cropped to
 the region and averaged to 25 cm. Contains Environment Agency information (c) Environment Agency and database
 right. Open Government Licence v3.0.
+
+Environment Agency National LIDAR Programme point cloud 2020 (point_classes_2020.tif, where present): points per
+0.5 m cell by the survey's classification (building; ground and low vegetation; high vegetation). Contains
+Environment Agency information (c) Environment Agency and database right. Open Government Licence v3.0.
 """
 
 
@@ -70,7 +76,7 @@ def pack(out: Path, cache_dir: Path = CACHE_DIR, regions_dir: Path = REGIONS_DIR
 
 
 def publish(asset: Path, index: dict) -> None:
-    notes = (f"Raw OSM and EA LIDAR downloads (and EA aerial photo crops) for regions {', '.join(index['regions'])}, packed "
+    notes = (f"Raw OSM and EA LIDAR downloads (and EA aerial photo crops and point classes) for regions {', '.join(index['regions'])}, packed "
              f"{index['packed_at']}. Used by CI (see .github/workflows/ci.yml); refreshed by "
              f"pipeline/tools/publish_source_data.py.\n\n" + NOTICE)
     exists = subprocess.run(["gh", "release", "view", TAG], cwd=ROOT, capture_output=True).returncode == 0

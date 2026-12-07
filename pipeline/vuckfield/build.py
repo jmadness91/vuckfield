@@ -12,7 +12,7 @@ import numpy as np
 import shapely
 import trimesh
 
-from . import aerial, align, bridges, glb, heightmap, meshes, osm, rail, roofs, routes, sources, streets, trees, viewpoints, water, world
+from . import aerial, align, bridges, glb, heightmap, meshes, osm, outlines, rail, roofs, routes, sources, streets, trees, viewpoints, water, world
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -81,6 +81,17 @@ def _roof_material_counts(buildings, surface, fitted, seen) -> dict:
     }
 
 
+def _outline_report(buildings, checks: dict) -> dict:
+    mine = [checks[w.id] for w in buildings if w.id in checks]
+    return {
+        "point_cloud": bool(checks),  # false: no tools/point_classes.py raster for the region, OSM as it is
+        "verdicts": dict(sorted(Counter(k.verdict for k in mine).items())),
+        "redrawn": [k.as_dict() for k in sorted(mine, key=lambda k: k.way_id) if k.verdict == "redrawn"],
+        # wrong by the point cloud but kept: shared walls (terraces, semis) or a redraw that failed its checks
+        "left": [k.as_dict() for k in sorted(mine, key=lambda k: k.way_id) if k.verdict in ("shared-walls", "rejected")],
+    }
+
+
 _ALIGNMENTS: dict[str, align.Alignment] = {}
 
 
@@ -141,6 +152,11 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     field, nearby = shift_field(region, alignment)
     # Lines that may cross a seam are densified so both sides warp them alike (D22): roads, railways, platforms.
     ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags or rail.is_line(w) or rail.is_platform(w))
+    # Outlines the 2020 point cloud shows are wrong are redrawn from it (D44, #18); every building, owned or not, so
+    # pavements stop at the same walls in both regions at a seam. Ownership stays with the raw OSM centroid (D21).
+    bbox = (region.min_e, region.min_n, region.max_e, region.max_n)
+    outline_checks = outlines.check_all(ways, outlines.load(region.cache_dir, bbox))
+    ways = outlines.apply(ways, outline_checks)
     roads = osm.roads(ways)
     buildings = [w for w in ways if w.id in owned]  # warped geometry, raw-frame ownership
     raw_shops = np.array(osm.read_shop_points(sources.fetch_osm(region, refresh)), dtype=float).reshape(-1, 2)
@@ -272,6 +288,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         },
         "landmarks": landmark_info,
         "building_ids": sorted(w.id for w in buildings),  # lets the world check seams on what was drawn
+        # this region's outlines checked against the 2020 point cloud (D44); the redrawn ones and the bad ones left
+        "outlines": _outline_report(buildings, outline_checks),
         # ground drawn past the edge (#20); world.build refuses one that now lies in another region
         "terrain_apron": {"cells": int(apron.sum()), "boxes_bng": meshes.apron_boxes(beyond.grid, apron)},
         "start_view": region.start_view,

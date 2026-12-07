@@ -2,12 +2,14 @@
 Run it before and after any change to roof fitting (lesson 2026-12-07: one building's fix moved hundreds of others).
 
 Usage (from pipeline/):
-  python tools/roof_report.py fit out.json [region ...]     # per building: shape, wings, rms vs LIDAR (default: all)
+  python tools/roof_report.py fit out.json [--osm] [region ...]  # per building: shape, wings, rms vs LIDAR (default:
+                                                            # all regions; --osm: OSM's outlines, none redrawn, D44)
   python tools/roof_report.py compare before.json after.json # per region: complex count, rms, better / worse
   python tools/roof_report.py defects [region ...]           # roofs of 2+ wings: triangles drawn twice, cracks
 
 rms: the drawn roof against the LIDAR samples the fit uses (DSM - DTM inside the footprint, roof samples only),
 residuals capped at 1 m (trees, chimneys). Typical on 2026-12-07 (D30): 0.323 / 0.360 / 0.392 m, sample-weighted.
+cover: the share of the footprint's samples that stand on raised LIDAR (roof); an outline over a garden has less.
 """
 from __future__ import annotations
 
@@ -19,14 +21,15 @@ from collections import Counter
 import numpy as np
 import shapely
 
-from vuckfield import align, build, osm, roofs, sources
+from vuckfield import align, build, osm, outlines, roofs, sources
 from vuckfield.align import footprint_samples
 from vuckfield.region import REGIONS_DIR, Region
 from vuckfield.terrain import Terrain
 
 
-def region_buildings(region_id: str):
-    """The region's buildings as the build sees them (OSM warped onto the LIDAR), with its DTM and DSM."""
+def region_buildings(region_id: str, redraw: bool = True):
+    """The region's buildings as the build sees them (OSM warped onto the LIDAR, outlines the point cloud shows are
+    wrong redrawn from it unless `redraw` is false), with its DTM and DSM."""
     region = Region.load(region_id)
     dtm = Terrain.from_geotiff(sources.fetch_dtm(region))
     dsm = Terrain.from_geotiff(sources.fetch_dsm(region))
@@ -34,10 +37,12 @@ def region_buildings(region_id: str):
     owned = {w.id for w in osm.buildings(ways, region)}
     field, _ = build.shift_field(region, build.region_alignment(region, data=(ways, dtm, dsm)))
     ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags)
+    if redraw:  # outlines redrawn from the point cloud, as the build does (D44)
+        ways = outlines.apply(ways, outlines.check_all(ways, outlines.load(region.cache_dir)))
     return region, dtm, dsm, [w for w in ways if w.id in owned]
 
 
-def roof_rms(way, roof, dtm, dsm) -> tuple[float, int] | None:
+def roof_rms(way, roof, dtm, dsm) -> tuple[float, int, float] | None:
     poly = way.polygon()
     dx, dy = roofs._local_offset(way, dtm, dsm)
     pts = footprint_samples(way, inset=roofs.FIT_INSET_M)
@@ -47,6 +52,7 @@ def roof_rms(way, roof, dtm, dsm) -> tuple[float, int] | None:
         return None
     h = dsm.sample(pts[:, 0] + dx, pts[:, 1] + dy) - dtm.sample(pts[:, 0] + dx, pts[:, 1] + dy)
     keep = h > roofs.ROOF_SAMPLE_MIN_M
+    cover = float(keep.mean())
     if keep.sum() < 6:
         return None
     px, py, h = pts[keep, 0], pts[keep, 1], h[keep]
@@ -59,19 +65,20 @@ def roof_rms(way, roof, dtm, dsm) -> tuple[float, int] | None:
             m = (np.abs(a) <= k.frame.hl + 1e-6) & (np.abs(b) <= k.frame.hw + 1e-6)
         z[m] = np.maximum(z[m], roofs._wing_z(k, roof.ground, px[m], py[m]) - roof.ground)
     z[~np.isfinite(z)] = roof.eave
-    return float(np.sqrt(np.mean(np.minimum((z - h) ** 2, 1.0)))), int(len(h))
+    return float(np.sqrt(np.mean(np.minimum((z - h) ** 2, 1.0)))), int(len(h)), cover
 
 
-def fit(out_path: str, region_ids: list[str]) -> None:
+def fit(out_path: str, region_ids: list[str], redraw: bool = True) -> None:
     out = {}
     for rid in region_ids:
-        _, dtm, dsm, ways = region_buildings(rid)
+        _, dtm, dsm, ways = region_buildings(rid, redraw)
         t0 = time.time()
         for w in ways:
             r = roofs.fit_roof(w, dtm, dsm)
             rms = r and roof_rms(w, r, dtm, dsm)
             if rms:
-                out[f"{rid}/{w.id}"] = dict(shape=r.shape, wings=len(r.wings), rms=rms[0], n=rms[1],
+                out[f"{rid}/{w.id}"] = dict(shape=r.shape, wings=len(r.wings), rms=rms[0], n=rms[1], cover=rms[2],
+                                            area=w.polygon().area,
                                             kinds=[k.shape for k in r.wings], eaves=[k.eave for k in r.wings],
                                             ridges=[k.ridge for k in r.wings])
         print(f"{rid}: {sum(k.startswith(rid + '/') for k in out)} buildings fitted in {time.time() - t0:.0f} s")
@@ -90,6 +97,13 @@ def compare(a_path: str, b_path: str) -> None:
         worse = sorted(ks, key=lambda k: A[k]["rms"] - B[k]["rms"])[:5]
         print(f"{rid}: complex {complex_[0]} -> {complex_[1]}; rms sample-weighted {weighted(ra):.3f} -> "
               f"{weighted(rb):.3f}; better by > 0.1 m: {(rb < ra - 0.1).sum()}, worse: {(rb > ra + 0.1).sum()}")
+        moved = [k for k in ks if "area" in A[k] and "area" in B[k] and abs(A[k]["area"] - B[k]["area"]) > 1e-3]
+        if moved:  # outlines that differ between the two runs (redrawn from the point cloud, D44)
+            ca, cb = (np.mean([X[k]["cover"] for k in moved]) for X in (A, B))
+            sa, sb = (np.array([X[k]["rms"] for k in moved]) for X in (A, B))
+            print(f"   {len(moved)} outlines differ: roof cover {ca:.2f} -> {cb:.2f}; their rms mean {sa.mean():.3f} -> "
+                  f"{sb.mean():.3f}, better by > 0.1 m {(sb < sa - 0.1).sum()}, worse by > 0.1 m {(sb > sa + 0.1).sum()}; "
+                  f"complex {sum(A[k]['shape'] == 'complex' for k in moved)} -> {sum(B[k]['shape'] == 'complex' for k in moved)}")
         print("   most worse:", [(k.split("/")[1], round(A[k]["rms"], 2), round(B[k]["rms"], 2), B[k]["shape"])
                                   for k in worse if B[k]["rms"] > A[k]["rms"] + 0.05])
         if all("kinds" in X[k] for X in (A, B) for k in ks):
@@ -153,7 +167,9 @@ if __name__ == "__main__":
     cmd, rest = sys.argv[1], sys.argv[2:]
     every = [p.stem for p in sorted(REGIONS_DIR.glob("*.json"))]
     if cmd == "fit":
-        fit(rest[0], rest[1:] or every)
+        osm_only = "--osm" in rest
+        rest = [r for r in rest if r != "--osm"]
+        fit(rest[0], rest[1:] or every, redraw=not osm_only)
     elif cmd == "compare":
         compare(*rest)
     elif cmd == "defects":

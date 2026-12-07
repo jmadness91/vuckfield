@@ -39,7 +39,10 @@ CACHE_FILES = ("map.osm", "dtm_1m.tif", "dsm_lz_1m.tif", "dsm_fz_1m.tif")
 # which uses it where present (roof materials) and falls back where the flight did not reach. In the CI seed when
 # made.
 AERIAL_FILE = "aerial_rgb_2009.tif"
-OPTIONAL_CACHE_FILES = (AERIAL_FILE,)
+# The EA's 2020 point cloud binned to 0.5 m cells by class (tools/point_classes.py, D44): building outlines are
+# checked against it (outlines.py). Like the photo crop: never downloaded by the build, in the CI seed when made.
+POINT_CLASSES_FILE = "point_classes_2020.tif"
+OPTIONAL_CACHE_FILES = (AERIAL_FILE, POINT_CLASSES_FILE)
 RETRY_STATUS = {429, 500, 502, 503, 504}
 RETRIES = 6
 MAX_WAIT_S = 120.0

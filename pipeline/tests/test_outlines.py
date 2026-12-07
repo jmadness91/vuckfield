@@ -1,0 +1,237 @@
+"""Building outlines checked against the EA's 2020 point cloud (D44, #18): tools/point_classes.py bins it,
+vuckfield/outlines.py checks every outline and redraws the ones it shows are wrong."""
+import importlib.util
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+import shapely
+from shapely.geometry import Polygon, box
+
+from vuckfield import outlines, sources
+from vuckfield.osm import Way
+from vuckfield.region import Region
+
+import regions  # tests/regions.py: real-data tests need locally built regions (D17)
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+RES = 0.5
+SIZE = 100.0
+
+
+def _tool(name):
+    spec = importlib.util.spec_from_file_location(name, TOOLS / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _classes(buildings=(), canopy=(), unseen=()):
+    """A 100 m square of point counts at 0.5 m: low returns (ground) everywhere, two building returns per cell in
+    `buildings`, canopy only in `canopy`, nothing at all in `unseen`."""
+    n = int(SIZE / RES)
+    counts = np.zeros((3, n, n), np.uint8)
+    counts[1] = 2
+    xs = (np.arange(n) + 0.5) * RES
+    X, Y = np.meshgrid(xs, SIZE - xs)  # rows run north to south
+    for band, geoms in ((0, buildings), (2, canopy), (None, unseen)):
+        for g in geoms:
+            m = shapely.contains_xy(g, X, Y)
+            counts[:, m] = 0
+            if band is not None:
+                counts[band, m] = 2
+    return outlines.PointClasses(counts, 0.0, SIZE, RES)
+
+
+def _way(geom, wid=1, kind="house"):
+    return Way(wid, {"building": kind}, list(geom.exterior.coords))
+
+
+def _check(way, pc, others=()):
+    return outlines.check(way, [o.polygon() for o in others], pc)
+
+
+def test_labels_from_counts():
+    pc = _classes(buildings=[box(10, 10, 30, 30)], canopy=[box(50, 50, 70, 70)], unseen=[box(80, 10, 95, 25)])
+    assert pc.at(20, 20) == outlines.BUILDING
+    assert pc.at(40, 40) == outlines.OPEN
+    assert pc.at(60, 60) == outlines.HIDDEN       # only the canopy answered: a roof could be under it
+    assert pc.at(88, 18) == outlines.UNKNOWN
+    assert pc.at(-5, 20) == outlines.UNKNOWN      # off the raster
+
+
+def test_an_outline_off_its_building_is_redrawn_on_it():
+    """OSM's outline 3 m north of the building the point cloud sees (as The Highlands' north side): moved onto it."""
+    true = box(40, 40, 52, 48)
+    pc = _classes(buildings=[true])
+    k = _check(_way(box(40, 43, 52, 51)), pc)
+    assert k.verdict == "redrawn" and k.bad
+    assert k.outline.symmetric_difference(true).area < 3.0
+    assert k.removed == pytest.approx(36, abs=3) and k.added == pytest.approx(36, abs=3)
+    (way,) = outlines.apply([_way(box(40, 43, 52, 51), kind="pub")], {1: k})
+    assert way.id == 1 and way.tags == {"building": "pub"} and way.closed
+    assert way.polygon().symmetric_difference(true).area < 3.0
+
+
+def test_a_good_outline_is_left_alone():
+    pc = _classes(buildings=[box(40, 40, 52, 48)])
+    k = _check(_way(box(40.3, 40.2, 52.4, 48.3)), pc)
+    assert k.verdict == "ok" and k.outline is None and not k.bad
+    assert outlines.apply([_way(box(40.3, 40.2, 52.4, 48.3))], {1: k})[0].coords == list(
+        box(40.3, 40.2, 52.4, 48.3).exterior.coords)
+
+
+def test_a_building_the_point_cloud_does_not_see_is_left_alone():
+    """Built since 2020, a glass roof, a carport: OSM is all there is."""
+    k = _check(_way(box(40, 40, 52, 50)), _classes())
+    assert k.verdict == "not-seen" and k.outline is None
+
+
+def test_trees_over_a_roof_do_not_trim_it():
+    """Only the canopy answered over the north strip: a roof could be under it, so OSM's outline stands."""
+    pc = _classes(buildings=[box(40, 40, 52, 47)], canopy=[box(38, 47, 54, 54)])
+    assert _check(_way(box(40, 40, 52, 50)), pc).verdict == "ok"
+
+
+def test_ground_inside_an_outline_trims_it():
+    """Ground (low returns) over the north strip: the outline is too big there."""
+    pc = _classes(buildings=[box(40, 40, 52, 46)])
+    k = _check(_way(box(40, 40, 52, 50)), pc)
+    assert k.verdict == "redrawn"
+    assert k.outline.symmetric_difference(box(40, 40, 52, 46)).area < 3.0 and k.added < 1.0
+
+
+def test_a_missing_wing_is_added_but_not_a_separate_building():
+    """The building class carries on into a wing OSM left out (The Highlands' south-east): it joins; a separate
+    unmapped building 2 m away (ground between) does not."""
+    main, wing, shed = box(40, 40, 56, 48), box(50, 36, 56, 40), box(58, 36, 62, 48)
+    pc = _classes(buildings=[main, wing, shed])
+    k = _check(_way(box(40, 42, 56, 50)), pc)
+    assert k.verdict == "redrawn"
+    assert k.outline.symmetric_difference(main.union(wing)).area < 6.0
+    assert k.outline.bounds[2] < 57.0
+
+
+def test_it_never_grows_into_another_outline():
+    true, neighbour = box(40, 40, 52, 48), box(40, 33, 52, 39.5)
+    pc = _classes(buildings=[true, box(40, 33, 52, 40)])  # the neighbour's roof joins this one's (no gap seen)
+    k = _check(_way(box(40, 43, 52, 51)), pc, [_way(neighbour, 2)])
+    assert k.verdict == "redrawn"
+    assert k.outline.intersection(neighbour).area < 1e-6
+
+
+def test_terraces_and_semis_keep_their_shared_walls():
+    """Both halves of a semi drawn 4 m north of it: bad, but the building class cannot split them, so they stay."""
+    pc = _classes(buildings=[box(30, 40, 46, 49)])
+    west, east = _way(box(30, 43, 38, 53), 1), _way(box(38, 43, 46, 53), 2)
+    k = _check(west, pc, [east])
+    assert k.verdict == "shared-walls" and k.bad and k.outline is None
+    checks = outlines.check_all([west, east], pc)
+    assert {c.verdict for c in checks.values()} == {"shared-walls"}
+    assert [w.coords for w in outlines.apply([west, east], checks)] == [west.coords, east.coords]
+
+
+def test_a_redraw_that_would_take_in_a_neighbour_is_rejected():
+    """Twice the area of building class joined to a small outline: more likely an unmapped neighbour than this
+    building, so OSM's outline stays."""
+    pc = _classes(buildings=[box(40, 40, 48, 47), box(48, 40, 56, 47)])
+    k = _check(_way(box(40, 42, 47, 50)), pc)
+    assert k.verdict == "rejected" and k.outline is None
+
+
+def test_outlines_past_the_raster_and_glasshouses_are_skipped():
+    pc = _classes(buildings=[box(1, 40, 9, 48)])
+    assert _check(_way(box(1, 43, 9, 51)), pc).verdict == "skipped"   # the window runs off the raster
+    pc = _classes(buildings=[box(40, 40, 52, 48)])
+    assert _check(_way(box(40, 43, 52, 51), kind="greenhouse"), pc).verdict == "skipped"
+
+
+def test_redrawn_outlines_are_squared_to_the_old_ones_axes():
+    """A building turned 30 degrees: the new outline's sides run along the old outline's, not the cells'."""
+    true = shapely.affinity.rotate(box(40, 40, 56, 48), 30, origin=(48, 44))
+    pc = _classes(buildings=[true])
+    old = shapely.affinity.translate(true, 0, 3)
+    k = _check(Way(1, {"building": "house"}, list(old.exterior.coords)), pc)
+    assert k.verdict == "redrawn"
+    assert len(k.outline.exterior.coords) == 5                          # a rectangle, not a staircase
+    assert k.outline.symmetric_difference(true).area < 0.15 * true.area  # cells square to BNG, read turned
+    d = np.diff(np.asarray(k.outline.exterior.coords), axis=0)
+    ang = np.degrees(np.arctan2(d[:, 1], d[:, 0])) % 90
+    assert np.all(np.minimum(np.abs(ang - 30), np.abs(ang - 30 + 90) % 90) < 1.5)
+
+
+def test_load_refuses_a_stale_raster(tmp_path):
+    tool = _tool("point_classes")
+    counts = tool.bin_points(np.array([10.25]), np.array([10.25]), np.array([6]), 0, 0, 20, 20)
+    tool.write(counts, 0.0, 20.0, tmp_path / sources.POINT_CLASSES_FILE)
+    assert outlines.load(tmp_path / "nowhere") is None
+    assert outlines.load(tmp_path, (1, 1, 19, 19)) is not None
+    with pytest.raises(ValueError, match="point_classes.py"):  # the region grew past its raster: remake it
+        outlines.load(tmp_path, (1, 1, 25, 19))
+
+
+def test_point_classes_bins_points_by_class(tmp_path):
+    tool = _tool("point_classes")
+    x = np.array([0.1, 0.4, 0.6, 5.2, 5.3, 5.4, 9.9, 10.0, 3.0])
+    y = np.array([9.9, 9.6, 9.9, 0.2, 0.3, 0.1, 5.0, 5.0, 5.0])
+    cls = np.array([6, 6, 2, 3, 4, 5, 6, 6, 7])  # 7 (noise) is in no band; x = 10.0 is past the edge
+    counts = tool.bin_points(x, y, cls, 0, 0, 10, 10)
+    assert counts.shape == (3, 20, 20) and counts.dtype == np.uint8
+    assert counts[0, 0, 0] == 2 and counts[1, 0, 1] == 1                # north-west corner: two building, one ground
+    assert counts[1, 19, 10] == 2 and counts[2, 19, 10] == 1            # low and medium vegetation are low
+    assert counts[0, 10, 19] == 1 and counts.sum() == 7
+    many = tool.bin_points(np.full(300, 1.0), np.full(300, 1.0), np.full(300, 6), 0, 0, 10, 10)
+    assert many[0].max() == 255                                         # counts stop at 255
+    out = tmp_path / sources.POINT_CLASSES_FILE
+    tool.write(counts, 0.0, 10.0, out)
+    pc = outlines.PointClasses.from_geotiff(out)
+    assert pc.bounds == (0.0, 0.0, 10.0, 10.0) and pc.res == 0.5
+    assert pc.at(0.3, 9.7) == outlines.BUILDING
+
+
+def _need_classes(rid):
+    """CI's seed carries the point classes (D44): there a missing raster is a stale seed, not a reason to skip."""
+    if not (Region.load(rid).cache_dir / sources.POINT_CLASSES_FILE).exists():
+        msg = f"{rid}: no point classes (python tools/point_classes.py, with laspy[lazrs])"
+        if os.environ.get("VUCKFIELD_OFFLINE") == "1":
+            pytest.fail(msg + "; refresh the CI seed: python tools/publish_source_data.py")
+        pytest.skip(msg)
+
+
+HIGHLANDS = 416462289
+
+
+@regions.needs("nursery-lane")
+def test_the_highlands_is_drawn_from_the_point_cloud():
+    """#18 (owner, 2026-12-07): OSM's outline runs 2-8 m north over the pub's garden (ground and shrubs in the point
+    cloud) and misses its south-east wing; the build draws it from the point cloud, and it stays the landmark."""
+    _need_classes("nursery-lane")
+    m = regions.manifest("nursery-lane")
+    (k,) = [k for k in m["outlines"]["redrawn"] if k["osm_way_id"] == HIGHLANDS]
+    assert 500 <= k["new_area_m2"] <= 600 and k["removed_m2"] >= 100 and k["added_m2"] >= 150
+    (lm,) = [lm for lm in m["landmarks"] if lm["id"] == "the-highlands"]
+    assert lm["osm_way_ids"] == [HIGHLANDS]
+    region_buildings = _tool("roof_report").region_buildings
+    pub = {w.id: w for w in region_buildings("nursery-lane")[3]}[HIGHLANDS].polygon()
+    osm = {w.id: w for w in region_buildings("nursery-lane", redraw=False)[3]}[HIGHLANDS].polygon()
+    removed, added = osm.difference(pub), pub.difference(osm)
+    assert removed.centroid.y > pub.centroid.y + 3                  # the garden strip to the north
+    assert added.centroid.x > osm.centroid.x and added.centroid.y < osm.centroid.y  # the south-east wing
+    assert pub.intersection(osm).area >= 0.6 * osm.area
+
+
+@regions.needs("harlands", "new-town", "nursery-lane", "town-centre", "west-park")
+def test_few_outlines_are_redrawn_and_none_share_a_wall():
+    """Conservative (D44): about 2 % of the outlines are redrawn; terraces and semis are left as OSM draws them."""
+    redrawn = left = total = 0
+    for rid in ("harlands", "new-town", "nursery-lane", "town-centre", "west-park"):
+        _need_classes(rid)
+        o = regions.manifest(rid)["outlines"]
+        assert o["point_cloud"]
+        total += sum(o["verdicts"].values())
+        redrawn += len(o["redrawn"])
+        left += len(o["left"])
+        assert all(k["verdict"] == "redrawn" and k["new_area_m2"] > 0 for k in o["redrawn"])
+        assert o["verdicts"].get("redrawn", 0) == len(o["redrawn"])
+    assert 40 <= redrawn <= 0.04 * total and left <= redrawn

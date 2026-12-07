@@ -62,3 +62,17 @@ def test_pack_carries_the_aerial_photo_crops_where_made(tmp_path):
     assert f"data/cache/a/{sources.AERIAL_FILE}" in names and f"data/cache/b/{sources.AERIAL_FILE}" not in names
     assert sources.AERIAL_FILE in index["regions"]["a"]["sha256"]
     assert "Aerial Photography" in notice
+
+
+def test_pack_carries_the_point_classes_where_made(tmp_path):
+    """The point classes (D44) are optional like the photo crops: in the seed where made, attributed."""
+    rdir, cdir = fake_repo(tmp_path)
+    (cdir / "b" / sources.POINT_CLASSES_FILE).write_bytes(b"classes")
+    out = tmp_path / "seed.tar.gz"
+    index = pub.pack(out, cdir, rdir)
+    with tarfile.open(out) as tar:
+        names = set(tar.getnames())
+        notice = tar.extractfile("data/cache/NOTICE.txt").read().decode()
+    assert f"data/cache/b/{sources.POINT_CLASSES_FILE}" in names and f"data/cache/a/{sources.POINT_CLASSES_FILE}" not in names
+    assert sources.POINT_CLASSES_FILE in index["regions"]["b"]["sha256"]
+    assert "point cloud 2020" in notice

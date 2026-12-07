@@ -64,18 +64,20 @@ def zip_path(tile: str) -> Path:
     return SURVEY_DIR / f"vap_rgb_{YEAR}_{tile}.zip"
 
 
-def download(region: Region, tile: str) -> Path | None:
-    """Find the tile's 2009 RGB zip through the survey search (POST a WGS84 polygon) and download it."""
+def download(region: Region, tile: str, product: str = PRODUCT, year: str = YEAR,
+             dest: Path | None = None) -> Path | None:
+    """Find the tile's zip of `product` (default: the 2009 RGB photos) through the survey search (POST a WGS84
+    polygon) and download it to `dest` (default: zip_path). tools/point_classes.py fetches the point cloud."""
     w, s, e, n = region.bbox_lonlat(MARGIN_M)
     poly = {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}
     r = requests.post(SEARCH_URL, data=json.dumps(poly), timeout=60,
                       headers={"Content-Type": "application/geo+json", "User-Agent": sources.USER_AGENT})
     r.raise_for_status()
     hits = [x["uri"] for x in r.json()["results"]
-            if x["product"]["id"] == PRODUCT and x["year"]["id"] == YEAR and x["tile"]["id"] == tile]
+            if x["product"]["id"] == product and x["year"]["id"] == year and x["tile"]["id"] == tile]
     if not hits:
         return None
-    dest = zip_path(tile)
+    dest = dest or zip_path(tile)
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_suffix(".zip.part")
     with requests.get(hits[0], stream=True, timeout=600, headers={"User-Agent": sources.USER_AGENT}) as resp:
