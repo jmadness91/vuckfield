@@ -200,6 +200,26 @@ def test_crowns_that_still_occlude_through_distance_fields_fail():
 
 
 
+def test_wide_files_are_the_region_sized_ones():
+    wide = verify.wide_files(MANIFEST)
+    assert {"terrain", "roads", "buildings"} <= set(wide)
+    small = [k for k in MANIFEST["files"] if k not in wide]
+    assert all(max(b["x_east"][1] - b["x_east"][0], b["y_north"][1] - b["y_north"][0]) <= 100
+               for b in (MANIFEST["files"][k]["bounds_local_m"] for k in small))
+
+
+@pytest.mark.parametrize("still_in, ok", [(0, True), (1, False), (None, False)])
+def test_wide_meshes_must_be_out_of_distance_field_lighting(still_in, ok):
+    """#29: the terrain's or buildings' distance field (5 m voxels) left near-black smudges by walls in shade."""
+    df = {k: 0 for k in verify.wide_files(MANIFEST)}
+    if still_in is None:
+        del df["buildings"]  # not reported: not verified
+    else:
+        df["buildings"] = still_in
+    r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), distance_fields=df)
+    assert _check(r, "wide meshes out of distance-field lighting") is ok
+
+
 def test_crown_lighting_unreported_is_not_a_pass():
     trees = {"expected": 10, "trunk": 10, "crown_0": 4, "crown_1": 6, "foliage": 2}
     r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), trees=trees)

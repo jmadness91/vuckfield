@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 
-from . import world
+from . import surround, world
 from .build import build
 from .region import REGIONS_DIR, Region
 
@@ -17,6 +17,8 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--refresh", action="store_true", help="re-download source data")
     sub.add_parser("regions", help="list and validate region definitions")
     sub.add_parser("world", help="join the built regions into build/world/manifest.json (world.json)")
+    s = sub.add_parser("surround", help="coarse LIDAR ground round the world: build/world/surround.glb (#17)")
+    s.add_argument("--refresh", action="store_true", help="re-download the coarse DTM")
     args = p.parse_args(argv)
 
     if args.cmd == "regions":
@@ -28,6 +30,10 @@ def main(argv: list[str] | None = None) -> int:
         w = world.build()
         print(json.dumps({"world": w["world"], "regions": w["regions"],
                           "walks": [{k: x[k] for k in ("id", "length_m", "seam_gaps_m")} for x in w["walks"]]}, indent=2))
+        return 0
+    if args.cmd == "surround":
+        s = surround.build(refresh=args.refresh)
+        print(json.dumps({k: s[k] for k in ("file", "triangles", "rings")}, indent=2))
         return 0
     ids = sorted(p.stem for p in REGIONS_DIR.glob("*.json")) if args.region == "all" else [args.region]
     for region_id in ids:

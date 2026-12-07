@@ -52,6 +52,13 @@ foreach ($id in $wanted) {
 if (Test-Path (Join-Path $repo "world.json")) {
   Push-Location (Join-Path $repo "pipeline"); & $py -m vuckfield world | Out-Null; $code = $LASTEXITCODE; Pop-Location
   if ($code -ne 0) { throw "pipeline world build failed (python -m vuckfield world says why)" }
+  # The coarse ground round the world (#17); seconds once its DTM is cached. Without it (e.g. the EA is down) the
+  # world still builds, with the void past its edge; a stale one could cover a newly added region, so it goes.
+  Push-Location (Join-Path $repo "pipeline"); & $py -m vuckfield surround | Out-Null; $code = $LASTEXITCODE; Pop-Location
+  if ($code -ne 0) {
+    Remove-Item (Join-Path $repo "build/world/surround.*") -ErrorAction SilentlyContinue
+    Write-Host "WARNING: no surround (python -m vuckfield surround says why); the world is built without it"
+  }
 }
 
 $saved = Join-Path $PSScriptRoot "..\Saved"

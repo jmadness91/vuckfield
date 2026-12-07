@@ -28,6 +28,7 @@ GROUND_BOUNCE = (0.16, 0.18, 0.12)  # linear: sunlit grass and paving bouncing l
 # Sky light: measured on river-uck, shaded crowns median luminance 15 at 1.0, 31 at 2.0 (sunlit grass 141 -> 149).
 SKY_INTENSITY = 2.0
 FOLIAGE_MATERIAL = f"{CONTENT_ROOT}/Materials/M_Foliage"
+SURROUND_CONTENT = f"{CONTENT_ROOT}/World/surround"
 SUBSURFACE_TINT = (0.7, 1.0, 0.45)  # sunlight through a leaf comes out a yellower green than the leaf
 
 
@@ -296,7 +297,8 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
     """Import a region's files and place them `offset` cm from the level origin (0 in its own level;
     its BNG delta from the world origin in the joined world). Returns what the verifier needs."""
     location = unreal.Vector(*offset)
-    spawned, imported, materials, triangles = {}, {}, {}, {}
+    spawned, imported, materials, triangles, distance_fields = {}, {}, {}, {}, {}
+    wide = verify.wide_files(manifest)
     for key, info in manifest["files"].items():
         if task:
             task.enter_progress_frame(1, f"Importing {info['file']}")
@@ -314,12 +316,23 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
         if placed and not info.get("collision", True):  # e.g. water: walk on the river bed, not the surface
             report.step(f"{prefix}{key} no collision", lambda: [
                 a.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION) for a in placed])
+        if placed and key in wide:  # a region-wide mesh's distance field is too coarse to light with (#29, verify.py)
+            distance_fields[key] = report.step(f"{prefix}{key} out of distance-field lighting",
+                                               lambda: _no_distance_field_lighting(placed))
         if placed:
             spawned[key] = placed
     trees = None
     if manifest.get("trees"):
         trees = report.step(f"{prefix}trees", lambda: _place_trees(manifest["trees"], src, content, actors, offset, prefix))
-    return {"spawned": spawned, "imported": imported, "materials": materials, "triangles": triangles, "trees": trees}
+    return {"spawned": spawned, "imported": imported, "materials": materials, "triangles": triangles, "trees": trees,
+            "distance_fields": distance_fields}
+
+
+def _no_distance_field_lighting(placed):
+    """Take the actors out of distance-field lighting; returns how many still affect it (read back: 0 expected)."""
+    for a in placed:
+        a.static_mesh_component.set_editor_property("affect_distance_field_lighting", False)
+    return sum(1 for a in placed if a.static_mesh_component.get_editor_property("affect_distance_field_lighting"))
 
 
 def _verify_region(manifest, placed, ground, offset, data):
@@ -335,8 +348,10 @@ def _verify_region(manifest, placed, ground, offset, data):
     data["triangles"] = placed["triangles"]
     if placed["trees"] is not None:
         data["trees"] = placed["trees"]
+    data["distance_fields"] = placed["distance_fields"]
     return verify.evaluate(manifest, measured, {k: m for k, m in placed["materials"].items() if m is not None}, ground,
-                           {k: n for k, n in placed["triangles"].items() if n is not None}, placed["trees"])
+                           {k: n for k, n in placed["triangles"].items() if n is not None}, placed["trees"],
+                           {k: n for k, n in placed["distance_fields"].items() if n is not None})
 
 
 def _world_manifest():
@@ -370,7 +385,7 @@ def _build_world(report):
     report.data["player"] = report.step("walking player assets", player.ensure_player)
     level_path = world_level_path(wm["world"])
     report.data["level"] = level_path
-    with unreal.ScopedSlowTask(len(wm["regions"]) + 3, f"Building {wm['name']}") as task:
+    with unreal.ScopedSlowTask(len(wm["regions"]) + 4, f"Building {wm['name']}") as task:
         task.make_dialog(False)
         les, actors = report.step("open or create level", lambda: _open_or_create_level(level_path), fatal=True)
         report.data["regions"] = {}
@@ -393,12 +408,17 @@ def _build_world(report):
                 verdicts.append(result["verdict"] == "PASS")
             else:
                 verdicts.append(False)
+        task.enter_progress_frame(1, "Surround")
+        report.data["surround"] = report.step("surround", lambda: _place_surround(actors, wm))
         task.enter_progress_frame(1, "Lighting")
         report.step("lighting", lambda: _spawn_environment(actors))
         task.enter_progress_frame(1, "Player start")
         report.step("player start", lambda: _place_world_start(actors, wm.get("player_start")))
         task.enter_progress_frame(1, "Saving")
         report.step("save level", lambda: _save_level(les))
+        if report.data["surround"]:
+            report.step("remove earlier surround imports", lambda: _remove_stale(
+                SURROUND_CONTENT, _import_folder(report.data["surround"]["file"], SURROUND_CONTENT).split("/")[-1]))
     report.data["verdict"] = "PASS" if verdicts and all(verdicts) else "FAIL"
     failed = [r for r, v in zip((r["id"] for r in wm["regions"]), verdicts) if not v]
     report.data["summary"] = (f"VUCKFIELD BUILD world: PASS - {len(verdicts)} regions in place" if not failed
@@ -416,6 +436,35 @@ def _place_world_start(actors, player_start):
            location=unreal.Vector(x, y, z + PLAYER_START_LIFT_CM), rotation=rot)
     unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).set_level_viewport_camera_info(
         unreal.Vector(x, y, z + CAMERA_HEIGHT_CM), unreal.Rotator(roll=0, pitch=-15, yaw=player_start["yaw_deg"]))
+
+
+def _place_surround(actors, wm):
+    """The coarse ground round the world (#17) from build/world/surround.json, if `python -m vuckfield surround`
+    made one (build_headless.ps1 does): without it the sky's empty lower half shows past the world's edge and reads
+    as sea. Sunk under the regions by the pipeline. No distance-field lighting (a mesh 30 km across gets a voxel
+    every few hundred metres, the over-occlusion of #29) and no shadows (it lies under the world and far off)."""
+    path = os.path.join(_repo_root(), "build", "world", "surround.json")
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        info = json.load(f)
+    regions = [r["id"] for r in wm["regions"]]
+    if info.get("regions") != regions:  # e.g. a region added since: the old surround would cover it at full height
+        raise RuntimeError(f"surround.json was made for {info.get('regions')}, the world has {regions}: "
+                           "python -m vuckfield surround")
+    src = os.path.join(os.path.dirname(path), info["file"])
+    meshes = _import_glb(src, SURROUND_CONTENT)
+    for m in meshes:
+        _prepare_mesh(m)
+    placed = [_spawn(actors, m, f"surround_{i}", "Surround") for i, m in enumerate(meshes)]
+    for a in placed:
+        comp = a.static_mesh_component
+        comp.set_editor_property("affect_distance_field_lighting", False)
+        comp.set_editor_property("cast_shadow", False)
+    triangles = sum(m.get_num_triangles(0) for m in meshes)
+    if abs(triangles - info["triangles"]) > verify.MAX_TRIANGLE_LOSS * info["triangles"]:
+        raise RuntimeError(f"surround: {triangles} triangles in Unreal, {info['triangles']} in {info['file']}")
+    return {"file": src, "triangles": triangles, "rings": [r["cell_m"] for r in info["rings"]], "actors": len(placed)}
 
 
 def _place_trees(trees, src, content, actors, offset=(0.0, 0.0, 0.0), prefix=""):

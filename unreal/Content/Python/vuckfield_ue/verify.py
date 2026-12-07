@@ -20,6 +20,22 @@ MAX_GROUND_ERROR_M = 0.5
 # Unreal may drop a few degenerate triangles on build; any real simplification (Nanite fallback, LODs)
 # removes far more. Region 2's terrain went from 650,000 to 1,046 with Nanite on.
 MAX_TRIANGLE_LOSS = 0.005
+# Unreal gives a mesh's distance field at most ~126 voxels a side here (the editor log says "126x126x126 sparse
+# distance field" for every region file), so a mesh wider than this gets voxels coarser than ~0.8 m (5 m for a
+# region's terrain, roads or buildings): Lumen and sky occlusion then read a band along every wall and slope as
+# solid, and wherever the sun is blocked (a crown's shadow) it rendered near black (#29). Such meshes stay out of
+# distance-field lighting.
+MAX_DISTANCE_FIELD_SPAN_M = 100.0
+
+
+def wide_files(manifest):
+    """Keys of the region files wider (east or north) than MAX_DISTANCE_FIELD_SPAN_M."""
+    out = []
+    for key, info in manifest["files"].items():
+        b = info["bounds_local_m"]
+        if max(b["x_east"][1] - b["x_east"][0], b["y_north"][1] - b["y_north"][0]) > MAX_DISTANCE_FIELD_SPAN_M:
+            out.append(key)
+    return out
 
 
 def _axis_maps():
@@ -89,12 +105,13 @@ def _centre_m(bounds):
     return {k: (v[0] + v[1]) / 2.0 for k, v in bounds.items()}
 
 
-def evaluate(manifest, measured, materials=None, ground=None, triangles=None, trees=None):
+def evaluate(manifest, measured, materials=None, ground=None, triangles=None, trees=None, distance_fields=None):
     """manifest: parsed manifest.json (v2). measured: {file_key: {"centre": xyz_cm, "extent": xyz_cm}}.
     materials (optional): {file_key: {"slots": n, "textured": n, "default": n}} from the imported meshes.
     ground (optional): [{"id", "hit": bool, "distance_m", "eye_m"}], a downward trace at each street viewpoint.
     triangles (optional): {file_key: LOD0 triangles in Unreal}; must equal the glb's (no simplification).
     trees (optional): {"expected": n, "trunk": n, "crown_<k>": n} instance counts from the level.
+    distance_fields (optional): {file_key: placed actors still affecting distance-field lighting}, for wide files.
     Returns {"verdict": "PASS"|"FAIL", "checks": [...], "fit": {...}}."""
     checks = []
 
@@ -165,6 +182,13 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
                   trees["foliage"] == n and no_df == n,
                   f"{trees['foliage']} of {n} crown prototypes on M_Foliage; {no_df} of {n} without distance-field "
                   f"lighting")
+
+    if distance_fields is not None:
+        wide = wide_files(manifest)
+        bad = {k: distance_fields.get(k, "unreported") for k in wide if distance_fields.get(k) != 0}
+        check("wide meshes out of distance-field lighting (no dark smudges by walls, #29)", not bad,
+              f"still in it: {bad}" if bad else f"{len(wide)} files wider than {MAX_DISTANCE_FIELD_SPAN_M:.0f} m: "
+                                                f"{', '.join(wide)}")
 
     if ground is not None:
         bad = [g for g in ground if not g["hit"] or abs(g["distance_m"] - g["eye_m"]) > MAX_GROUND_ERROR_M]

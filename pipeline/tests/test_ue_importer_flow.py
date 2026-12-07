@@ -22,11 +22,30 @@ class Vec:
         self.x, self.y, self.z = x, y, z
 
 
+class FakeComponent:
+    """A static mesh component's properties, with Unreal's defaults for the ones the importer sets."""
+    ignore = ()  # property names whose writes are lost (an injected bug)
+
+    def __init__(self):
+        self.props = {"affect_distance_field_lighting": True, "cast_shadow": True}
+
+    def set_editor_property(self, name, value):
+        if name not in self.ignore:
+            self.props[name] = value
+
+    def get_editor_property(self, name):
+        return self.props[name]
+
+    def set_collision_enabled(self, value):
+        self.props["collision"] = value
+
+
 class FakeActor:
     def __init__(self, label_src, location=None):
         self.src = label_src
         self.folder = ""
         self.loc = location or Vec()
+        self.static_mesh_component = FakeComponent()
 
     def set_actor_label(self, label):
         self.label = label
@@ -196,6 +215,26 @@ def test_successful_build_passes_and_writes_report(tmp_path):
     assert len(report["ground"]) == len(street) >= 1
 
 
+def test_wide_meshes_are_taken_out_of_distance_field_lighting(tmp_path):
+    """#29: region-wide meshes get ~5 m distance-field voxels; lit through them, walls by tree shadows went black."""
+    verdict, report, _ = run(tmp_path)
+    assert verdict == "PASS"
+    wide = [k for k, f in MANIFEST["files"].items()
+            if max(f["bounds_local_m"]["x_east"][1] - f["bounds_local_m"]["x_east"][0],
+                   f["bounds_local_m"]["y_north"][1] - f["bounds_local_m"]["y_north"][0]) > 100]
+    assert {"terrain", "roads", "buildings"} <= set(wide)
+    assert report["distance_fields"] == {k: 0 for k in wide}
+    assert any(c["name"].startswith("wide meshes out of distance-field lighting") and c["ok"] for c in report["checks"])
+
+
+def test_a_distance_field_setting_that_does_not_stick_fails_the_build(tmp_path, monkeypatch):
+    monkeypatch.setattr(FakeComponent, "ignore", ("affect_distance_field_lighting",))
+    verdict, report, _ = run(tmp_path)
+    assert verdict == "FAIL"
+    assert any(c["name"].startswith("wide meshes out of distance-field lighting") and not c["ok"]
+               for c in report["checks"])
+
+
 def test_lost_texture_fails_the_build(tmp_path):
     u = fake_unreal(tmp_path)
     u.MaterialEditingLibrary.get_material_used_textures = lambda mi: []
@@ -294,7 +333,7 @@ def test_walk_waits_for_play_to_end_even_without_a_walker(tmp_path):
     assert waits[-1]()
 
 
-def run_world(tmp_path, offsets, ignore_spawn_location=False):
+def run_world(tmp_path, offsets, ignore_spawn_location=False, surround=None):
     u = fake_unreal(tmp_path)
     if ignore_spawn_location:  # an injected bug: every actor lands at the level origin
         u.get_editor_subsystem("EditorActorSubsystem").spawn_actor_from_object = lambda obj, loc, rot: FakeActor(obj)
@@ -309,6 +348,10 @@ def run_world(tmp_path, offsets, ignore_spawn_location=False):
             ue.player.ensure_player = lambda: {"rebuilt": False, "recipe": "fake", "errors": []}
             ue._load_manifest = lambda region_id: MANIFEST
             ue._world_manifest = lambda: world
+            ue._repo_root = lambda: str(tmp_path)  # build/world/surround.json from `surround`, not this machine's
+            if surround is not None:
+                (tmp_path / "build" / "world").mkdir(parents=True)
+                (tmp_path / "build" / "world" / "surround.json").write_text(json.dumps(surround))
             ue._import_folder = lambda path, dest: f"{dest}/fakehash"  # no glb files for fake regions
             n = MANIFEST.get("trees", {}).get("count", 0)
             ue._place_trees = lambda trees, *a: {"expected": n, "trunk": n, "crown_0": n}
@@ -329,6 +372,25 @@ def test_world_places_every_region_at_its_offset_and_verifies_each(tmp_path):
     starts = sorted((t[0].x, t[0].y) for t in traces)
     want = sorted((x + ox, y + oy) for ox, oy in ((0.0, 0.0), (155000.0, -40000.0)) for x, y, _ in street)
     assert starts == want
+
+
+def surround_manifest(regions, triangles):
+    return {"file": "surround.glb", "regions": regions, "triangles": triangles, "rings": [{"cell_m": 25.0}]}
+
+
+def test_world_places_the_surround_when_it_was_made_for_its_regions(tmp_path):
+    # the fake import returns one mesh whose triangle count is the manifest's for its key ("surround": none, so 0)
+    verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]], surround=surround_manifest(["r0"], 0))
+    assert verdict == "PASS", report.get("summary")
+    assert report["surround"]["actors"] == 1 and report["surround"]["rings"] == [25.0]
+
+
+def test_world_refuses_a_surround_made_for_other_regions(tmp_path):
+    """A region added since the surround was made would be covered by it at full height."""
+    verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0], [1000.0, 0.0, 0.0]], surround=surround_manifest(["r0"], 0))
+    assert verdict == "FAIL"
+    assert any(s["step"] == "surround" and not s["ok"] and "python -m vuckfield surround" in s["error"]
+               for s in report["steps"])
 
 
 def test_world_catches_a_region_that_lands_in_the_wrong_place(tmp_path):
