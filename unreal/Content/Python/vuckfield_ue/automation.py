@@ -29,7 +29,7 @@ from . import player
 from . import walk as walk_mod
 
 SHOT_RES = (1920, 1080)
-TIMEOUT_S = 30 * 60
+TIMEOUT_S = 90 * 60  # 5 regions took 29:59 of the old 30 min (2026-12-07); build_headless.ps1 waits longer
 SETTLE_AFTER_MOVE_S = 2.0   # let streaming see the new camera before forcing loads
 SETTLE_AFTER_LOAD_S = 4.0   # Lumen and temporal AA accumulate over frames after the camera stops
 SHOT_TIMEOUT_S = 60.0

@@ -8,7 +8,7 @@
   unreal\Scripts\build_headless.ps1 -NoScreenshots         # build + verify only (about a minute)
 .NOTES
   Regions missing from build/regions are built by the pipeline first (-Rebuild rebuilds all of them).
-  An editor window appears and closes itself when done (hard limit: 40 minutes).
+  An editor window appears and closes itself when done (hard limit: -TimeoutMinutes, 100; the run gives up itself at 90).
   Outputs in unreal\Saved\Vuckfield\: report_<region>.json, screenshots\<region>\<viewpoint>.png,
   automation.json. Editor log: unreal\Saved\Logs\Vuckfield.log.
   PASS means placement, scale, orientation, heights, materials and ground under street viewpoints are
@@ -20,7 +20,7 @@ param(
   [switch]$NoWalks,
   [ValidateSet("sprint", "walk")][string]$WalkPace = "sprint",
   [string]$Engine = "",
-  [int]$TimeoutMinutes = 40,
+  [int]$TimeoutMinutes = 100,
   [switch]$Rebuild
 )
 $ErrorActionPreference = "Stop"
