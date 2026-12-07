@@ -63,8 +63,30 @@ def test_the_finest_ring_lies_under_ground_drawn_past_the_edge():
     over = layers[0].grid.sample(E, N) - surface_for(nl).sample(E, N)
     assert over.max() < 0, f"the ring stands {over.max():.2f} m above the apron"
     assert_rings_fit(layers, surface_for)  # and the skirts still reach below the lowered ring
-    unlowered = surround.layers(REGIONS, terrain_for, surface_for)[0].grid.sample(E, N) - surface_for(nl).sample(E, N)
+    plain = surround.layers(REGIONS, terrain_for, surface_for)[0].grid
+    unlowered = plain.sample(E, N) - surface_for(nl).sample(E, N)
     assert unlowered.max() > 0  # so the test means something: without the apron the ring would cut through it
+    # By the least it must: no deeper than its worst cut plus the margin (not down to the box's lowest point: pits)
+    drop = (plain.Z - layers[0].grid.Z).max()
+    assert drop <= unlowered.max() + surround.OUTLINE_MARGIN_M + 1e-9
+
+
+def test_a_hole_in_the_regions_gets_an_edge_and_a_skirt():
+    """Regions round an unbuilt block (reviewer: a region south of west-park would make one): the ring fills the
+    hole and meets its edge like the outside one."""
+    terrain_for, surface_for = sources_for(rough)
+    nl = next(r for r in REGIONS if r.id == "nursery-lane")
+    outer, hole = shapely.box(547400, 119500, 547800, 120150), shapely.box(547500, 119700, 547650, 119850)
+    layer = surround.ring_layer(surround.ring_boxes([(547400, 119500, 547800, 120150)])[0], surround.RINGS[0],
+                                terrain_for((547000, 119000, 548200, 120700), 25.0), outer.difference(hole),
+                                surface_for(nl).sample, 1.0)
+    assert len(layer.skirts) == 2
+    for pts, top, bottom in layer.skirts:
+        edge = layer.grid.sample(pts[:, 0], pts[:, 1])
+        assert (edge <= top + 1e-6).all() and (bottom <= edge - surround.SKIRT_BELOW_M + 1e-6).all()
+    g, h = layer.grid, surround.RINGS[0].cell_m / 2
+    in_hole = shapely.contains_xy(hole, g.E[:-1, :-1] + h, g.N[:-1, :-1] + h)
+    assert in_hole.any() and layer.keep[in_hole].all()  # the hole is drawn by the ring
 
 
 def finer_layers(layers, surface_for):
@@ -104,6 +126,8 @@ def test_every_region_lies_on_the_finest_rings_grid():
     surround.check_aligned(REGIONS)  # the real regions/*.json
     with pytest.raises(ValueError, match="25 m grid"):
         surround.check_aligned([dataclasses.replace(REGIONS[0], max_e=REGIONS[0].max_e + 10)])
+    with pytest.raises(ValueError):  # 25 m-aligned but an odd 25 m across: a 2 m mesh would stop 1 m short
+        surround.check_aligned([dataclasses.replace(REGIONS[0], max_e=REGIONS[0].max_e + 25)])
 
 
 def test_rings_fit_round_rough_terrain():
@@ -166,10 +190,13 @@ def test_rings_fit_round_the_real_data():
         pytest.skip("surround or region DTMs not cached here (python -m vuckfield surround fetches them)")
     terrain_for, surface_for = surround.default_sources()
     surfaces = {r.id: surface_for(r) for r in REGIONS}
-    built = all((r.build_dir / "manifest.json").exists() for r in REGIONS)
-    aprons = surround.built_aprons(REGIONS) if built else {}
+    if not all((r.build_dir / "manifest.json").exists() for r in REGIONS):
+        pytest.skip("regions not built here (their manifests list the aprons)")
+    aprons = surround.built_aprons(REGIONS)
     layers = surround.layers(REGIONS, terrain_for, lambda r: surfaces[r.id], aprons)
     assert_rings_fit(layers, lambda r: surfaces[r.id])
-    for (box, lowest) in surround.apron_lows(REGIONS, lambda r: surfaces[r.id], aprons):
-        E, N = np.meshgrid(np.arange(box[0], box[2] + 0.5, 1.0), np.arange(box[1], box[3] + 0.5, 1.0))
-        assert layers[0].grid.sample(E, N).max() < lowest, f"the ring stands above the apron at {box}"
+    for r in REGIONS:  # against each apron's drawn ground itself, at 0.5 m
+        for w, s, e, n in aprons[r.id]:
+            E, N = np.meshgrid(np.arange(w, e + 0.25, 0.5), np.arange(s, n + 0.25, 0.5))
+            over = (layers[0].grid.sample(E, N) - surfaces[r.id].sample(E, N)).max()
+            assert over < 0, f"the ring stands {over:.2f} m above {r.id}'s apron at {(w, s, e, n)}"

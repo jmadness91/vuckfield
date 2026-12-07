@@ -375,7 +375,7 @@ def test_world_places_every_region_at_its_offset_and_verifies_each(tmp_path):
     assert starts == want
 
 
-def surround_manifest(regions, triangles, version=2, origin=None):
+def surround_manifest(regions, triangles, version=3, origin=None):
     return {"file": "surround.glb", "surround_version": version, "regions": regions, "triangles": triangles,
             "origin_bng": origin or {"e": 547400, "n": 120750}, "rings": [{"cell_m": 25.0}]}
 

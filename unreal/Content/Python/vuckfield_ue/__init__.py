@@ -29,7 +29,7 @@ GROUND_BOUNCE = (0.16, 0.18, 0.12)  # linear: sunlit grass and paving bouncing l
 SKY_INTENSITY = 2.0
 FOLIAGE_MATERIAL = f"{CONTENT_ROOT}/Materials/M_Foliage"
 SURROUND_CONTENT = f"{CONTENT_ROOT}/World/surround"
-SURROUND_VERSION = 2  # pipeline/vuckfield/surround.py: rings with holes and skirts, not sunk under the regions
+SURROUND_VERSION = 3  # pipeline/vuckfield/surround.py: rings with holes and skirts, under the regions' aprons
 SUBSURFACE_TINT = (0.7, 1.0, 0.45)  # sunlight through a leaf comes out a yellower green than the leaf
 
 
@@ -442,8 +442,9 @@ def _place_world_start(actors, player_start):
 def _place_surround(actors, wm):
     """The coarse ground round the world (#17) from build/world/surround.json, if `python -m vuckfield surround`
     made one (build_headless.ps1 does): without it the sky's empty lower half shows past the world's edge and reads
-    as sea. Sunk under the regions by the pipeline. No distance-field lighting (a mesh 30 km across gets a voxel
-    every few hundred metres, the over-occlusion of #29) and no shadows (it lies under the world and far off)."""
+    as sea. The pipeline leaves a hole where the regions are and keeps it under their aprons (D37). No distance-field
+    lighting (a mesh 30 km across gets a voxel every few hundred metres, the over-occlusion of #29) and no shadows
+    (it lies under the world and far off)."""
     path = os.path.join(_repo_root(), "build", "world", "surround.json")
     if not os.path.isfile(path):
         return None

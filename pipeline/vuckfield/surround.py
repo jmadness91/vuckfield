@@ -33,7 +33,8 @@ from .build import _export
 from .region import CACHE_DIR, Region
 from .terrain import Terrain
 
-SURROUND_VERSION = 2
+SURROUND_VERSION = 3  # 3: under the regions' aprons (#20); holes in the regions' union get an edge too
+APRON_STEP_M = 0.5    # how finely the ring is checked against an apron (its triangles are 2 m)
 OUTLINE_MARGIN_M = 0.05  # a ring's outline vertices sit this far below the finer layer's edge
 SKIRT_BELOW_M = 1.0      # a skirt reaches this far below the ring's edge
 REGION_OUTLINE_STEP_M = 1.0  # the regions' edge is walked at 1 m: exact, as it is straight between its 2 m vertices
@@ -89,9 +90,14 @@ def ring_boxes(region_boxes: list[tuple[float, float, float, float]], rings=RING
 
 
 def outline_loops(geom) -> list[np.ndarray]:
-    """Each polygon's exterior, counter-clockwise (the layer on its left), as closed (k, 2) corner arrays."""
+    """Every boundary of the layer, the layer on its left (exteriors counter-clockwise, holes clockwise), as closed
+    (k, 2) corner arrays. A hole (regions round an unbuilt block) gets the same edge and skirt as the outside."""
     polys = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
-    return [np.asarray(shapely.geometry.polygon.orient(p, 1.0).exterior.coords) for p in polys]
+    out = []
+    for p in polys:
+        p = shapely.geometry.polygon.orient(p, 1.0)
+        out += [np.asarray(p.exterior.coords)] + [np.asarray(ring.coords) for ring in p.interiors]
+    return out
 
 
 def densify(loop: np.ndarray, step: float) -> np.ndarray:
@@ -126,11 +132,13 @@ def outline(loop: np.ndarray, cell: float, fine: float, profile):
 
 
 def ring_layer(box, ring: Ring, terrain: Terrain, finer: shapely.Geometry, profile, fine: float,
-               under: list[tuple[tuple, float]] = ()) -> Layer:
+               under: list[tuple[tuple, object]] = ()) -> Layer:
     """The ring over `box`: heights from `terrain`, a hole where `finer` is, its outline on the finer edge.
-    under: [(BNG box, lowest height there)] of ground drawn past the finer layer's edge (a region's apron under an
-    edge building, #20): every cell over such a box gets its corners at or below that lowest height, so the whole
-    cell (never higher than its highest corner) lies under that ground."""
+    under: [(BNG box, height sampler)] of ground drawn past the finer layer's edge (a region's apron under an edge
+    building, #20). Every corner of the cells over such a box drops by the same amount: the most the ring stands
+    above that ground anywhere in the box (read every APRON_STEP_M), plus OUTLINE_MARGIN_M. A uniform drop lowers
+    those whole cells by exactly that, so the ring ends under the ground by the least it must (not to the box's
+    lowest point, which dug pits up to 5.9 m beside edge buildings, below the apron's own 3 m skirt: reviewer)."""
     west, south, east, north = box
     es = np.arange(west, east + ring.cell_m / 2, ring.cell_m)
     ns = np.arange(south, north + ring.cell_m / 2, ring.cell_m)
@@ -145,10 +153,13 @@ def ring_layer(box, ring: Ring, terrain: Terrain, finer: shapely.Geometry, profi
         np.minimum.at(on_outline, (row, col), ring_z)
         outlines.append((pts, top))
     Z = np.where(np.isfinite(on_outline), on_outline, Z)
-    for (w, s, e, n), lowest in under:
+    for (w, s, e, n), ground in under:
         j0, j1 = max(int(np.floor((w - west) / ring.cell_m)), 0), int(np.ceil((e - west) / ring.cell_m))
         i0, i1 = max(int(np.floor((s - south) / ring.cell_m)), 0), int(np.ceil((n - south) / ring.cell_m))
-        Z[i0:i1 + 1, j0:j1 + 1] = np.minimum(Z[i0:i1 + 1, j0:j1 + 1], lowest - OUTLINE_MARGIN_M)
+        pe, pn = np.meshgrid(np.arange(w, e + APRON_STEP_M / 2, APRON_STEP_M), np.arange(s, n + APRON_STEP_M / 2, APRON_STEP_M))
+        over = float((Grid(es, ns, Z).sample(pe, pn) - ground(pe, pn)).max())
+        if over > -OUTLINE_MARGIN_M:
+            Z[i0:i1 + 1, j0:j1 + 1] -= over + OUTLINE_MARGIN_M
     grid = Grid(es, ns, Z)
     # Skirts last: from the finer edge down to below the ring's edge as finally lowered.
     skirts = [(pts, top, np.minimum(top, grid.sample(pts[:, 0], pts[:, 1])) - SKIRT_BELOW_M) for pts, top in outlines]
@@ -201,21 +212,16 @@ def regions_profile(regions: list[Region], surface_for):
 def check_aligned(regions: list[Region], rings=RINGS) -> None:
     """Region outlines must lie on the finest ring's grid lines, and their terrain's edge vertices on the 1 m walk."""
     bad = [r.id for r in regions if any(v % rings[0].cell_m for v in (r.min_e, r.min_n, r.max_e, r.max_n))
-           or r.mesh_spacing_m % REGION_OUTLINE_STEP_M]
+           or r.mesh_spacing_m % REGION_OUTLINE_STEP_M
+           or (r.max_e - r.min_e) % r.mesh_spacing_m or (r.max_n - r.min_n) % r.mesh_spacing_m]  # mesh to the edge
     if bad:
         raise ValueError(f"regions {bad}: bbox not on a {rings[0].cell_m:g} m grid, which the surround needs (#17)")
 
 
-def apron_lows(regions: list[Region], surface_for, aprons: dict[str, list]) -> list[tuple[tuple, float]]:
-    """[(box, lowest height)] of each region's apron patches (manifest terrain_apron.boxes_bng, #20), the height
-    from the region's grid carried on past its edge (surface_for gives that wider grid), read at 1 m."""
-    out = []
-    for r in regions:
-        s = surface_for(r)
-        for w, so, e, n in aprons.get(r.id, []):
-            E, N = np.meshgrid(np.arange(w, e + 0.5, REGION_OUTLINE_STEP_M), np.arange(so, n + 0.5, REGION_OUTLINE_STEP_M))
-            out.append(((w, so, e, n), float(s.sample(E, N).min())))
-    return out
+def apron_grounds(regions: list[Region], surface_for, aprons: dict[str, list]) -> list[tuple[tuple, object]]:
+    """[(box, height sampler)] of each region's apron patches (manifest terrain_apron.boxes_bng, #20); the sampler
+    is the region's drawn ground, its grid carried on past its edge (surface_for gives that, GroundBeyond)."""
+    return [(tuple(b), surface_for(r).sample) for r in regions for b in aprons.get(r.id, [])]
 
 
 def layers(regions: list[Region], terrain_for, surface_for, aprons: dict[str, list] | None = None) -> list[Layer]:
@@ -223,7 +229,7 @@ def layers(regions: list[Region], terrain_for, surface_for, aprons: dict[str, li
     check_aligned(regions)
     finer = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n) for r in regions])
     profile, fine = regions_profile(regions, surface_for), REGION_OUTLINE_STEP_M
-    under = apron_lows(regions, surface_for, aprons or {})
+    under = apron_grounds(regions, surface_for, aprons or {})
     out = []
     for ring, box in zip(RINGS, ring_boxes([(r.min_e, r.min_n, r.max_e, r.max_n) for r in regions])):
         layer = ring_layer(box, ring, terrain_for(box, ring.cell_m), finer, profile, fine, under)
