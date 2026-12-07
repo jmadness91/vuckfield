@@ -483,7 +483,7 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
             return
         top0 = z0 if hi is None else min(hi, z0)
         top1 = z1 if hi is None else min(hi, z1)
-        flat = abs(top0 - top1) < EPS_M
+        flat = abs(top0 - top1) < Z_TOL_M  # (an outline a hair off square tilts the eave line by a fraction of a mm)
         z_g = start + 1.0 / scale  # top of the ground storey
         if (role == "facade" and door_s is not None and flat and shop_top is None and bottom is None
                 and lo is None and round((eave - start) / textures.STOREY_M) >= 1 and z_g <= top0 + EPS_M):
@@ -494,8 +494,8 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
             k = min(int(door_s // bw), bays - 1)
             s0, s1, top, foot = (k + DOOR_SPAN[0]) * bw, (k + DOOR_SPAN[1]) * bw, top0, zb0
             z_d = min(z_g, top)
-            notched = [(0, foot), (s0, foot), (s0, z_d), (s1, z_d), (s1, foot), (length, foot), (length, top),
-                       (0, top)]
+            notched = [(0, foot), (s0, foot), (s0, z_d), (s1, z_d), (s1, foot), (length, foot), (length, top1),
+                       (0, top0)]
             notched, _ = _with_joins(notched, length, joins)
             v2, f = _triangulate(Polygon(notched))
             if len(f):
@@ -648,6 +648,32 @@ def _covers_point(frame: Frame, x: float, y: float) -> bool:
     return abs(float(a)) <= frame.hl + 1e-6 and abs(float(b)) <= frame.hw + 1e-6
 
 
+def _door_piece(walls, door_xy) -> tuple[int, float] | None:
+    """(wall index, distance along it) for the front door: the outer wall piece the door point lies on, or, when the
+    wings cut that wall into a piece too short for a facade, the longest piece of the same wall, as near the point as
+    it allows."""
+    def along(w):
+        p0, p1, length = w[0], w[1], w[2]
+        s = float(np.dot(door_xy - p0, (p1 - p0) / length))
+        return s, float(np.hypot(*(p0 + (p1 - p0) * (s / length) - door_xy)))
+
+    outer = [i for i, w in enumerate(walls) if w[7]]
+    hit = next((i for i in outer if along(walls[i])[1] < 0.01 and 0 <= along(walls[i])[0] <= walls[i][2]), None)
+    if hit is None:
+        return None
+    if walls[hit][2] >= FACADE_MIN_M:
+        return hit, along(walls[hit])[0]
+    p0, p1 = walls[hit][0], walls[hit][1]
+    d = (p1 - p0) / walls[hit][2]
+    n = np.array([-d[1], d[0]])
+    same = [i for i in outer if abs(float(np.dot(walls[i][0] - p0, n))) < 0.01
+            and abs(float(np.dot(walls[i][1] - p0, n))) < 0.01 and walls[i][2] >= FACADE_MIN_M]
+    if not same:
+        return hit, along(walls[hit])[0]
+    best = max(same, key=lambda i: walls[i][2])
+    return best, float(np.clip(along(walls[best])[0], 0.0, walls[best][2]))
+
+
 def _key(p) -> tuple[float, float]:
     return (round(float(p[0]), 5), round(float(p[1]), 5))
 
@@ -777,13 +803,9 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
             hs.update((zb, zt))  # exact: a rounded copy can fall either side of a rounding when meshes are merged
             hs.update(c for c, _ in (cuts_of(k) if outer else []) if zb + EPS_M < c < zt - EPS_M)
 
-    for p0, p1, length, z0, z1, bottom, k, outer in walls:
-        door_s = None
-        if outer and door_xy is not None:
-            s_along = float(np.dot(door_xy - p0, (p1 - p0) / length))
-            off = float(np.hypot(*(p0 + (p1 - p0) * (s_along / length) - door_xy)))
-            if off < 0.01 and 0 <= s_along <= length:
-                door_s, door_xy = s_along, None  # one door, on the first wall piece it lies on
+    door_at = _door_piece(walls, door_xy) if door_xy is not None else None
+    for i, (p0, p1, length, z0, z1, bottom, k, outer) in enumerate(walls):
+        door_s = door_at[1] if door_at is not None and door_at[0] == i else None
         shop_top = shop_top_of(k) if outer else None
         street = street_wall(p0, p1) if (street_wall is not None and shop_top is not None) else True
         ends = (sorted(joins.get(_key(p0), ())), sorted(joins.get(_key(p1), ())))
