@@ -328,17 +328,21 @@ harlands start there; E 547200-547400 south of N 120150 is not covered either), 
 
 ## D34: Railways are a ballast bed and rails on the DTM; platforms stand a measured 1.07 m above the track
 2026-12-07. #10. `rail.py` draws each running line (railway=rail, light_rail, narrow_gauge, preserved; abandoned,
-disused and razed lines are not drawn) as a 3.25 m ballast ribbon textured with sleepers, 0.10 m above the DTM with
-sides into the ground, and two rails at standard gauge; rail bridges get decks from `bridges.find_decks` (the line
-crosses the River Uck twice at Uckfield). Platforms are the OSM line widened to 5 m (or the mapped area), kept
-1.45 m clear of every track centreline, cut at buildings but not canopies, top 1.07 m above the DTM at the nearest
-track point (its deck on a bridge), walls into the ground or 2 m deep over a drop. Output `rail.glb`, collision on.
+disused and razed lines are not drawn) as a 3.25 m ballast strip textured with sleepers, 0.10 m above the DTM and
+triangulated inside the terrain's own triangles like streets (D23), so the ground never shows through, with two
+rails at standard gauge; rail bridges get decks from `bridges.find_decks` (the line crosses the River Uck twice at
+Uckfield), closed underneath. A platform line is the platform's centre line: its near edge 1.45 m from the track
+centreline and as wide again on the far side (3.5 m at Uckfield; 5 m with no track near; a mapped area as it is),
+cut at buildings but not canopies, its top 1.07 m above the DTM at the nearest track point (its deck on a bridge)
+and never below the ground under it, with walls into the ground or 2 m deep over a drop, and an underside.
+Output `rail.glb`, collision on; LIDAR tree trunks keep off the bed and platforms like roads.
 Why 1.07 m: the DTM holds no platforms (filtered as non-ground), while Uckfield's last-return DSM shows the platform
-1.05-1.10 m above the DTM at the track; tying the top to the track keeps platform and train in step wherever the
-DSM is muddied by shelters and canopies. Rejected: fitting each platform to the DSM (canopies and shelters read
-metres high); the UK 915 mm above the rail head on a drawn rail head (0.16 m too low against the LIDAR).
-Consequence: rail and platform ways are densified before the OSM shift warp, like roads (D22), so lines crossing
-a seam (town-centre's east edge) meet. Over and near the river bridge the platform sits 0.4-0.7 m above the DSM.
+1.05-1.10 m above the DTM at the track; tying the top to the track keeps platform and train in step where shelters
+and canopies muddy the DSM. Rejected: fitting each platform to the DSM (canopies read metres high); the UK 915 mm
+above our drawn rail head (DTM + 0.26 m), which gives DTM + 1.175 m, 0.1 m above what the LIDAR shows; a fixed 5 m
+width about the OSM line (the far 1.5 m floated over ground level, where the DSM sees no platform).
+Consequence: rail and platform ways are densified before the OSM shift warp, like roads (D22), so lines crossing a
+seam (town-centre's east edge) will meet; untested until a region lies east of it.
 
 ## D35: Roof materials come from roof colour in the EA's 2009 aerial photos, where the flight reached
 2026-12-07. A pitched roof is clay or slate by its colour in the Environment Agency's 10 cm vertical aerial photos

@@ -164,7 +164,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     if water_mesh is not None:
         # Flat-coloured (no texture) and no collision: the walker wades on the bed, not the surface.
         files["water"] = {**_export([water_mesh], out / "water.glb", "Water"), "untextured": True, "collision": False}
-    rail_parts, rail_counts = rail.build(ways, region, surface, dsm)  # track bed, rails, platforms (#10)
+    rail_parts, rail_counts, rail_ground = rail.build(ways, region, surface, dsm)  # track, platforms (#10)
     if rail_parts:
         files["rail"] = _export(rail_parts, out / "rail.glb", "Rail")
 
@@ -264,7 +264,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         "player_start": routes.player_start(region, surface, drawn_roads, decks, {lm["id"]: lm for lm in landmark_info}),
         "walks": routes.resolve(region, surface, drawn_roads, decks),
         # Not in `files`: the importer instances these prototypes at every tree instead of placing them.
-        "trees": trees.export(trees.detect(region, terrain, dsm, dsm_first, buildings, drawn_roads, surface),
+        "trees": trees.export(trees.detect(region, terrain, dsm, dsm_first, buildings, drawn_roads, surface,
+                                           clear=rail_ground),
                               region, out),
         "bridges": [d.as_dict() for d in decks],
         "files": files,

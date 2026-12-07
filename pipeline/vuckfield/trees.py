@@ -99,8 +99,9 @@ def _crown_radius(sm: np.ndarray, r: int, c: int, top: float) -> float:
 
 
 def detect(region: Region, dtm: Terrain, dsm_last: Terrain, dsm_first: Terrain, buildings: list[Way],
-           roads: list[Way], surface) -> list[Tree]:
-    """roads: drawn road ways (shifted); surface: the drawn terrain (trees stand on what is drawn)."""
+           roads: list[Way], surface, clear=None) -> list[Tree]:
+    """roads: drawn road ways (shifted); surface: the drawn terrain (trees stand on what is drawn); clear: more
+    ground kept free of trunks like a road (BNG geometry: the railway's track bed and platforms)."""
     E, N = np.meshgrid(np.arange(region.min_e, region.max_e, 1.0) + 0.5,
                        np.arange(region.max_n, region.min_n, -1.0) - 0.5)  # row 0 = north
     ground = dtm.sample(E, N)
@@ -139,7 +140,8 @@ def detect(region: Region, dtm: Terrain, dsm_last: Terrain, dsm_first: Terrain, 
         suppressed[rs, cs] |= d[rs.start - r0:rs.stop - r0, cs.start - c0:cs.stop - c0]
     rows, cols = np.array([k[0] for k in kept], int), np.array([k[1] for k in kept], int)
 
-    road_area = unary_union([w.line().buffer(meshes.road_width(w) / 2 + 0.5) for w in roads]) if roads else None
+    keep_off = [w.line().buffer(meshes.road_width(w) / 2 + 0.5) for w in roads] + ([clear] if clear is not None else [])
+    road_area = unary_union(keep_off) if keep_off else None
     if road_area is not None:
         shapely.prepare(road_area)
     out = []
