@@ -51,9 +51,9 @@ Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 
   Mallard Drive, into the estate to the hospital. Does it read as Harlands? (Unreal check passed on 253f1a9.)
 - Town: new region `ringles-cross` (after the next Unreal check): from the top of the High Street walk north up
   London Road to the Ringles Cross pub, then into Manor Park. Does it read as north Uckfield?
-- #8 (buildings): does The Highlands read as the pub now (two front gables; screenshot pair sent 2026-12-07)?
-- #18 (buildings): The Highlands' OSM outline is 38 % not building and misses a wing (point cloud). Edit OSM, or let
-  the pipeline draw it from the point cloud?
+- #8 (buildings): does The Highlands read as the pub now? Since D44 (852fb4b) its outline comes from the point cloud
+  (north garden strip gone, south-east wing added) and its two front wings fit as hips, not gables: right or wrong?
+  Judge after the next Unreal check.
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - #27 + #16: keep the red landmark highlights (they stop at seams, render salmon), or drop them?
 - Unreal (2026-12-07): look at `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\owner-2026-12-07\`: do walls

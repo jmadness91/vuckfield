@@ -82,3 +82,8 @@ Append-only. Things that cost time once and must not cost it twice.
   distance field" for every file). `unreal/Scripts/experiment.ps1` now shoots variants of a view in one level (any
   mesh hidden, unshadowed or out of distance fields, any console variable) and `compare_shots.py` measures fixed boxes:
   a cause in about 5 minutes, and the variant that changes nothing is evidence too (the sun's shadows off: no change).
+- 2026-12-07 (buildings, D44): a classified point cloud has more than "building" and "ground". The first outline
+  redraw read every non-building return as evidence of ground and ignored class 1 (unclassified), which here is 97 %
+  raised (roof edges, walls at 3-5 m): houses in a row were halved and the reviewer failed it. Before trusting a
+  class split, measure each class's height above the DTM; and a contact sheet of the results (old outline, new
+  outline, labels) catches shape faults (necks, staircases, run-ons) that totals never show.

@@ -2,49 +2,50 @@
 
 Last updated: 2026-12-07
 Folder `c:\source\vuckfield-buildings`, branch `lane/buildings`. Owns building geometry: `pipeline/vuckfield/`
-roofs, wings, textures (facades, doors) and the building parts of meshes (shared with care: build.py, meshes.py).
-Queue: `gh issue list --label lane:buildings`.
+roofs, wings, outlines, textures (facades, doors) and the building parts of meshes (shared with care: build.py,
+meshes.py). Queue: `gh issue list --label lane:buildings`.
 
 ## Now
-- Idle; #18 waits on the owner (OSM edit, or allow outlines from the point cloud).
+- D44 (outlines from the 2020 point cloud) is pushed (d3425ae + 852fb4b). The reviewer failed the first version;
+  its findings are fixed in 852fb4b and the reviewer's re-check of that commit was still running at handoff.
+  UNVERIFIED in Unreal.
 
 ## Done this session
-- #30, aerial-photo half (D35; 27cb135, 291f9ce): roof materials from roof colour in the EA's 2009 10 cm photos.
-  TQ42se downloaded on retry. `pipeline/tools/aerial_photos.py` (QGIS's GDAL reads ECW) crops each region to
-  `data/cache/<region>/aerial_rgb_2009.tif` (25 cm JPEG + coverage mask); `vuckfield/aerial.py` classifies (haze
-  removed, vegetation and shade dropped, sunlit half: clay if warm, else slate); `meshes.roof_choice`: flat -> felt,
-  colour tag, photo, tiles tag, old pick. Manifest counts `roof_materials`, `roof_material_sources`. CI seed
-  refreshed with the four crops (30.3 MB) before the push; CI built them identically (counts match) and ran all
-  351 tests. Photo decides 688 roofs (new-town 410/600, town-centre 265/1979, nursery-lane 8, harlands 5): clay
-  72 % -> 42 %, 362 changed. Eye check (96 roofs at 10 cm, fixture): 37/39 tuning, 40/42 held out. Reviewer
-  PASS-WITH-UNVERIFIED; its findings fixed. UNVERIFIED in Unreal: more slate roofs in New Town (no new materials).
-- #31 (D38): a gable's ridge may lie anywhere across it, each slope its own pitch (`roofs.fit_ridge`), drawn as two
-  lean-tos meeting exactly at the ridge; the wings must beat it when chosen. roof_report (all four regions):
-  complex 319/259/150/1003 -> 165/143/87/495 (harlands/new-town/nursery-lane/town-centre); rms 0.360/0.360/0.323/
-  0.392 -> 0.346/0.345/0.299/0.379; 473 better by > 0.1 m, none worse; two-lean-to complex roofs 300 -> 17, ridge
-  steps 40 -> 10; defects: 0 drawn twice, 0 cracks on 2,479 multi-wing roofs. 449273799 is one roof (test).
-  UNVERIFIED in Unreal: ~1,400 roofs reshaped (fewer wings), same files and materials.
-- #34 (owner's choice, D39, c098915): roofs the photo misses are 45 % clay (`ROOF_MIX`, was 70 %); clay roofs in the
-  five regions 2,924 -> 1,995 of 4,517 (65 % -> 44 %). UNVERIFIED in Unreal.
-- #31 review (D42, 72ebe0a): the reviewer found ridge roofs the rms hid (7 against 55 degrees, eaves under 2.5 m,
-  former plain gables with eaves 1.5 m+ apart, rise past 8 m) and that "none worse" held only at 0.1 m. Ridge roofs
-  now need pitches 12-60 and within 20 degrees, eaves above 2.5 m and within 1.5 m, rise within 8 m, a tenth of the
-  samples per slope. Five regions: 1,711 ridge roofs (818 were plain gables), none of those faults. Vs before D38:
-  complex 1731 -> 972 (four regions), rms better in each, 419 better by > 0.1 m, 159 worse at all (max 0.074 m);
-  defects 0 on 2,774 multi-wing roofs. Manifest `roof_free_ridge_gables`. UNVERIFIED in Unreal.
-- Speed: roof fitting profiled (new-town ~50 s: wings 80 %, of it _refine 30 %, _fit_all 35 %, _search 18 %,
-  fit_ridge 7 %). Wing heights memoised within a fit, hypothesis masks/heights computed a shape at a time; every
-  roof bit-identical (1,784 buildings compared); fitting ~15-30 % faster (timings noisy: other lanes share the PC).
-- #18: point-cloud evidence posted; 38 % of the pub's outline is not building, a 193 m^2 wing south-east is
-  missing. Needs the owner (OSM edit or a pipeline outline override).
-- `tools/roof_report.py`: `fit` records wing shapes, `compare` counts lean-to pairs and ridge steps, `defects`
-  checks every roof of two or more wings.
+- #18 closed (owner's choice: pipeline override), extended to every outline (D44):
+  - `tools/point_classes.py` (laspy) bins the EA 2020 point cloud into `data/cache/<region>/point_classes_2020.tif`.
+    It has 0.5 m cells and 4 bands: building, low (2-4), canopy, unclassified. It ran for all 6 regions, and the CI
+    seed was republished (68.8 MB).
+  - `vuckfield/outlines.py` checks every outline and `build.py` applies the redraws. The manifest has a new
+    `outlines` block: verdicts, `redrawn`, and `left` with a reason for each.
+  - `roof_report.py fit --osm` fits on OSM's outlines (before); `cover` is roof cover per building.
+- Six regions, 5,412 outlines:
+  - 47 redrawn: harlands 1, new-town 2, nursery-lane 3, ringles-cross 15, town-centre 19, west-park 7.
+  - Area 10,235 -> 8,301 m^2 (3,249 removed, 1,314 added).
+  - Left as OSM draws them: 39 shared walls and 27 rejected (#41). 200 the point cloud does not see (123 of them in
+    harlands: the estate was built after 2020).
+- roof_report on the redrawn outlines:
+  - Roof cover 0.83-0.99 -> 1.00; rms better in every region (town-centre 0.47 -> 0.35 m).
+  - 28 better by > 0.1 m, 1 worse: ringles-cross 461011502.
+  - Defects 0 on 3,321 roofs of several wings.
+- The Highlands (w416462289): 475 -> 544 m^2.
+  - The north strip is gone and a south-east wing is added (a flat roof at 3.7 m).
+  - The main roof is now hipped and the two front wings fit as hips (D30 had gables).
+- The first version (81 redraws) failed review:
+  - unclassified returns were counted as ground, so houses were halved;
+  - it took in separate blocks;
+  - it drew staircases;
+  - three outlines stood on service roads.
+  All fixed in 852fb4b; there is a lesson in lessons.md.
 
 ## Next
-1. #18 once the owner chooses: trace the point-cloud outline into OSM, or add an outline override.
-2. Speed, if still needed: _search's beam (tottime 6 s on new-town), _refine's ridge slides, fewer hypotheses.
-3. #30's point-cloud half (building class to drop tree samples over roofs).
+1. The reviewer's re-check of 852fb4b: fix what it finds.
+2. The unreal lane's check of 852fb4b. Views to look at:
+   - The Highlands (nursery-lane `highlands-pub` viewpoint);
+   - Buckswood Grange (west-park, w454735520: 2,294 -> 1,407 m^2);
+   - Holy Cross church (town-centre, w420045085: 571 -> 471 m^2);
+   - town-centre w424171404 (377 -> 415 m^2).
+3. #41: terrace-aware redraws (keep shared walls), then the rejected ones. Also #30's point-cloud half: drop
+   canopy returns over roofs (the canopy band is in the raster now). Speed: _search's beam.
 
 ## Blocked / waiting on user
-- #8: does The Highlands now read as the pub (screenshot pair sent 2026-12-07)? Then #8 can close.
-- #18: fix The Highlands' outline in OSM (needs an OSM account), or let the pipeline draw it from the point cloud?
+- #8: does The Highlands read as the pub? Its front wings now fit as hips, not D30's gables. Is that right?
