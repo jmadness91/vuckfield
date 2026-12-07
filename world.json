@@ -12,7 +12,8 @@
     "town-centre",
     "harlands",
     "west-park",
-    "ringles-cross"
+    "ringles-cross",
+    "hempstead"
   ],
   "start_region": "nursery-lane",
   "walks": [
@@ -88,6 +89,45 @@
           "london-road"
         ]
       ]
+    },
+    {
+      "id": "high-street-to-hempstead",
+      "legs": [
+        [
+          "town-centre",
+          "to-hempstead"
+        ],
+        [
+          "hempstead",
+          "downsview-crescent"
+        ]
+      ]
+    },
+    {
+      "id": "ringles-cross-to-hempstead",
+      "legs": [
+        [
+          "ringles-cross",
+          "to-hempstead"
+        ],
+        [
+          "hempstead",
+          "nevill-road"
+        ]
+      ]
+    },
+    {
+      "id": "hospital-to-bird-in-eye",
+      "legs": [
+        [
+          "harlands",
+          "to-hempstead"
+        ],
+        [
+          "hempstead",
+          "bird-in-eye-hill"
+        ]
+      ]
     }
   ],
   "viewpoints": [
@@ -141,6 +181,34 @@
     ],
     [
       "ringles-cross",
+      "aerial"
+    ],
+    [
+      "hempstead",
+      "seam-west-framfield-road"
+    ],
+    [
+      "hempstead",
+      "seam-west-hempstead-lane"
+    ],
+    [
+      "hempstead",
+      "seam-west-downsview-crescent"
+    ],
+    [
+      "hempstead",
+      "seam-south-service-road"
+    ],
+    [
+      "hempstead",
+      "seam-north-nevill-road"
+    ],
+    [
+      "hempstead",
+      "railway"
+    ],
+    [
+      "hempstead",
       "aerial"
     ]
   ]

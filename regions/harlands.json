@@ -24,7 +24,8 @@
   ],
   "walks": [
     {"id": "eastbourne-road-to-old-common-way", "from": [547800.0, 119903.0], "to": [548474, 119968], "note": "World walk leg 2 of nursery-lane-to-harlands: the nursery-lane seam on Eastbourne Road (E 547800) south-east along it and up Old Common Way"},
-    {"id": "mallard-drive", "from": [547800.0, 120256.0], "to": [548186, 120155], "note": "World walk leg 3 of roundabout-to-harlands: the new-town seam on Mallard Drive (E 547800) round Mallard Drive into the estate"}
+    {"id": "mallard-drive", "from": [547800.0, 120256.0], "to": [548186, 120155], "note": "World walk leg 3 of roundabout-to-harlands: the new-town seam on Mallard Drive (E 547800) round Mallard Drive into the estate"},
+    {"id": "to-hempstead", "from": [547915, 120525], "to": [548014.9, 120700.0], "note": "World walk leg 1 of hospital-to-bird-in-eye: Shelduck Avenue by Wigeon Way, a footway and the hospital's service road to the hempstead seam (N 120700)"}
   ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",

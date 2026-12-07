@@ -22,7 +22,8 @@
     {"id": "aerial", "from": [548300, 122050], "look_at": [547550, 122550], "eye_m": 120, "note": "Aerial from the south-east over Manor Park and London Road to Ringles Cross"}
   ],
   "walks": [
-    {"id": "london-road", "from": [547543.2, 122000.0], "to": [547615, 122496], "note": "World walk leg 2 of high-street-to-ringles-cross: the town-centre seam on London Road (N 122000) north up London Road to the Ringles Cross pub"}
+    {"id": "london-road", "from": [547543.2, 122000.0], "to": [547615, 122496], "note": "World walk leg 2 of high-street-to-ringles-cross: the town-centre seam on London Road (N 122000) north up London Road to the Ringles Cross pub"},
+    {"id": "to-hempstead", "from": [547615, 122496], "to": [548214.3, 122000.0], "note": "World walk leg 1 of ringles-cross-to-hempstead: the Ringles Cross pub by footways, Nevill Green and Nevill Road to the hempstead seam (N 122000)"}
   ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",

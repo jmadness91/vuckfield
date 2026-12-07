@@ -100,3 +100,10 @@ Append-only. Things that cost time once and must not cost it twice.
   the LIDAR and left 8 neighbours, offset alike but under its evidence threshold, where they were: a 2.5 m step along
   the street, worse to the eye than the offset it fixed. A threshold applied house by house turns one shared error
   into a jagged one.
+- 2026-12-07 (town, #10, D45-D46): flat-ground unit tests passed a platform that failed at Uckfield. Walls drawn
+  straight between outline corners up to 26 m apart missed a top conformed to the terrain triangles by up to 0.23 m
+  (a fin at the footway, slits under the coping), the "0.88 m over the rail head" held only at the centreline, and a
+  real-data check passed on luck: one DSM sample per triangle moved its median by 0.1 m when the triangulation
+  changed. Hang walls from the drawn top's own outline edges, measure clearances against what is drawn (the near
+  rail, the paving), sample a surface densely before comparing it to a 1 m raster, and render the view the owner
+  complained about (a numpy z-buffer of the region's glbs takes seconds) before handing it to Unreal.
