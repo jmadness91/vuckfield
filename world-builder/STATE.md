@@ -28,7 +28,18 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-07 on 29615e0 (main with the #18 outlines 852fb4b, the station platform #10 c42b6ae/61691ae/9b6ec44,
+- Last run: 2026-12-07 on 33479c1 (main with The Highlands' gables back, D48 cfa4ecd, and outlines offset with their
+  neighbours left as OSM draws them, D49 dc3d019; `-Changed`, D47): **AUTOMATION PASS**.
+  - Re-checked all seven regions, because the buildings lane's code changed every region's buildings.glb. Carried
+    over none. Terrain, water and trees were byte-identical, so their imports were reused: 14 imported, 153 reused.
+  - The world: every viewpoint, and every walk PASS with the same figures as below.
+  - Region walks that are legs of world walks were walked only in the world (11 legs). The rest PASS:
+    nursery-lane-to-highlands 509/513 m, high-street 1013/1016, and hempstead's three.
+  - Time: 30.2 min (pipeline 6.8, slowed by other lanes' builds; Unreal 23.3), against 37 (4.3 + 32.6) for the full
+    check of 29615e0. A one-region change should take about 12 min in Unreal, but that is not measured yet.
+  - The Highlands now shows two front gables on the point-cloud outline (third frame of
+    `pairs\station-and-outlines-29615e0\02_highlands_before_after.jpg`).
+- 29615e0 (main with the #18 outlines 852fb4b, the station platform #10 c42b6ae/61691ae/9b6ec44,
   rail ends #39 7e98821, region 7 hempstead defined, and D47's check itself; `-Rebuild`, full: all re-checked, none
   carried): **AUTOMATION PASS**: all seven regions (hempstead on its own, not yet in the world) and the world PASS.
   The walker is on the road in all eight levels. Every walk passes, the same figures as 316b726's below, plus hempstead
@@ -44,27 +55,17 @@ re-checked in Unreal and which it carried over, and from which commit.
   - harlands: eastbourne-road-to-old-common-way 822/835 m, mallard-drive 515/519
   - new-town: ridgewood-to-town 585/590, to-harlands 349/351
   - nursery-lane: to-new-town 634/637, nursery-lane-to-highlands 509/513, to-harlands 530/536
-  - ringles-cross: london-road 500/504
-  - town-centre: new-town-to-london-road 1195/1200, high-street 1013/1016, to-west-park 564/566, to-ringles-cross
-    155/156
-  - west-park: rocks-road 380/382
+  - ringles-cross: london-road 500/504; west-park: rocks-road 380/382; town-centre: new-town-to-london-road
+    1195/1200, high-street 1013/1016, to-west-park 564/566, to-ringles-cross 155/156
   - world: nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands
     1499/1507, high-street-to-west-park 946/949, high-street-to-ringles-cross 656/660
   - Surround: 132,322 triangles. Time: 33 min in Unreal plus 9 min of pipeline.
-
-  The town lane's ringles-cross list, from screenshots (how it LOOKS is unverified until the owner has seen it):
-  - No step at seam-south-london-road or seam-south-browns-lane. The town-centre|ringles-cross seam reads continuous.
-  - Margaret House shows red (salmon, #16). The pub's red block is mostly hidden behind a house in its viewpoint (#46).
-  - Aprons and edge houses meet the surround without floating: ringles-cross N 122000 at E 547900-548350, and
-    nursery-lane's west edge.
-  - From above, the River Uck crosses the west-park seam without a visible break (tree crowns block a low view).
-  - Rocks Road's deck ends in a capped slab on the west edge.
-  - Every other region's screenshots are unchanged from c309a4b (mean difference 0.2 of 255).
-  - Shots: `unreal\Saved\Vuckfield\before-316b726\`, `experiments\checklist-316b726\`, `experiments\uck-seam-316b726\`.
-    The owner's pairs are in `pairs\ringles-cross-join\`.
+  - Town's ringles-cross list, from shots (looks unverified): no step at either south seam; Margaret House red
+    (salmon, #16), the pub hidden in its viewpoint (#46); aprons on the surround; the River Uck seam unbroken from
+    above; Rocks Road's deck capped. Shots: `unreal\Saved\Vuckfield\before-316b726\`, `experiments\checklist-316b726\`.
 - Earlier, all PASS: c309a4b (#28/#37, ringles-cross alone), 27273e0 (#20 aprons), 5db6a4a, 0958504, 44cd7b0,
   253f1a9, 0434a77 (that run's first attempt spawned a DefaultPawn, #33).
-- Commits after 316b726 that change pipeline or `unreal/` output are unverified in Unreal until the next run.
+- Commits after 33479c1 that change pipeline or `unreal/` output are unverified in Unreal until the next run (hempstead joined, c33a44d; tree trunks, #45).
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -83,7 +84,9 @@ re-checked in Unreal and which it carried over, and from which commit.
   Judge after the next Unreal check.
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - #27 + #16: keep the red landmark highlights (they stop at seams, render salmon), or drop them?
-- Unreal (2026-12-07): `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\ringles-cross-join\` (4 jpgs,
+- Unreal (2026-12-07): `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\station-and-outlines-29615e0\`
+  (station west end #10; The Highlands in three steps #8/#18/D48; Holy Cross #18, #47): do they read right?
+  And `...\pairs\ringles-cross-join\` (4 jpgs,
   captions.txt): do the seams to Ringles Cross and the world's edge south of it read right? And
   `...\pairs\owner-2026-12-07\`: do walls
   in tree shade read right now (#29, 09), and does the land past the world's edge read as countryside from the air
