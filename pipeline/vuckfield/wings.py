@@ -42,12 +42,14 @@ PENALTY = 0.10           # an extra wing must remove this share of the single ro
 PENALTY_MIN_M2 = 4.0     # ... but at least this (m^2: small houses) ...
 PENALTY_MAX_M2 = 15.0    # ... and at most this (a big pub's cross gable is small against its whole roof)
 ACCEPT = 0.7             # the wings must leave at most this share of the single roof's squared error
+PROJECT_MAX_M = 12.0     # projecting wings (stopping inside the footprint) at most this wide
 MAX_PITCH = math.tan(math.radians(60))
 SLIDE_M = 0.5
 SHED_MAX_RISE_M = 3.5     # lean-tos rise at most this, at most 45 degrees
 SHED_PENALTY = 1.5       # lean-tos pay more: most are small extensions, not the main roof
 BEAM = 6                 # sets of wings kept at each size in the search
-FINALISTS = 3            # best sets refined
+FINALISTS = 6            # best sets refined
+SAME_IOU = 0.6           # two wings overlapping this much (intersection over union) are near copies
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,7 @@ class _Box:
     high: float         # shed: the coordinate (across) of its high edge
     eave: float
     rise: float
+    n: int = 1          # gabled: this many equal gables side by side across the box (a double-pile or M roof)
 
     def f(self, a, b):
         if self.shape == "flat":
@@ -73,6 +76,10 @@ class _Box:
         if self.shape == "shed":
             low = y0 if self.high == y1 else y1
             return np.clip((y - low) / (self.high - low), 0, 1)
+        if self.n > 1:  # fold across into one gable's width
+            w = (y1 - y0) / self.n
+            y = y0 + np.mod(np.clip(y, y0, y1 - 1e-9) - y0, w)
+            y1 = y0 + w
         hw = (y1 - y0) / 2
         side = 1 - np.abs(y - (y0 + y1) / 2) / hw
         if self.shape == "hipped":
@@ -93,7 +100,7 @@ class _Box:
             return across
         if self.shape == "hipped":
             return min(self.a1 - self.a0, self.b1 - self.b0) / 2
-        return across / 2
+        return across / 2 / self.n
 
     def plausible(self) -> bool:
         if self.eave < LOW_M - 1e-6 or self.eave > roofs.EAVE_RANGE_M[1]:
@@ -117,14 +124,32 @@ def _envelope(boxes, a, b):
     return z
 
 
+def _pairs(a0, a1, b0, b1, along: str) -> list[_Box]:
+    """Two equal gables side by side, ridges along `along`, if each is still a wing wide."""
+    across = (b1 - b0) if along == "a" else (a1 - a0)
+    return [_Box(a0, a1, b0, b1, along, "gabled", 0.0, 0.0, 1.0, 2)] if across >= 2 * MIN_WING_M - 1e-6 else []
+
+
 def _shapes(a0, a1, b0, b1) -> list[_Box]:
     long_a = (a1 - a0) >= (b1 - b0)
-    return [_Box(a0, a1, b0, b1, "a", "gabled", 0.0, 0.0, 1.0),
+    return [*_pairs(a0, a1, b0, b1, "a"), *_pairs(a0, a1, b0, b1, "b"),
+            _Box(a0, a1, b0, b1, "a", "gabled", 0.0, 0.0, 1.0),
             _Box(a0, a1, b0, b1, "b", "gabled", 0.0, 0.0, 1.0),
             _Box(a0, a1, b0, b1, "a" if long_a else "b", "hipped", 0.0, 0.0, 1.0),
             _Box(a0, a1, b0, b1, None, "flat", 0.0, 0.0, 0.0),
             _Box(a0, a1, b0, b1, "a", "shed", b1, 0.0, 1.0), _Box(a0, a1, b0, b1, "a", "shed", b0, 0.0, 1.0),
             _Box(a0, a1, b0, b1, "b", "shed", a1, 0.0, 1.0), _Box(a0, a1, b0, b1, "b", "shed", a0, 0.0, 1.0)]
+
+
+def _projecting_shapes(a0, a1, b0, b1, across: str, stop: float) -> list[_Box]:
+    """A wing projecting from a side of the footprint across it: gabled with its ridge running in from that side,
+    hipped, flat, or a lean-to high where it stops (an outshut against the main wall)."""
+    long_a = (a1 - a0) >= (b1 - b0)
+    return [*_pairs(a0, a1, b0, b1, across),
+            _Box(a0, a1, b0, b1, across, "gabled", 0.0, 0.0, 1.0),
+            _Box(a0, a1, b0, b1, "a" if long_a else "b", "hipped", 0.0, 0.0, 1.0),
+            _Box(a0, a1, b0, b1, None, "flat", 0.0, 0.0, 0.0),
+            _Box(a0, a1, b0, b1, "b" if across == "a" else "a", "shed", stop, 0.0, 1.0)]
 
 
 def _sliver(v: float, edge: float) -> bool:
@@ -145,12 +170,14 @@ def _cuts(lo: float, hi: float, corners: np.ndarray) -> np.ndarray:
     return np.array(sorted([lo, hi, *keep, *grid]))
 
 
-def _boxes(ring_ab: np.ndarray, whole, corners_ab) -> list[tuple[float, float, float, float]]:
+def _boxes(ring_ab: np.ndarray, whole, corners_ab) -> tuple[list[tuple], list[tuple]]:
     """Every strip between cut lines along a and along b, ending at its cut lines and tight across to the footprint
-    inside it (its outline sampled every 0.1 m)."""
+    inside it (its outline sampled every 0.1 m); and, as projecting wings, each such strip from one side of the
+    footprint to a cut line inside it (a front gable that stops at the main ridge, a rear extension), with the side
+    it projects to: (box, axis across, the cut it stops at)."""
     A0, A1, B0, B1 = whole
     ra, rb = ring_ab
-    out = set()
+    out, projecting = set(), set()
     all_cuts = {"a": _cuts(A0, A1, corners_ab[0]), "b": _cuts(B0, B1, corners_ab[1])}
 
     def snap(c, axis, out):  # an extent just short of a cut line (the outline sampled every 0.1 m) is that line:
@@ -180,12 +207,24 @@ def _boxes(ring_ab: np.ndarray, whole, corners_ab) -> list[tuple[float, float, f
                     continue
                 bx = (t0, t1, c0, c1) if axis == "a" else (c0, c1, t0, t1)
                 out.add(tuple(round(float(x), 4) for x in bx))
-    return sorted(out)
+                if t1 - t0 > PROJECT_MAX_M + 1e-6:
+                    continue
+                for c in all_cuts[other]:  # stop short on a cut line, at least a wing from either side
+                    for p0, p1 in ((c0, c), (c, c1)):
+                        if p1 - p0 < MIN_WING_M - 1e-6 or (c - c0) < MIN_WING_M - 1e-6 or (c1 - c) < MIN_WING_M - 1e-6:
+                            continue
+                        bx = (t0, t1, p0, p1) if axis == "a" else (p0, p1, t0, t1)
+                        projecting.add((tuple(round(float(x), 4) for x in bx), other, round(float(c), 4)))
+    return sorted(out), sorted(projecting)
 
 
-def _fit_all(hyps: list[_Box], a, b, h) -> tuple[list[_Box], np.ndarray]:
-    """Least-squares eave and rise for every hypothesis at once; the plausible ones and their heights (-inf outside
-    their box)."""
+def _fit_all(hyps: list[_Box], a, b, h, chunk: int = 2000) -> tuple[list[_Box], np.ndarray]:
+    """Least-squares eave and rise for every hypothesis at once (in chunks); the plausible ones and their heights
+    (-inf outside their box)."""
+    if len(hyps) > chunk:
+        parts = [_fit_all(hyps[i:i + chunk], a, b, h, chunk) for i in range(0, len(hyps), chunk)]
+        kept = [w for p in parts for w in p[0]]
+        return kept, (np.vstack([p[1] for p in parts if len(p[0])]) if kept else np.empty((0, len(h))))
     M = np.array([w.inside(a, b) for w in hyps])
     F = np.array([w.f(a, b) for w in hyps]) * M
     n = M.sum(1).astype(float)
@@ -245,6 +284,17 @@ def _covers(F: roofs.Frame, poly: Polygon, boxes) -> bool:
     return poly.difference(shapely.union_all(rects)).area < 0.05
 
 
+def _split(w: _Box) -> list[_Box]:
+    """Gables side by side as single gables, meeting exactly in their valleys."""
+    if w.n == 1:
+        return [w]
+    if w.along == "a":
+        cuts = [w.b0 + (w.b1 - w.b0) * i / w.n for i in range(w.n)] + [w.b1]
+        return [replace(w, b0=cuts[i], b1=cuts[i + 1], n=1) for i in range(w.n)]
+    cuts = [w.a0 + (w.a1 - w.a0) * i / w.n for i in range(w.n)] + [w.a1]
+    return [replace(w, a0=cuts[i], a1=cuts[i + 1], n=1) for i in range(w.n)]
+
+
 def _to_wing(F: roofs.Frame, w: _Box) -> roofs.Wing:
     cx, cy = F.from_ab((w.a0 + w.a1) / 2, (w.b0 + w.b1) / 2)
     ha, hb = (w.a1 - w.a0) / 2, (w.b1 - w.b0) / 2
@@ -266,6 +316,15 @@ def _penalty(w: _Box, lam: float) -> float:
 
 def _overlap(p: _Box, q: _Box) -> float:
     return max(0.0, min(p.a1, q.a1) - max(p.a0, q.a0)) * max(0.0, min(p.b1, q.b1) - max(p.b0, q.b0))
+
+
+def _alike(p: _Box, q: _Box) -> bool:
+    """The same shape over nearly the same box (intersection over union above SAME_IOU)."""
+    side = lambda w: w.shape == "shed" and w.high == (w.b1 if w.along == "a" else w.a1)  # a lean-to's high side
+    if (p.shape, p.along, p.n, side(p)) != (q.shape, q.along, q.n, side(q)):
+        return False
+    o = _overlap(p, q)
+    return o / ((p.a1 - p.a0) * (p.b1 - p.b0) + (q.a1 - q.a0) * (q.b1 - q.b0) - o) > SAME_IOU
 
 
 def _compatible(p: _Box, q: _Box) -> bool:
@@ -299,13 +358,15 @@ def _search(hyps: list[_Box], Z: np.ndarray, h: np.ndarray, base: _Box, lam: flo
         for score, picked, cur_z in beam:
             costs = np.minimum((np.maximum(cur_z[None, :], Z) - h[None, :]) ** 2, CLIP_M ** 2).sum(1) + pen
             spent = sum(pen[k] for k in picked)
-            taken = 0
-            for k in np.argsort(costs)[:BEAM * 8]:
-                if taken == BEAM:
+            taken = []
+            for k in np.argsort(costs)[:BEAM * 40]:
+                if len(taken) == BEAM:
                     break
                 if not all(_compatible(hyps[k], hyps[j]) for j in picked):
                     continue
-                taken += 1
+                if any(_alike(hyps[k], hyps[j]) for j in taken):
+                    continue  # a near copy of a better choice here: keep the beam's choices apart
+                taken.append(int(k))
                 key = tuple(sorted(picked + (int(k),)))
                 sc = float(costs[k] + spent)
                 if key in seen or sc >= score:  # a wing must pay for itself
@@ -357,6 +418,23 @@ def _refine(boxes: list[_Box], a, b, h, whole, frame, poly, total) -> list[_Box]
     return boxes
 
 
+def _without_clashes(boxes: list[_Box], a, b, h, frame, poly, total) -> list[_Box] | None:
+    """Refitting can move a lean-to above its neighbour's eaves, or apart from its partner's ridge: drop such
+    lean-tos (the one whose loss costs least first) and refit, while the rest still cover the footprint."""
+    while not _all_compatible(boxes):
+        clash = {i for i, p in enumerate(boxes) for j, q in enumerate(boxes) if i != j and not _compatible(p, q)
+                 and p.shape == "shed"}
+        trials = []
+        for i in clash:
+            trial = _refit(boxes[:i] + boxes[i + 1:], a, b, h)
+            if np.isfinite(_envelope(trial, a, b)).all() and _covers(frame, poly, trial):
+                trials.append((total(trial), trial))
+        if not trials:
+            return None
+        boxes = min(trials, key=lambda t: t[0])[1]
+    return boxes
+
+
 def fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
         offset: tuple[float, float]) -> list[roofs.Wing] | None:
     """The roof as several wings (BNG frames, heights above the median ground), or None if no set of wings fits
@@ -383,13 +461,14 @@ def fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
     whole = (float(ring_ab[0].min()), float(ring_ab[0].max()), float(ring_ab[1].min()), float(ring_ab[1].max()))
 
     corners = np.vstack([np.asarray(r.coords) for r in (poly.exterior, *poly.interiors)])
-    candidates = [w for bx in _boxes(ring_ab, whole, frame.to_ab(corners[:, 0], corners[:, 1]))
-                  for w in _shapes(*bx)]
+    full, projecting = _boxes(ring_ab, whole, frame.to_ab(corners[:, 0], corners[:, 1]))
+    candidates = [w for bx in full for w in _shapes(*bx)]
+    candidates += [w for bx, across, stop in projecting for w in _projecting_shapes(*bx, across, stop)]
     if not candidates:
         return None  # narrower than a wing
     hyps, Z = _fit_all(candidates, a, b, h)
     singles = [_refit_one(w, a, b, h, np.ones(len(h), bool)) for w in hyps
-               if (w.a0, w.a1, w.b0, w.b1) == tuple(round(x, 4) for x in whole)]
+               if (w.a0, w.a1, w.b0, w.b1) == tuple(round(x, 4) for x in whole) and w.n == 1]
     if not singles:
         return None
     single = min(_cost(w.z(a, b), h) for w in singles)
@@ -398,17 +477,21 @@ def fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
     A0, A1, B0, B1 = whole
     base = _Box(A0, A1, B0, B1, None, "flat", 0.0, float(max(np.percentile(h, 10), LOW_M)), 0.0)
     total = lambda bs: _cost(_envelope(bs, a, b), h) + sum(_penalty(w, lam) for w in bs[1:])
+    # A wing that does not pay for itself over the base alone is left out of the search (it is the flat base's job)
+    alone = np.minimum((np.maximum(Z, base.eave) - h[None, :]) ** 2, CLIP_M ** 2).sum(1)
+    useful = alone + np.array([_penalty(w, lam) for w in hyps]) < _cost(np.full(len(h), base.eave), h)
+    hyps, Z = [w for w, u in zip(hyps, useful) if u], Z[useful]
     best = None
     for picked in _search(hyps, Z, h, base, lam):
         boxes = _refine([base] + [hyps[k] for k in picked], a, b, h, whole, frame, poly, total)
-        if not _all_compatible(boxes):
-            continue  # refitting moved a lean-to above its neighbour's eaves, or apart from its partner's ridge
+        boxes = _without_clashes(boxes, a, b, h, frame, poly, total)
+        if boxes is None or sum(w.n for w in boxes) < 2:
+            continue  # pruned to one roof: that is the single roof's job (and it pays no penalty, so would win here)
+        if _cost(_envelope(boxes, a, b), h) > ACCEPT * single:
+            continue  # not clearly better than one roof
         t = total(boxes)
         if best is None or t < best[0]:
             best = (t, boxes)
     if best is None:
         return None
-    boxes = best[1]
-    if len(boxes) < 2 or _cost(_envelope(boxes, a, b), h) > ACCEPT * single:
-        return None
-    return [_to_wing(frame, w) for w in boxes]
+    return [_to_wing(frame, p) for w in best[1] for p in _split(w)]
