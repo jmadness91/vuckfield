@@ -621,3 +621,26 @@ def test_a_river_crossing_a_seam_meets_its_neighbour_at_the_same_level():
     # only take whatever the ground reads there (here the bad readings, 15 m from it)
     from shapely.geometry import Point
     assert [round(c, 3) for c, _ in pa.pins] == [round(float(pa.line.project(Point(100.0, 100.0))), 3)]
+
+
+EVERY = sorted(p.stem for p in (ROOT / "regions").glob("*.json"))
+
+
+@pytest.mark.parametrize("region_id", EVERY)
+def test_every_walk_stays_inside_its_own_region(region_id):
+    """Review of ridgewood's join: nursery-lane's to-ridgewood leg was routed by footways into ridgewood, 43 m past
+    nursery-lane's edge, along New Road and back up Lewes Road to the seam point, at heights from nursery-lane's own
+    surface (up to 2.4 m over ridgewood's road); the walker turned back 22 m short of the seam. A region's walk
+    is drawn on its own surface, so every point of it lies in its own bbox; a leg reaches a seam only where it
+    ends on it."""
+    from vuckfield.region import Region
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    r = Region.load(region_id)
+    o = regions.manifest(region_id)["coordinates"]["origin_bng"]
+    for w in regions.manifest(region_id).get("walks", []):
+        p = np.asarray(w["points_cm"], float)
+        e, n = o["e"] + p[:, 0] / 100, o["n"] - p[:, 1] / 100
+        out = (e < r.min_e - 0.01) | (e > r.max_e + 0.01) | (n < r.min_n - 0.01) | (n > r.max_n + 0.01)
+        assert not out.any(), (f"walk {w['id']}: {out.sum()} of {len(p)} points outside {region_id}, e.g. "
+                               f"({e[out][0]:.1f}, {n[out][0]:.1f})")
