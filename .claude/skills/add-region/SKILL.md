@@ -9,7 +9,13 @@ description: Extend the Vuckfield world with a new region (street or area) - def
    to 10 m), and write `regions/<id>.json` with landmarks (name + OSM tag), a `start_view`
    (`{"from": <landmark id>, "look_at": <landmark id>}`: where Play starts) and testable acceptance criteria.
    Validate: `cd pipeline && python -m vuckfield regions`.
-2. **Commit and push** the definition.
+1a. **Seed CI before any push** (D19): CI builds every region in `regions/` offline, from the `source-data`
+   release, so a definition pushed without its data turns main red for every lane (hempstead, 8c61772). Fetch the
+   region's data (`python -c "from vuckfield import sources; from vuckfield.region import Region;
+   r = Region.load('<id>'); sources.fetch_osm(r); sources.fetch_dtm(r); sources.fetch_dsm(r); sources.fetch_dsm_first(r)"`,
+   or a first build), bin the point cloud and crop the aerial photos (2a's tools), then
+   `python tools/publish_source_data.py`. Only then push, and check `gh run list` until main is green.
+2. **Commit and push** the definition, never before its seed is published (1a).
 2a. **Source data the build reads but never downloads**, before the first build (else the first build and its
    Unreal check see OSM's outlines and default roofs, which change later without a new check). Bin the 2020 point
    cloud for it (building outlines are checked against it, D44; needs `laspy[lazrs]`):
@@ -32,5 +38,6 @@ description: Extend the Vuckfield world with a new region (street or area) - def
    and fix any FAIL. Then give the user the visual
    checks; mark how it looks UNVERIFIED-IN-UE in your lane file (`world-builder/lanes/<lane>.md`) until they confirm.
 6. Refresh the CI seed so CI can build the new region (D19; it packs what the build downloaded and step 2a
-   made): `cd pipeline && python tools/publish_source_data.py`.
+   made): `cd pipeline && python tools/publish_source_data.py`. Step 1a did this before the first push; do
+   it again after a bbox change or a re-crop.
 7. Run `handoff`.
