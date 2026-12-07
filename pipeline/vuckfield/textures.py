@@ -34,6 +34,10 @@ SPECS = {
     "leaves": Spec(1.0, 0.8),
     "needles": Spec(1.0, 0.85),
     "bark": Spec(1.0, 0.95),
+    # Railways (#10, rail.py): the track bed is one tile across (3.25 m) with 5 concrete sleepers along it.
+    "track": Spec(3.25, 0.95),
+    "ballast": Spec(1.0, 0.95),
+    "rail": Spec(1.0, 0.5),
     # Facades: one tile is one window bay (BAY_M wide) by one storey (STOREY_M high); meshes write their UVs
     # in bays and storeys directly, so tile_m is 1. Shopfronts: one bay by the shop band (SHOP_BAND_M).
     "facade_brick_red": Spec(1.0, 0.85),
@@ -200,6 +204,16 @@ def _make(name: str) -> np.ndarray:
         return _door(wall, int(k))
     if name == "bark":
         return _colour((86, 70, 56), _fbm(111, octaves=(4, 16, 64), gains=(0.4, 0.35, 0.25)), 0.5)
+    if name == "ballast":
+        return _colour((116, 110, 102), _fbm(121, octaves=(16, 32, 64, 128), gains=(0.2, 0.3, 0.3, 0.2)), 0.6)
+    if name == "track":   # u across the bed, v along it: sleepers 2.6 x 0.25 m every 0.65 m on ballast
+        img = _make("ballast")
+        y, x = np.mgrid[0:SIZE, 0:SIZE]
+        sleeper = ((y % (SIZE / 5)) < SIZE * 0.25 / 3.25) & (np.abs(x - SIZE / 2) < SIZE * 1.3 / 3.25)
+        img[sleeper] = _colour((150, 146, 138), _fbm(131), 0.2)[sleeper]
+        return img
+    if name == "rail":
+        return _colour((96, 80, 68), _fbm(141), 0.3)
     raise KeyError(name)
 
 

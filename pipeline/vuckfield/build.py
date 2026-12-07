@@ -12,7 +12,7 @@ import numpy as np
 import shapely
 import trimesh
 
-from . import align, bridges, glb, heightmap, meshes, osm, roofs, routes, sources, streets, trees, viewpoints, water, world
+from . import align, bridges, glb, heightmap, meshes, osm, rail, roofs, routes, sources, streets, trees, viewpoints, water, world
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -131,7 +131,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     owned = {w.id for w in osm.buildings(ways, region)}  # ownership in the shared raw-OSM frame, not shifted
     alignment = region_alignment(region, refresh, data=(ways, terrain, dsm))
     field, nearby = shift_field(region, alignment)
-    ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags)
+    # Lines that may cross a seam are densified so both sides warp them alike (D22): roads, railways, platforms.
+    ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags or rail.is_line(w) or rail.is_platform(w))
     roads = osm.roads(ways)
     buildings = [w for w in ways if w.id in owned]  # warped geometry, raw-frame ownership
     raw_shops = np.array(osm.read_shop_points(sources.fetch_osm(region, refresh)), dtype=float).reshape(-1, 2)
@@ -152,6 +153,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     if water_mesh is not None:
         # Flat-coloured (no texture) and no collision: the walker wades on the bed, not the surface.
         files["water"] = {**_export([water_mesh], out / "water.glb", "Water"), "untextured": True, "collision": False}
+    rail_parts, rail_counts = rail.build(ways, region, surface, dsm)  # track bed, rails, platforms (#10)
+    if rail_parts:
+        files["rail"] = _export(rail_parts, out / "rail.glb", "Rail")
 
     # Streets (#0007, D23): merged carriageways with pavements and paths; road landmarks get their own colour.
     road_landmarks = {lm["id"]: {w.id for w in roads if _matches(w, lm)}
@@ -223,6 +227,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         "counts": {
             "road_ways_drawn": sum(1 for w in roads if meshes.road_width(w) is not None
                                    and meshes._clip_lines(w, region)),
+            **rail_counts,
             "buildings": len(buildings),
             "unnamed_buildings": sum(1 for w in buildings if "name" not in w.tags),
             "buildings_from_relations": sum(1 for w in buildings if w.id < 0),

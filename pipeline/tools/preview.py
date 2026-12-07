@@ -33,8 +33,10 @@ def main():
     v = t.vertices  # glTF: x east, y up, z south
     sc = ax.tricontourf(v[:, 0], -v[:, 2], v[:, 1], levels=30, cmap="terrain")
     fig.colorbar(sc, ax=ax, shrink=0.5, label="height m (OD)")
-    style = {"roads": ("#333", 1.0), "buildings": ("#d9cbb6", 1.0)}
+    style = {"roads": ("#333", 1.0), "rail": ("#8a6d55", 1.0), "buildings": ("#d9cbb6", 1.0)}
     for name, (colour, alpha) in style.items():
+        if not (d / f"{name}.glb").exists():  # rail: only regions with a railway
+            continue
         for m in load(d / f"{name}.glb"):
             tri = m.vertices[m.faces][:, :, [0, 2]] * [1, -1]
             ax.add_collection(matplotlib.collections.PolyCollection(tri, facecolors=colour, edgecolors="none", alpha=alpha))
