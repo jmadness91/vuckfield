@@ -8,6 +8,8 @@ hangs from the layer's edge to just below the ring, facing out, so a crack betwe
 Heights away from the outline are the WCS resample, which picks single 1 m pixels (up to 7 m off a cell's mean), so
 the first version, sunk under the finer layers by fixed drops, still stood up to 3 m above a region and 20 m above
 the finer ring (reviewer, 2026-12-07). Boxes are snapped to the next ring's cell, so every outline lies on grid lines.
+Where a region draws ground past the world's edge under an edge building (its apron, #20, D41), the finest ring's
+cells there are lowered under it.
 
     python -m vuckfield surround   ->  build/world/surround.glb + surround.json (local metres from the world origin)
 
@@ -123,25 +125,36 @@ def outline(loop: np.ndarray, cell: float, fine: float, profile):
     return pts, top, idx, ring_z, edge
 
 
-def ring_layer(box, ring: Ring, terrain: Terrain, finer: shapely.Geometry, profile, fine: float) -> Layer:
-    """The ring over `box`: heights from `terrain`, a hole where `finer` is, its outline on the finer edge."""
+def ring_layer(box, ring: Ring, terrain: Terrain, finer: shapely.Geometry, profile, fine: float,
+               under: list[tuple[tuple, float]] = ()) -> Layer:
+    """The ring over `box`: heights from `terrain`, a hole where `finer` is, its outline on the finer edge.
+    under: [(BNG box, lowest height there)] of ground drawn past the finer layer's edge (a region's apron under an
+    edge building, #20): every cell over such a box gets its corners at or below that lowest height, so the whole
+    cell (never higher than its highest corner) lies under that ground."""
     west, south, east, north = box
     es = np.arange(west, east + ring.cell_m / 2, ring.cell_m)
     ns = np.arange(south, north + ring.cell_m / 2, ring.cell_m)
     E, N = np.meshgrid(es, ns)
     Z = terrain.sample(E, N)
     on_outline = np.full(Z.shape, np.inf)
-    skirts = []
+    outlines = []
     for loop in outline_loops(finer):
-        pts, top, idx, ring_z, edge = outline(loop, ring.cell_m, fine, profile)
+        pts, top, idx, ring_z, _ = outline(loop, ring.cell_m, fine, profile)
         col = np.rint((pts[idx, 0] - west) / ring.cell_m).astype(int)
         row = np.rint((pts[idx, 1] - south) / ring.cell_m).astype(int)
         np.minimum.at(on_outline, (row, col), ring_z)
-        skirts.append((pts, top, np.minimum(top, edge) - SKIRT_BELOW_M))
+        outlines.append((pts, top))
     Z = np.where(np.isfinite(on_outline), on_outline, Z)
+    for (w, s, e, n), lowest in under:
+        j0, j1 = max(int(np.floor((w - west) / ring.cell_m)), 0), int(np.ceil((e - west) / ring.cell_m))
+        i0, i1 = max(int(np.floor((s - south) / ring.cell_m)), 0), int(np.ceil((n - south) / ring.cell_m))
+        Z[i0:i1 + 1, j0:j1 + 1] = np.minimum(Z[i0:i1 + 1, j0:j1 + 1], lowest - OUTLINE_MARGIN_M)
+    grid = Grid(es, ns, Z)
+    # Skirts last: from the finer edge down to below the ring's edge as finally lowered.
+    skirts = [(pts, top, np.minimum(top, grid.sample(pts[:, 0], pts[:, 1])) - SKIRT_BELOW_M) for pts, top in outlines]
     h = ring.cell_m / 2
     keep = ~shapely.contains_xy(finer, E[:-1, :-1] + h, N[:-1, :-1] + h)
-    return Layer(box, Grid(es, ns, Z), keep, skirts)
+    return Layer(box, grid, keep, skirts)
 
 
 def ring_mesh(layer: Layer, origin: tuple[float, float]) -> trimesh.Trimesh:
@@ -193,16 +206,40 @@ def check_aligned(regions: list[Region], rings=RINGS) -> None:
         raise ValueError(f"regions {bad}: bbox not on a {rings[0].cell_m:g} m grid, which the surround needs (#17)")
 
 
-def layers(regions: list[Region], terrain_for, surface_for) -> list[Layer]:
-    """One Layer per ring, finest first."""
+def apron_lows(regions: list[Region], surface_for, aprons: dict[str, list]) -> list[tuple[tuple, float]]:
+    """[(box, lowest height)] of each region's apron patches (manifest terrain_apron.boxes_bng, #20), the height
+    from the region's grid carried on past its edge (surface_for gives that wider grid), read at 1 m."""
+    out = []
+    for r in regions:
+        s = surface_for(r)
+        for w, so, e, n in aprons.get(r.id, []):
+            E, N = np.meshgrid(np.arange(w, e + 0.5, REGION_OUTLINE_STEP_M), np.arange(so, n + 0.5, REGION_OUTLINE_STEP_M))
+            out.append(((w, so, e, n), float(s.sample(E, N).min())))
+    return out
+
+
+def layers(regions: list[Region], terrain_for, surface_for, aprons: dict[str, list] | None = None) -> list[Layer]:
+    """One Layer per ring, finest first. aprons: {region id: [BNG box]} of ground drawn past the world's edge."""
     check_aligned(regions)
     finer = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n) for r in regions])
     profile, fine = regions_profile(regions, surface_for), REGION_OUTLINE_STEP_M
+    under = apron_lows(regions, surface_for, aprons or {})
     out = []
     for ring, box in zip(RINGS, ring_boxes([(r.min_e, r.min_n, r.max_e, r.max_n) for r in regions])):
-        layer = ring_layer(box, ring, terrain_for(box, ring.cell_m), finer, profile, fine)
+        layer = ring_layer(box, ring, terrain_for(box, ring.cell_m), finer, profile, fine, under)
         out.append(layer)
-        finer, profile, fine = shapely.box(*box), layer.grid.sample, ring.cell_m
+        finer, profile, fine, under = shapely.box(*box), layer.grid.sample, ring.cell_m, []
+    return out
+
+
+def built_aprons(regions: list[Region]) -> dict[str, list]:
+    """Each region's apron patches from its built manifest (the surround is built after the regions)."""
+    out = {}
+    for r in regions:
+        path = r.build_dir / "manifest.json"
+        if not path.exists():
+            raise FileNotFoundError(f"region {r.id} is not built: python -m vuckfield build {r.id}")
+        out[r.id] = json.loads(path.read_text()).get("terrain_apron", {}).get("boxes_bng", [])
     return out
 
 
@@ -223,20 +260,24 @@ def fetch(box, cell_m: float, refresh: bool = False) -> Path:
 
 
 def default_sources(refresh: bool = False):
-    """(terrain_for, surface_for): the EA's WCS resample per ring; each region's drawn terrain from its 1 m DTM."""
-    return ((lambda box, cell: Terrain.from_geotiff(fetch(box, cell, refresh))),
-            (lambda r: meshes.TerrainSurface(r, Terrain.from_geotiff(sources.fetch_dtm(r)))))
+    """(terrain_for, surface_for): the EA's WCS resample per ring; each region's drawn terrain from its 1 m DTM, its
+    grid carried on past the edge as far as its apron can reach (meshes.GroundBeyond)."""
+    def surface_for(r):
+        t = Terrain.from_geotiff(sources.fetch_dtm(r))
+        return meshes.GroundBeyond(r, meshes.TerrainSurface(r, t), t)
+    return (lambda box, cell: Terrain.from_geotiff(fetch(box, cell, refresh))), surface_for
 
 
 def build(definition: dict | None = None, out_dir: Path = world.WORLD_BUILD, refresh: bool = False,
-          terrain_for=None, surface_for=None) -> dict:
-    """terrain_for(box, cell_m) -> Terrain; surface_for(region) -> its drawn terrain (default_sources; tests pass
-    synthetic ones)."""
+          terrain_for=None, surface_for=None, aprons=None) -> dict:
+    """terrain_for(box, cell_m) -> Terrain; surface_for(region) -> its drawn terrain (default_sources); aprons:
+    {region id: [BNG box]} (default: the built manifests). Tests pass synthetic ones."""
     definition = definition or world.load_definition()
     origin = (definition["origin_bng"]["e"], definition["origin_bng"]["n"])
     regions = [Region.load(rid) for rid in definition["regions"]]
     default_terrain, default_surface = default_sources(refresh)
-    rings_ = layers(regions, terrain_for or default_terrain, surface_for or default_surface)
+    aprons = built_aprons(regions) if aprons is None else aprons
+    rings_ = layers(regions, terrain_for or default_terrain, surface_for or default_surface, aprons)
     parts = [ring_mesh(layer, origin) for layer in rings_]
     rings = [{"cell_m": ring.cell_m, "box_bng": list(layer.box), "triangles": len(part.faces)}
              for ring, layer, part in zip(RINGS, rings_, parts)]

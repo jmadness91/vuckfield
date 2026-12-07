@@ -43,8 +43,28 @@ def raster(height, box, cell, margin=2):
 
 
 def sources_for(height):
-    surfaces = {r.id: meshes.TerrainSurface(r, raster(height, (r.min_e, r.min_n, r.max_e, r.max_n), 1.0)) for r in REGIONS}
+    """As surround.default_sources: each region's grid carried on past its edge (its apron's reach)."""
+    reach = meshes.REACH_BEYOND_M
+    surfaces = {r.id: meshes.TerrainSurface(r, raster(height, (r.min_e - reach, r.min_n - reach, r.max_e + reach,
+                                                               r.max_n + reach), 1.0), margin_m=reach) for r in REGIONS}
     return (lambda box, cell: raster(height, box, cell)), (lambda r: surfaces[r.id])
+
+
+# Ground past nursery-lane's west edge under an edge building (#20): outside every region, against the outline.
+APRON = {"nursery-lane": [[547382.0, 119788.0, 547400.0, 119806.0]]}
+
+
+def test_the_finest_ring_lies_under_ground_drawn_past_the_edge():
+    terrain_for, surface_for = sources_for(rough)
+    layers = surround.layers(REGIONS, terrain_for, surface_for, APRON)
+    (w, s, e, n), = APRON["nursery-lane"]
+    E, N = np.meshgrid(np.arange(w, e + 0.5, 0.5), np.arange(s, n + 0.5, 0.5))
+    nl = next(r for r in REGIONS if r.id == "nursery-lane")
+    over = layers[0].grid.sample(E, N) - surface_for(nl).sample(E, N)
+    assert over.max() < 0, f"the ring stands {over.max():.2f} m above the apron"
+    assert_rings_fit(layers, surface_for)  # and the skirts still reach below the lowered ring
+    unlowered = surround.layers(REGIONS, terrain_for, surface_for)[0].grid.sample(E, N) - surface_for(nl).sample(E, N)
+    assert unlowered.max() > 0  # so the test means something: without the apron the ring would cut through it
 
 
 def finer_layers(layers, surface_for):
@@ -126,7 +146,7 @@ def test_mesh_faces_up_and_skirts_face_out():
 
 def test_build_writes_glb_and_manifest(tmp_path):
     terrain_for, surface_for = sources_for(rough)
-    out = surround.build(WORLD, out_dir=tmp_path, terrain_for=terrain_for, surface_for=surface_for)
+    out = surround.build(WORLD, out_dir=tmp_path, terrain_for=terrain_for, surface_for=surface_for, aprons=APRON)
     assert (tmp_path / "surround.glb").stat().st_size > 0
     saved = json.loads((tmp_path / "surround.json").read_text())
     assert saved["triangles"] == out["triangles"] == sum(r["triangles"] for r in out["rings"])
@@ -146,4 +166,10 @@ def test_rings_fit_round_the_real_data():
         pytest.skip("surround or region DTMs not cached here (python -m vuckfield surround fetches them)")
     terrain_for, surface_for = surround.default_sources()
     surfaces = {r.id: surface_for(r) for r in REGIONS}
-    assert_rings_fit(surround.layers(REGIONS, terrain_for, lambda r: surfaces[r.id]), lambda r: surfaces[r.id])
+    built = all((r.build_dir / "manifest.json").exists() for r in REGIONS)
+    aprons = surround.built_aprons(REGIONS) if built else {}
+    layers = surround.layers(REGIONS, terrain_for, lambda r: surfaces[r.id], aprons)
+    assert_rings_fit(layers, lambda r: surfaces[r.id])
+    for (box, lowest) in surround.apron_lows(REGIONS, lambda r: surfaces[r.id], aprons):
+        E, N = np.meshgrid(np.arange(box[0], box[2] + 0.5, 1.0), np.arange(box[1], box[3] + 0.5, 1.0))
+        assert layers[0].grid.sample(E, N).max() < lowest, f"the ring stands above the apron at {box}"
