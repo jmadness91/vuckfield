@@ -514,34 +514,38 @@ synthetic case); a deck agrees across a seam only if both
 regions see both its abutments within GroundBeyond's 60 m (the longest real deck is 48.7 m). Rail is still cut
 the old way (#39). Supersedes D40's river-level rule in part.
 
-## D44: Outlines the 2020 point cloud shows are wrong are redrawn from its building class
+## D44: Outlines the 2020 point cloud shows are wrong are redrawn from its building class, conservatively
 2026-12-07. The owner's choice on #18 (The Highlands), extended by the owner to every building: the pipeline checks
 each OSM outline against the EA's 2020 point cloud and redraws the ones it shows are wrong. `tools/point_classes.py`
-(laspy, a one-off per region like the photo crops, D35) bins the point cloud into `data/cache/<region>/
-point_classes_2020.tif` (0.5 m, points per cell: building 6; ground and low/medium vegetation 2-4, all within ~2 m
-of the ground; canopy 5), carried in the CI seed; the build reads it and never downloads LAZ. `vuckfield/outlines.py`
-labels each cell over a 1 m disc: BUILDING (building returns at least as many as low ones), OPEN (more low returns:
-the laser reached the ground), HIDDEN (canopy only: a roof could be under it), UNKNOWN. An outline is redrawn only
-if the point cloud sees it (30 % of it BUILDING; else built since 2020, glass, carport: left), OPEN ground lies more
-than 1 m inside it over 10 m^2 and 10 % of its area, it touches no other building (the building class does not
-split terraces: shared walls stay, listed as left), and the result overlaps the old outline by half the smaller,
-adds at most 60 % of it, and is 75 % BUILDING. The new outline: the old less its OPEN cells, plus BUILDING cells
-joined to it out to 8 m that are nearer to it than to any other outline; opened and closed at 1 m, squared to the
-old outline's axes (or its own, if that fits closer) and snapped to its sides within 0.75 m. HIDDEN cells keep what
-OSM says. The way keeps its id and tags; ownership stays with the raw OSM centroid (D21), the shift is estimated
-on OSM as before (D9), and every building in a region's download is checked, so pavements stop at the same walls
-in both regions at a seam. Why: The Highlands' outline runs 2-8 m north over its garden (ground and shrubs at
-0.5-1.5 m in the point cloud) and misses its south-east wing; across the five regions 81 outlines were as bad,
-mostly houses 2-5 m off their roofs and offices drawn over their yards. Rejected: editing OSM (needs an account and
-a person; the owner chose the override); a per-building shift only (cannot trim an oversized outline or add a wing);
-everything not building-class as not building (the previous evidence on #18; it trims roofs under evergreens);
-growing every outline to the building class (2,700 houses have unmapped extensions joined to them, and an
-unmapped neighbour joined by a 1 m gap would be taken in). Consequences (4,543 outlines): 81 redrawn (harlands 4,
-new-town 7, nursery-lane 4, town-centre 47, west-park 19), 16,408 -> 12,776 m^2 (5,498 removed, 1,865 added); 40
-left for shared walls (35 in town-centre) and 10 rejected by the checks, listed in each manifest's `outlines`; 191
-not seen (123 in harlands: the Mallard Drive estate was built after the flight). Roofs over the redrawn outlines
-stand on roof where they did not (cover 0.90-0.95 -> 1.00), their rms 0.46 -> 0.31 m (town-centre), 54 better by
-> 0.1 m, 1 worse (460995824, 0.36 -> 0.54); region rms each better. The Highlands: 475 -> 551 m^2, its north strip
-gone, the south-east wing a flat roof at 3.7 m, the two front gables (D30) kept. A building rebuilt or extended
-since January 2020 may be trimmed to its 2020 shape. Revisit with a newer point cloud, and for terraces
-and rejected redraws (#41).
+(laspy; a one-off per region like the photo crops, D35; the add-region skill runs it) bins the point cloud into
+`data/cache/<region>/point_classes_2020.tif`: 0.5 m cells, points per cell classed building (6), low (ground and
+low/medium vegetation 2-4, all within ~2 m of the ground), canopy (5) and unclassified (1, nearly all raised). It is
+carried in the CI seed; the build reads it and never downloads LAZ. `vuckfield/outlines.py` labels each cell over
+a 1 m disc: BUILDING (building returns at least as many as low ones), OPEN (low returns outnumber building and
+unclassified ones together), HIDDEN (canopy only: a roof could be under it), UNKNOWN. An outline is redrawn only if
+the point cloud sees it (30 % BUILDING; else built since 2020, glass, a carport: left), OPEN ground lies more than
+1 m inside it over 10 m^2 and 10 % of its area, and it touches no other building (the building class does not split
+terraces). The new outline is the old one less its OPEN cells, plus BUILDING cells nearer to it than to any other
+outline, in parts that meet it along 3 m and end within 12 m; opened and closed at 1 m, squared to the old
+outline's axes (or its own, if that fits closer; slanted corners under 7 m cut square), snapped to its sides within
+0.75 m. It is rejected (OSM kept, listed in the manifest's `outlines.left` with why) if it will not square, comes
+apart into two blocks when shrunk 1.5 m, overlaps another outline or a carriageway it did not stand on by 1 m^2,
+overlaps the old outline by less than half the smaller, adds over 60 % or is under half or over twice its area, is
+under 75 % BUILDING, or clashes with another redraw. The way keeps its id and tags; ownership stays with the raw
+centroid (D21) and the shift is estimated on OSM as before (D9); every building in a region's download is checked,
+so both regions at a seam agree. Why: The Highlands' outline runs 2-8 m north over its garden (ground and shrubs at
+0.5-1.5 m) and misses its south-east wing. The first version was failed by the reviewer: it ignored unclassified
+returns (roof edges at 3-5 m counted as ground, so houses in a row were halved), took in separate blocks joined by
+a neck or running on past its window, drew staircases when squaring failed, and stood three outlines on service
+roads; all are now rules above, and half its 81 redraws went. Rejected: editing OSM (the owner chose the override);
+a per-building shift (cannot trim an oversized outline or add a wing); everything not building-class as not
+building (trims roofs under evergreens); growing every outline to the building class (most houses have unmapped
+extensions joined to them). Consequences (six regions, 5,412 outlines): 47 redrawn (harlands 1, new-town 2,
+nursery-lane 3, ringles-cross 15, town-centre 19, west-park 7), 10,235 -> 8,301 m^2 (3,249 removed, 1,314 added);
+39 left for shared walls and 27 rejected (#41); 200 not seen (123 in harlands: the Mallard Drive estate was built
+after the flight). Roofs over the redrawn outlines now stand on roof (cover 0.83-0.99 -> 1.00), their rms better in
+every region (town-centre 0.47 -> 0.35 m), 28 better by > 0.1 m, 1 worse (ringles-cross 461011502, 0.35 -> 0.50);
+defects 0. The Highlands: 475 -> 544 m^2, north strip gone, south-east wing a flat roof at 3.7 m; its main roof and
+its two front wings now fit as hips, not gables (D30's pair): for the owner's eye. A building rebuilt or extended
+since January 2020 may be trimmed to its 2020 shape. Revisit with a newer point cloud, and for terraces and
+rejected redraws (#41).

@@ -155,7 +155,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     # Outlines the 2020 point cloud shows are wrong are redrawn from it (D44, #18); every building, owned or not, so
     # pavements stop at the same walls in both regions at a seam. Ownership stays with the raw OSM centroid (D21).
     bbox = (region.min_e, region.min_n, region.max_e, region.max_n)
-    outline_checks = outlines.check_all(ways, outlines.load(region.cache_dir, bbox))
+    outline_checks = outlines.check_all(ways, outlines.load(region.cache_dir, bbox), meshes.road_width)
     ways = outlines.apply(ways, outline_checks)
     roads = osm.roads(ways)
     buildings = [w for w in ways if w.id in owned]  # warped geometry, raw-frame ownership

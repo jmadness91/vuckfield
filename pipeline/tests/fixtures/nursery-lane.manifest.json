@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "region": "nursery-lane",
   "name": "Nursery Lane to The Highlands",
-  "built_at": "2026-12-07T19:03:13+00:00",
+  "built_at": "2026-12-07T19:49:09+00:00",
   "coordinates": {
     "units": "metres",
     "convention": "glTF y-up: +x east, +y up (metres above Ordnance Datum), +z south",
@@ -106,33 +106,33 @@
     "buildings_from_relations": 0,
     "shopfronts": 3,
     "with_windows": 371,
-    "front_doors": 366,
+    "front_doors": 367,
     "building_heights_from_lidar": 370,
     "roof_shapes": {
-      "flat": 5,
+      "flat": 6,
       "gabled": 134,
       "gabled_x": 120,
-      "hipped": 15,
+      "hipped": 14,
       "shed": 3,
       "shed_x": 1,
       "complex": 95
     },
     "roof_wings": {
-      "2": 64,
-      "3": 23,
-      "4": 5,
+      "2": 63,
+      "3": 25,
+      "4": 4,
       "5": 2,
       "6": 1
     },
     "roof_free_ridge_gables": 143,
     "roof_materials": {
       "roof_clay": 151,
-      "roof_felt": 5,
-      "roof_slate": 217
+      "roof_felt": 6,
+      "roof_slate": 216
     },
     "roof_material_sources": {
-      "default": 360,
-      "flat": 5,
+      "default": 359,
+      "flat": 6,
       "photo": 8
     },
     "roof_sources": {
@@ -550,8 +550,8 @@
     "point_cloud": true,
     "verdicts": {
       "not-seen": 6,
-      "ok": 361,
-      "redrawn": 4,
+      "ok": 362,
+      "redrawn": 3,
       "rejected": 1,
       "shared-walls": 1
     },
@@ -561,40 +561,30 @@
         "verdict": "redrawn",
         "area_m2": 474.9,
         "seen": 0.704,
-        "open_deep_m2": 82.2,
-        "new_area_m2": 550.7,
-        "removed_m2": 126.2,
-        "added_m2": 202.0
+        "open_deep_m2": 68.2,
+        "new_area_m2": 544.0,
+        "removed_m2": 113.6,
+        "added_m2": 182.7
       },
       {
         "osm_way_id": 452763463,
         "verdict": "redrawn",
         "area_m2": 100.5,
         "seen": 0.591,
-        "open_deep_m2": 16.2,
-        "new_area_m2": 104.1,
-        "removed_m2": 44.3,
-        "added_m2": 47.9
+        "open_deep_m2": 13.8,
+        "new_area_m2": 108.5,
+        "removed_m2": 44.2,
+        "added_m2": 52.1
       },
       {
         "osm_way_id": 545931907,
         "verdict": "redrawn",
         "area_m2": 98.7,
         "seen": 0.485,
-        "open_deep_m2": 14.2,
-        "new_area_m2": 50.2,
-        "removed_m2": 48.5,
+        "open_deep_m2": 11.0,
+        "new_area_m2": 60.5,
+        "removed_m2": 38.2,
         "added_m2": 0.0
-      },
-      {
-        "osm_way_id": 689305901,
-        "verdict": "redrawn",
-        "area_m2": 106.5,
-        "seen": 0.716,
-        "open_deep_m2": 14.0,
-        "new_area_m2": 121.5,
-        "removed_m2": 29.8,
-        "added_m2": 44.8
       }
     ],
     "left": [
@@ -603,14 +593,15 @@
         "verdict": "shared-walls",
         "area_m2": 293.8,
         "seen": 0.72,
-        "open_deep_m2": 43.8
+        "open_deep_m2": 36.0
       },
       {
-        "osm_way_id": 452836037,
+        "osm_way_id": 689305901,
         "verdict": "rejected",
-        "area_m2": 138.8,
-        "seen": 0.399,
-        "open_deep_m2": 14.0
+        "area_m2": 106.5,
+        "seen": 0.716,
+        "open_deep_m2": 12.5,
+        "why": "on a road"
       }
     ]
   },
@@ -2608,20 +2599,20 @@
     },
     "landmark_the-highlands": {
       "file": "landmark_the-highlands.glb",
-      "triangles": 234,
-      "bytes": 17968,
+      "triangles": 416,
+      "bytes": 35364,
       "bounds_local_m": {
         "x_east": [
-          -63.8,
-          -27.33
+          -63.84,
+          -27.86
         ],
         "y_north": [
-          218.27,
-          241.19
+          218.26,
+          241.81
         ],
         "z": [
-          53.58,
-          61.89
+          53.62,
+          62.26
         ]
       }
     },
@@ -2646,8 +2637,8 @@
     },
     "roads": {
       "file": "roads.glb",
-      "triangles": 112522,
-      "bytes": 4741112,
+      "triangles": 112527,
+      "bytes": 4741300,
       "bounds_local_m": {
         "x_east": [
           -200.0,
@@ -2665,8 +2656,8 @@
     },
     "buildings": {
       "file": "buildings.glb",
-      "triangles": 21984,
-      "bytes": 2088372,
+      "triangles": 21827,
+      "bytes": 2078424,
       "bounds_local_m": {
         "x_east": [
           -207.15,

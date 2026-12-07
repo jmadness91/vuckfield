@@ -1,13 +1,14 @@
 """Bin the Environment Agency's 2020 National LIDAR Programme point cloud into a small raster per region, which the
 pipeline reads with rasterio: data/cache/<region>/point_classes_2020.tif, 0.5 m cells over the region plus the
-LIDAR margin, three bands of point counts (uint8) by the survey's own classification:
+LIDAR margin, four bands of point counts (uint8) by the survey's own classification:
 
   1  building          class 6
   2  low               ground (2), low and medium vegetation (3, 4): returns within ~2 m of the ground
   3  high vegetation   class 5: the canopy, the only thing that can hide a roof
+  4  unclassified      class 1: nearly all raised (roof edges, walls, cars, fences; review of D44)
 
 Building outlines are checked against it (vuckfield/outlines.py, D44). The point cloud is published as one LAZ of
-~250-280 MB per 5 km OS tile (flown 2020-01-20, ~2.5 points/m^2), and reading LAZ needs laspy[lazrs], which the
+~250-280 MB per 5 km OS tile (flown 2020-01-20, ~2.2-2.5 points/m^2), and reading LAZ needs laspy[lazrs], which the
 pipeline does not. So this is a one-off per region, like tools/aerial_photos.py; the pipeline and CI read only its
 output, which the CI seed carries (publish_source_data.py). Re-run it after adding a region or changing a bbox,
 then refresh the seed.
@@ -37,7 +38,7 @@ from vuckfield.region import REGIONS_DIR, Region  # noqa: E402
 PRODUCT, YEAR = "national_lidar_programme_point_cloud", "2020"
 RES_M = 0.5
 MARGIN_M = sources.DTM_MARGIN_M  # the same reach as the LIDAR rasters
-BANDS = {"building": (6,), "low": (2, 3, 4), "high_vegetation": (5,)}
+BANDS = {"building": (6,), "low": (2, 3, 4), "high_vegetation": (5,), "unclassified": (1,)}
 CHUNK = 5_000_000
 
 

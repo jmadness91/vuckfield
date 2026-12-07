@@ -27,15 +27,15 @@ def _tool(name):
     return mod
 
 
-def _classes(buildings=(), canopy=(), unseen=()):
+def _classes(buildings=(), canopy=(), unseen=(), unclassified=()):
     """A 100 m square of point counts at 0.5 m: low returns (ground) everywhere, two building returns per cell in
-    `buildings`, canopy only in `canopy`, nothing at all in `unseen`."""
+    `buildings`, canopy only in `canopy`, unclassified (raised) returns only in `unclassified`, nothing in `unseen`."""
     n = int(SIZE / RES)
-    counts = np.zeros((3, n, n), np.uint8)
+    counts = np.zeros((4, n, n), np.uint8)
     counts[1] = 2
     xs = (np.arange(n) + 0.5) * RES
     X, Y = np.meshgrid(xs, SIZE - xs)  # rows run north to south
-    for band, geoms in ((0, buildings), (2, canopy), (None, unseen)):
+    for band, geoms in ((0, buildings), (2, canopy), (3, unclassified), (None, unseen)):
         for g in geoms:
             m = shapely.contains_xy(g, X, Y)
             counts[:, m] = 0
@@ -92,6 +92,44 @@ def test_trees_over_a_roof_do_not_trim_it():
     """Only the canopy answered over the north strip: a roof could be under it, so OSM's outline stands."""
     pc = _classes(buildings=[box(40, 40, 52, 47)], canopy=[box(38, 47, 54, 54)])
     assert _check(_way(box(40, 40, 52, 50)), pc).verdict == "ok"
+
+
+def test_unclassified_raised_returns_are_not_ground():
+    """Unclassified returns are nearly all raised (roof edges, walls): where they answer as often as the ground,
+    the outline is not trimmed (review of D44: town-centre houses were halved on such strips)."""
+    pc = _classes(buildings=[box(40, 40, 52, 46)], unclassified=[box(40, 46, 52, 50)])
+    assert _check(_way(box(40, 40, 52, 50)), pc).verdict == "ok"
+
+
+def test_two_blocks_joined_by_a_neck_are_not_one_outline():
+    """A separate block 3 m beside the house, joined to it by a 2.5 m strip of building class: rejected, not drawn
+    as one dumbbell outline (review of D44: town-centre 470803696). Joined by 1 m, the strip is smoothed away and
+    the house is redrawn alone."""
+    pc = _classes(buildings=[box(40, 40, 56, 50), box(59, 40, 63, 50), box(56, 40, 59, 42.5)])
+    k = _check(_way(box(40, 42.5, 56, 52.5)), pc)
+    assert k.verdict == "rejected" and k.why == "two blocks"
+    pc = _classes(buildings=[box(40, 40, 56, 50), box(59, 40, 63, 50), box(56, 40, 59, 41)])
+    k = _check(_way(box(40, 42.5, 56, 52.5)), pc)
+    assert k.verdict == "redrawn" and k.outline.symmetric_difference(box(40, 40, 56, 50)).area < 3.0
+
+
+def test_a_redraw_onto_a_road_is_rejected():
+    pc = _classes(buildings=[box(40, 40, 52, 48)])
+    road = box(30, 39, 60, 42)  # a service road's carriageway where the building class lies
+    k = outlines.check(_way(box(40, 43, 52, 51)), [], pc, avoid=road)
+    assert k.verdict == "rejected" and k.why == "on a road"
+    assert outlines.check(_way(box(40, 43, 52, 51)), [], pc, avoid=box(30, 20, 60, 25)).verdict == "redrawn"
+    lane = Way(9, {"highway": "service"}, [(30.0, 40.5), (60.0, 40.5)])
+    assert outlines.carriageways([lane, _way(box(0, 0, 5, 5))], lambda w: 3.0).area == pytest.approx(90.0)
+
+
+def test_two_redraws_that_would_overlap_are_both_rejected(monkeypatch):
+    a, b = _way(box(40, 40, 50, 50), 1), _way(box(52, 40, 62, 50), 2)
+    shared = box(45, 40, 57, 50)
+    monkeypatch.setattr(outlines, "check", lambda w, near, pc, avoid=None: outlines.Check(
+        w.id, 100.0, 1.0, 20.0, "redrawn", shared, 5.0, 5.0))
+    checks = outlines.check_all([a, b], _classes())
+    assert {k.verdict for k in checks.values()} == {"rejected"} and {k.why for k in checks.values()} == {"clash"}
 
 
 def test_ground_inside_an_outline_trims_it():
@@ -175,12 +213,13 @@ def test_point_classes_bins_points_by_class(tmp_path):
     tool = _tool("point_classes")
     x = np.array([0.1, 0.4, 0.6, 5.2, 5.3, 5.4, 9.9, 10.0, 3.0])
     y = np.array([9.9, 9.6, 9.9, 0.2, 0.3, 0.1, 5.0, 5.0, 5.0])
-    cls = np.array([6, 6, 2, 3, 4, 5, 6, 6, 7])  # 7 (noise) is in no band; x = 10.0 is past the edge
+    cls = np.array([6, 6, 2, 3, 4, 5, 6, 6, 1])  # x = 10.0 is past the edge
     counts = tool.bin_points(x, y, cls, 0, 0, 10, 10)
-    assert counts.shape == (3, 20, 20) and counts.dtype == np.uint8
+    assert counts.shape == (4, 20, 20) and counts.dtype == np.uint8
     assert counts[0, 0, 0] == 2 and counts[1, 0, 1] == 1                # north-west corner: two building, one ground
     assert counts[1, 19, 10] == 2 and counts[2, 19, 10] == 1            # low and medium vegetation are low
-    assert counts[0, 10, 19] == 1 and counts.sum() == 7
+    assert counts[0, 10, 19] == 1 and counts[3, 10, 6] == 1 and counts.sum() == 8
+    assert tool.bin_points(np.array([3.0]), np.array([5.0]), np.array([7]), 0, 0, 10, 10).sum() == 0  # noise
     many = tool.bin_points(np.full(300, 1.0), np.full(300, 1.0), np.full(300, 6), 0, 0, 10, 10)
     assert many[0].max() == 255                                         # counts stop at 255
     out = tmp_path / sources.POINT_CLASSES_FILE
@@ -221,17 +260,28 @@ def test_the_highlands_is_drawn_from_the_point_cloud():
     assert pub.intersection(osm).area >= 0.6 * osm.area
 
 
-@regions.needs("harlands", "new-town", "nursery-lane", "town-centre", "west-park")
-def test_few_outlines_are_redrawn_and_none_share_a_wall():
-    """Conservative (D44): about 2 % of the outlines are redrawn; terraces and semis are left as OSM draws them."""
-    redrawn = left = total = 0
-    for rid in ("harlands", "new-town", "nursery-lane", "town-centre", "west-park"):
+EVERY = sorted(p.stem for p in (Path(__file__).resolve().parents[2] / "regions").glob("*.json"))
+
+
+@regions.needs(*EVERY)
+def test_few_outlines_are_redrawn_and_none_overlaps_or_meets_another():
+    """Conservative (D44): about 1 % of the outlines are redrawn, in every region (a new region needs its point
+    classes); no redrawn outline overlaps another building or comes within 0.3 m of one (shared walls are left)."""
+    region_buildings = _tool("roof_report").region_buildings
+    redrawn = total = 0
+    for rid in EVERY:
         _need_classes(rid)
         o = regions.manifest(rid)["outlines"]
-        assert o["point_cloud"]
+        assert o["point_cloud"], rid
         total += sum(o["verdicts"].values())
         redrawn += len(o["redrawn"])
-        left += len(o["left"])
-        assert all(k["verdict"] == "redrawn" and k["new_area_m2"] > 0 for k in o["redrawn"])
         assert o["verdicts"].get("redrawn", 0) == len(o["redrawn"])
-    assert 40 <= redrawn <= 0.04 * total and left <= redrawn
+        ids = {k["osm_way_id"] for k in o["redrawn"]}
+        polys = {w.id: w.polygon() for w in region_buildings(rid)[3]}
+        tree_ids = list(polys)
+        tree = shapely.STRtree([polys[i] for i in tree_ids])
+        for wid in ids:
+            for j in tree.query(polys[wid].buffer(0.3)):
+                if tree_ids[j] != wid:
+                    assert polys[wid].distance(polys[tree_ids[j]]) >= 0.3 - 1e-6, (rid, wid, tree_ids[j])
+    assert 30 <= redrawn <= 0.03 * total

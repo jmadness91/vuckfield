@@ -21,7 +21,7 @@ from collections import Counter
 import numpy as np
 import shapely
 
-from vuckfield import align, build, osm, outlines, roofs, sources
+from vuckfield import align, build, meshes, osm, outlines, roofs, sources
 from vuckfield.align import footprint_samples
 from vuckfield.region import REGIONS_DIR, Region
 from vuckfield.terrain import Terrain
@@ -38,7 +38,7 @@ def region_buildings(region_id: str, redraw: bool = True):
     field, _ = build.shift_field(region, build.region_alignment(region, data=(ways, dtm, dsm)))
     ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags)
     if redraw:  # outlines redrawn from the point cloud, as the build does (D44)
-        ways = outlines.apply(ways, outlines.check_all(ways, outlines.load(region.cache_dir)))
+        ways = outlines.apply(ways, outlines.check_all(ways, outlines.load(region.cache_dir), meshes.road_width))
     return region, dtm, dsm, [w for w in ways if w.id in owned]
 
 

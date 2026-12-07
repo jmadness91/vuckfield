@@ -4,9 +4,10 @@ OSM outlines are traced from aerial imagery; most sit on their building once the
 but some are off by metres or drawn too big: The Highlands' runs 2-8 m north over its garden and misses its
 south-east wing. The EA's point cloud classifies every return, and tools/point_classes.py bins it into 0.5 m cells
 (data/cache/<region>/point_classes_2020.tif): returns classed building, returns within ~2 m of the ground
-(ground, low and medium vegetation), and the canopy. Per cell, over a 1 m disc: BUILDING where building returns
-are at least as many as low ones, OPEN where low returns outnumber them (the laser reached the ground: no roof
-there), HIDDEN where only the canopy answered (a roof could be under it), else UNKNOWN.
+(ground, low and medium vegetation), the canopy, and unclassified returns (nearly all raised: roof edges, walls,
+cars). Per cell, over a 1 m disc: BUILDING where building returns are at least as many as low ones, OPEN where
+low returns outnumber building and unclassified ones together (mostly the ground answered: no roof there), HIDDEN
+where only the canopy answered (a roof could be under it), else UNKNOWN.
 
 An outline is redrawn only when the point cloud shows it is wrong, and then from the point cloud:
 - the point cloud sees the building (a share of the outline is BUILDING), so a building built since 2020, a glass
@@ -18,8 +19,11 @@ An outline is redrawn only when the point cloud shows it is wrong, and then from
 - the new outline overlaps the old one by half the smaller, adds at most MAX_ADDED_SHARE of it, and is mostly
   BUILDING.
 The new outline is the old one less the OPEN ground in it, plus the BUILDING cells next to it, out to GROW_M,
-that lie nearer to it than to any other outline and in no other outline; smoothed, squared to the old outline's
-axes, and snapped to its edges where they agree. HIDDEN and UNKNOWN cells keep what OSM says. The way keeps its
+that lie nearer to it than to any other outline and in no other outline, in parts that meet it along CONTACT_M
+and stop short of GROW_M (else the building class runs on into something else: rejected); smoothed, squared to the
+old outline's axes, and snapped to its edges where they agree. A redraw that cannot be squared, would have to be
+cut to clear a neighbour, or would stand on a carriageway is rejected. HIDDEN and UNKNOWN cells keep what OSM
+says. The way keeps its
 id and tags; only its outline changes, in the LIDAR's frame (the region's shift is applied before).
 """
 from __future__ import annotations
@@ -44,23 +48,29 @@ from .sources import POINT_CLASSES_FILE
 UNKNOWN, OPEN, HIDDEN, BUILDING = 0, 1, 2, 3
 DISC_M = 1.0            # cells are labelled by the returns within this radius (~8 returns at 2.5 / m^2)
 STEP_M = 0.5            # the new outline is worked out on cells this size, square to the old outline
-GROW_M = 8.0            # how far past the old outline it may reach (The Highlands' south-east wing: ~8 m)
+GROW_M = 12.0           # how far past the old outline it may reach (The Highlands' south-east wing ends ~10 m out)
 EDGE_M = 1.0            # ground nearer the old outline's edge than this is not evidence (blurred edges)
 EVIDENCE_M2 = 10.0      # OPEN ground deeper than EDGE_M inside the outline: at least this ...
 EVIDENCE_SHARE = 0.10   # ... and this share of the outline's area
 SEEN_SHARE = 0.30       # the point cloud must see the building: at least this share of the outline is BUILDING
 MIN_PART_M2 = 4.0       # building cells joined to the outline count only if this much of them is inside it
+NECK_M = 1.5            # a redrawn outline that comes apart when shrunk by this is two blocks: rejected
+CONTACT_M = 3.0         # a part added outside the outline must meet it along at least this (not a neck)
 SMOOTH_M = 1.0          # opening and closing: no sliver or notch narrower than twice this
 SIMPLIFY_M = 0.75       # the cells' staircase is simplified this far first
 SQUARE_DEG = 20.0       # sides within this of the old outline's axes are squared to them
 MIN_TILT_DEG = 1.0      # the point cloud's shape turned more than this from OSM's is also tried square to itself
 SNAP_M = 0.75           # a side this close to the old outline's parallel side takes its line
 MIN_SIDE_M = 1.5        # shorter sides (steps, bumps) are smoothed away
+MAX_SLANT_M = 7.0       # slanted sides shorter than this become square corners where the old outline is square
+MAX_OFF_AXIS = 0.1      # a squared outline may have at most this much more of its perimeter slanted than the old
 MIN_OVERLAP = 0.5       # the new outline overlaps the old by at least this share of the smaller
 MAX_AREA_RATIO = 2.0    # and is within this factor of its area,
-MAX_ADDED_SHARE = 0.6   # and adds at most this share of it (more is an unmapped neighbour taken in)
+MAX_ADDED_SHARE = 0.6   # and adds at most this share of it (more is an unmapped neighbour taken in),
+MAX_CUT_M2 = 1.0        # and overlaps no other outline, nor a carriageway it did not stand on, by more than this
 NEW_BUILDING_SHARE = 0.75  # and at least this share of it is BUILDING
 TOUCH_M = 0.3           # outlines nearer than this share a wall
+FOOTWAYS = {"footway", "path", "cycleway", "pedestrian", "bridleway", "steps", "corridor"}
 SKIP_KINDS = {"greenhouse", "glasshouse", "conservatory", "carport", "roof", "canopy", "construction", "ruins"}
 MITRE = dict(join_style="mitre", mitre_limit=10.0)
 
@@ -71,13 +81,14 @@ class PointClasses:
     def __init__(self, counts: np.ndarray, west: float, north: float, res: float):
         self.west, self.north, self.res = west, north, res
         building, low, canopy = (c.astype(np.float32) for c in counts[:3])
+        other = counts[3].astype(np.float32) if len(counts) > 3 else np.zeros_like(building)
         r = int(round(DISC_M / res))
         k = np.arange(-r, r + 1)
         disc = ((k[:, None] ** 2 + k[None, :] ** 2) <= r * r).astype(np.float32)
-        nb, nl, nc = (ndimage.convolve(c, disc, mode="constant") for c in (building, low, canopy))
+        nb, nl, nc, nu = (ndimage.convolve(c, disc, mode="constant") for c in (building, low, canopy, other))
         lab = np.full(building.shape, UNKNOWN, np.uint8)
-        lab[(nc > 0) & (nb == 0) & (nl == 0)] = HIDDEN
-        lab[nl > nb] = OPEN
+        lab[(nc > 0) & (nb == 0) & (nl == 0) & (nu == 0)] = HIDDEN
+        lab[nl > nb + nu] = OPEN
         lab[(nb > 0) & (nb >= nl)] = BUILDING
         self.labels = lab
 
@@ -137,6 +148,7 @@ class Check:
     outline: Polygon | None = None
     removed: float = 0.0  # old outline not in the new one
     added: float = 0.0    # new outline not in the old one
+    why: str = ""         # what a rejected redraw failed
 
     @property
     def bad(self) -> bool:
@@ -145,6 +157,8 @@ class Check:
     def as_dict(self) -> dict:
         d = {"osm_way_id": self.way_id, "verdict": self.verdict, "area_m2": round(self.area, 1),
              "seen": round(self.seen, 3), "open_deep_m2": round(self.open_deep, 1)}
+        if self.why:
+            d["why"] = self.why
         if self.outline is not None:
             d.update(new_area_m2=round(self.outline.area, 1), removed_m2=round(self.removed, 1),
                      added_m2=round(self.added, 1))
@@ -189,6 +203,15 @@ def _axis_sides(poly: Polygon) -> list[tuple[str, float, float, float]]:
         elif ang >= 87:
             out.append(("v", (p[0] + q[0]) / 2, min(p[1], q[1]), max(p[1], q[1])))
     return out
+
+
+def _off_axis(poly: Polygon) -> float:
+    """The share of the outline's perimeter more than 5 degrees off the frame's axes."""
+    d = np.diff(np.asarray(poly.exterior.coords), axis=0)
+    length = np.hypot(d[:, 0], d[:, 1])
+    ang = np.degrees(np.arctan2(np.abs(d[:, 1]), np.abs(d[:, 0])))
+    off = (ang > 5) & (ang < 85)
+    return float(length[off].sum() / max(length.sum(), 1e-9))
 
 
 def _square(poly: Polygon, ref: Polygon) -> Polygon | None:
@@ -266,12 +289,15 @@ def _square(poly: Polygon, ref: Polygon) -> Polygon | None:
         return p1 + k[0] * d1
 
     sides = merged(sides)
+    square_ref = _off_axis(ref) < 0.05  # the old outline is square: a slanted side is a ragged corner, cut square
     for _ in range(50):
         if len(sides) < 4:
             return None
         pts = [corner(sides[i - 1], sides[i]) for i in range(len(sides))]  # pts[i]: where side i starts
         lengths = [float(np.hypot(*(pts[(i + 1) % len(sides)] - pts[i]))) for i in range(len(sides))]
-        short = [i for i in range(len(sides)) if lengths[i] < MIN_SIDE_M]
+        short = [i for i in range(len(sides)) if lengths[i] < MIN_SIDE_M
+                 or (square_ref and sides[i][0] == "d" and lengths[i] < MAX_SLANT_M
+                     and {sides[i - 1][0], sides[(i + 1) % len(sides)][0]} == {"h", "v"})]
         if not short:
             break
         i = min(short, key=lambda k: lengths[k])
@@ -282,12 +308,14 @@ def _square(poly: Polygon, ref: Polygon) -> Polygon | None:
     out = Polygon(pts)
     if not out.is_valid or out.area <= 0:
         return None
+    if _off_axis(out) > _off_axis(ref) + MAX_OFF_AXIS:
+        return None  # slanted sides the old outline did not have: a rounded blob, not a building's plan
     if out.symmetric_difference(poly).area > 0.15 * poly.area:
         return None
     return out
 
 
-def _squared(poly: Polygon, ref: Polygon) -> Polygon:
+def _squared(poly: Polygon, ref: Polygon) -> Polygon | None:
     """`poly` (in the old outline's frame) squared to the old outline's axes, or to its own where the point cloud
     shows the building turned from OSM's (The Highlands: ~6 degrees), whichever keeps closer to it."""
     cands = [_square(poly, ref)]
@@ -297,14 +325,12 @@ def _squared(poly: Polygon, ref: Polygon) -> Polygon:
                          affinity.rotate(ref, -tilt, origin=(0, 0), use_radians=True))
         cands.append(None if turned is None else affinity.rotate(turned, tilt, origin=(0, 0), use_radians=True))
     cands = [c for c in cands if c is not None]
-    if not cands:
-        return poly.simplify(0.1)
-    return min(cands, key=lambda c: c.symmetric_difference(poly).area)
+    return min(cands, key=lambda c: c.symmetric_difference(poly).area) if cands else None
 
 
-def check(way: Way, others: list[Polygon], pc: PointClasses) -> Check:
+def check(way: Way, others: list[Polygon], pc: PointClasses, avoid=None) -> Check:
     """What the point cloud says about `way`'s outline (BNG, already shifted onto the LIDAR); `others`: the other
-    buildings' outlines near it, as drawn."""
+    buildings' outlines near it, as drawn; `avoid`: carriageways a redrawn outline must not newly stand on."""
     poly = way.polygon()
     area = float(poly.area) if poly.is_valid else 0.0
     if (way.tags.get("building") in SKIP_KINDS or way.holes or way.id < 0 or not poly.is_valid or area < 4.0
@@ -347,15 +373,39 @@ def check(way: Way, others: list[Polygon], pc: PointClasses) -> Check:
     if n:
         inner = np.bincount(parts[in_o], minlength=n + 1) * cell
         building = np.isin(parts, np.flatnonzero(inner >= MIN_PART_M2)) & (parts > 0)
-    new = o.difference(_cells_polygon((lab == OPEN) & in_o, a0, b0)).union(_cells_polygon(building & ~in_o, a0, b0))
+    rejected = lambda why: Check(way.id, area, seen, open_deep, "rejected", why=why)  # noqa: E731
+    # what would be added: each part must meet the outline along CONTACT_M (else it hangs on by a neck: another
+    # building) and stop inside the window (else the building class runs on into something larger)
+    rim = inside(window.difference(window.buffer(-STEP_M, **MITRE)))
+    outside, k = ndimage.label(building & ~in_o, structure=np.ones((3, 3)))
+    added = np.zeros(A.shape, bool)
+    for j in range(1, k + 1):
+        part = outside == j
+        if part.sum() * cell < MIN_PART_M2:
+            continue
+        if (part & rim).any():
+            return rejected("runs on past the window")
+        if o.exterior.intersection(_cells_polygon(part, a0, b0).buffer(STEP_M / 2, **MITRE)).length < CONTACT_M:
+            continue
+        added |= part
+    new = o.difference(_cells_polygon((lab == OPEN) & in_o, a0, b0)).union(_cells_polygon(added, a0, b0))
     new = new.buffer(-SMOOTH_M, **MITRE).buffer(SMOOTH_M, **MITRE)
     new = new.buffer(SMOOTH_M, **MITRE).buffer(-SMOOTH_M, **MITRE)
     new = _largest(shapely.make_valid(new))
     if new is not None:
-        new = Polygon(new.exterior)  # no holes: a courtyard the point cloud finds stays roofed
-        new = _squared(new, o)
-        if not rest.is_empty:
-            new = _largest(shapely.make_valid(new.difference(rest)))
+        new = _squared(Polygon(new.exterior), o)  # no holes: a courtyard the point cloud finds stays roofed
+    if new is None:  # it would not square: a staircase is no outline
+        return rejected("not square")
+    opened = shapely.make_valid(new.buffer(-NECK_M, **MITRE))
+    if sum(g.area >= MIN_PART_M2 for g in getattr(opened, "geoms", [opened]) if g.geom_type == "Polygon") > 1:
+        return rejected("two blocks")  # joined by a neck narrower than twice NECK_M: two buildings, not one
+    if not rest.is_empty and new.intersection(rest).area > MAX_CUT_M2:
+        return rejected("over a neighbour")  # cutting it clear would leave a slanted side
+    if not rest.is_empty:
+        new = _largest(shapely.make_valid(new.difference(rest)))
+    if avoid is not None and new is not None and not avoid.is_empty:
+        if new.difference(o).intersection(to_frame(avoid)).area > MAX_CUT_M2:
+            return rejected("on a road")
     ok = new is not None and new.is_valid and new.area > 0
     if ok:
         overlap = new.intersection(o).area
@@ -364,23 +414,36 @@ def check(way: Way, others: list[Polygon], pc: PointClasses) -> Check:
               <= MAX_AREA_RATIO and new.difference(o).area <= MAX_ADDED_SHARE * o.area
               and share >= NEW_BUILDING_SHARE)
     if not ok:
-        return Check(way.id, area, seen, open_deep, "rejected")
+        return rejected("checks")
     return Check(way.id, area, seen, open_deep, "redrawn", orient(to_bng(new)), float(o.difference(new).area),
                  float(new.difference(o).area))
 
 
-def check_all(ways: list[Way], pc: PointClasses | None) -> dict[int, Check]:
-    """Every closed building way checked against the point cloud (none without one). Two redrawn outlines that
-    would overlap are both kept as OSM draws them."""
+def carriageways(ways: list[Way], width) -> Polygon:
+    """The drivable roads among `ways` as areas: each line buffered by half its `width(way)` (meshes.road_width)."""
+    lines = [w.line().buffer(wd / 2, cap_style="flat") for w in ways
+             if "highway" in w.tags and w.tags.get("highway") not in FOOTWAYS and w.tags.get("area") != "yes"
+             and len(w.coords) > 1 and (wd := width(w))]
+    return shapely.union_all(lines) if lines else Polygon()
+
+
+def check_all(ways: list[Way], pc: PointClasses | None, width=None) -> dict[int, Check]:
+    """Every closed building way checked against the point cloud (none without one). `width`: a road's width
+    (meshes.road_width), so no redraw newly stands on a carriageway. Two redrawn outlines that would overlap are both
+    kept as OSM draws them."""
     if pc is None:
         return {}
+    roads = carriageways(ways, width) if width is not None else None
     blds = [w for w in ways if "building" in w.tags and w.closed]
     polys = [shapely.make_valid(w.polygon()) for w in blds]
     tree = shapely.STRtree(polys)
     out = {}
     for i, w in enumerate(blds):
         near = [polys[j] for j in tree.query(polys[i].buffer(GROW_M + 1.0)) if j != i]
-        out[w.id] = check(w, near, pc)
+        avoid = None
+        if roads is not None and not roads.is_empty:
+            avoid = roads.intersection(polys[i].buffer(GROW_M + 1.0))
+        out[w.id] = check(w, near, pc, avoid)
     redrawn = [k for k in out.values() if k.outline is not None]
     rtree = shapely.STRtree([k.outline for k in redrawn])
     clash = set()
@@ -390,7 +453,7 @@ def check_all(ways: list[Way], pc: PointClasses | None) -> dict[int, Check]:
                 clash |= {k.way_id, redrawn[j].way_id}
     for wid in clash:
         k = out[wid]
-        out[wid] = Check(k.way_id, k.area, k.seen, k.open_deep, "rejected")
+        out[wid] = Check(k.way_id, k.area, k.seen, k.open_deep, "rejected", why="clash")
     return out
 
 

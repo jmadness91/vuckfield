@@ -26,5 +26,7 @@ description: Extend the Vuckfield world with a new region (street or area) - def
    checks; mark how it looks UNVERIFIED-IN-UE in your lane file (`world-builder/lanes/<lane>.md`) until they confirm.
 6. Crop the 2009 aerial photos to the region (roof materials, D35; needs QGIS, on the owner's PC):
    `cd pipeline && python tools/aerial_photos.py <id>` (also after a bbox change: the build refuses a stale crop).
+   Bin the 2020 point cloud for it (building outlines are checked against it, D44; needs `laspy[lazrs]`):
+   `python tools/point_classes.py <id>` (also after a bbox change: the build refuses stale point classes).
    Then refresh the CI seed so CI can build the new region (D19): `python tools/publish_source_data.py`.
 7. Run `handoff`.
