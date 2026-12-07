@@ -37,8 +37,9 @@ def region_buildings(region_id: str, redraw: bool = True):
     owned = {w.id for w in osm.buildings(ways, region)}
     field, _ = build.shift_field(region, build.region_alignment(region, data=(ways, dtm, dsm)))
     ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags)
-    if redraw:  # outlines redrawn from the point cloud, as the build does (D44)
-        ways = outlines.apply(ways, outlines.check_all(ways, outlines.load(region.cache_dir), meshes.road_width))
+    if redraw:  # outlines redrawn from the point cloud, as the build does (D44), refusing stale point classes as it does
+        pc = outlines.load(region.cache_dir, (region.min_e, region.min_n, region.max_e, region.max_n))
+        ways = outlines.apply(ways, outlines.check_all(ways, pc, meshes.road_width))
     return region, dtm, dsm, [w for w in ways if w.id in owned]
 
 

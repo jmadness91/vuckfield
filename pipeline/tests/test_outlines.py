@@ -126,7 +126,7 @@ def test_a_redraw_onto_a_road_is_rejected():
 def test_two_redraws_that_would_overlap_are_both_rejected(monkeypatch):
     a, b = _way(box(40, 40, 50, 50), 1), _way(box(52, 40, 62, 50), 2)
     shared = box(45, 40, 57, 50)
-    monkeypatch.setattr(outlines, "check", lambda w, near, pc, avoid=None: outlines.Check(
+    monkeypatch.setattr(outlines, "check", lambda w, near, pc, avoid=None, neighbours=None: outlines.Check(
         w.id, 100.0, 1.0, 20.0, "redrawn", shared, 5.0, 5.0))
     checks = outlines.check_all([a, b], _classes())
     assert {k.verdict for k in checks.values()} == {"rejected"} and {k.why for k in checks.values()} == {"clash"}
@@ -160,14 +160,42 @@ def test_it_never_grows_into_another_outline():
 
 
 def test_terraces_and_semis_keep_their_shared_walls():
-    """Both halves of a semi drawn 4 m north of it: bad, but the building class cannot split them, so they stay."""
+    """Both halves of a semi drawn 6 m too deep (over the gardens): bad, but the building class cannot split them,
+    so they stay."""
     pc = _classes(buildings=[box(30, 40, 46, 49)])
-    west, east = _way(box(30, 43, 38, 53), 1), _way(box(38, 43, 46, 53), 2)
+    west, east = _way(box(30, 40, 38, 55), 1), _way(box(38, 40, 46, 55), 2)
     k = _check(west, pc, [east])
     assert k.verdict == "shared-walls" and k.bad and k.outline is None
     checks = outlines.check_all([west, east], pc)
     assert {c.verdict for c in checks.values()} == {"shared-walls"}
     assert [w.coords for w in outlines.apply([west, east], checks)] == [west.coords, east.coords]
+
+
+def test_a_semi_drawn_off_its_building_is_offset_not_wrong():
+    """Both halves of a semi drawn 3 m north of it: a shift puts each right, and its neighbour wants the same one,
+    so both stay as OSM draws them, recorded as offset with the shift (local alignment is #43's)."""
+    pc = _classes(buildings=[box(30, 40, 46, 49)])
+    west, east = _way(box(30, 43, 38, 52), 1), _way(box(38, 43, 46, 52), 2)
+    checks = outlines.check_all([west, east], pc)
+    assert {c.verdict for c in checks.values()} == {"offset"}
+    assert all(abs(c.shift[0]) <= 0.6 and c.shift[1] == pytest.approx(-3.0, abs=0.6) for c in checks.values())
+    assert checks[1].as_dict()["shift_m"] == [round(checks[1].shift[0], 2), round(checks[1].shift[1], 2)]
+    assert [w.coords for w in outlines.apply([west, east], checks)] == [west.coords, east.coords]
+
+
+def test_a_street_drawn_off_its_houses_stays_in_line():
+    """Review of D44 (ringles-cross): houses in a row drawn 2-3 m off their building class were redrawn one by one,
+    those with enough open ground inside, and stood out of line with their neighbours. A shift puts each right and
+    its neighbours want it too: all stay as OSM draws them, in line. Among neighbours that sit where they should
+    (The Highlands), such an outline is redrawn onto its building."""
+    houses = [box(20 + 12 * i, 40, 30 + 12 * i, 50) for i in range(4)]
+    drawn = [_way(shapely.affinity.translate(h, 0, 3), i + 1) for i, h in enumerate(houses)]
+    checks = outlines.check_all(drawn, _classes(buildings=houses))
+    assert {k.verdict for k in checks.values()} == {"offset"}
+    ws = [_way(houses[0], 1), _way(shapely.affinity.translate(houses[1], 0, 3), 2), _way(houses[2], 3)]
+    checks = outlines.check_all(ws, _classes(buildings=houses[:3]))
+    assert checks[2].verdict == "redrawn" and checks[1].verdict == checks[3].verdict == "ok"
+    assert checks[2].outline.symmetric_difference(houses[1]).area < 3.0
 
 
 def test_a_redraw_that_would_take_in_a_neighbour_is_rejected():
@@ -199,14 +227,25 @@ def test_redrawn_outlines_are_squared_to_the_old_ones_axes():
     assert np.all(np.minimum(np.abs(ang - 30), np.abs(ang - 30 + 90) % 90) < 1.5)
 
 
-def test_load_refuses_a_stale_raster(tmp_path):
+def test_load_refuses_a_stale_raster(tmp_path, monkeypatch):
+    monkeypatch.delenv("VUCKFIELD_OFFLINE", raising=False)
     tool = _tool("point_classes")
     counts = tool.bin_points(np.array([10.25]), np.array([10.25]), np.array([6]), 0, 0, 20, 20)
     tool.write(counts, 0.0, 20.0, tmp_path / sources.POINT_CLASSES_FILE)
-    assert outlines.load(tmp_path / "nowhere") is None
     assert outlines.load(tmp_path, (1, 1, 19, 19)) is not None
     with pytest.raises(ValueError, match="point_classes.py"):  # the region grew past its raster: remake it
         outlines.load(tmp_path, (1, 1, 25, 19))
+
+
+def test_missing_point_classes_are_said_and_fail_offline(tmp_path, monkeypatch, capsys):
+    """Review of D44: a missing raster was silent (the build carried on with OSM's outlines, the manifest said only
+    "point_cloud": false), so a new region's first build and Unreal check saw outlines that changed later."""
+    monkeypatch.delenv("VUCKFIELD_OFFLINE", raising=False)
+    assert outlines.load(tmp_path / "nowhere") is None
+    assert "WARNING: no point classes for nowhere" in capsys.readouterr().err
+    monkeypatch.setenv("VUCKFIELD_OFFLINE", "1")  # CI: the seed must carry them
+    with pytest.raises(FileNotFoundError, match="publish_source_data.py"):
+        outlines.load(tmp_path / "nowhere")
 
 
 def test_point_classes_bins_points_by_class(tmp_path):

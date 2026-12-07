@@ -550,7 +550,8 @@ defects 0. The Highlands: 475 -> 544 m^2, north strip gone, south-east wing a fl
 its two front wings now fit as hips, not gables (D30's pair): for the owner's eye. A building rebuilt or extended
 since January 2020 may be trimmed to its 2020 shape. Revisit with a newer point cloud, and for terraces and
 rejected redraws (#41).
-Superseded in part by D48 (The Highlands' front wings are gables again).
+Superseded in part by D48 (The Highlands' front wings are gables again) and D49 (outlines offset with their
+neighbours are left; the seam sentence holds within about 35 m).
 
 ## D45: A platform reads by its edge: coping strip, tarmac, brick face, ramps at its ends; the bed sits at a road's lift
 2026-12-07. #10, after the owner saw the Unreal screenshots: the platform read as a thick, pale, angular slab, its
@@ -645,3 +646,40 @@ better by > 0.05 m (224 by > 0.1), 22 worse at all, 9 by > 0.02 m, the worst by 
 wings costs less in all); complex roofs 1,213 -> 1,579, none lost; rms 0.344 -> 0.332 (sample-weighted), better in
 every region; defects 0 on 3,571 roofs of several wings. Roof fitting is ~1.5x slower (new-town 45 -> 68 s): it runs
 two searches.
+
+## D49: An outline a short shift puts right, as it does its neighbours, is offset, not wrong; missing point classes are said
+2026-12-07. Revises D44 after its second review.
+(1) Some outlines the point cloud shows wrong are left as OSM draws them, with the verdict `offset` and the shift
+(`shift_m`, east and north) in the manifest's `outlines.left`. That happens when two things hold:
+- a shift of at most 3 m makes the outline right as drawn: no OPEN ground deeper than 1 m over D44's evidence
+  threshold, and at least 75 % BUILDING;
+- at least half of its neighbours within 15 m that the point cloud sees (one at least) would stand 0.05 more on
+  BUILDING moved by the same shift.
+Why: on a ringles-cross estate (461011479-461011514) D44 redrew 9 houses, each moved 1.3-3.2 m south. Their neighbours
+were offset alike (best shift 2.5-3.0 m south; building share 0.64-0.71 -> 0.90-0.98 when moved) but stayed, being
+under the evidence threshold, so houses stepped 2.5 m apart along the frontage. A shared local offset is an alignment
+error (#43, the town lane's), not the outline's.
+Rejected:
+- offset whenever a shift alone makes the outline right: The Highlands, moved 3 m off its garden, passes, but its
+  neighbours sit where they should, so it stays redrawn;
+- offset only where the redraw is a translation of OSM's outline: redraws change shape too, and even the estate's
+  leave 10-47 % after the best shift;
+- requiring that the shift leave no wing to add: four of the estate's houses have unmapped extensions and would
+  still step;
+- neighbours within 30 m: both sides of a street vote, and on that estate they want opposite shifts.
+(2) A missing `point_classes_2020.tif` is said on stderr for every region (the build carries on with OSM's
+outlines) and is an error under VUCKFIELD_OFFLINE=1 (CI). `tools/roof_report.py` refuses stale point classes as the
+build does. The add-region skill now bins the point cloud before the first build: it came after the Unreal check,
+so a new region's outlines changed after it.
+(3) D44's "both regions at a seam agree" holds within about 35 m of the seam: OSM is downloaded 50 m past a region,
+and a check looks 13-15 m round an outline. Further out a region may judge a building differently from its owner,
+which alone draws it (D21).
+Consequences (six regions):
+- verdicts: redrawn 47 -> 33; offset 31 (14 were redrawn, 12 shared walls, 5 rejected); shared walls 39 -> 27;
+  rejected 27 -> 22;
+- The Highlands, Buckswood Grange, Holy Cross and town-centre 424171404 stay redrawn;
+- ringles-cross 532763616 (2.7 m^2 within 2 m of a carriageway) and 464200419 (door 11 m off) are now offsets;
+- doors that moved > 10 m on the redraws that remain face the same road or a public one (Scout Hut: Rocks Road);
+- the 14 owned outlines handed back to OSM fit their roofs worse until #43 aligns them: cover 1.00 -> 0.91, rms mean
+  0.35 -> 0.41 (worst: ringles-cross 461011506, 0.17 -> 0.46). The roof is sampled within 1 m of the outline (D10),
+  not at its recorded shift.

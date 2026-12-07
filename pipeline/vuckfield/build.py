@@ -87,8 +87,10 @@ def _outline_report(buildings, checks: dict) -> dict:
         "point_cloud": bool(checks),  # false: no tools/point_classes.py raster for the region, OSM as it is
         "verdicts": dict(sorted(Counter(k.verdict for k in mine).items())),
         "redrawn": [k.as_dict() for k in sorted(mine, key=lambda k: k.way_id) if k.verdict == "redrawn"],
-        # wrong by the point cloud but kept: shared walls (terraces, semis) or a redraw that failed its checks
-        "left": [k.as_dict() for k in sorted(mine, key=lambda k: k.way_id) if k.verdict in ("shared-walls", "rejected")],
+        # wrong by the point cloud but kept: offset (a shift of up to 3 m puts it right: alignment, #43), shared walls
+        # (terraces, semis) or a redraw that failed its checks
+        "left": [k.as_dict() for k in sorted(mine, key=lambda k: k.way_id)
+                 if k.verdict in ("offset", "shared-walls", "rejected")],
     }
 
 

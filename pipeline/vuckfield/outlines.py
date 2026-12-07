@@ -14,6 +14,8 @@ An outline is redrawn only when the point cloud shows it is wrong, and then from
   roof or a carport is left alone;
 - OPEN ground lies more than 1 m inside the outline, over EVIDENCE_M2 and a share of its area (1 m: the 1 m disc
   and the outline's own fit blur its edge);
+- no shift of up to OFFSET_M puts it right as its neighbours' shift puts them (D49): an outline offset with its street
+  is left as OSM draws it, in line with neighbours offset alike (recorded as offset, with the shift, for #43);
 - it touches no other building: the building class does not split terraces and semis, so shared walls stay as
   OSM draws them (reported, not changed);
 - the new outline overlaps the old one by half the smaller, adds at most MAX_ADDED_SHARE of it, and is mostly
@@ -24,11 +26,14 @@ and stop short of GROW_M (else the building class runs on into something else: r
 old outline's axes, and snapped to its edges where they agree. A redraw that cannot be squared, would have to be
 cut to clear a neighbour, or would stand on a carriageway is rejected. HIDDEN and UNKNOWN cells keep what OSM
 says. The way keeps its
-id and tags; only its outline changes, in the LIDAR's frame (the region's shift is applied before).
+id and tags; only its outline changes, in the LIDAR's frame (the region's shift is applied before). Without the
+raster the outlines stay as OSM draws them, which the build says (an error in CI).
 """
 from __future__ import annotations
 
 import math
+import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -70,6 +75,10 @@ MAX_ADDED_SHARE = 0.6   # and adds at most this share of it (more is an unmapped
 MAX_CUT_M2 = 1.0        # and overlaps no other outline, nor a carriageway it did not stand on, by more than this
 NEW_BUILDING_SHARE = 0.75  # and at least this share of it is BUILDING
 TOUCH_M = 0.3           # outlines nearer than this share a wall
+OFFSET_M = 3.0          # an outline that a shift of at most this would make right is offset, not wrong, when ...
+OFFSET_NEAR_M = 15.0    # ... at least half its neighbours within this (one at least) that the point cloud sees ...
+OFFSET_GAIN = 0.05      # ... would stand this much more on BUILDING moved by it too: left as OSM draws it, in line
+                        # with them (local shifts are the alignment's job, #43)
 FOOTWAYS = {"footway", "path", "cycleway", "pedestrian", "bridleway", "steps", "corridor"}
 SKIP_KINDS = {"greenhouse", "glasshouse", "conservatory", "carport", "roof", "canopy", "construction", "ruins"}
 MITRE = dict(join_style="mitre", mitre_limit=10.0)
@@ -124,9 +133,18 @@ class PointClasses:
 
 def load(cache_dir: Path, bbox: tuple[float, float, float, float] | None = None) -> PointClasses | None:
     """The region's point classes, if tools/point_classes.py made them (D44); the build never downloads them. bbox
-    (min e, min n, max e, max n): they must cover it, else they are stale (the region grew)."""
+    (min e, min n, max e, max n): they must cover it, else they are stale (the region grew). Missing, the outlines
+    stay as OSM draws them, unchecked: said on stderr for every region (a quiet None let a new region's first build
+    and Unreal check run on outlines that changed later), and an error under VUCKFIELD_OFFLINE=1 (CI's seed lacks
+    them)."""
     path = cache_dir / POINT_CLASSES_FILE
     if not path.exists():
+        how = (f"make them where laspy[lazrs] is installed (python tools/point_classes.py {cache_dir.name}) and "
+               f"refresh the CI seed (python tools/publish_source_data.py)")
+        if os.environ.get("VUCKFIELD_OFFLINE") == "1":
+            raise FileNotFoundError(f"{path} is not in the source-data cache and VUCKFIELD_OFFLINE=1: {how}")
+        print(f"WARNING: no point classes for {cache_dir.name} ({path}): its outlines are OSM's, not checked against "
+              f"the 2020 point cloud (D44); {how}", file=sys.stderr)
         return None
     pc = PointClasses.from_geotiff(path)
     if bbox is not None:
@@ -144,11 +162,12 @@ class Check:
     area: float
     seen: float           # share of the outline that is BUILDING
     open_deep: float      # OPEN ground more than EDGE_M inside it
-    verdict: str          # "ok" | "redrawn" | "shared-walls" | "not-seen" | "rejected" | "skipped"
+    verdict: str          # "ok" | "redrawn" | "offset" | "shared-walls" | "not-seen" | "rejected" | "skipped"
     outline: Polygon | None = None
     removed: float = 0.0  # old outline not in the new one
     added: float = 0.0    # new outline not in the old one
     why: str = ""         # what a rejected redraw failed
+    shift: tuple[float, float] | None = None  # offset: the shift (BNG east, north) that would put it right
 
     @property
     def bad(self) -> bool:
@@ -159,6 +178,8 @@ class Check:
              "seen": round(self.seen, 3), "open_deep_m2": round(self.open_deep, 1)}
         if self.why:
             d["why"] = self.why
+        if self.shift is not None:
+            d["shift_m"] = [round(self.shift[0], 2), round(self.shift[1], 2)]
         if self.outline is not None:
             d.update(new_area_m2=round(self.outline.area, 1), removed_m2=round(self.removed, 1),
                      added_m2=round(self.added, 1))
@@ -328,9 +349,78 @@ def _squared(poly: Polygon, ref: Polygon) -> Polygon | None:
     return min(cands, key=lambda c: c.symmetric_difference(poly).area) if cands else None
 
 
-def check(way: Way, others: list[Polygon], pc: PointClasses, avoid=None) -> Check:
+def _additions(o: Polygon, in_o: np.ndarray, building: np.ndarray, rim: np.ndarray, a0: float, b0: float):
+    """The cells a redraw adds to outline `o` (in its frame; `in_o`: the cells inside it): the parts of `building`
+    (BUILDING cells nearer to it than to any other outline) that hold MIN_PART_M2 inside it, outside it, meeting it
+    along CONTACT_M (else a part hangs on by a neck: another building). None if one runs on past the window (`rim`):
+    the building class carries on into something larger."""
+    cell = STEP_M * STEP_M
+    parts, n = ndimage.label(building, structure=np.ones((3, 3)))
+    if n:
+        inner = np.bincount(parts[in_o], minlength=n + 1) * cell
+        building = np.isin(parts, np.flatnonzero(inner >= MIN_PART_M2)) & (parts > 0)
+    outside, k = ndimage.label(building & ~in_o, structure=np.ones((3, 3)))
+    added = np.zeros(in_o.shape, bool)
+    for j in range(1, k + 1):
+        part = outside == j
+        if part.sum() * cell < MIN_PART_M2:
+            continue
+        if (part & rim).any():
+            return None
+        if o.exterior.intersection(_cells_polygon(part, a0, b0).buffer(STEP_M / 2, **MITRE)).length < CONTACT_M:
+            continue
+        added |= part
+    return added
+
+
+def _share(poly: Polygon, pc: PointClasses, dx: float = 0.0, dy: float = 0.0) -> float | None:
+    """The share of `poly` (BNG) that is BUILDING when moved by (dx, dy); None if it covers no cell."""
+    x0, y0, x1, y1 = poly.bounds
+    xs, ys = np.meshgrid(np.arange(x0 + STEP_M / 2, x1, STEP_M), np.arange(y0 + STEP_M / 2, y1, STEP_M))
+    m = shapely.contains_xy(poly, xs, ys)
+    return float((pc.at(xs[m] + dx, ys[m] + dy) == BUILDING).mean()) if m.any() else None
+
+
+def _offset(lab: np.ndarray, in_o: np.ndarray, deep: np.ndarray, evidence: float, to_bng, neighbours, pc):
+    """The shift (BNG east, north) of at most OFFSET_M that makes the outline right as OSM draws it (less OPEN ground
+    than `evidence` deeper than EDGE_M inside it, at least NEW_BUILDING_SHARE of it BUILDING) and that its
+    `neighbours` share: at least half of those the point cloud sees (one at least) stand OFFSET_GAIN more on BUILDING
+    moved by it too. Then the street is offset, not this outline (an alignment error, #43): redrawn alone it would
+    step out of line with neighbours left as they are (review of D44: a ringles-cross estate 2.5 m off). The
+    Highlands' neighbours sit where they should, so it is redrawn. The shift putting most of the outline on BUILDING
+    (then the shortest) is tried first. Cells are STEP_M apart in the outline's frame and the window runs GROW_M past
+    it, so a shift is a roll that wraps nothing in. None if no shift qualifies."""
+    n = int(round(OFFSET_M / STEP_M))
+    is_open = lab == OPEN
+    cands = []
+    for i in range(-n, n + 1):
+        for j in range(-n, n + 1):
+            if (i == 0 and j == 0) or math.hypot(i, j) * STEP_M > OFFSET_M + 1e-9:
+                continue
+            if (is_open & np.roll(deep, (j, i), axis=(0, 1))).sum() * STEP_M * STEP_M >= evidence:
+                continue
+            share = float((lab[np.roll(in_o, (j, i), axis=(0, 1))] == BUILDING).mean())
+            if share >= NEW_BUILDING_SHARE:
+                cands.append((share, -math.hypot(i, j), i, j))
+    if not cands:
+        return None
+    here = [(q, s) for q in neighbours if (s := _share(q, pc)) is not None and s >= SEEN_SHARE]
+    if not here:
+        return None
+    for _, _, i, j in sorted(cands, reverse=True)[:5]:
+        (dx, dy), (ox, oy) = to_bng(i * STEP_M, j * STEP_M), to_bng(0.0, 0.0)
+        dx, dy = dx - ox, dy - oy
+        gain = [_share(q, pc, dx, dy) - s for q, s in here]
+        if 2 * sum(g >= OFFSET_GAIN for g in gain) >= len(gain):
+            return dx, dy
+    return None
+
+
+def check(way: Way, others: list[Polygon], pc: PointClasses, avoid=None, neighbours=None) -> Check:
     """What the point cloud says about `way`'s outline (BNG, already shifted onto the LIDAR); `others`: the other
-    buildings' outlines near it, as drawn; `avoid`: carriageways a redrawn outline must not newly stand on."""
+    buildings' outlines near it, as drawn; `avoid`: carriageways a redrawn outline must not newly stand on;
+    `neighbours`: the other outlines within OFFSET_NEAR_M, which say whether it is offset with them (default
+    `others`)."""
     poly = way.polygon()
     area = float(poly.area) if poly.is_valid else 0.0
     if (way.tags.get("building") in SKIP_KINDS or way.holes or way.id < 0 or not poly.is_valid or area < 4.0
@@ -359,35 +449,28 @@ def check(way: Way, others: list[Polygon], pc: PointClasses, avoid=None) -> Chec
     open_deep = float(((lab == OPEN) & deep).sum() * cell)
     if seen < SEEN_SHARE:
         return Check(way.id, area, seen, open_deep, "not-seen")
-    if open_deep < max(EVIDENCE_M2, EVIDENCE_SHARE * area):
+    evidence = max(EVIDENCE_M2, EVIDENCE_SHARE * area)
+    if open_deep < evidence:
         return Check(way.id, area, seen, open_deep, "ok")
-    if near and min(q.distance(o) for q in near) < TOUCH_M:
-        return Check(way.id, area, seen, open_deep, "shared-walls")
-
-    # building cells joined to the outline, nearer to it than to any other, in no other outline
+    # building cells near it: nearer to it than to any other outline, in no other outline
     mine = ~inside(rest)
     if near:
         mine &= shapely.distance(o, pts).reshape(A.shape) <= shapely.distance(rest, pts).reshape(A.shape)
     building = (lab == BUILDING) & inside(window) & mine
-    parts, n = ndimage.label(building, structure=np.ones((3, 3)))
-    if n:
-        inner = np.bincount(parts[in_o], minlength=n + 1) * cell
-        building = np.isin(parts, np.flatnonzero(inner >= MIN_PART_M2)) & (parts > 0)
+    rim = inside(window.difference(window.buffer(-STEP_M, **MITRE)))
+    shift = _offset(lab, in_o, deep, evidence, lambda x, y: (c.x + x * cos - y * sin, c.y + x * sin + y * cos),
+                    others if neighbours is None else neighbours, pc)
+    if shift is not None:  # right but for where it stands, as its neighbours are: left as they are
+        return Check(way.id, area, seen, open_deep, "offset", shift=shift)
+    if near and min(q.distance(o) for q in near) < TOUCH_M:
+        return Check(way.id, area, seen, open_deep, "shared-walls")
+
     rejected = lambda why: Check(way.id, area, seen, open_deep, "rejected", why=why)  # noqa: E731
     # what would be added: each part must meet the outline along CONTACT_M (else it hangs on by a neck: another
     # building) and stop inside the window (else the building class runs on into something larger)
-    rim = inside(window.difference(window.buffer(-STEP_M, **MITRE)))
-    outside, k = ndimage.label(building & ~in_o, structure=np.ones((3, 3)))
-    added = np.zeros(A.shape, bool)
-    for j in range(1, k + 1):
-        part = outside == j
-        if part.sum() * cell < MIN_PART_M2:
-            continue
-        if (part & rim).any():
-            return rejected("runs on past the window")
-        if o.exterior.intersection(_cells_polygon(part, a0, b0).buffer(STEP_M / 2, **MITRE)).length < CONTACT_M:
-            continue
-        added |= part
+    added = _additions(o, in_o, building, rim, a0, b0)
+    if added is None:
+        return rejected("runs on past the window")
     new = o.difference(_cells_polygon((lab == OPEN) & in_o, a0, b0)).union(_cells_polygon(added, a0, b0))
     new = new.buffer(-SMOOTH_M, **MITRE).buffer(SMOOTH_M, **MITRE)
     new = new.buffer(SMOOTH_M, **MITRE).buffer(-SMOOTH_M, **MITRE)
@@ -443,7 +526,8 @@ def check_all(ways: list[Way], pc: PointClasses | None, width=None) -> dict[int,
         avoid = None
         if roads is not None and not roads.is_empty:
             avoid = roads.intersection(polys[i].buffer(GROW_M + 1.0))
-        out[w.id] = check(w, near, pc, avoid)
+        neighbours = [polys[j] for j in tree.query(polys[i].buffer(OFFSET_NEAR_M)) if j != i]
+        out[w.id] = check(w, near, pc, avoid, neighbours)
     redrawn = [k for k in out.values() if k.outline is not None]
     rtree = shapely.STRtree([k.outline for k in redrawn])
     clash = set()

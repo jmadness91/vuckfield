@@ -96,3 +96,7 @@ Append-only. Things that cost time once and must not cost it twice.
   the search missed them, because no hypothesis could start inside the footprint. And a beam search is not monotone:
   the new boxes alone made 4 nursery-lane roofs worse and cost one its wings by crowding out sets that would have won,
   so new hypotheses are searched as extra finalists (once without them, once with), never in place of the old search.
+- 2026-12-07 (buildings, D49): judge a per-building correction against its neighbours. D44 moved 9 estate houses onto
+  the LIDAR and left 8 neighbours, offset alike but under its evidence threshold, where they were: a 2.5 m step along
+  the street, worse to the eye than the offset it fixed. A threshold applied house by house turns one shared error
+  into a jagged one.

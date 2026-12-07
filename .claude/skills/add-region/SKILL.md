@@ -10,6 +10,13 @@ description: Extend the Vuckfield world with a new region (street or area) - def
    (`{"from": <landmark id>, "look_at": <landmark id>}`: where Play starts) and testable acceptance criteria.
    Validate: `cd pipeline && python -m vuckfield regions`.
 2. **Commit and push** the definition.
+2a. **Source data the build reads but never downloads**, before the first build (else the first build and its
+   Unreal check see OSM's outlines and default roofs, which change later without a new check). Bin the 2020 point
+   cloud for it (building outlines are checked against it, D44; needs `laspy[lazrs]`):
+   `cd pipeline && python tools/point_classes.py <id>` (also after a bbox change: the build refuses stale point
+   classes; without them it warns, and CI fails). Crop the 2009 aerial photos to it (roof materials, D35; needs
+   QGIS, on the owner's PC): `python tools/aerial_photos.py <id>` (also after a bbox change: the build refuses a
+   stale crop).
 3. **Build**: run the `build-region` skill for `<id>`.
 3a. **Join the world** (D20) if it abuts an existing region: add `<id>` to `world.json` `regions` *before*
    building, so its OSM shift blends with its neighbours' (D22), and rebuild the neighbours too (`build all`).
@@ -24,9 +31,6 @@ description: Extend the Vuckfield world with a new region (street or area) - def
    `unreal/Scripts/build_headless.ps1` (D11; all regions, so the joined world `L_uckfield` and its walks run too)
    and fix any FAIL. Then give the user the visual
    checks; mark how it looks UNVERIFIED-IN-UE in your lane file (`world-builder/lanes/<lane>.md`) until they confirm.
-6. Crop the 2009 aerial photos to the region (roof materials, D35; needs QGIS, on the owner's PC):
-   `cd pipeline && python tools/aerial_photos.py <id>` (also after a bbox change: the build refuses a stale crop).
-   Bin the 2020 point cloud for it (building outlines are checked against it, D44; needs `laspy[lazrs]`):
-   `python tools/point_classes.py <id>` (also after a bbox change: the build refuses stale point classes).
-   Then refresh the CI seed so CI can build the new region (D19): `python tools/publish_source_data.py`.
+6. Refresh the CI seed so CI can build the new region (D19; it packs what the build downloaded and step 2a
+   made): `cd pipeline && python tools/publish_source_data.py`.
 7. Run `handoff`.
