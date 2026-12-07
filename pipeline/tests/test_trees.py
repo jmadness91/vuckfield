@@ -215,3 +215,31 @@ def test_no_leaf_faces_steeply_down_once_the_tree_stands_in_the_world(k):
     world = n / [1.0, trees.TYPICAL_STRETCH, 1.0]  # normals under the (r, h, r) stretch, h = 3 r
     down = np.degrees(np.arctan2(-world[:, 1], np.hypot(world[:, 0], world[:, 2])))
     assert down.max() <= trees.MAX_DOWN_DEG + 0.5
+
+
+WORLD = json.loads((ROOT / "world.json").read_text())["regions"]
+
+
+@pytest.mark.parametrize("region_id", WORLD)
+def test_no_trunk_stands_on_a_carriageway_or_a_pavement(region_id):
+    """#45: trunks kept off the carriageway's centreline width only stood on pavements (ringles-cross: 78) and, near
+    edges, on the carriageway (3). Every drawn street surface in roads.glb is now kept clear."""
+    import trimesh
+    from shapely import STRtree, points, polygons
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    m = regions.manifest(region_id)
+    o = m["coordinates"]["origin_bng"]
+    scene = trimesh.load(regions.path(region_id) / m["files"]["roads"]["file"], force="scene")
+    tris = []
+    for g in scene.geometry.values():
+        if g.visual.material.name in ("M_tarmac", "M_paving", "M_landmark"):
+            up = g.face_normals[:, 1] > 0.5  # the surfaces, not their kerb skirts
+            v = g.vertices[g.faces[up]]
+            tris.append(np.stack([v[:, :, 0] + o["e"], -v[:, :, 2] + o["n"]], axis=2))
+    tris = np.concatenate(tris)
+    tree = STRtree(polygons(np.concatenate([tris, tris[:, :1]], axis=1)))
+    rows = json.loads((regions.path(region_id) / "trees.json").read_text())["trees"]
+    xy = np.array([[r[0] / 100 + o["e"], -r[1] / 100 + o["n"]] for r in rows])
+    on = np.unique(tree.query(points(xy), predicate="within")[0])
+    assert len(on) == 0, f"{len(on)} trunks on a street surface, e.g. at {xy[on[:3]].round(1).tolist()}"

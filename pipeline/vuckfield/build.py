@@ -299,8 +299,11 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         "player_start": routes.player_start(region, surface, drawn_roads, decks, {lm["id"]: lm for lm in landmark_info}),
         "walks": routes.resolve(region, surface, drawn_roads, decks),
         # Not in `files`: the importer instances these prototypes at every tree instead of placing them.
+        # Trunks keep off the track and platforms and off every street surface drawn: carriageways, pavements and
+        # paths (#45), not just the carriageway's centreline width.
         "trees": trees.export(trees.detect(region, terrain, dsm, dsm_first, buildings, drawn_roads, surface,
-                                           clear=rail_ground),
+                                           clear=shapely.MultiPolygon(streets._polygons(shapely.union_all(
+                                               [g for g in (rail_ground, street_surfaces) if g is not None])))),
                               region, out),
         "bridges": [d.as_dict() for d in decks],
         "files": files,

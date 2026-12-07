@@ -165,6 +165,8 @@ def detect(region: Region, dtm: Terrain, dsm_last: Terrain, dsm_first: Terrain, 
             if d > NUDGE_M:
                 continue
             e, n = q.x + (q.x - e) / max(d, 1e-9) * 0.3, q.y + (q.y - n) / max(d, 1e-9) * 0.3
+            if road_area.contains(Point(e, n)):
+                continue  # pushed across a thin gap onto the next street surface (#45)
         seed = (int(round(e)) * 73856093) ^ (int(round(n)) * 19349663)  # stable per position
         out.append(Tree(e, n, float(surface.sample(e, n)), top, radius, seed, float(seed % 360), deep))
     leaf_off = surveyed_leaf_off(out)
