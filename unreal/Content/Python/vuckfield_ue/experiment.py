@@ -9,6 +9,7 @@ A variant is ops joined by '+', each undone before the next variant:
   hide:<text>            hide every mesh component whose static mesh path contains <text> (crown_, /trunk/, /buildings/)
   noshadow:<text>        those components cast no shadow
   nodf:<text>            those components do not affect distance-field lighting (Lumen, sky occlusion, DFAO)
+  df:<text>              those components do (D36 turned it off for region-wide meshes: df brings #29 back to study)
   cvar:<name>=<value>    a console variable, e.g. cvar:r.Lumen.ScreenProbeGather.ScreenTraces=0, cvar:ShowFlag.X=0
   prop:<actor label>.<property>=<value>
                          a property of that actor's root component (Sun, SkyLight, SkyAtmosphere, HeightFog: the
@@ -40,7 +41,7 @@ def parse_variant(text):
         if kind == "base" and not arg:
             continue
         target, eq, _ = arg.partition("=")
-        if (kind not in ("hide", "noshadow", "nodf", "cvar", "prop") or not arg or (kind in ("cvar", "prop") and not eq)
+        if (kind not in ("hide", "noshadow", "nodf", "df", "cvar", "prop") or not arg or (kind in ("cvar", "prop") and not eq)
                 or (kind == "prop" and not re.fullmatch(r"[A-Za-z0-9_]+\.[a-z_]+", target))):
             raise ValueError(f"bad variant op {op!r} (see vuckfield_ue/experiment.py)")
         ops.append((kind, arg))
@@ -144,7 +145,7 @@ def _apply(kind, arg):
         return lambda: [c.set_cast_shadow(v) for c, v in zip(comps, old)]
     old = [c.get_editor_property("affect_distance_field_lighting") for c in comps]
     for c in comps:
-        c.set_affect_distance_field_lighting(False)
+        c.set_affect_distance_field_lighting(kind == "df")
     return lambda: [c.set_affect_distance_field_lighting(v) for c, v in zip(comps, old)]
 
 

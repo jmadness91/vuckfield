@@ -25,6 +25,8 @@ def test_variants_parse_into_ops(experiment):
     assert experiment.parse_variant("hide:crown_+cvar:r.Lumen.ScreenProbeGather.ScreenTraces=0") == [
         ("hide", "crown_"), ("cvar", "r.Lumen.ScreenProbeGather.ScreenTraces=0")]
     assert experiment.parse_variant("noshadow:/trees/+nodf:/buildings/") == [("noshadow", "/trees/"), ("nodf", "/buildings/")]
+    assert experiment.parse_variant("df:/buildings/+cvar:r.DistanceFieldAO=0") == [
+        ("df", "/buildings/"), ("cvar", "r.DistanceFieldAO=0")]
 
 
 def test_a_property_variant_names_an_actor_and_its_property(experiment):

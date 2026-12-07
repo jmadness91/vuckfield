@@ -6,7 +6,7 @@
     -Variants base, "hide:crown_", "noshadow:crown_", "cvar:r.Lumen.ScreenProbeGather.ScreenTraces=0", base
   unreal\Scripts\experiment.ps1 -Name close -Level world -Camera "eaves=12000,-3400,5200,-5,130" -Variants base,"hide:crown_"
 .NOTES
-  Variant syntax (ops joined by '+'): base | hide:<mesh path text> | noshadow:<text> | nodf:<text> | cvar:<name>=<value>
+  Variant syntax (ops joined by '+'): base | hide:<mesh path text> | noshadow:<text> | nodf:<text> | df:<text> | cvar:<name>=<value>
   | prop:<actor label>.<property>=<value> (Sun, SkyLight, SkyAtmosphere, HeightFog; .z=<cm> moves the actor);
   see unreal/Content/Python/vuckfield_ue/experiment.py. A variant whose op fails is not shot (its error is printed). Shoot `base` first and last: the two differ only by noise,
   and a variant no further from base than that may simply have done nothing (r.Lumen.DiffuseIndirect.Allow=0 took,
