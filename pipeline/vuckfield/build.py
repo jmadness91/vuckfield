@@ -148,7 +148,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     shop_points = list(zip((raw_shops[:, 0] + sdx).tolist(), (raw_shops[:, 1] + sdy).tolist()))
     shops = _buildings_containing(buildings, shop_points)
     fitted = {w.id: r for w in buildings if (r := roofs.fit_roof(w, terrain, dsm)) is not None}
-    photo = aerial.load(region.cache_dir)  # roof colours from the 2009 aerial photo where it reaches (D33)
+    # roof colours from the 2009 aerial photo where it reaches (D35)
+    photo = aerial.load(region.cache_dir, (region.min_e, region.min_n, region.max_e, region.max_n))
     seen = {w.id: s for w in buildings if (s := aerial.roof_seen(photo, w.polygon())) is not None}
 
     # First, so a heightmap that would run past the LIDAR fails before any glb is overwritten.
@@ -250,7 +251,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                             for shape in (*roofs.SHAPES, "complex")},
             # complex roofs (#0008) by their number of wings
             "roof_wings": dict(sorted(Counter(len(r.wings) for r in fitted.values() if r.shape == "complex").items())),
-            # by building, landmarks included (they draw red): what each roof is and where that came from (D33)
+            # by building, landmarks included (they draw red): what each roof is and where that came from (D35)
             **_roof_material_counts(buildings, surface, fitted, seen),
             "roof_sources": {src: sum(1 for w in buildings
                                       if meshes.building_roof(w, surface, fitted).source == src)

@@ -24,5 +24,7 @@ description: Extend the Vuckfield world with a new region (street or area) - def
    `unreal/Scripts/build_headless.ps1` (D11; all regions, so the joined world `L_uckfield` and its walks run too)
    and fix any FAIL. Then give the user the visual
    checks; mark how it looks UNVERIFIED-IN-UE in your lane file (`world-builder/lanes/<lane>.md`) until they confirm.
-6. Refresh the CI seed so CI can build the new region (D19): `cd pipeline && python tools/publish_source_data.py`.
+6. Crop the 2009 aerial photos to the region (roof materials, D35; needs QGIS, on the owner's PC):
+   `cd pipeline && python tools/aerial_photos.py <id>` (also after a bbox change: the build refuses a stale crop).
+   Then refresh the CI seed so CI can build the new region (D19): `python tools/publish_source_data.py`.
 7. Run `handoff`.

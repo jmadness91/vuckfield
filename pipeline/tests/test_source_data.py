@@ -51,7 +51,7 @@ def test_offline_mode_refuses_to_download(tmp_path, monkeypatch):
 
 
 def test_pack_carries_the_aerial_photo_crops_where_made(tmp_path):
-    """Optional files (D33) go in for the regions that have them; a region without one is not incomplete."""
+    """Optional files (D35) go in for the regions that have them; a region without one is not incomplete."""
     rdir, cdir = fake_repo(tmp_path)
     (cdir / "a" / sources.AERIAL_FILE).write_bytes(b"photo")
     out = tmp_path / "seed.tar.gz"

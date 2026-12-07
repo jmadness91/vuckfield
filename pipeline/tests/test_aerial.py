@@ -1,6 +1,7 @@
-"""Roof materials from the 2009 aerial photos (D33): tools/aerial_photos.py crops, vuckfield/aerial.py reads."""
+"""Roof materials from the 2009 aerial photos (D35): tools/aerial_photos.py crops, vuckfield/aerial.py reads."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -25,7 +26,7 @@ def _tool(name):
     return mod
 
 
-HAZE = np.array([60.0, 57.0, 73.0])   # what the 2009 photos add to every pixel (blue haze)
+HAZE = np.array(aerial.HAZE_2009)     # what the 2009 photos add to every pixel (blue haze)
 CLAY = np.array([95.0, 62.0, 48.0])   # haze removed, sunlit
 SLATE = np.array([66.0, 72.0, 84.0])
 GRASS = np.array([71.0, 82.0, 54.0])
@@ -80,7 +81,7 @@ def _photo(roofs_at: dict, res=0.25, size=40.0, cover_east_of=None):
 
 def test_photo_removes_the_haze_and_reads_each_footprint():
     photo = _photo({(5, 5, 15, 13): CLAY, (20, 5, 30, 13): SLATE})
-    assert photo.haze == pytest.approx(HAZE, abs=1)
+    assert aerial.haze_of(photo.rgb, photo.covered) == pytest.approx(HAZE, abs=1)  # how HAZE_2009 was measured
     assert aerial.roof_seen(photo, box(5, 5, 15, 13)).material == "roof_clay"
     assert aerial.roof_seen(photo, box(20, 5, 30, 13)).material == "roof_slate"
     assert aerial.roof_seen(photo, box(5, 20, 15, 28)) is None   # an outline over the lawn: no roof in 2009
@@ -137,7 +138,9 @@ def test_crop_masks_the_flight_edge(tmp_path):
     rng = np.random.default_rng(3)
     rgba = np.zeros((4, n, n), np.uint8)
     rgba[:3, :, :120] = rng.integers(60, 200, (3, n, 120))
-    rgba[:3, :, 120:124] = rng.integers(0, 6, (3, n, 4))  # ECW specks
+    rgba[:3, :, 120:124] = rng.integers(0, 6, (3, n, 4))  # the ECW's blurred edge
+    for r, c in rng.integers((0, 130), (n - 2, n - 2), (40, 2)):  # brighter specks out in the black
+        rgba[:3, r:r + 2, c:c + 2] = 40
     rgba[3] = 255
     src = tmp_path / "warped.tif"
     with rasterio.open(src, "w", driver="GTiff", width=n, height=n, count=4, dtype="uint8", crs="EPSG:27700",
@@ -149,20 +152,33 @@ def test_crop_masks_the_flight_edge(tmp_path):
     assert photo.rgb.shape == (3, n, n) and photo.res == 0.25
     assert photo.covered[:, :110].all() and not photo.covered[:, 118:].any()
     assert aerial.load(tmp_path) is not None and aerial.load(tmp_path / "nowhere") is None
+    w, s, e, n = photo.bounds
+    assert aerial.load(tmp_path, (w + 5, s + 5, e - 5, n - 5)) is not None
+    with pytest.raises(ValueError, match="aerial_photos.py"):  # the region grew past its crop: remake it
+        aerial.load(tmp_path, (w + 5, s + 5, e + 5, n - 5))
 
 
 EYE = json.loads((Path(__file__).resolve().parent / "fixtures" / "aerial_roofs_by_eye.json").read_text())
 
 
+def _need_crop(rid):
+    """CI's seed carries the crops (D35): there a missing one is a stale seed, not a reason to skip."""
+    if not (Region.load(rid).cache_dir / sources.AERIAL_FILE).exists():
+        msg = f"{rid}: no aerial photo crop (python tools/aerial_photos.py, where QGIS is installed)"
+        if os.environ.get("VUCKFIELD_OFFLINE") == "1":
+            pytest.fail(msg + "; refresh the CI seed: python tools/publish_source_data.py")
+        pytest.skip(msg)
+
+
 @regions.needs("nursery-lane", "new-town", "town-centre")
 def test_roofs_seen_agree_with_the_eye():
     """96 roofs judged by eye at 10 cm (tests/fixtures/aerial_roofs_by_eye.json): where the eye could tell clay from
-    slate, the photo's answer agrees on at least 85 % in each sample (2026-12-07: 37/39 tuning, 39/42 held out)."""
+    slate, the photo's answer agrees on at least 85 % in each sample (2026-12-07: 37/39 tuning, 40/42 held out);
+    outlines that were lawn in 2009 get no answer."""
     region_buildings = _tool("roof_report").region_buildings
     ways = {}
     for rid in ("nursery-lane", "new-town", "town-centre"):
-        if not (Region.load(rid).cache_dir / sources.AERIAL_FILE).exists():
-            pytest.skip(f"{rid}: no aerial photo crop (python tools/aerial_photos.py, where QGIS is installed)")
+        _need_crop(rid)
         region, _, _, ws = region_buildings(rid)
         photo = aerial.load(region.cache_dir)
         ways.update({f"{rid}/{w.id}": (w, photo) for w in ws})
@@ -172,12 +188,14 @@ def test_roofs_seen_agree_with_the_eye():
                     if (s := aerial.roof_seen(ways[k][1], ways[k][0].polygon())) is not None}
         agree = sum(answered[k] == clear[k] for k in answered)
         assert len(answered) >= 0.9 * len(clear) and agree >= 0.85 * len(answered), (sample, agree, len(answered))
+    # Outlines over a lawn in 2009 (garden buildings mapped since, or under an evergreen): no answer, the default
+    for k in EYE["no_roof"]:
+        assert aerial.roof_seen(ways[k][1], ways[k][0].polygon()) is None, k
 
 
 @regions.needs("new-town")
 def test_new_town_roofs_come_from_the_photo():
-    if not (Region.load("new-town").cache_dir / sources.AERIAL_FILE).exists():
-        pytest.skip("new-town: no aerial photo crop (python tools/aerial_photos.py, where QGIS is installed)")
+    _need_crop("new-town")
     counts = regions.manifest("new-town")["counts"]
     assert counts["roof_material_sources"].get("photo", 0) >= 300  # 2026-12-07: ~400 of 600
     assert sum(counts["roof_materials"].values()) == counts["buildings"]

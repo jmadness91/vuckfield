@@ -15,7 +15,7 @@ jobs:
       # Build outputs are local (D17) and the Environment Agency throttles GitHub's runners (HTTP 429), so CI
       # builds the regions from the published `source-data` release (D19): raw OSM + LIDAR downloads, refreshed
       # by pipeline/tools/publish_source_data.py whenever a region is added or its bbox changes. The key also
-      # follows sources.py, which lists the seed's files (a new kind of file, e.g. the aerial photo crops, D33).
+      # follows sources.py, which lists the seed's files (a new kind of file, e.g. the aerial photo crops, D35).
       - uses: actions/cache@v4
         id: source-data
         with:

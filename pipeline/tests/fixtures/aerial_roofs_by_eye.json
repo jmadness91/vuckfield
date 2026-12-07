@@ -1,5 +1,5 @@
 {
- "_about": "Roofs judged by eye in the EA 2009 aerial photos at 10 cm (D33), 2026-12-07: two random samples of 48 photographed buildings (region/way id). clay = red, orange or brown tiles; slate = grey or blue-grey (slate or concrete tiles); dark = very dark roof; flat = pale flat roof; unclear = could not tell (no roof in the outline in 2009, shade, outline off the roof). 'tuning' set WARM; 'held_out' was labelled after.",
+ "_about": "Roofs judged by eye in the EA 2009 aerial photos at 10 cm (D35), 2026-12-07: two random samples of 48 photographed buildings (region/way id). clay = red, orange or brown tiles; slate = grey or blue-grey (slate or concrete tiles); dark = very dark roof; flat = pale flat roof; unclear = could not tell (no roof in the outline in 2009, shade, outline off the roof). 'tuning' set WARM; 'held_out' was labelled after. 'no_roof': outlines that are lawn, garden or gravel in the 2009 photo (buildings mapped since), checked by eye at 10 cm among the roofs the photo gives no answer for.",
  "tuning": {
   "new-town/424502950": "clay",
   "new-town/424502980": "slate",
@@ -99,5 +99,15 @@
   "town-centre/532556898": "slate",
   "town-centre/532556907": "slate",
   "town-centre/532556908": "slate"
- }
+ },
+ "no_roof": [
+  "new-town/453840029",
+  "new-town/491954584",
+  "new-town/491954586",
+  "new-town/491954588",
+  "new-town/491954589",
+  "new-town/548588544",
+  "new-town/622841044",
+  "new-town/622841045"
+ ]
 }

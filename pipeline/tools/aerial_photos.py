@@ -1,6 +1,6 @@
 """Crop the Environment Agency's 2009 vertical aerial photos to each region, as an ordinary GeoTIFF the pipeline
 reads with rasterio: data/cache/<region>/aerial_rgb_2009.tif (RGB at 25 cm, JPEG, with an internal mask where the
-flight did not reach). Roof materials come from it (vuckfield/aerial.py, D33).
+flight did not reach). Roof materials come from it (vuckfield/aerial.py, D35).
 
 The photos are published as 10 cm ECW in one zip per 5 km OS tile (~300-430 MB each), and reading ECW needs a GDAL
 built with the ECW driver, which pip cannot install (QGIS's GDAL has it). So this is a one-off per region, run where
@@ -83,7 +83,10 @@ def download(region: Region, tile: str) -> Path | None:
         with open(part, "wb") as f:
             for chunk in resp.iter_content(1 << 20):
                 f.write(chunk)
-    zipfile.ZipFile(part).testzip()
+    with zipfile.ZipFile(part) as zf:
+        bad = zf.testzip()
+    if bad is not None:
+        raise SystemExit(f"{part}: {bad} is corrupt; delete it and download again")
     part.replace(dest)
     return dest
 

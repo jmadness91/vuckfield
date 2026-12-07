@@ -277,7 +277,7 @@ def wall_material(way: Way) -> str:
 
 def roof_choice(way: Way, roof: roofs.Roof, seen: aerial.Seen | None = None) -> tuple[str, str]:
     """(material, where it came from) for a building's roof: a flat roof is felt; an OSM roof:material that fixes
-    the colour wins (mapped now); then the colour in the 2009 aerial photo (`seen`, D33; it also colours a plain
+    the colour wins (mapped now); then the colour in the 2009 aerial photo (`seen`, D35; it also colours a plain
     "tiles" tag); else the tag's clay, else a weighted pick per building."""
     mat = way.tags.get("roof:material", "")
     if roof.shape == "flat":

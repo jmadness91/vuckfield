@@ -35,7 +35,7 @@ DTM_MARGIN_M = 64.0
 
 # The files a region's build reads from data/cache/<region>/ (what the CI seed must contain).
 CACHE_FILES = ("map.osm", "dtm_1m.tif", "dsm_lz_1m.tif", "dsm_fz_1m.tif")
-# The EA's 2009 aerial photos cropped to the region (tools/aerial_photos.py, D33): never downloaded by the build,
+# The EA's 2009 aerial photos cropped to the region (tools/aerial_photos.py, D35): never downloaded by the build,
 # which uses it where present (roof materials) and falls back where the flight did not reach. In the CI seed when
 # made.
 AERIAL_FILE = "aerial_rgb_2009.tif"

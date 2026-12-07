@@ -339,3 +339,33 @@ DSM is muddied by shelters and canopies. Rejected: fitting each platform to the 
 metres high); the UK 915 mm above the rail head on a drawn rail head (0.16 m too low against the LIDAR).
 Consequence: rail and platform ways are densified before the OSM shift warp, like roads (D22), so lines crossing
 a seam (town-centre's east edge) meet. Over and near the river bridge the platform sits 0.4-0.7 m above the DSM.
+
+## D35: Roof materials come from roof colour in the EA's 2009 aerial photos, where the flight reached
+2026-12-07. A pitched roof is clay or slate by its colour in the Environment Agency's 10 cm vertical aerial photos
+(flown 2009-01-23), not at random (#30). `pipeline/tools/aerial_photos.py` is a one-off per region on a machine
+with QGIS (its GDAL reads ECW; pip's cannot): it crops the tile zips (`data/cache/survey/vap_rgb_2009_<tile>.zip`,
+fetched through the EA survey search) to `data/cache/<region>/aerial_rgb_2009.tif`, RGB averaged to 25 cm, JPEG,
+with a coverage mask (the ECWs are black past the flight, with specks along its edge). The build reads it with
+rasterio where present, never downloads it, and refuses a crop that no longer covers the region (remake it after a
+bbox change); the CI seed carries it (`sources.OPTIONAL_CACHE_FILES`; CI's cache key follows sources.py, and the
+photo tests fail rather than skip offline). `vuckfield/aerial.py` per roof: pixels 0.75 m inside the footprint;
+the flight's haze subtracted (HAZE_2009: each band's darkest 0.1 % over all four crops pooled; one flight, one
+constant, so a roof's material does not depend on which region holds it); vegetation (green over red and blue)
+and shade (under 20) dropped, no answer if under half the footprint is left; the sunlit half's trimmed-mean colour
+is clay if (R-B)/(R+G+B) >= 0.008 and it is not pale (<= 140), else slate. Order in `meshes.roof_choice`: flat
+roofs felt; an OSM roof:material that fixes the colour (slate, concrete, clay); the photo (it also colours a plain
+`roof_tiles` or `tile` tag: the tiles it shows are grey as often as red); that tag's clay; the old per-building pick
+(70 % clay). Why: the brief was the colour seen, and the photo's two modes are clear (grey -0.055, brown +0.025
+after haze). 96 random roofs judged by eye at 10 cm are a test fixture: the photo agrees on 37 / 39 the eye could
+call in the sample that set the threshold and 40 / 42 held out; the 8 outlines that were lawn in 2009 (garden
+buildings mapped since) get no answer. Rejected: per-building colours computed once and committed (tied to OSM way
+ids and the OSM shift; a re-download or a new building loses them, and the classifier could not be tested in CI);
+the 10 cm photo in the seed (25 cm is a sixth of the size, 3.2 MB for all four regions, plenty for a roof's
+colour); a haze per region (it moved about 20 of 265 town-centre roofs across the threshold); felt for dark pitched roofs
+(in a January photo they are dark grey tiles or roofs in a shadow; felt stays the flat roofs'); ECW read by the
+pipeline (no ECW driver in pip's GDAL). Consequences: the 2009 flight covers New Town and the south edge of the town
+centre only: 688 roofs decided by the photo (new-town 410 of 600 buildings, town-centre 265 of 1979, nursery-lane
+8, harlands 5); among them clay went from 72 % to 42 % (slate 28 % -> 58 %), 362 roofs changed; elsewhere nothing
+changed. Paving under an outline in 2009, or an outline off its roof, still reads as a roof colour (the eye could
+not call 11 of the 96; the photo answered all of them). Revisit with newer aerial photography (the EA survey lists
+none over Uckfield, 2026-12-07), and the default mix outside the photo (the photo suggests about 40-45 % clay).

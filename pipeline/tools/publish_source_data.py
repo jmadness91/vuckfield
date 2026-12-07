@@ -1,6 +1,6 @@
 """Pack the downloaded source data (data/cache) and publish it as the `source-data` GitHub release, which CI
 downloads to build every region without contacting OSM or the Environment Agency (EA throttles GitHub's
-runners; D19). Optional files (the aerial photo crops, D33) go in where a region has them. Run after adding a
+runners; D19). Optional files (the aerial photo crops, D35) go in where a region has them. Run after adding a
 region or changing a region's bbox (and tools/aerial_photos.py first, where QGIS is installed):
 
     python tools/publish_source_data.py            # pack + upload (needs `gh`, logged in)
@@ -23,6 +23,7 @@ from vuckfield.region import CACHE_DIR, REGIONS_DIR  # noqa: E402
 from vuckfield.sources import CACHE_FILES, OPTIONAL_CACHE_FILES  # noqa: E402
 
 TAG = "source-data"
+TITLE = "Source data (OSM, EA LIDAR, EA aerial photo crops)"
 ASSET = "source-data.tar.gz"
 NOTICE = """Source data for the Vuckfield pipeline (raw downloads, unmodified, except the aerial photo crops).
 
@@ -74,11 +75,11 @@ def publish(asset: Path, index: dict) -> None:
              f"pipeline/tools/publish_source_data.py.\n\n" + NOTICE)
     exists = subprocess.run(["gh", "release", "view", TAG], cwd=ROOT, capture_output=True).returncode == 0
     if not exists:
-        subprocess.run(["gh", "release", "create", TAG, str(asset), "--title", "Source data (OSM + EA LIDAR + aerial photos)",
+        subprocess.run(["gh", "release", "create", TAG, str(asset), "--title", TITLE,
                         "--notes", notes, "--target", "main"], cwd=ROOT, check=True)
     else:
         subprocess.run(["gh", "release", "upload", TAG, str(asset), "--clobber"], cwd=ROOT, check=True)
-        subprocess.run(["gh", "release", "edit", TAG, "--notes", notes], cwd=ROOT, check=True)
+        subprocess.run(["gh", "release", "edit", TAG, "--title", TITLE, "--notes", notes], cwd=ROOT, check=True)
 
 
 def main() -> int:
