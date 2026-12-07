@@ -8,9 +8,9 @@ file. The backlog is GitHub Issues (D32): `gh issue list --label lane:<lane>`; i
 
 ## Now
 - Milestones: **M1** "looks like Ridgewood" (built; exit test #13 is the owner's) and **M5** "the whole town" (#32;
-  4 regions, the rest in the order D33 sets).
-- World: `nursery-lane` (Ridgewood), `new-town`, `town-centre`, `harlands` (Ridgewood east) joined in `L_uckfield`
-  (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
+  5 regions, the rest in the order D33 sets, edges off buildings, D40).
+- World: `nursery-lane` (Ridgewood), `new-town`, `town-centre`, `harlands` (Ridgewood east), `west-park` joined in
+  `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
 - History before the lanes (2026-12-07): git log and decisions D1-D30.
 
 ## Lanes

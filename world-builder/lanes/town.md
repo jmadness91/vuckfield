@@ -6,38 +6,42 @@ seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, street
 (shared with care: build.py, meshes.py). Queue: `gh issue list --label lane:town`.
 
 ## Now
-- M5 "the whole town": grow the world region by region (`add-region`, step 3a joins it to `L_uckfield`); order in D33.
-- The railway and Uckfield's platform are drawn (#10, D34); waiting on the Unreal check.
-- World today: `nursery-lane`, `new-town`, `town-centre`, `harlands` (Ridgewood east), joined; seams continuous.
+- M5 "the whole town": grow the world region by region (`add-region`, step 3a joins it to `L_uckfield`); order in D33,
+  edges per D40 (off buildings).
+- World today: `nursery-lane`, `new-town`, `town-centre`, `harlands`, `west-park`, joined; seams continuous.
 
 ## Done this session
-- #32: region 4 `harlands` (D33), E 547800-548600 x N 119500-120700, chosen by an Overpass survey of the town
-  (densest uncovered area, abuts all three regions). 1a9bfc1 + review fixes 0a79b1e.
-  - 928 buildings (one relation, the hospital), 190 road ways, terrain 480,000 tris, water 9,221 (Framfield
-    Stream, ponds); landmarks Uckfield Community Hospital (7 buildings on its site), Harlands school, Copper Beech.
-  - Landmarks named only on their site draw the buildings on it (`build._landmark_hits`, unit-tested).
-  - World walks `nursery-lane-to-harlands` (1371 m, Eastbourne Road seam) and `roundabout-to-harlands` (1507 m,
-    Mallard Drive seam): seam gaps 0.0 m. New walks `to-harlands` in nursery-lane and new-town. 4 world viewpoints.
-  - 9 new seam tests pass (terrain, buildings, roads x 3 seams); pytest 332 passed, check OK; CI green on 1a9bfc1.
-  - CI seed refreshed: `source-data` release, 27.7 MB, 4 regions. Overpass noted in sources.md.
-  - Reviewer: PASS-WITH-UNVERIFIED; its findings fixed in 0a79b1e (D33 figures, landmark edge cases, viewpoint).
-- #10 railway and platforms (D34): `rail.py` -> `rail.glb` (811e1cd, review fixes 681b12b). town-centre: 7 rail
-  ways, 3 rail bridges (the River Uck twice), 895 m2 of platform, 13,212 triangles; sleepered ballast bed and
-  platform top on the terrain's own triangles (nothing pokes through); platform within 0.08 m of the DSM except the
-  east 50 m (#35); no tree trunk on bed or platform. New textures track, ballast, rail. 7 tests in test_rail.py.
-  Reviewer: PASS-WITH-UNVERIFIED on 811e1cd; its findings fixed in 681b12b (minor left: bed approaches to the
-  bridges up to ~0.7 m above cut ground under the 0.8 m slab). #10 stays open until the Unreal screenshot.
-- Unreal check on 253f1a9 (unreal lane): **PASS** for harlands and the world with it: placed, every harlands walk and
-  both new world walks pass. How harlands LOOKS (seams, red hospital and school) is the owner's (STATE.md ask).
-- **UNVERIFIED in Unreal**: the railway (811e1cd, 681b12b; not in any run yet). Check: town-centre's `rail` file
-  passes the import and material checks (T_track, T_ballast, T_rail, T_render, T_paving); the `station` screenshot
-  shows platform and track bed (#10's last check); the bed stays ~20 m over the Uck; the step from the High Street
-  footway onto the platform's west end (up to ~0.8 m in places); existing walks still pass.
+- #32 region 4 `harlands` (D33; 1a9bfc1, review fixes 0a79b1e): Ridgewood east, 928 buildings, hospital and school
+  as site landmarks (`build._landmark_hits`); world walks nursery-lane-to-harlands, roundabout-to-harlands.
+  **Unreal check PASS on 253f1a9** (placed, every walk); how it looks is the owner's (STATE ask).
+- #10 railway and platforms (D34; 811e1cd, review fixes 681b12b): `rail.py` -> town-centre `rail.glb`: sleepered
+  bed and platform on the terrain's own triangles, 3 rail bridges, 895 m2 of platform within 0.08 m of the DSM
+  except its east 50 m (#35, which also holds the bed floating on the bridge approaches). #10 stays open until the
+  unreal lane's `station` screenshot.
+- #32 region 5 `west-park` (dc4d6ee, review fixes ac73783, D40): E 546100-546900 x N 120500-122000, West Park,
+  Rocks Park, Bellbrook, the A22 bypass and Copwood roundabout; 663 buildings, 304 road ways, River Uck, 6 bridge
+  decks; landmarks Rocks Park Primary School (site) and West Park Pavilion. World walk high-street-to-west-park
+  (949 m, seam gap 0.0). OSM shift not applied (best (-1.0, +0.5) gains 2.8 points < D9's 5; #36). No 2009 aerial
+  photo covers it. Seed refreshed (41.6 MB, 5 regions).
+  - Reviewer: FAIL on dc4d6ee, fixed in ac73783 (D40): river levels and bridge abutments now read the raw DTM up to
+    60 m past an edge (`meshes.GroundBeyond`), not the clamped surface. The River Uck had floated 1.5 m and stepped
+    1.4 m at the seam; it now meets at 15.02 / 14.88 m, and town-centre's reach is no longer flat at 17.35 m. Rocks
+    Road's deck over the A22 ends at 39.5 m, not 35.1 m. The south edge moved off Bellbrook (N 120700 cut it).
+    New tests: bridge past the edge, river past the edge, water across every seam.
+- pytest 395 passed, check OK on ac73783. Issues: opened #35, #36; commented on #19, #32, #10, #35.
+- **UNVERIFIED in Unreal** (no run since 253f1a9; rebuild all):
+  - The railway (#10 checklist, with the orchestrator).
+  - west-park: its level, `rocks-road` walk (382 m), town-centre `to-west-park` (566 m), world walk
+    high-street-to-west-park; screenshots `seam-east-rocks-road`, `seam-east-bell-lane`, aerial; the red school and
+    pavilion; the River Uck from its bank at the seam.
+  - Every region's water and bridge decks moved with GroundBeyond (town-centre's river ~2.5 m lower, now on its
+    channel): existing walks must still pass.
 
 ## Next
-1. Close #10 once the unreal lane's `station` screenshot shows platform and track (pipeline side done).
-2. #32 region 5 per D33: west of the centre (E 546100-546900, N 120700-122000; West Park, Rocks Park).
-3. #35 the platform's east end; seam and edge bugs as regions are added: #20, #28, #27.
+1. #32 next region per D33/D40: the gap south of town-centre and west of new-town (E 546100-547200 x N 120150-120500
+   /120700), or north of the centre (N 122000-122800); pick with a survey, edges off buildings.
+2. #20 / #28 / #27 (seam and edge bugs), then #35, #36.
+3. Close #10 when the unreal lane's `station` screenshot shows platform and track.
 
 ## Blocked / waiting on user
-- None of its own; the owner's walk (STATE.md, Owner asks) covers this lane's seams and streets.
+- None of its own; the owner's walks (STATE.md, Owner asks) cover this lane's seams and streets.
