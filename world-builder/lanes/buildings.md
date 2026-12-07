@@ -15,8 +15,8 @@ Queue: `gh issue list --label lane:buildings`.
   Fitting ~3x slower (`build all` ~4 min). Unreal AUTOMATION PASS on 2c6c6a2; walks pass.
 - #30: `laspy[lazrs]` installed in the pipeline venv; QGIS LTR installed (its GDAL reads ECW). The EA point cloud
   is only 1.5 first returns/m^2 on roofs: no finer detail than the 1 m DSM, but classified.
-- Scratch tools (not in the repo): whole-town fit comparison (`evalfit.py` / `cmp.py`), visible-defect check
-  (`real_vis.py`); worth promoting into `pipeline/tools/` the second time they are needed.
+- `pipeline/tools/roof_report.py`: `fit` / `compare` (whole-town roof fit vs LIDAR, before and after a change) and
+  `defects` (complex roofs: triangles drawn twice, cracks). Run all three for every roof-fitting change.
 
 ## Next
 1. #30 aerial photos: read the 10 cm ECW tile (TQ4515) through QGIS's GDAL, sample each roof's colour, pick its

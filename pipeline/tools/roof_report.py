@@ -1,0 +1,146 @@
+"""Whole-town roof check: how well every building's roof fits the LIDAR, and whether complex roofs draw cleanly.
+Run it before and after any change to roof fitting (lesson 2026-12-07: one building's fix moved hundreds of others).
+
+Usage (from pipeline/):
+  python tools/roof_report.py fit out.json [region ...]     # per building: shape, wings, rms vs LIDAR (default: all)
+  python tools/roof_report.py compare before.json after.json # per region: complex count, rms, better / worse
+  python tools/roof_report.py defects [region ...]           # complex roofs: triangles drawn twice, cracks
+
+rms: the drawn roof against the LIDAR samples the fit uses (DSM - DTM inside the footprint, roof samples only),
+residuals capped at 1 m (trees, chimneys). Typical on 2026-12-07 (D30): 0.323 / 0.360 / 0.392 m, sample-weighted.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+from collections import Counter
+
+import numpy as np
+import shapely
+
+from vuckfield import align, build, osm, roofs, sources
+from vuckfield.align import footprint_samples
+from vuckfield.region import REGIONS_DIR, Region
+from vuckfield.terrain import Terrain
+
+
+def region_buildings(region_id: str):
+    """The region's buildings as the build sees them (OSM warped onto the LIDAR), with its DTM and DSM."""
+    region = Region.load(region_id)
+    dtm = Terrain.from_geotiff(sources.fetch_dtm(region))
+    dsm = Terrain.from_geotiff(sources.fetch_dsm(region))
+    ways = osm.read_ways(sources.fetch_osm(region))
+    owned = {w.id for w in osm.buildings(ways, region)}
+    field, _ = build.shift_field(region, build.region_alignment(region, data=(ways, dtm, dsm)))
+    ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags)
+    return region, dtm, dsm, [w for w in ways if w.id in owned]
+
+
+def roof_rms(way, roof, dtm, dsm) -> tuple[float, int] | None:
+    poly = way.polygon()
+    dx, dy = roofs._local_offset(way, dtm, dsm)
+    pts = footprint_samples(way, inset=roofs.FIT_INSET_M)
+    if len(pts) < 24:
+        pts = footprint_samples(way, inset=0.5)
+    if len(pts) < 6:
+        return None
+    h = dsm.sample(pts[:, 0] + dx, pts[:, 1] + dy) - dtm.sample(pts[:, 0] + dx, pts[:, 1] + dy)
+    keep = h > roofs.ROOF_SAMPLE_MIN_M
+    if keep.sum() < 6:
+        return None
+    px, py, h = pts[keep, 0], pts[keep, 1], h[keep]
+    wings = roof.wings or (roofs.Wing(roofs.Frame.of(poly), roof.shape, roof.eave, roof.rise),)
+    z = np.full(len(px), -np.inf)
+    for k in wings:
+        m = np.ones(len(px), bool)
+        if len(wings) > 1:
+            a, b = k.frame.to_ab(px, py)
+            m = (np.abs(a) <= k.frame.hl + 1e-6) & (np.abs(b) <= k.frame.hw + 1e-6)
+        z[m] = np.maximum(z[m], roofs._wing_z(k, roof.ground, px[m], py[m]) - roof.ground)
+    z[~np.isfinite(z)] = roof.eave
+    return float(np.sqrt(np.mean(np.minimum((z - h) ** 2, 1.0)))), int(len(h))
+
+
+def fit(out_path: str, region_ids: list[str]) -> None:
+    out = {}
+    for rid in region_ids:
+        _, dtm, dsm, ways = region_buildings(rid)
+        t0 = time.time()
+        for w in ways:
+            r = roofs.fit_roof(w, dtm, dsm)
+            rms = r and roof_rms(w, r, dtm, dsm)
+            if rms:
+                out[f"{rid}/{w.id}"] = dict(shape=r.shape, wings=len(r.wings), rms=rms[0], n=rms[1])
+        print(f"{rid}: {sum(k.startswith(rid + '/') for k in out)} buildings fitted in {time.time() - t0:.0f} s")
+    with open(out_path, "w") as f:
+        json.dump(out, f)
+
+
+def compare(a_path: str, b_path: str) -> None:
+    A, B = json.load(open(a_path)), json.load(open(b_path))
+    for rid in sorted({k.split("/")[0] for k in A} & {k.split("/")[0] for k in B}):
+        ks = [k for k in A if k.startswith(rid + "/") and k in B]
+        ra, rb = (np.array([X[k]["rms"] for k in ks]) for X in (A, B))
+        n = np.array([A[k]["n"] for k in ks])
+        weighted = lambda r: np.sqrt((n * r ** 2).sum() / n.sum())
+        complex_ = [sum(X[k]["shape"] == "complex" for k in ks) for X in (A, B)]
+        worse = sorted(ks, key=lambda k: A[k]["rms"] - B[k]["rms"])[:5]
+        print(f"{rid}: complex {complex_[0]} -> {complex_[1]}; rms sample-weighted {weighted(ra):.3f} -> "
+              f"{weighted(rb):.3f}; better by > 0.1 m: {(rb < ra - 0.1).sum()}, worse: {(rb > ra + 0.1).sum()}")
+        print("   most worse:", [(k.split("/")[1], round(A[k]["rms"], 2), round(B[k]["rms"], 2), B[k]["shape"])
+                                  for k in worse if B[k]["rms"] > A[k]["rms"] + 0.05])
+
+
+def defects(region_ids: list[str]) -> None:
+    """Triangles over 0.01 m^2 drawn twice, and cracks: open edges no other open edge closes within 1 mm."""
+    import trimesh
+    for rid in region_ids:
+        region, dtm, dsm, ways = region_buildings(rid)
+        origin = (region.origin_e, region.origin_n)
+        n = dup_total = crack_total = 0
+        bad = []
+        for w in ways:
+            r = roofs.fit_roof(w, dtm, dsm)
+            if r is None or r.shape != "complex":
+                continue
+            n += 1
+            poly = w.polygon()
+            part = roofs.Part.join(list(roofs.building_part_groups(poly, r, r.ground - 0.5, origin,
+                                                                   floor_z=r.ground).values()))
+            tri = part.verts[part.faces]
+            area = 0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+            keep = area > 1e-8
+            keys = [tuple(sorted(map(tuple, np.round(t, 3)))) for t in tri[keep]]
+            seen = Counter(keys)
+            dup = sum(a for k, a in zip(keys, area[keep]) if seen[k] > 1 and a > 0.01) / 2
+            m = trimesh.Trimesh(part.verts, part.faces[keep], process=False)
+            m.merge_vertices(digits_vertex=5)
+            count = Counter(map(tuple, np.sort(m.edges, axis=1)))
+            segs = [shapely.LineString(m.vertices[list(k)]) for k, c in count.items() if c == 1]
+            crack = 0.0
+            if segs:
+                tree = shapely.STRtree(segs)
+                for i, s in enumerate(segs):
+                    others = [segs[j] for j in tree.query(s.buffer(1e-3)) if j != i]
+                    covered = s.intersection(shapely.union_all(others).buffer(1e-3)).length if others else 0.0
+                    crack += max(s.length - covered, 0.0)
+            dup_total += dup
+            crack_total += crack
+            if dup > 0.01 or crack > 0.01:
+                bad.append((w.id, round(dup, 3), round(crack, 3)))
+        print(f"{rid}: {n} complex roofs; drawn twice {dup_total:.2f} m^2, cracks {crack_total:.2f} m; "
+              f"{len(bad)} buildings with any: {bad[:6]}")
+
+
+if __name__ == "__main__":
+    cmd, rest = sys.argv[1], sys.argv[2:]
+    every = [p.stem for p in sorted(REGIONS_DIR.glob("*.json"))]
+    if cmd == "fit":
+        fit(rest[0], rest[1:] or every)
+    elif cmd == "compare":
+        compare(*rest)
+    elif cmd == "defects":
+        defects(rest or every)
+    else:
+        sys.exit(__doc__)
