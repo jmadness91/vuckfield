@@ -76,3 +76,9 @@ Append-only. Things that cost time once and must not cost it twice.
   that paid no penalty) and fell back to one roof, while a near-equal set would have passed: 30-180 buildings per
   region lost their wings this way. Compare a whole-town metric before and after every fitting change; one
   building's fix (The Highlands) moved hundreds of others.
+- **2026-12-07 (unreal): Unreal's per-mesh limits bite on region-wide meshes.** Each region file is one mesh 600 m+
+  across, and a mesh's distance field is capped at 126 voxels a side: 5 m voxels made walls in shade near black (#29,
+  D36), for a day blamed on the trees whose shadows revealed it. The editor log said so all along ("126x126x126 sparse
+  distance field" for every file). `unreal/Scripts/experiment.ps1` now shoots variants of a view in one level (any
+  mesh hidden, unshadowed or out of distance fields, any console variable) and `compare_shots.py` measures fixed boxes:
+  a cause in about 5 minutes, and the variant that changes nothing is evidence too (the sun's shadows off: no change).
