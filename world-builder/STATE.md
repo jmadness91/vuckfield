@@ -26,7 +26,12 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 -Rebuild`.
-- Last run: 2026-12-07 on 253f1a9 (main with harlands, 224d5a1; pipeline rebuilt; `c:\source\vuckfield-unreal`):
+- Last run: 2026-12-07 on 0958504 (main 5c65a2b: railway #10, photo roofs #30, #31 gables, #34 roof mix, west-park;
+  plus #29 fix and the #17 surround v2; `-Rebuild`): **AUTOMATION PASS**: harlands, new-town, nursery-lane,
+  town-centre, west-park and world all PASS; walker on the road in all six; every walk passes, new ones: west-park
+  rocks-road 380/382 m, town-centre to-west-park 564/566, world high-street-to-west-park 946/949; the others as below.
+  Surround placed (114,934 triangles). Not yet checked: e804b25's water and bridge changes (ac73783).
+- Before: 2026-12-07 on 253f1a9 (main with harlands, 224d5a1; pipeline rebuilt; `c:\source\vuckfield-unreal`):
   **AUTOMATION PASS**: harlands, new-town, nursery-lane, town-centre and world all PASS; the walker spawns on the
   road in all five; every walk passes: harlands eastbourne-road-to-old-common-way 822/835 m, mallard-drive 515/519 m;
   new-town ridgewood-to-town 585/590, to-harlands 349/351; nursery-lane to-new-town 634/637, to-highlands 509/513,
