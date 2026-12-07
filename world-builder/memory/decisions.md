@@ -508,6 +508,8 @@ at the seam. Rejected: one fit over both regions' reaches (each region has only 
 pins at every edge (the review found outer-edge pins taking a culvert's or a road's height and raising Framfield
 Stream 0.37-0.41 m: nothing has to meet there); outlier rejection alone (it narrows the step, it does not close
 it). Consequences: both sides compute the same pin only if both reach 20 m past the seam (not nursery-lane's 8 m,
-D41) and the river crosses no other seam upstream at a lower level; a deck agrees across a seam only if both
+D41), the river crosses no other seam upstream at a lower level, and both read its flow the same way (a river
+meandering over one seam can be judged to flow opposite ways by the two regions' clipped lines; 0.22 m in a
+synthetic case); a deck agrees across a seam only if both
 regions see both its abutments within GroundBeyond's 60 m (the longest real deck is 48.7 m). Rail is still cut
 the old way (#39). Supersedes D40's river-level rule in part.
