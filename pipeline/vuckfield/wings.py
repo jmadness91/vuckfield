@@ -117,11 +117,27 @@ def _cost(z, h) -> float:
     return float(np.sum(np.minimum((z - h) ** 2, CLIP_M ** 2)))
 
 
+_ZCACHE: dict | None = None  # a wing's heights over the samples, kept while fit() runs (the search retries the same
+                             # wings thousands of times); None outside fit()
+
+
+def _box_z(w: _Box, a, b) -> np.ndarray:
+    """The wing's height at every sample, -inf outside its box."""
+    key = (id(a), id(b), w)
+    if _ZCACHE is not None and key in _ZCACHE:
+        return _ZCACHE[key]
+    m = w.inside(a, b)
+    z = np.full(len(a), -np.inf)
+    z[m] = w.z(a[m], b[m])
+    if _ZCACHE is not None:
+        _ZCACHE[key] = z
+    return z
+
+
 def _envelope(boxes, a, b):
     z = np.full(len(a), -np.inf)
     for w in boxes:
-        m = w.inside(a, b)
-        z[m] = np.maximum(z[m], w.z(a[m], b[m]))
+        z = np.maximum(z, _box_z(w, a, b))
     return z
 
 
@@ -219,6 +235,43 @@ def _boxes(ring_ab: np.ndarray, whole, corners_ab) -> tuple[list[tuple], list[tu
     return sorted(out), sorted(projecting)
 
 
+def _masks_and_heights(hyps: list[_Box], a, b) -> tuple[np.ndarray, np.ndarray]:
+    """np.array([w.inside(a, b) for w in hyps]) and np.array([w.f(a, b) for w in hyps]), computed a shape at a time
+    with the same arithmetic (so the same bits): the per-wing loop was a fifth of the build."""
+    col = lambda name, k: np.array([getattr(hyps[i], name) for i in k], dtype=float)[:, None]  # noqa: E731
+    every = np.arange(len(hyps))
+    a0, a1, b0, b1 = (col(nm, every) for nm in ("a0", "a1", "b0", "b1"))
+    M = (a >= a0 - 1e-9) & (a <= a1 + 1e-9) & (b >= b0 - 1e-9) & (b <= b1 + 1e-9)
+    F = np.zeros((len(hyps), len(a)))
+    shape = np.array([w.shape for w in hyps])
+    along_a = np.array([w.along == "a" for w in hyps])
+    n = np.array([w.n for w in hyps])
+    for rows in (np.flatnonzero(shape == "shed"), np.flatnonzero((shape == "gabled") & (n == 1)),
+                 np.flatnonzero((shape == "gabled") & (n > 1)), np.flatnonzero(shape == "hipped")):
+        if not len(rows):
+            continue
+        kind = shape[rows[0]]
+        al = along_a[rows][:, None]
+        x, y = np.where(al, a, b), np.where(al, b, a)
+        x0, x1 = np.where(al, a0[rows], b0[rows]), np.where(al, a1[rows], b1[rows])
+        y0, y1 = np.where(al, b0[rows], a0[rows]), np.where(al, b1[rows], a1[rows])
+        if kind == "shed":
+            high = col("high", rows)
+            low = np.where(high == y1, y0, y1)
+            F[rows] = np.clip((y - low) / (high - low), 0, 1)
+            continue
+        if n[rows[0]] > 1:  # fold across into one gable's width
+            w = (y1 - y0) / n[rows][:, None]
+            y = y0 + np.mod(np.clip(y, y0, y1 - 1e-9) - y0, w)
+            y1 = y0 + w
+        hw = (y1 - y0) / 2
+        side = 1 - np.abs(y - (y0 + y1) / 2) / hw
+        if kind == "hipped":
+            side = np.minimum(side, (x1 - x0) / 2 / hw - np.abs(x - (x0 + x1) / 2) / hw)
+        F[rows] = np.clip(side, 0, 1)
+    return M, F
+
+
 def _fit_all(hyps: list[_Box], a, b, h, chunk: int = 2000) -> tuple[list[_Box], np.ndarray]:
     """Least-squares eave and rise for every hypothesis at once (in chunks); the plausible ones and their heights
     (-inf outside their box)."""
@@ -226,8 +279,8 @@ def _fit_all(hyps: list[_Box], a, b, h, chunk: int = 2000) -> tuple[list[_Box], 
         parts = [_fit_all(hyps[i:i + chunk], a, b, h, chunk) for i in range(0, len(hyps), chunk)]
         kept = [w for p in parts for w in p[0]]
         return kept, (np.vstack([p[1] for p in parts if len(p[0])]) if kept else np.empty((0, len(h))))
-    M = np.array([w.inside(a, b) for w in hyps])
-    F = np.array([w.f(a, b) for w in hyps]) * M
+    M, F = _masks_and_heights(hyps, a, b)
+    F = F * M
     n = M.sum(1).astype(float)
     S1, S2 = F.sum(1), (F * F).sum(1)
     Sh, Sfh = (M * h).sum(1), (F * h).sum(1)
@@ -265,7 +318,7 @@ def _refit(boxes: list[_Box], a, b, h) -> list[_Box]:
     under everything) stays at or below the eaves of the pitched wings: above them it would slice the foot off every
     slope; a flat roof higher than an eave is a wing of its own."""
     for _ in range(2):
-        zs = np.array([np.where(w.inside(a, b), w.z(a, b), -np.inf) for w in boxes])
+        zs = np.array([_box_z(w, a, b) for w in boxes])
         top = zs.argmax(0)
         boxes = [_refit_one(w, a, b, h, (top == k) & np.isfinite(zs[k])) for k, w in enumerate(boxes)]
         boxes[0] = _under_eaves(boxes[0], boxes[1:])
@@ -438,6 +491,16 @@ def _without_clashes(boxes: list[_Box], a, b, h, frame, poly, total) -> list[_Bo
 
 def fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
         offset: tuple[float, float], ridge: tuple[str, roofs.Ridge] | None = None) -> list[roofs.Wing] | None:
+    global _ZCACHE
+    _ZCACHE = {}
+    try:
+        return _fit(way, dtm, dsm, frame, offset, ridge)
+    finally:
+        _ZCACHE = None
+
+
+def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
+         offset: tuple[float, float], ridge: tuple[str, roofs.Ridge] | None = None) -> list[roofs.Wing] | None:
     """The roof as several wings (BNG frames, heights above the median ground), or None if no set of wings fits
     the LIDAR clearly better than the best single roof. ridge: (axis it runs along, roofs.Ridge in `frame`) when
     the single roof is a gable with its ridge off the middle (#31), which the wings must then beat."""

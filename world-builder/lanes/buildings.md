@@ -6,7 +6,7 @@ roofs, wings, textures (facades, doors) and the building parts of meshes (shared
 Queue: `gh issue list --label lane:buildings`.
 
 ## Now
-- Idle after #30 (aerial-photo half), #31 and #34; next pick from Next.
+- Idle; #18 waits on the owner (OSM edit, or allow outlines from the point cloud).
 
 ## Done this session
 - #30, aerial-photo half (D35; 27cb135, 291f9ce): roof materials from roof colour in the EA's 2009 10 cm photos.
@@ -26,12 +26,25 @@ Queue: `gh issue list --label lane:buildings`.
   UNVERIFIED in Unreal: ~1,400 roofs reshaped (fewer wings), same files and materials.
 - #34 (owner's choice, D39, c098915): roofs the photo misses are 45 % clay (`ROOF_MIX`, was 70 %); clay roofs in the
   five regions 2,924 -> 1,995 of 4,517 (65 % -> 44 %). UNVERIFIED in Unreal.
+- #31 review (D42, 72ebe0a): the reviewer found ridge roofs the rms hid (7 against 55 degrees, eaves under 2.5 m,
+  former plain gables with eaves 1.5 m+ apart, rise past 8 m) and that "none worse" held only at 0.1 m. Ridge roofs
+  now need pitches 12-60 and within 20 degrees, eaves above 2.5 m and within 1.5 m, rise within 8 m, a tenth of the
+  samples per slope. Five regions: 1,711 ridge roofs (818 were plain gables), none of those faults. Vs before D38:
+  complex 1731 -> 972 (four regions), rms better in each, 419 better by > 0.1 m, 159 worse at all (max 0.074 m);
+  defects 0 on 2,774 multi-wing roofs. Manifest `roof_free_ridge_gables`. UNVERIFIED in Unreal.
+- Speed: roof fitting profiled (new-town ~50 s: wings 80 %, of it _refine 30 %, _fit_all 35 %, _search 18 %,
+  fit_ridge 7 %). Wing heights memoised within a fit, hypothesis masks/heights computed a shape at a time; every
+  roof bit-identical (1,784 buildings compared); fitting ~15-30 % faster (timings noisy: other lanes share the PC).
+- #18: point-cloud evidence posted; 38 % of the pub's outline is not building, a 193 m^2 wing south-east is
+  missing. Needs the owner (OSM edit or a pipeline outline override).
 - `tools/roof_report.py`: `fit` records wing shapes, `compare` counts lean-to pairs and ridge steps, `defects`
   checks every roof of two or more wings.
 
 ## Next
-1. #18 The Highlands' outline (the point cloud's building class can trim it); #8 waits on the owner.
-2. Speed: roof fitting ~3x slower since D30, a little more with D38 (`_refine`, `_fit_all`, `fit_ridge`).
+1. #18 once the owner chooses: trace the point-cloud outline into OSM, or add an outline override.
+2. Speed, if still needed: _search's beam (tottime 6 s on new-town), _refine's ridge slides, fewer hypotheses.
+3. #30's point-cloud half (building class to drop tree samples over roofs).
 
 ## Blocked / waiting on user
 - #8: does The Highlands now read as the pub (screenshot pair sent 2026-12-07)? Then #8 can close.
+- #18: fix The Highlands' outline in OSM (needs an OSM account), or let the pipeline draw it from the point cloud?
