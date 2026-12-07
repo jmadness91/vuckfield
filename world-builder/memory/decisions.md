@@ -282,3 +282,27 @@ new detail, #30). Consequence: fit rms (sample-weighted, capped 1 m) 0.349 / 0.3
 0.392; complex roofs 107 / 204 / 796 -> 151 / 259 / 1003 (197 buildings fit better by > 0.1 m, 19 worse, near
 ties of the search); no wall drawn twice and no crack on any of them; roof fitting ~3x slower (`build all` ~4 min).
 Unreal AUTOMATION PASS on 2c6c6a2.
+
+## D31: Three lanes build in parallel, each a Claude Code session in its own git worktree, all pushing to main
+2026-12-07. The owner asked to speed up the build with three agents working on different parts at once. Lanes:
+`town` (regions, terrain, roads, water, bridges, seams, the world join; M5), `buildings` (roofs, facades, doors),
+`unreal` (`unreal/`; the only lane that runs Unreal on the owner's PC, and the one that records the Unreal check for
+everyone). Each lane is a worktree `c:\source\vuckfield-<lane>` on a local branch `lane/<lane>` with its own venv
+and `build/`, sharing `data/cache` through a junction (`world-builder/new_lane.ps1`). Each lane keeps its own state
+in `world-builder/lanes/<lane>.md`; `STATE.md` becomes the shared index (lanes, Unreal check, owner asks); the
+session-start hook prints both by branch. Every lane rebases on `origin/main` and pushes `HEAD:main` after each
+working step. Why: one folder shared by three sessions would mix uncommitted edits, `build/` outputs and git's
+index (one handoff's `git add -A` would commit another lane's half-done work); one STATE.md rewritten by three
+handoffs would conflict every time. Rejected: lane branches merged by pull request (slower, and the owner would
+have to merge; trunk-based keeps "push after every working step"); one Unreal run per lane (one PC; runs of 15-25
+min would fight). Consequence: expect ~2x pace, not 3x: the PC (a 4 min build per lane, one Unreal run at a time)
+and the owner's review are the limits. Shared files (build.py, meshes.py, the manifest, decisions, lessons) take
+small commits; a decision-number clash on rebase is resolved by the later lane renumbering.
+
+## D32: The backlog moves to GitHub Issues (D14 carried out)
+2026-12-07. The 31 backlog files were ported 1:1 to GitHub Issues on jmadness91/vuckfield (issue #N = item N; the
+repo had no issues or PRs), with their labels, roadmap milestones and closed state, plus `lane:town`,
+`lane:buildings`, `lane:unreal` labels on the open ones; the files are removed and `check.py` fails if they come
+back. Conventions: `world-builder/backlog/README.md`. Why: with three lanes (D31) file-based ids would collide
+(two lanes making #32) and a claim would need a merge; issues number themselves, carry a lane label and are
+readable and commentable by the owner anywhere. The repo is public, as the backlog files already were.

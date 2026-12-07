@@ -23,6 +23,6 @@ description: Extend the Vuckfield world with a new region (street or area) - def
 5. **Unreal**: the Vuckfield menu picks up the new region automatically at editor start. On the owner's PC run
    `unreal/Scripts/build_headless.ps1` (D11; all regions, so the joined world `L_uckfield` and its walks run too)
    and fix any FAIL. Then give the user the visual
-   checks; mark how it looks UNVERIFIED-IN-UE in `STATE.md` until they confirm.
+   checks; mark how it looks UNVERIFIED-IN-UE in your lane file (`world-builder/lanes/<lane>.md`) until they confirm.
 6. Refresh the CI seed so CI can build the new region (D19): `cd pipeline && python tools/publish_source_data.py`.
 7. Run `handoff`.

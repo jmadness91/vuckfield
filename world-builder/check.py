@@ -11,11 +11,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-STATE_SECTIONS = ["## Now", "## Done this session", "## Next", "## Blocked / waiting on user"]
+STATE_SECTIONS = ["## Now", "## Lanes", "## Unreal check", "## Owner asks"]
 STATE_MAX_LINES = 100
+LANES = ROOT / "world-builder" / "lanes"
+LANE_SECTIONS = ["## Now", "## Done this session", "## Next", "## Blocked / waiting on user"]
+LANE_MAX_LINES = 80
 REGION_KEYS = {"id", "name", "crs", "bbox_bng", "origin_bng", "terrain", "landmarks", "acceptance"}
 BACKLOG = ROOT / "world-builder" / "backlog"
-BACKLOG_KEYS = ["id", "title", "state", "labels", "milestone", "created", "closed", "github"]
 
 
 def frontmatter(path: Path) -> dict[str, str]:
@@ -27,47 +29,35 @@ def frontmatter(path: Path) -> dict[str, str]:
 
 
 def check_backlog() -> list[str]:
-    """Each item must port 1:1 to a GitHub issue (backlog/README.md is the contract)."""
+    """The backlog is GitHub Issues (D32); backlog/README.md is its contract. No item files come back."""
+    return [f"{p.relative_to(ROOT)}: the backlog is GitHub Issues now (D32); `gh issue create` instead"
+            for p in sorted(BACKLOG.glob("[0-9][0-9][0-9][0-9]-*.md"))]
+
+
+def check_state() -> list[str]:
+    """STATE.md is the shared index; each lane keeps its own state file (D31)."""
     errors: list[str] = []
-    readme = (BACKLOG / "README.md").read_text(encoding="utf-8")
-    allowed = set(re.findall(r"^\| `([a-z]+:[a-z0-9-]+)` \|", readme, re.M))
-    milestones = set(re.findall(r"^## (M\d+):", (ROOT / "world-builder" / "roadmap.md").read_text(), re.M))
-    seen: dict[int, str] = {}
-    for p in sorted(BACKLOG.glob("[0-9][0-9][0-9][0-9]-*.md")):
-        rel = p.relative_to(ROOT)
-        fm = {k.strip(): v.strip() for k, v in frontmatter(p).items()}
-        missing = [k for k in BACKLOG_KEYS if k not in fm]
-        if missing:
-            errors.append(f"{rel}: front matter missing {missing}")
-            continue
-        if not fm["id"].isdigit() or int(fm["id"]) != int(p.name[:4]):
-            errors.append(f"{rel}: id {fm['id']!r} must equal the filename number")
-        elif int(fm["id"]) in seen:
-            errors.append(f"{rel}: id {fm['id']} also used by {seen[int(fm['id'])]}")
-        else:
-            seen[int(fm["id"])] = p.name
-        if not fm["title"]:
-            errors.append(f"{rel}: empty title")
-        if fm["state"] not in ("open", "closed"):
-            errors.append(f"{rel}: state must be open or closed, not {fm['state']!r}")
-        labels = [x.strip() for x in fm["labels"].strip("[]").split(",") if x.strip()]
-        unknown = [x for x in labels if x not in allowed]
-        if unknown:
-            errors.append(f"{rel}: unknown labels {unknown} (add them to backlog/README.md first)")
-        for prefix, rule in (("type:", 1), ("priority:", 1), ("area:", 0)):
-            n = sum(x.startswith(prefix) for x in labels)
-            if (rule and n != 1) or (not rule and n < 1):
-                errors.append(f"{rel}: needs {'exactly one' if rule else 'at least one'} {prefix} label")
-        if fm["milestone"] and fm["milestone"] not in milestones:
-            errors.append(f"{rel}: milestone {fm['milestone']!r} is not a roadmap.md milestone {sorted(milestones)}")
-        for key in ("created", "closed"):
-            if fm[key] and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fm[key]):
-                errors.append(f"{rel}: {key} must be YYYY-MM-DD")
-        if fm["state"] == "closed" and not fm["closed"]:
-            errors.append(f"{rel}: closed items need a closed date")
-        body = p.read_text(encoding="utf-8")
-        if fm["state"] == "open" and not re.search(r"^## Done when", body, re.M):
-            errors.append(f"{rel}: open items need a '## Done when' section")
+    state = ROOT / "world-builder" / "STATE.md"
+    if not state.exists():
+        return ["world-builder/STATE.md missing"]
+    text = state.read_text(encoding="utf-8")
+    errors += [f"STATE.md: missing section {s!r}" for s in STATE_SECTIONS if s not in text]
+    if len(text.splitlines()) > STATE_MAX_LINES:
+        errors.append(f"STATE.md: {len(text.splitlines())} lines > {STATE_MAX_LINES}; move detail to memory/")
+    if not re.search(r"Last updated: \d{4}-\d{2}-\d{2}", text):
+        errors.append("STATE.md: needs 'Last updated: YYYY-MM-DD'")
+    listed = set(re.findall(r"^\| `?([a-z][a-z0-9-]*)`? \|.*lanes/\1\.md", text, re.M))
+    files = {p.stem for p in LANES.glob("*.md") if p.stem != "README"}
+    errors += [f"STATE.md: lane {x!r} has no world-builder/lanes/{x}.md" for x in sorted(listed - files)]
+    errors += [f"world-builder/lanes/{x}.md: not in STATE.md's Lanes table" for x in sorted(files - listed)]
+    for name in sorted(files):
+        lane = LANES / f"{name}.md"
+        t = lane.read_text(encoding="utf-8")
+        errors += [f"lanes/{name}.md: missing section {s!r}" for s in LANE_SECTIONS if s not in t]
+        if len(t.splitlines()) > LANE_MAX_LINES:
+            errors.append(f"lanes/{name}.md: {len(t.splitlines())} lines > {LANE_MAX_LINES}; move detail to memory/")
+        if not re.search(r"Last updated: \d{4}-\d{2}-\d{2}", t):
+            errors.append(f"lanes/{name}.md: needs 'Last updated: YYYY-MM-DD'")
     return errors
 
 
@@ -85,20 +75,12 @@ def check() -> list[str]:
         if fm.get("name") != p.parent.name or not fm.get("description"):
             errors.append(f"{p.relative_to(ROOT)}: frontmatter needs name={p.parent.name!r} and a description")
 
-    state = ROOT / "world-builder" / "STATE.md"
-    if not state.exists():
-        errors.append("world-builder/STATE.md missing")
-    else:
-        text = state.read_text(encoding="utf-8")
-        errors += [f"STATE.md: missing section {s!r}" for s in STATE_SECTIONS if s not in text]
-        if len(text.splitlines()) > STATE_MAX_LINES:
-            errors.append(f"STATE.md: {len(text.splitlines())} lines > {STATE_MAX_LINES}; move detail to memory/")
-        if not re.search(r"Last updated: \d{4}-\d{2}-\d{2}", text):
-            errors.append("STATE.md: needs 'Last updated: YYYY-MM-DD'")
+    errors += check_state()
 
     numbers = [int(n) for n in re.findall(r"^## D(\d+):", (ROOT / "world-builder/memory/decisions.md").read_text(), re.M)]
     if numbers != list(range(1, len(numbers) + 1)):
-        errors.append(f"decisions.md: numbering must be 1..n in order, got {numbers}")
+        errors.append(f"decisions.md: numbering must be 1..n in order, got {numbers} (two lanes took the same "
+                      "number? keep both entries, renumber the later one to the next free number)")
 
     for p in sorted((ROOT / "regions").glob("*.json")):
         raw = json.loads(p.read_text())

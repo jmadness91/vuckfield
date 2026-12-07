@@ -16,10 +16,11 @@ product to maintain, and the world is the product.
 |---|---|---|
 | Agents | Claude Code subagents with narrow roles and tool sets | `.claude/agents/*.md` |
 | Skills | Repeatable procedures, invoked by name | `.claude/skills/*/SKILL.md` |
-| Context management | One live state file, injected at session start by a hook | `world-builder/STATE.md`, `.claude/settings.json` |
+| Context management | A shared state index plus one state file per lane, injected at session start by a hook | `world-builder/STATE.md`, `world-builder/lanes/`, `.claude/settings.json` |
 | Long-term memory | Append-only decision log, lessons, data-source register | `world-builder/memory/` |
 | Plan | Milestones with exit criteria | `world-builder/roadmap.md` |
-| Backlog | One GitHub-issue-shaped file per problem or idea; ports to GitHub Issues later | `world-builder/backlog/` |
+| Backlog | GitHub Issues, a `lane:` label each (D32) | `world-builder/backlog/README.md` |
+| Parallel work | Three lanes, each a Claude Code session in its own git worktree (D31) | `world-builder/new_lane.ps1` |
 | Guardrails | Framework integrity check + pipeline tests, run in CI | `world-builder/check.py`, `.github/workflows/ci.yml` |
 
 ## Agents
@@ -30,8 +31,26 @@ product to maintain, and the world is the product.
 | `unreal-engineer` | `unreal/` project, config, import scripts | Pipeline geometry |
 | `reviewer` | Read-only verification against acceptance criteria | Anything (reports only) |
 
-The main session is the orchestrator: it reads STATE, chooses a skill, delegates to agents, and
-hands off. Agents never update `STATE.md`; only the orchestrating session does, via `handoff`.
+Each lane's main session is the orchestrator for its lane: it reads STATE and its lane file, chooses a skill,
+delegates to agents, and hands off. Agents never update state files; only the lane's session does, via `handoff`.
+
+## Lanes (D31)
+Three Claude Code sessions build in parallel, each in its own working copy so they never share uncommitted files,
+`build/` outputs or git's index:
+
+| Lane | Owns | Agents it leans on |
+|---|---|---|
+| `town` | Regions, terrain, roads and streets, water, bridges, seams, the world join (M5) | `cartographer`, `pipeline-engineer` |
+| `buildings` | Building geometry: roofs, facades, doors | `pipeline-engineer` |
+| `unreal` | `unreal/`: importer, materials, lighting, player; runs the Unreal check for every lane | `unreal-engineer` |
+
+- Set up a lane: `world-builder\new_lane.ps1 <lane>` makes `c:\source\vuckfield-<lane>` (branch `lane/<lane>`,
+  own venv and `build/`, shared `data/cache`). Open that folder in VS Code, or run `claude` in it.
+- Every lane pushes straight to main after rebasing (`git push origin HEAD:main`); lane branches are local.
+- Shared files (`pipeline/vuckfield/build.py`, `meshes.py`, the manifest format, `decisions.md`, `lessons.md`):
+  small commits, rebase first; on a numbering clash in decisions or lessons, the later one renumbers.
+- Unreal runs one at a time on the owner's PC, so only the `unreal` lane runs `build_headless.ps1`.
+- A fourth lane is a row in STATE.md's Lanes table, a `lanes/<lane>.md`, a `lane:` label, then `new_lane.ps1`.
 
 ## Skills
 | Skill | When |
@@ -42,6 +61,6 @@ hands off. Agents never update `STATE.md`; only the orchestrating session does, 
 | `handoff` | End of every session, or before any risky operation |
 
 ## Context budget rules
-- `STATE.md` stays under ~80 lines. Detail goes to memory files; STATE links to them.
+- `STATE.md` and each lane file stay under ~80 lines. Detail goes to memory files; they link to them.
 - `decisions.md` and `lessons.md` are append-only; supersede entries rather than editing them.
 - Agents receive a self-contained brief (goal, files, acceptance), never "see above".

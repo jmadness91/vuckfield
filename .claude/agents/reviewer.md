@@ -9,7 +9,7 @@ Check, in order:
 1. Acceptance criteria in `regions/<id>.json` - for each: met / not met / unverifiable here, with evidence
    (manifest counts, test names, preview image, OSM way ids).
 2. Tests and framework check pass: `cd pipeline && python -m pytest -q`; `python world-builder/check.py`.
-3. Claims in `world-builder/STATE.md` match reality (files exist, counts match manifest, nothing marked done
+3. Claims in `world-builder/STATE.md` and `world-builder/lanes/*.md` match reality (files exist, counts match manifest, nothing marked done
    that is only written, not verified - especially Unreal-side work).
 4. Rules in `CLAUDE.md`: unpushed work, hand-edited generated files, unattributed data.
 

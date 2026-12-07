@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && echo '=== world-builder/STATE.md ===' && cat world-builder/STATE.md && echo && git status --short --branch | head -20"
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && echo '=== world-builder/STATE.md ===' && cat world-builder/STATE.md && echo && b=$(git branch --show-current) && l=${b#lane/} && if [ \"$b\" != \"$l\" ] && [ -f \"world-builder/lanes/$l.md\" ]; then echo \"=== YOUR LANE: $l (world-builder/lanes/$l.md) ===\" && cat \"world-builder/lanes/$l.md\"; else echo \"=== NOT IN A LANE (branch $b): lanes are worktrees made by world-builder/new_lane.ps1; ask the owner which lane, or work as integrator on main ===\"; fi && echo && git status --short --branch | head -20"
           }
         ]
       }
