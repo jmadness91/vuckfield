@@ -1,0 +1,47 @@
+{
+  "id": "hempstead",
+  "name": "Hempstead: Hempstead Lane and the south of Manor Park, east of the centre to Bird in Eye Hill",
+  "description": "Region 7. East of the town centre: the south of the Manor Park estate (Browns Lane, Downsview Crescent, Nevill Road, Senlac Green, Tainters Brook) with Manor Primary School; Hempstead Lane from the town-centre seam past the Knights Meadow, Roman Way and Ironstone Way estate and the Hempstead Lane water tower to Hempstead Farm; the Uckfield line north-east from the station over the River Uck towards Buxted, with Hempstead Lane's level crossing; the River Uck, Framfield Stream, Hospital Green and Hempstead Meadow; and Framfield Road climbing east as Bird in Eye Hill (B2102) past Bird-in-Eye Farm and its butchers. Abuts town-centre along E 547900 (N 120700-122000), harlands along N 120700 (E 547900-548600) and ringles-cross along N 122000 (E 547900-548350); the rest of N 120700 (E 548600-548750), the rest of N 122000 (E 548350-548750) and all of E 548750 are the world's edge. The east edge stays off buildings (D40): D33's E 548700 cuts 3 Hempstead Farm buildings and E 548650 one, so the east edge is E 548750, the nearest grid line that cuts none; no building crosses the world's-edge parts of N 120700 or N 122000.",
+  "crs": "EPSG:27700",
+  "bbox_bng": { "min_e": 547900, "min_n": 120700, "max_e": 548750, "max_n": 122000 },
+  "origin_bng": { "e": 548330, "n": 121350 },
+  "terrain": { "source": "ea-lidar-dtm-1m", "mesh_spacing_m": 2.0 },
+  "landmarks": [
+    { "id": "manor-primary-school", "name": "Manor Primary School", "osm": "amenity=school", "lat": 50.9745659, "lon": 0.1055270 },
+    { "id": "water-tower", "name": "Hempstead Lane Water Tower and Pumping Station", "osm": "building=industrial", "lat": 50.9761697, "lon": 0.1096683 },
+    { "id": "bird-in-eye-butchers", "name": "Bird in Eye Farm Butchers and Shop", "osm": "shop=butcher", "lat": 50.9669102, "lon": 0.1120331 }
+  ],
+  "start_view": {"from": "manor-primary-school", "look_at": "water-tower"},
+  "viewpoints": [
+    {"id": "manor-primary-school", "from": [547951, 121615], "look_at": [547920, 121575], "snap_to_road": true, "note": "Manor Primary School from Downsview Crescent"},
+    {"id": "water-tower", "from": [548271, 121779], "look_at": [548204, 121758], "snap_to_road": true, "note": "The Hempstead Lane water tower and pumping station from Hempstead Lane, looking west"},
+    {"id": "bird-in-eye-butchers", "from": [548443, 120742], "look_at": [548400, 120733], "snap_to_road": true, "note": "Bird in Eye Farm Butchers and Shop from the farm drive"},
+    {"id": "bird-in-eye-hill", "from": [548330, 120933], "look_at": [548145, 120845], "snap_to_road": true, "note": "Bird in Eye Hill (B2102), looking west down towards Framfield Road and the town"},
+    {"id": "hempstead-lane-east", "from": [548450, 121707], "look_at": [548597, 121604], "snap_to_road": true, "note": "Hempstead Lane beyond the estate, looking south-east to its level crossing on the Uckfield line"},
+    {"id": "railway", "from": [547960, 121164.5], "look_at": [547800, 121072.6], "note": "On the Uckfield line, looking south-west along it across the town-centre seam (E 547900) towards the station: the bed and rails should carry on without a step; judge in the world level"},
+    {"id": "seam-west-framfield-road", "from": [547915, 120756], "look_at": [547820, 120720], "snap_to_road": true, "note": "Looking west down Framfield Road across the town-centre seam (E 547900), past the terrace (175-179 Framfield Road) that straddles it; judge in the world level"},
+    {"id": "seam-west-hempstead-lane", "from": [547935, 121468], "look_at": [547860, 121401], "snap_to_road": true, "note": "Looking south-west down Hempstead Lane across the town-centre seam (E 547900) to the Osborn Hall car park; judge in the world level"},
+    {"id": "seam-west-downsview-crescent", "from": [547925, 121633], "look_at": [547850, 121692], "snap_to_road": true, "note": "Looking north-west along Downsview Crescent across the town-centre seam (E 547900), past the semi (9 and 10 Downsview Crescent) that straddles it; judge in the world level"},
+    {"id": "seam-south-service-road", "from": [547990, 120722], "look_at": [548060, 120654], "snap_to_road": true, "note": "Looking south-east down the hospital's service road across the harlands seam (N 120700) to the ambulance post; judge in the world level"},
+    {"id": "seam-north-nevill-road", "from": [548211, 121975], "look_at": [548196, 122060], "snap_to_road": true, "note": "Looking north up Nevill Road across the ringles-cross seam (N 122000), past the semis (90 and 92 Nevill Road) that straddle it; judge in the world level"},
+    {"id": "aerial", "from": [548700, 120760], "look_at": [548150, 121500], "eye_m": 120, "note": "Aerial from the south-east over Bird-in-Eye Farm, the railway and the River Uck to the Hempstead estate and Manor Park"}
+  ],
+  "walks": [
+    {"id": "downsview-crescent", "from": [547900.0, 121657.9], "to": [548199.5, 121782.3], "note": "World walk leg 2 of high-street-to-hempstead: the town-centre seam on Downsview Crescent (E 547900) east past Manor Primary School, up Browns Lane and along Hempstead Lane to the water tower"},
+    {"id": "nevill-road", "from": [548214.3, 122000.0], "to": [548199.5, 121782.3], "note": "World walk leg 2 of ringles-cross-to-hempstead: the ringles-cross seam on Nevill Road (N 122000) south through Manor Park by Nevill Road and its footpaths to Hempstead Lane at the water tower"},
+    {"id": "bird-in-eye-hill", "from": [548014.9, 120700.0], "to": [548415.8, 120742.3], "note": "World walk leg 2 of hospital-to-bird-in-eye: the harlands seam on the hospital's service road (N 120700) north to Bird in Eye Hill, east up it and down the farm drive to Bird in Eye Farm Butchers"}
+  ],
+  "acceptance": [
+    "Terrain mesh covers the full bbox with no holes",
+    "Terrain heights match town-centre along E 547900 (N 120700-122000), harlands along N 120700 (E 547900-548600) and ringles-cross along N 122000 (E 547900-548350): seams without a step",
+    "Framfield Road and Bird in Eye Hill (B2102, secondary), Hempstead Lane (unclassified, service and track), Downsview Crescent, Ironstone Way and Barnett Way (unclassified), Browns Lane, Nevill Road, Senlac Green, Tainters Brook, Knights Meadow, Roman Way, Hopfield Gardens, Furnace Way, Birch Close, Piltdown Rise, Streele View, Sycamore Court, Oakwood Drive, Rookwood Close and The Laurels (residential) and Weald Chase (service) are present as road meshes",
+    "Road meshes crossing a shared seam meet the neighbour's within 0.5 m with no gap: at E 547900 Framfield Road, Hempstead Lane, Downsview Crescent and Browns Lane among 14 crossings (town-centre); at N 120700 the hospital service road w30318286 and two tracks (harlands); at N 122000 Nevill Road and 9 footway crossings, among them Senlac Green (twice), The Dene and Cuckmere Path (ringles-cross)",
+    "Manor Primary School (the buildings this region owns on the amenity=school site w400863631: w30318984 and w1478880151; the site's third building, Manor Twiglets Nursery w549367842, is town-centre's), the Hempstead Lane Water Tower and Pumping Station (w487189870, building=industrial) and Bird in Eye Farm Butchers and Shop (w513100934, shop=butcher) are present and highlighted as landmarks",
+    "Every OSM building whose centroid is inside the bbox is extruded (590 in the 2026-12-07 OSM extract; no multipolygon relations), and none crosses the east edge (E 548750) or the world's-edge parts of N 120700 (E 548600-548750) and N 122000 (E 548350-548750)",
+    "No building is extruded twice or dropped at a seam: every building crossing E 547900 (N 120700-122000; 7 in the 2026-12-07 extract, 3 this region's and 4 town-centre's) or N 122000 (E 547900-548350; 10, 4 this region's and 6 ringles-cross's) is extruded by exactly one of hempstead, town-centre and ringles-cross; no building crosses N 120700 (E 547900-548600)",
+    "The railway bed and rails (South Croydon to Uckfield Branch, w798097488) carry on across the E 547900 seam from town-centre (at N 121123.5 in OSM) with no step or gap, cross the River Uck on the bridge w649704704 and the Hempstead Lane level crossing, and run to the east edge (E 548750, N 121714)",
+    "The River Uck and Framfield Stream have water surfaces, level with town-centre's where they cross E 547900 (River Uck at N 121047.5; Framfield Stream at N 120884, 120952.7 and 121045.5) and with harlands' where Framfield Stream crosses N 120700 (E 548144.2 and 548187.8)",
+    "In Unreal, the level opens and a camera can fly from Manor Primary School along Downsview Crescent, Browns Lane and Hempstead Lane to the water tower",
+    "In the joined world, a walker goes from the top of the High Street along Downsview Crescent across the town-centre seam (E 547900) to the Hempstead Lane water tower, from the Ringles Cross pub through Manor Park across the ringles-cross seam (N 122000) to the same tower, and from Uckfield Community Hospital up its service road across the harlands seam (N 120700) to Bird in Eye Farm Butchers, with no visible step at any seam"
+  ]
+}
