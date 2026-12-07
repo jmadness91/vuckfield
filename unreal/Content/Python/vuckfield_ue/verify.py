@@ -158,6 +158,10 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
         ok = trees.get("trunk") == trees["expected"] == crowns
         check("every LIDAR tree placed (trunk and crown)", ok,
               f"{trees['expected']} trees: {trees.get('trunk')} trunks, {crowns} crowns")
+        if "foliage" in trees:
+            n = sum(1 for k in trees if k.startswith("crown_"))
+            check("tree crowns let light through (two-sided foliage material)", trees["foliage"] == n,
+                  f"{trees['foliage']} of {n} crown prototypes on M_Foliage")
 
     if ground is not None:
         bad = [g for g in ground if not g["hit"] or abs(g["distance_m"] - g["eye_m"]) > MAX_GROUND_ERROR_M]

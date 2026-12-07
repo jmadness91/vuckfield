@@ -25,6 +25,8 @@ PLAYER_START_LIFT_CM = 100.0  # PlayerStart above the road surface: the walker's
 # tree's dark crown pushed exposure so far up that sunlit grass rendered white (seen by the river).
 EXPOSURE_EV100 = (1.0, 3.0)
 GROUND_BOUNCE = (0.16, 0.18, 0.12)  # linear: sunlit grass and paving bouncing light back up
+FOLIAGE_MATERIAL = f"{CONTENT_ROOT}/Materials/M_Foliage"
+SUBSURFACE_TINT = (0.7, 1.0, 0.45)  # sunlight through a leaf comes out a yellower green than the leaf
 
 
 def _full(path):
@@ -421,6 +423,8 @@ def _place_trees(trees, src, content, actors, offset=(0.0, 0.0, 0.0), prefix="")
     for key, info in trees["prototypes"].items():
         (mesh,) = _import_glb(os.path.join(src, info["file"]), f"{content}/trees/{key}")
         _prepare_mesh(mesh)
+        if key.startswith("crown_"):
+            _use_foliage(mesh, key)
         protos[key] = mesh
     with open(os.path.join(src, trees["file"]), encoding="utf-8") as f:
         rows = json.load(f)["trees"]
@@ -447,7 +451,8 @@ def _place_trees(trees, src, content, actors, offset=(0.0, 0.0, 0.0), prefix="")
         return unreal.Transform(unreal.Vector(x, y, z), unreal.Rotator(roll=0, pitch=0, yaw=yaw),
                                 unreal.Vector(r, r, h))
 
-    counts = {"expected": len(rows)}
+    counts = {"expected": len(rows),
+              "foliage": sum(1 for k, m in protos.items() if k.startswith("crown_") and _on_foliage(m))}
     trunk = component(protos["trunk"], True)
     trunk.add_instances([transform(t) for t in rows], False, True)
     counts["trunk"] = trunk.get_instance_count()
@@ -457,6 +462,77 @@ def _place_trees(trees, src, content, actors, offset=(0.0, 0.0, 0.0), prefix="")
         comp.add_instances([transform(t) for t in rows if t[5] == variant], False, True)
         counts[key] = comp.get_instance_count()
     return counts
+
+
+def _foliage_material():
+    """The master material for tree crowns, built here in Python (no hand-made asset): masked and two-sided like
+    the glTF one, but with the Two Sided Foliage shading model, so sunlight passes through leaves and a crown
+    seen from below shows green instead of near-black (#0024; the default-lit glTF material left 73-97 % of
+    under-crown pixels below 25/255). Rebuilt every run, so a change here always lands."""
+    lib, mel = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
+    if lib.does_asset_exist(FOLIAGE_MATERIAL):
+        mat = lib.load_asset(FOLIAGE_MATERIAL)
+        mel.delete_all_material_expressions(mat)
+    else:
+        folder, name = FOLIAGE_MATERIAL.rsplit("/", 1)
+        mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Material,
+                                                                       unreal.MaterialFactoryNew())
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    mat.set_editor_property("opacity_mask_clip_value", 0.5)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -700, 0)
+    tex.set_editor_property("parameter_name", "LeafTexture")
+    tex.set_editor_property("texture", unreal.load_asset("/Engine/EngineResources/DefaultTexture"))
+    tint = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -700, 320)
+    tint.set_editor_property("constant", unreal.LinearColor(*SUBSURFACE_TINT, 1.0))
+    through = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -350, 320)
+    rough = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -350, 160)
+    rough.set_editor_property("r", 0.85)
+    mel.connect_material_property(tex, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(tex, "A", unreal.MaterialProperty.MP_OPACITY_MASK)
+    mel.connect_material_expressions(tex, "RGB", through, "A")
+    mel.connect_material_expressions(tint, "", through, "B")
+    mel.connect_material_property(through, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.recompile_material(mat)
+    lib.save_asset(FOLIAGE_MATERIAL)
+    return mat
+
+
+_FOLIAGE = []  # the master, built once per editor session
+
+
+def _use_foliage(mesh, key):
+    """Put a crown on an instance of the foliage master carrying the leaf/needle texture glTF brought in."""
+    lib, mel = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
+    if not _FOLIAGE:
+        _FOLIAGE.append(_foliage_material())
+    imported = mesh.get_editor_property("static_materials")[0].get_editor_property("material_interface")
+    if _on_foliage(mesh):  # re-used import: already switched
+        return
+    tex = mel.get_material_instance_texture_parameter_value(imported, "BaseColorTexture")
+    if tex is None:
+        raise RuntimeError(f"{key}: imported crown material has no BaseColorTexture")
+    folder = mesh.get_path_name().rsplit("/", 1)[0]
+    path = f"{folder}/MI_{key}_foliage"
+    mi = (lib.load_asset(path) if lib.does_asset_exist(path) else
+          unreal.AssetToolsHelpers.get_asset_tools().create_asset(f"MI_{key}_foliage", folder,
+                                                                   unreal.MaterialInstanceConstant,
+                                                                   unreal.MaterialInstanceConstantFactoryNew()))
+    mi.set_editor_property("parent", _FOLIAGE[0])
+    mel.set_material_instance_texture_parameter_value(mi, "LeafTexture", tex)
+    mel.update_material_instance(mi)
+    lib.save_asset(path)
+    mesh.set_material(0, mi)
+    lib.save_loaded_asset(mesh)
+
+
+def _on_foliage(mesh):
+    mi = mesh.get_editor_property("static_materials")[0].get_editor_property("material_interface")
+    parent = mi.get_editor_property("parent") if isinstance(mi, unreal.MaterialInstance) else None
+    return parent is not None and parent.get_path_name().split(".")[0] == FOLIAGE_MATERIAL
 
 
 def _measure_materials(meshes):
