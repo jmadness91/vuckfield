@@ -191,7 +191,9 @@ def test_textures_tile_seamlessly():
     from vuckfield import textures
     for name in textures.SPECS:
         a = np.asarray(textures.image(name), dtype=float)
-        for img in (a, a.transpose(1, 0, 2)):  # rows, then columns
+        for img, axis in ((a, "v"), (a.transpose(1, 0, 2), "u")):  # rows, then columns
+            if textures.ONE_TILE.get(name) == axis:
+                continue  # its UVs stay inside one tile along this axis: it never wraps there
             # The wrap-around seam must look like an ordinary boundary inside the texture (e.g. a
             # mortar line), never stronger than the strongest one already there.
             seam = np.abs(img[0] - img[-1]).mean()

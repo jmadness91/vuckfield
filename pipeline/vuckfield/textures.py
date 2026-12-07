@@ -38,6 +38,11 @@ SPECS = {
     "track": Spec(3.25, 0.95),
     "ballast": Spec(1.0, 0.95),
     "rail": Spec(1.0, 0.5),
+    "rail_head": Spec(1.0, 0.3),
+    # Platforms (#10): the coping strip is one tile across (rail.COPING_BAND_M) with u in from the track edge, v
+    # along it; a wall tile is 2.5 m deep (walls stop at 2 m) with the coping's face at its top (v = 0).
+    "platform_edge": Spec(1.2, 0.8),
+    "platform_wall": Spec(2.5, 0.85),
     # Facades: one tile is one window bay (BAY_M wide) by one storey (STOREY_M high); meshes write their UVs
     # in bays and storeys directly, so tile_m is 1. Shopfronts: one bay by the shop band (SHOP_BAND_M).
     "facade_brick_red": Spec(1.0, 0.85),
@@ -48,6 +53,9 @@ SPECS = {
     **{f"door_{wall}_{k}": Spec(1.0, 0.85) for wall in ("brick_red", "brick_buff", "render") for k in range(4)},
 }
 ALPHA = {"leaves", "needles"}  # cut-out (glTF alphaMode MASK) and double-sided
+# Textures whose UVs never leave one tile along an axis, so they need not wrap along it: "u" (across the coping
+# strip, 0 at the track edge) or "v" (down a platform wall, 0 at its top).
+ONE_TILE = {"platform_edge": "u", "platform_wall": "v"}
 BAY_M, STOREY_M, SHOP_BAND_M = 3.0, 2.7, 3.3
 WINDOW = {"x": (0.9, 2.1), "y": (0.9, 2.25)}  # metres within a bay, from the floor
 FASCIAS = [(32, 72, 52), (28, 42, 78), (98, 28, 38), (36, 36, 40)]  # green, navy, burgundy, black
@@ -209,12 +217,52 @@ def _make(name: str) -> np.ndarray:
     if name == "track":   # u across the bed, v along it: sleepers 2.6 x 0.25 m every 0.65 m on ballast
         img = _make("ballast")
         y, x = np.mgrid[0:SIZE, 0:SIZE]
-        sleeper = ((y % (SIZE / 5)) < SIZE * 0.25 / 3.25) & (np.abs(x - SIZE / 2) < SIZE * 1.3 / 3.25)
-        img[sleeper] = _colour((150, 146, 138), _fbm(131), 0.2)[sleeper]
+        u = (x + 0.5) * 3.25 / SIZE - 3.25 / 2  # metres from the track centre
+        img[np.abs(u) < 0.75] *= 0.82  # ballast between the rails, stained by the trains
+        sleeper = ((y % (SIZE / 5)) < SIZE * 0.25 / 3.25) & (np.abs(u) < 1.3)
+        img[sleeper] = _colour((176, 172, 164), _fbm(131), 0.2)[sleeper]
+        clip = sleeper & (np.abs(np.abs(u) - 0.7525) < 0.06)  # rail seats and clips under each rail
+        img[clip] = (58, 50, 46)
         return img
     if name == "rail":
         return _colour((96, 80, 68), _fbm(141), 0.3)
+    if name == "rail_head":  # the running surface, polished by the wheels
+        return _colour((196, 198, 204), _fbm(151, octaves=(8, 32), gains=(0.6, 0.4)), 0.12)
+    if name == "platform_edge":
+        return _platform_edge()
+    if name == "platform_wall":
+        return _platform_wall()
     raise KeyError(name)
+
+
+def _platform_edge() -> np.ndarray:
+    """Across (columns, from the track edge): a white line, concrete coping with joints every 0.6 m, buff tactile
+    paving with blisters at 75 mm, the yellow line, then tarmac to meet the platform's top."""
+    tile = SPECS["platform_edge"].tile_m
+    y, x = np.mgrid[0:SIZE, 0:SIZE]
+    u = (x + 0.5) * tile / SIZE  # metres in from the edge
+    img = _make("tarmac").copy()
+    coping = _colour((182, 179, 170), _fbm(161, octaves=(8, 32, 64), gains=(0.4, 0.3, 0.3)), 0.12)
+    img[u < 0.62] = coping[u < 0.62]
+    img[(u < 0.62) & (y % (SIZE // 2) < 2)] = (118, 116, 110)  # joints between coping stones
+    img[u < 0.10] = _colour((236, 234, 226), _fbm(162), 0.06)[u < 0.10]
+    tactile = (u >= 0.62) & (u < 1.02)
+    img[tactile] = _colour((198, 172, 108), _fbm(163), 0.1)[tactile]
+    pitch = SIZE // 16
+    blister = tactile & (np.hypot((y % pitch) - pitch / 2, ((x - 0.62 * SIZE / tile) % pitch) - pitch / 2) < pitch * 0.28)
+    img[blister] = (222, 198, 136)
+    line = (u >= 1.02) & (u < 1.10)
+    img[line] = _colour((222, 186, 44), _fbm(164), 0.08)[line]
+    return img
+
+
+def _platform_wall() -> np.ndarray:
+    """Engineering brick under the coping's 0.12 m face. Row 0 is the bottom of the image, which is the top of the
+    wall (v = 0 there, flipped on export like the facades)."""
+    tile = SPECS["platform_wall"].tile_m
+    a = np.flipud(_courses(int(round(tile / 0.075)), 11, 2, (104, 66, 56), (92, 88, 82), 171)).copy()
+    _paint(a, (0.0, tile), (0.0, 0.12), (184, 181, 172), (tile, tile))
+    return np.flipud(a)
 
 
 def _leaves() -> np.ndarray:
