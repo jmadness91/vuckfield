@@ -48,6 +48,8 @@ BROADLEAF_VARIANTS, CONIFER_VARIANTS = 3, 2
 CROWN_VARIANTS = BROADLEAF_VARIANTS + CONIFER_VARIANTS
 CROWN_KINDS = ["broadleaf"] * BROADLEAF_VARIANTS + ["conifer"] * CONIFER_VARIANTS
 EVERGREEN_MAX_DEEP = 0.3  # a conifer: under this share of its crown lets the last return into the lower half
+LEAF_OFF_MIN_MEDIAN_DEEP, LEAF_OFF_MIN_TREES = 0.4, 20  # in these surveys the median crown is 0.64 - 0.91
+TYPICAL_STRETCH = 3.0     # height / crown radius of a typical tree: how much instances stretch crowns upwards
 
 TRUNK_TOP = 0.45          # prototype, in units of tree height
 CROWN_BASE, CROWN_TOP = 0.24, 1.0
@@ -69,6 +71,7 @@ class Tree:
     radius: float
     variant: int
     yaw: float
+    deep: float = 1.0  # share of the crown letting the last return into its lower half
 
 
 def _disk(rad: int) -> np.ndarray:
@@ -151,7 +154,6 @@ def detect(region: Region, dtm: Terrain, dsm_last: Terrain, dsm_first: Terrain, 
         if not canopy.any() or (pen[win][canopy] > PENETRATION_M).mean() < MIN_PENETRABLE:
             continue  # solid: an unmapped shed, a van, a wall
         deep = float((pen[win][canopy] > 0.5 * veg[win][canopy]).mean())
-        conifer = deep < EVERGREEN_MAX_DEEP
         e, n = float(E[r, c]), float(N[r, c])
         if road_area is not None and road_area.contains(Point(e, n)):
             q = nearest_points(road_area.boundary, Point(e, n))[0]
@@ -160,9 +162,19 @@ def detect(region: Region, dtm: Terrain, dsm_last: Terrain, dsm_first: Terrain, 
                 continue
             e, n = q.x + (q.x - e) / max(d, 1e-9) * 0.3, q.y + (q.y - n) / max(d, 1e-9) * 0.3
         seed = (int(round(e)) * 73856093) ^ (int(round(n)) * 19349663)  # stable per position
-        variant = BROADLEAF_VARIANTS + seed % CONIFER_VARIANTS if conifer else seed % BROADLEAF_VARIANTS
-        out.append(Tree(e, n, float(surface.sample(e, n)), top, radius, variant, float(seed % 360)))
-    return out
+        out.append(Tree(e, n, float(surface.sample(e, n)), top, radius, seed, float(seed % 360), deep))
+    leaf_off = surveyed_leaf_off(out)
+    return [Tree(t.e, t.n, t.ground, t.height, t.radius,
+                 BROADLEAF_VARIANTS + t.variant % CONIFER_VARIANTS if leaf_off and t.deep < EVERGREEN_MAX_DEEP
+                 else t.variant % BROADLEAF_VARIANTS, t.yaw, t.deep) for t in out]
+
+
+def surveyed_leaf_off(trees_: list[Tree]) -> bool:
+    """Was the LIDAR flown with the leaves off? Then most crowns let pulses deep in. If not (a leaf-on survey),
+    every crown would look evergreen: draw no conifers rather than all of them. Few trees: assume leaf-off."""
+    if len(trees_) < LEAF_OFF_MIN_TREES:
+        return True
+    return float(np.median([t.deep for t in trees_])) >= LEAF_OFF_MIN_MEDIAN_DEEP
 
 
 def export(trees: list[Tree], region: Region, out_dir: Path) -> dict:
@@ -184,6 +196,7 @@ def export(trees: list[Tree], region: Region, out_dir: Path) -> dict:
         "prototypes": protos,
         "crown_kinds": {f"crown_{k}": kind for k, kind in enumerate(CROWN_KINDS)},
         "conifers": sum(1 for t in trees if CROWN_KINDS[t.variant] == "conifer"),
+        "survey_leaf_off": surveyed_leaf_off(trees),  # False: no conifers drawn (every crown looked evergreen)
         "instance_scale": "x, y = crown_radius_m; z = height_m (prototypes are 1 m tall, 1 m crown radius)",
     }
 
@@ -218,7 +231,7 @@ def trunk_mesh() -> trimesh.Trimesh:
     for k in range(BRANCHES):
         ang = 2 * np.pi * k / BRANCHES + 0.4
         start = np.array([0.0, 0.0, 0.36 + 0.06 * k])
-        end = np.array([np.cos(ang) * 0.45, np.sin(ang) * 0.45, 0.62 + 0.05 * (k % 2)])
+        end = np.array([np.cos(ang) * 0.3, np.sin(ang) * 0.3, 0.62 + 0.05 * (k % 2)])  # inside a cone too
         parts.append(_limb(start, end, r * 0.42, r * 0.15, sections=6))
     m = trimesh.util.concatenate(parts)
     v = m.vertices
@@ -232,6 +245,8 @@ def _radial_normals(m: trimesh.Trimesh, centre_y: float, axis_only: bool = False
     out = v - [0.0, centre_y, 0.0]
     if axis_only:  # conifers: out from the trunk, level
         out[:, 1] = 0.0
+    else:  # out from the middle of the crown as it stands in the world (instances stretch it upwards), not of
+        out[:, 1] *= TYPICAL_STRETCH ** 2  # the squashed prototype: normals transform by the inverse stretch
     out /= np.maximum(np.linalg.norm(out, axis=1), 1e-9)[:, None]
     face = m.face_normals[np.repeat(np.arange(len(m.faces)), 3)]
     normals = np.zeros_like(v)
@@ -256,9 +271,11 @@ def _unit(v):
 
 
 def _fit(v: np.ndarray, base: float) -> np.ndarray:
-    """Exactly -1..1 across and base..1 up, so the top is the LIDAR height and the spread its crown radius."""
+    """Centred on the trunk, reaching radius 1 (the LIDAR crown radius) in plan and base..1 up (the top is the
+    LIDAR height). Radial, so the crown's diagonals do not reach past the radius."""
     lo, hi = v.min(axis=0), v.max(axis=0)
-    out = (v - (lo + hi) / 2) / ((hi - lo) / 2)
+    out = v - [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, 0.0]
+    out[:, :2] /= np.hypot(out[:, 0], out[:, 1]).max()
     out[:, 2] = base + (v[:, 2] - lo[2]) / (hi[2] - lo[2]) * (1.0 - base)
     return out
 
@@ -303,7 +320,7 @@ def conifer_crown(variant: int) -> trimesh.Trimesh:
             inner = np.array([0.0, 0.0, z * 1.0]) + out * 0.04
             tip = out * reach + [0.0, 0.0, z - droop]
             along = (tip - inner) / 2               # card height runs from the trunk (v = 0) to the tip (v = 1)
-            width = side * reach * rng.uniform(0.45, 0.6)
+            width = -side * reach * rng.uniform(0.45, 0.6)  # mirrored: the front face looks up and out
             cards.append(((inner + tip) / 2, width, along))
     for ang in (0.0, np.pi / 2):  # the leader: two crossed cards at the tip, pointing up
         side = np.array([np.cos(ang), np.sin(ang), 0.0]) * 0.18

@@ -119,7 +119,7 @@ def test_crowns_are_unit_sized_foliage_cards_cut_out_and_lit_on_both_sides(k):
     v = m.vertices  # glTF y-up
     base = trees.CROWN_BASE if trees.CROWN_KINDS[k] == "broadleaf" else trees.CONIFER_BASE
     assert v[:, 1].max() == pytest.approx(1.0) and v[:, 1].min() == pytest.approx(base)
-    assert np.abs(v[:, [0, 2]]).max() == pytest.approx(1.0)
+    assert np.hypot(v[:, 0], v[:, 2]).max() == pytest.approx(1.0)  # the LIDAR crown radius, diagonals included
     mat = m.visual.material
     assert mat.alphaMode == "MASK" and mat.doubleSided
     assert np.asarray(mat.baseColorTexture).shape[-1] == 4  # the cut-out is the texture's alpha
@@ -162,12 +162,43 @@ def test_town_centre_has_a_plausible_number_of_trees():
     assert 1500 < t["count"] < 6000 and 6 < t["height_m"]["median"] < 14
 
 
-def test_crown_normals_lean_out_from_the_middle_so_the_crown_shades_as_one_volume():
+def _exported(m):
     import io
     import trimesh
-    m = trees.crown_mesh(0)
-    back = list(trimesh.load(io.BytesIO(trimesh.Scene([m]).export(file_type="glb", include_normals=True)),
+    return list(trimesh.load(io.BytesIO(trimesh.Scene([m]).export(file_type="glb", include_normals=True)),
                              file_type="glb").geometry.values())[0]
+
+
+def test_crown_normals_lean_out_from_the_middle_so_the_crown_shades_as_one_volume():
+    back = _exported(trees.crown_mesh(0))
     out = back.vertices - [0, (trees.CROWN_BASE + 1) / 2, 0]
+    out[:, 1] *= trees.TYPICAL_STRETCH ** 2
     out /= np.linalg.norm(out, axis=1)[:, None]
     assert np.einsum("ij,ij->i", back.vertex_normals, out).mean() > 0.8  # survives the glb export
+
+
+def test_conifer_cards_face_up_and_out_so_the_sunlit_side_is_lit():
+    """Reviewer: needle cards faced down and in; on a two-sided material the sunny side then shades as dark."""
+    k = trees.CROWN_KINDS.index("conifer")
+    m = trees.crown_mesh(k)
+    tiers = m.face_normals[np.abs(m.face_normals[:, 1]) > 0.2]  # not the vertical leader cards
+    assert (tiers[:, 1] > 0).mean() > 0.95
+    back = _exported(m)
+    out = back.vertices * [1, 0, 1]
+    out /= np.maximum(np.linalg.norm(out, axis=1), 1e-9)[:, None]
+    assert np.einsum("ij,ij->i", back.vertex_normals, out).mean() > 0.5 and back.vertex_normals[:, 1].mean() > 0
+
+
+def test_limbs_stay_inside_a_conifer():
+    t = trees.trunk_mesh().vertices
+    limb_ends = t[t[:, 1] > 0.6]
+    v = trees.crown_mesh(trees.CROWN_KINDS.index("conifer")).vertices
+    cone = np.hypot(v[:, 0], v[:, 2])[(v[:, 1] > 0.6) & (v[:, 1] < 0.7)].max()
+    assert np.hypot(limb_ends[:, 0], limb_ends[:, 2]).max() < cone
+
+
+def test_a_leaf_on_survey_draws_no_conifers_rather_than_all():
+    dense = [trees.Tree(i * 10.0, 0.0, 0.0, 10.0, 3.0, 0, 0.0, deep=0.05) for i in range(25)]
+    assert not trees.surveyed_leaf_off(dense)
+    leaf_off = [trees.Tree(i * 10.0, 0.0, 0.0, 10.0, 3.0, 0, 0.0, deep=0.8) for i in range(25)]
+    assert trees.surveyed_leaf_off(leaf_off)
