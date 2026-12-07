@@ -222,3 +222,20 @@ level) showed the crowns' solid mesh distance fields made Lumen treat each crown
 15 with them off, 31 with the brighter sky). D25 rejected an Unreal material as hand-made; generated in Python it is
 not. Consequence: all shadows are a little lighter (sunlit grass 139 -> 149, shade lifted); crowns do not occlude
 distance-field AO or Lumen, so the ground under a tree is lit by the sky as if the crown were thinner.
+
+## D27: A roof no single shape fits is several wings, fitted to the LIDAR; the highest wing wins
+2026-12-07. A building whose best single roof misses the LIDAR by more than 0.2 m (rms, residuals capped at 1 m)
+is fitted as wings (`pipeline/vuckfield/wings.py`): simple roofs (gabled either way, hipped, flat, lean-to) over
+rectangles in the footprint's frame. Hypotheses are every footprint strip between 1 m cut lines, boxed tight to the
+footprint; a beam search picks the set whose upper envelope fits best with a penalty per wing (10 % of the single
+roof's squared error, 4-15 m^2; lean-tos 1.5x); ridge ends then slide along their ridges and redundant wings go.
+It is kept only if it leaves at most 70 % of the single roof's squared error. Geometry is the envelope of the wings
+cut into faces on one noded network, with plain walls where one wing stands above another (watertight). Lean-to
+roofs also join the single shapes (they must beat a gable by 20 %). Why: one ridge per building drew L and T plans,
+cross gables, extensions and The Highlands as one gable at LIDAR percentiles (#0008). Rejected, each prototyped on
+the real LIDAR: a strip partition (it cannot represent overlapping wings, so a cross gable became flat cells);
+ridge lines found in the LIDAR (too noisy at 1 m); roof planes by slope direction (readable maps, fragile pairing);
+plain greedy selection (it took a big averaged lean-to first). Consequence: 26-45 % of buildings get wings
+(nursery-lane 128, new-town 231, town-centre 885 of 370 / 600 / 1959); `build all` takes ~100 s (was ~40 s).
+Wings cannot be narrower than 3 m or leave a gap under 3 m to the footprint's edge, so details smaller than that
+(dormers, porches, chimneys) are not modelled; the 1 m LIDAR cannot place them. Revisit with the EA point cloud.

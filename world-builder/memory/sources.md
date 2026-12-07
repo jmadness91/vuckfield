@@ -11,5 +11,13 @@ Attribution strings are also written into each region's `manifest.json`.
 | Environment Agency LIDAR Composite DTM 1 m | Terrain heights: mesh and Landscape heightmap | WCS `environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs` | OGL v3.0 | Contains Environment Agency information (c) Environment Agency and database right |
 
 ## Candidates (not yet used)
+- Environment Agency survey tiles (OGL v3.0), by 5 km OS tile: POST a GeoJSON polygon (WGS84) to
+  `environment.data.gov.uk/tiles/collections/survey/search`; each result's `uri` downloads a zip. Over Uckfield
+  (TQ41ne = TQ4515, TQ42se = TQ4520): National LIDAR Programme point cloud 2020 (one LAZ per tile, ~250-280 MB,
+  flown 2020-01-20), vertical aerial photography RGB 2009 at 10 cm (ECW, ~425 MB a tile; TQ42se returned 404 on
+  2026-12-07), LIDAR point cloud 2009, NLP intensity and VOM. Downloaded to `data/cache/survey/` on the owner's PC;
+  reading them needs `laspy[lazrs]` (LAZ) and a GDAL with the ECW driver (#0030).
+- Wikimedia Commons, Category:Highlands Inn, Uckfield (CC BY-SA; two are Geograph photos): reference photos of the
+  pub's roof, looked at, not used as data.
 - OS Open Zoomstack / OS OpenMap Local: building footprints cross-check (OGL).
 - Copernicus GLO-30: fallback terrain outside EA coverage (reachable via public S3).
