@@ -24,6 +24,20 @@ def _matches(way: osm.Way, landmark: dict) -> bool:
     return way.tags.get("name") == landmark["name"] and way.tags.get(key) == value
 
 
+def _landmark_hits(landmark: dict, roads: list[osm.Way], buildings: list[osm.Way], ways: list[osm.Way]) -> list[osm.Way]:
+    """The ways a landmark draws: the roads, or the buildings, with its name and tag. Failing a building, a
+    named site whose buildings carry no name (a hospital's or a school's grounds, as OSM often maps them):
+    the region's buildings standing on it."""
+    if landmark["osm"].startswith("highway="):
+        return [w for w in roads if _matches(w, landmark)]
+    hits = [w for w in buildings if _matches(w, landmark)]
+    if hits:
+        return hits
+    sites = [w.polygon() for w in ways if w.closed and "building" not in w.tags and _matches(w, landmark)]
+    sites = [s for s in sites if s.is_valid]
+    return [w for w in buildings if any(s.contains(w.polygon().representative_point()) for s in sites)]
+
+
 def _export(parts: list[trimesh.Trimesh], path: Path, node_prefix: str) -> dict:
     scene = trimesh.Scene()
     for i, m in enumerate(parts):
@@ -151,8 +165,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     claimed: set[int] = set()
     for lm in region.landmarks:
         is_road = lm["osm"].startswith("highway=")
-        pool = roads if is_road else buildings
-        hits = [w for w in pool if _matches(w, lm)]
+        hits = _landmark_hits(lm, roads, buildings, ways)
         if not hits:
             raise RuntimeError(f"landmark {lm['id']!r} not found in OSM data ({lm['osm']}, name={lm['name']!r})")
         claimed.update(w.id for w in hits)

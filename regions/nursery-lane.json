@@ -19,7 +19,8 @@
   ],
   "walks": [
     {"id": "to-new-town", "from": [547603, 119595], "to": [547505.2, 120150.0], "note": "World walk leg 1: Nursery Lane to the roundabout seam (N 120150)"},
-    {"id": "nursery-lane-to-highlands", "from": [547603, 119595], "to": [547530, 120032], "note": "Roadmap M2 exit test: Nursery Lane to The Highlands (Lewes Road, in front of the pub)"}
+    {"id": "nursery-lane-to-highlands", "from": [547603, 119595], "to": [547530, 120032], "note": "Roadmap M2 exit test: Nursery Lane to The Highlands (Lewes Road, in front of the pub)"},
+    {"id": "to-harlands", "from": [547603, 119595], "to": [547800.0, 119903.0], "note": "World walk leg 1 of nursery-lane-to-harlands: Nursery Lane to the harlands seam (E 547800) on Eastbourne Road"}
   ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",

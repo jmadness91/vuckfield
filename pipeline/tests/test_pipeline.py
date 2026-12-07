@@ -209,3 +209,19 @@ def test_committed_manifest_fixture_matches_a_fresh_build():
     fixture, built = regions.fixture_manifest("nursery-lane"), regions.manifest("nursery-lane")
     assert fixture["manifest_version"] == built["manifest_version"]
     assert set(fixture) == set(built) and set(fixture["files"]) == set(built["files"])
+
+
+def test_a_landmark_named_only_on_its_site_draws_the_buildings_on_it():
+    """Uckfield Community Hospital and Harlands school: OSM names the grounds (amenity=hospital), not the
+    buildings on them. A named building still wins; a building off the site is not drawn as the landmark."""
+    from vuckfield.build import _landmark_hits
+    sq = lambda x, y, s: [(x, y), (x + s, y), (x + s, y + s), (x, y + s), (x, y)]  # noqa: E731
+    site = Way(1, {"amenity": "hospital", "name": "H"}, sq(0, 0, 50))
+    on, off = Way(2, {"building": "hospital"}, sq(10, 10, 10)), Way(3, {"building": "yes"}, sq(60, 0, 10))
+    road = Way(4, {"highway": "service", "name": "H"}, [(0, -5), (50, -5)])
+    lm = {"id": "h", "name": "H", "osm": "amenity=hospital"}
+    assert [w.id for w in _landmark_hits(lm, [road], [on, off], [site, on, off, road])] == [2]
+    named = Way(5, {"building": "yes", "amenity": "hospital", "name": "H"}, sq(20, 30, 10))
+    assert [w.id for w in _landmark_hits(lm, [road], [on, off, named], [site, on, off, named])] == [5]
+    assert _landmark_hits({**lm, "osm": "highway=service"}, [road], [on], [site, on, road]) == [road]
+    assert _landmark_hits({**lm, "name": "Elsewhere"}, [road], [on, off], [site, on, off]) == []

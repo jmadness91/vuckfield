@@ -20,7 +20,8 @@
     {"id": "aerial", "from": [547720, 120200], "look_at": [547400, 120560], "eye_m": 90, "note": "Aerial from the south-east over the estate and New Town"}
   ],
   "walks": [
-    {"id": "ridgewood-to-town", "from": [547505.2, 120150.0], "to": [547313.2, 120700.0], "note": "World walk leg 2: roundabout seam to the New Town seam"}
+    {"id": "ridgewood-to-town", "from": [547505.2, 120150.0], "to": [547313.2, 120700.0], "note": "World walk leg 2: roundabout seam to the New Town seam"},
+    {"id": "to-harlands", "from": [547505.2, 120150.0], "to": [547800.0, 120256.0], "note": "World walk leg 2 of roundabout-to-harlands: roundabout seam round the ring and along Mallard Drive to the harlands seam (E 547800)"}
   ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",

@@ -306,3 +306,20 @@ repo had no issues or PRs), with their labels, roadmap milestones and closed sta
 back. Conventions: `world-builder/backlog/README.md`. Why: with three lanes (D31) file-based ids would collide
 (two lanes making #32) and a claim would need a merge; issues number themselves, carry a lane label and are
 readable and commentable by the owner anywhere. The repo is public, as the backlog files already were.
+
+## D33: M5's fourth region is `harlands` (Ridgewood east); the town fills in densest-and-best-joined first
+2026-12-07. The fourth region is `harlands`, E 547800-548600 x N 119500-120700 (0.96 km^2): the Harlands Farm
+(Mallard Drive) estate, Eastbourne Road south-east of the Copper Beech care home, Harlands school, Framfield Stream
+and Uckfield Community Hospital. Why: an Overpass survey of every building around Uckfield (2026-12-07: 6,851 in
+the survey box, 2,808 already in the world) found it the densest uncovered area (928 buildings; west of the centre,
+West Park/Rocks Park, 638; north, Manor Park/Ringles Cross, 614; east of the centre, Browns Lane/Hempstead Lane,
+581) and the only one that abuts all three regions (nursery-lane and new-town along E 547800, town-centre along
+N 120700 for 100 m), so the world becomes one block from E 547200 to 548600 and the next regions abut it cleanly;
+it is the rest of Ridgewood, where Play starts. Rejected: west of the centre first (adjoins the centre, but one
+seam and the A22 bypass; it is next); one larger region (regions stay the unit of work, ~1 km^2 builds in ~1.5
+min). Its hospital and school are named only on their grounds in OSM, so a landmark that names a site draws the
+buildings standing on it (`build._landmark_hits`). The 100 m town-centre seam carries only the hospital's service
+road, whose route dips outside the box, so it has a viewpoint and the generated seam tests but no walk.
+Consequence: the order for the rest of M5, revisited as each lands: west of the centre (E 546100-546900,
+N 120700-122000), north of the centre (N 122000-122800), east of the centre (E 547900-548700, N 120700-122000,
+which also abuts harlands' north edge), Ridgewood south of N 119500, then the fringes.

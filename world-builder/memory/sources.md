@@ -10,6 +10,9 @@ Attribution strings are also written into each region's `manifest.json`.
 | Environment Agency LIDAR Composite DSM 1 m (first return) | Trees: canopy height, crowns; first minus last return separates foliage from solid objects | WCS `environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs` | OGL v3.0 | Contains Environment Agency information (c) Environment Agency and database right |
 | Environment Agency LIDAR Composite DTM 1 m | Terrain heights: mesh and Landscape heightmap | WCS `environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs` | OGL v3.0 | Contains Environment Agency information (c) Environment Agency and database right |
 
+Town surveys that choose regions (D33) read the same OpenStreetMap data (ODbL, same attribution) through the
+Overpass API (`overpass.kumi.systems`; `overpass-api.de` answered 502 on 2026-12-07); nothing built comes from them.
+
 ## Candidates (not yet used)
 - Environment Agency survey tiles (OGL v3.0), by 5 km OS tile: POST a GeoJSON polygon (WGS84) to
   `environment.data.gov.uk/tiles/collections/survey/search`; each result's `uri` downloads a zip. Over Uckfield

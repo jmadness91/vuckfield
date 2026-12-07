@@ -9,7 +9,8 @@
   "regions": [
     "nursery-lane",
     "new-town",
-    "town-centre"
+    "town-centre",
+    "harlands"
   ],
   "start_region": "nursery-lane",
   "walks": [
@@ -29,6 +30,36 @@
           "new-town-to-london-road"
         ]
       ]
+    },
+    {
+      "id": "nursery-lane-to-harlands",
+      "legs": [
+        [
+          "nursery-lane",
+          "to-harlands"
+        ],
+        [
+          "harlands",
+          "eastbourne-road-to-old-common-way"
+        ]
+      ]
+    },
+    {
+      "id": "roundabout-to-harlands",
+      "legs": [
+        [
+          "nursery-lane",
+          "to-new-town"
+        ],
+        [
+          "new-town",
+          "to-harlands"
+        ],
+        [
+          "harlands",
+          "mallard-drive"
+        ]
+      ]
     }
   ],
   "viewpoints": [
@@ -42,6 +73,22 @@
     ],
     [
       "new-town",
+      "aerial"
+    ],
+    [
+      "harlands",
+      "seam-west-eastbourne"
+    ],
+    [
+      "harlands",
+      "seam-west-mallard"
+    ],
+    [
+      "harlands",
+      "seam-north-hospital"
+    ],
+    [
+      "harlands",
       "aerial"
     ]
   ]

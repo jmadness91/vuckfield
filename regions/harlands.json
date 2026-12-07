@@ -1,0 +1,41 @@
+{
+  "id": "harlands",
+  "name": "Harlands: the Mallard Drive estate, Eastbourne Road to Uckfield Community Hospital",
+  "description": "Region 4. Ridgewood east of Eastbourne Road and New Town: the Harlands Farm (Mallard Drive) estate, Eastbourne Road from the Copper Beech care home south-east to the Ridgewood industrial estate, Harlands school, Framfield Stream and its ponds, and Uckfield Community Hospital at the north edge. Abuts nursery-lane and new-town along E 547800 and town-centre along N 120700 (E 547800-547900).",
+  "crs": "EPSG:27700",
+  "bbox_bng": { "min_e": 547800, "min_n": 119500, "max_e": 548600, "max_n": 120700 },
+  "origin_bng": { "e": 548200, "n": 120100 },
+  "terrain": { "source": "ea-lidar-dtm-1m", "mesh_spacing_m": 2.0 },
+  "landmarks": [
+    { "id": "uckfield-community-hospital", "name": "Uckfield Community Hospital", "osm": "amenity=hospital", "lat": 50.9659126, "lon": 0.1055831 },
+    { "id": "harlands-school", "name": "Harlands Community Primary & Nursery School", "osm": "amenity=school", "lat": 50.9630955, "lon": 0.1040248 },
+    { "id": "copper-beech", "name": "Copper Beech Care Home", "osm": "amenity=nursing_home", "lat": 50.9596929, "lon": 0.1044015 }
+  ],
+  "start_view": {"from": "harlands-school", "look_at": "uckfield-community-hospital"},
+  "viewpoints": [
+    {"id": "mallard-drive", "from": [547840, 120240], "look_at": [547960, 120095], "snap_to_road": true, "note": "Mallard Drive entering the estate from the school, looking south-east along it"},
+    {"id": "school", "from": [547836, 120250], "look_at": [547850, 120293], "snap_to_road": true, "note": "Harlands Community Primary & Nursery School from Mallard Drive"},
+    {"id": "hospital", "from": [547915, 120525], "look_at": [547950, 120609], "snap_to_road": true, "note": "Uckfield Community Hospital from the north end of Shelduck Avenue"},
+    {"id": "eastbourne-road", "from": [547850, 119874], "look_at": [548090, 119755], "snap_to_road": true, "note": "Eastbourne Road past Copper Beech Care Home, looking south-east"},
+    {"id": "seam-west-eastbourne", "from": [547812, 119895], "look_at": [547700, 119990], "snap_to_road": true, "note": "Looking north-west up Eastbourne Road across the nursery-lane seam (E 547800); judge in the world level"},
+    {"id": "seam-west-mallard", "from": [547812, 120254], "look_at": [547650, 120252], "snap_to_road": true, "note": "Looking west along Mallard Drive across the new-town seam (E 547800) to the roundabout; judge in the world level"},
+    {"id": "seam-north-hospital", "from": [547884, 120690], "look_at": [547872, 120760], "snap_to_road": true, "note": "Looking north up the hospital's service road across the town-centre seam (N 120700); judge in the world level"},
+    {"id": "aerial", "from": [548520, 119560], "look_at": [548080, 120220], "eye_m": 100, "note": "Aerial from the south-east over the industrial estate, Framfield Stream and the estate"}
+  ],
+  "walks": [
+    {"id": "eastbourne-road-to-old-common-way", "from": [547800.0, 119903.0], "to": [548474, 119968], "note": "World walk leg 2 of nursery-lane-to-harlands: the nursery-lane seam on Eastbourne Road (E 547800) south-east along it and up Old Common Way"},
+    {"id": "mallard-drive", "from": [547800.0, 120256.0], "to": [548186, 120155], "note": "World walk leg 3 of roundabout-to-harlands: the new-town seam on Mallard Drive (E 547800) round Mallard Drive into the estate"}
+  ],
+  "acceptance": [
+    "Terrain mesh covers the full bbox with no holes",
+    "Terrain heights match nursery-lane along E 547800 (N 119500-120150), new-town along E 547800 (N 120150-120700) and town-centre along N 120700 (E 547800-547900): seams without a step",
+    "Eastbourne Road and New Road (tertiary), Mallard Drive, Shelduck Avenue, Osprey Drive, Harlands Mews, Bullfinch Gardens, Baxendale Way, Old Common Way, Teelings Drive, Castle Rise, Wigeon Way and Selby Road are present as road meshes",
+    "Road meshes crossing a shared seam meet the neighbour's within 0.5 m with no gap: at E 547800 Eastbourne Road, Pipers Field, Highview Lane, Castle Rise, Nightingale Rise and Goldcrest Drive (nursery-lane) and Mallard Drive, Selby Gardens, Selby Rise and Selby Road (new-town); at N 120700 the hospital service road w483703574 (town-centre)",
+    "Uckfield Community Hospital (building relation r19118283 on the amenity=hospital site w618066194), Harlands Community Primary & Nursery School (building w30317985 on the amenity=school site w399366466) and Copper Beech Care Home (w429729750) are present and highlighted as landmarks",
+    "Every OSM building whose centroid is inside the bbox is extruded (928 in the 2026-12-07 OSM extract; one multipolygon relation, the hospital r19118283)",
+    "No building is extruded twice or dropped at a seam: every building crossing E 547800 (N 119500-120700) or N 120700 (E 547800-547900) is extruded by exactly one of harlands, nursery-lane, new-town and town-centre",
+    "Framfield Stream and the Harlands Farm Pond (w385305479) have water surfaces",
+    "In Unreal, the level opens and a camera can fly from Harlands school round Mallard Drive and Shelduck Avenue to Uckfield Community Hospital",
+    "In the joined world, a walker goes from Nursery Lane along Eastbourne Road into Harlands, and from the Ridgewood roundabout along Mallard Drive into the estate, with no visible step at either seam"
+  ]
+}
