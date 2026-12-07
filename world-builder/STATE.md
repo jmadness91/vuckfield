@@ -25,24 +25,36 @@ check). Rebase on `origin/main` before every push; push with `git push origin HE
 lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it holds the shared `data/cache`.
 
 ## Unreal check
-Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 -Rebuild`.
-- Last run: 2026-12-07 on c309a4b (main: bridges and rivers across seams #28/#37 61de910 + 472ab1d, region 6
-  `ringles-cross` defined, surround v3; `-Rebuild`): **AUTOMATION PASS**: all six regions (ringles-cross on its own,
-  not yet in the world: london-road walk 500/504 m) and the world PASS; every walk passes, figures as below.
-- 27273e0 (main 1d7e7d2: #20 aprons and their review fixes, #31 review fixes 72ebe0a; with
-  the surround kept under the aprons; pipeline rebuilt from 27273e0 just before, `c:\source\vuckfield-unreal`):
-  **AUTOMATION PASS**: harlands, new-town, nursery-lane, town-centre, west-park and world all PASS; walker on the
-  road in all six; every walk passes: harlands eastbourne-road-to-old-common-way 822/835 m, mallard-drive 515/519;
-  new-town ridgewood-to-town 585/590, to-harlands 349/351; nursery-lane to-new-town 634/637, to-highlands 509/513,
-  to-harlands 530/536; town-centre new-town-to-london-road 1195/1200, high-street 1013/1016, to-west-park 564/566;
-  west-park rocks-road 380/382; world nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371,
-  roundabout-to-harlands 1499/1507, high-street-to-west-park 946/949. Rail file 6/6 slots textured, 13,212
-  triangles; surround placed (115,222 triangles). Screenshots: `unreal/Saved/Vuckfield/screenshots/` there; the
-  owner's set: `unreal\Saved\Vuckfield\pairs\owner-2026-12-07\`.
-- Earlier the same day, all PASS: 5db6a4a (west-park water, ac73783), 0958504 (railway, photo roofs, #31, #34,
-  west-park, #29 fix, surround v2), 44cd7b0, 253f1a9 (harlands), 0434a77 (second run; the first, in the fresh folder,
-  spawned a DefaultPawn, #33).
-- Commits after c309a4b that change pipeline or `unreal/` output are unverified in Unreal until the next run.
+Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
+re-checked in Unreal and which it carried over, and from which commit.
+- Last run: 2026-12-07 on 316b726 (main 35bbb0f: ringles-cross joined 581a186, surround v3, #28/#37, plus the run's
+  90-min limit; pipeline rebuilt from 35bbb0f's code; full check, all re-checked, none carried):
+  **AUTOMATION PASS**: all six regions and the world PASS, the walker on the road in all seven levels. Every walk
+  passes:
+  - harlands: eastbourne-road-to-old-common-way 822/835 m, mallard-drive 515/519
+  - new-town: ridgewood-to-town 585/590, to-harlands 349/351
+  - nursery-lane: to-new-town 634/637, nursery-lane-to-highlands 509/513, to-harlands 530/536
+  - ringles-cross: london-road 500/504
+  - town-centre: new-town-to-london-road 1195/1200, high-street 1013/1016, to-west-park 564/566, to-ringles-cross
+    155/156
+  - west-park: rocks-road 380/382
+  - world: nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands
+    1499/1507, high-street-to-west-park 946/949, high-street-to-ringles-cross 656/660
+  - Surround: 132,322 triangles. Time: 33 min in Unreal plus 9 min of pipeline.
+
+  The town lane's ringles-cross list, from screenshots (how it LOOKS is unverified until the owner has seen it):
+  - No step at seam-south-london-road or seam-south-browns-lane. The town-centre|ringles-cross seam reads continuous.
+  - Margaret House shows red (salmon, #16). The pub's red block is mostly hidden behind a house in its viewpoint (#46).
+  - Aprons and edge houses meet the surround without floating: ringles-cross N 122000 at E 547900-548350, and
+    nursery-lane's west edge.
+  - From above, the River Uck crosses the west-park seam without a visible break (tree crowns block a low view).
+  - Rocks Road's deck ends in a capped slab on the west edge.
+  - Every other region's screenshots are unchanged from c309a4b (mean difference 0.2 of 255).
+  - Shots: `unreal\Saved\Vuckfield\before-316b726\`, `experiments\checklist-316b726\`, `experiments\uck-seam-316b726\`.
+    The owner's pairs are in `pairs\ringles-cross-join\`.
+- Earlier, all PASS: c309a4b (#28/#37, ringles-cross alone), 27273e0 (#20 aprons), 5db6a4a, 0958504, 44cd7b0,
+  253f1a9, 0434a77 (that run's first attempt spawned a DefaultPawn, #33).
+- Commits after 316b726 that change pipeline or `unreal/` output are unverified in Unreal until the next run.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -56,7 +68,9 @@ Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 
   Judge after the next Unreal check.
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - #27 + #16: keep the red landmark highlights (they stop at seams, render salmon), or drop them?
-- Unreal (2026-12-07): look at `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\owner-2026-12-07\`: do walls
+- Unreal (2026-12-07): `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\ringles-cross-join\` (4 jpgs,
+  captions.txt): do the seams to Ringles Cross and the world's edge south of it read right? And
+  `...\pairs\owner-2026-12-07\`: do walls
   in tree shade read right now (#29, 09), and does the land past the world's edge read as countryside from the air
   (#17, 05)? A thin haze band is left at the horizon (#38).
 - #13 Street View comparison at three viewpoints (M1 exit test); #22 what Vuckfield becomes.
