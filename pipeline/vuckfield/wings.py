@@ -15,8 +15,8 @@ decomposition approach"), chosen greedily against the LIDAR:
    at the main ridge, a wing runs on to a gable end); drop wings the others cover.
 4. Acceptance: the wings must cut the error of the best single roof, refitted on the same samples, by ACCEPT.
 
-Heights are above the local ground; LIDAR ground inside a footprint (an outline drawn too big, a yard) counts as
-LOW_M, the lowest roof worth drawing there.
+Heights are above the local ground; LIDAR ground inside a footprint (an outline drawn too big, a yard) is left
+out, as for a single roof.
 """
 from __future__ import annotations
 
@@ -44,6 +44,7 @@ PENALTY_MAX_M2 = 15.0    # ... and at most this (a big pub's cross gable is smal
 ACCEPT = 0.7             # the wings must leave at most this share of the single roof's squared error
 MAX_PITCH = math.tan(math.radians(60))
 SLIDE_M = 0.5
+SHED_MAX_RISE_M = 3.5     # lean-tos rise at most this, at most 45 degrees
 SHED_PENALTY = 1.5       # lean-tos pay more: most are small extensions, not the main roof
 BEAM = 6                 # sets of wings kept at each size in the search
 FINALISTS = 3            # best sets refined
@@ -99,6 +100,8 @@ class _Box:
             return False
         if self.shape == "flat":
             return True
+        if self.shape == "shed":  # a lean-to is an extension's roof, not a second storey
+            return roofs.MIN_PITCHED_RISE_M <= self.rise <= SHED_MAX_RISE_M and self.rise <= self.run
         return roofs.MIN_PITCHED_RISE_M <= self.rise <= roofs.RISE_RANGE_M[1] and self.rise <= MAX_PITCH * self.run
 
 
@@ -308,7 +311,13 @@ def fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
         return None
     if len(pts) > MAX_SAMPLES:
         pts = pts[:: int(math.ceil(len(pts) / MAX_SAMPLES))]
-    h = np.maximum(dsm.sample(pts[:, 0] + dx, pts[:, 1] + dy) - dtm.sample(pts[:, 0] + dx, pts[:, 1] + dy), LOW_M)
+    h = dsm.sample(pts[:, 0] + dx, pts[:, 1] + dy) - dtm.sample(pts[:, 0] + dx, pts[:, 1] + dy)
+    # Ground inside the outline is not roof (an outline drawn bigger than the house, a yard): as for one roof, it
+    # does not vote. Fitting it as a 2 m roof invented wings round houses whose outline overruns them.
+    roof = h > roofs.ROOF_SAMPLE_MIN_M
+    if roof.sum() < 12:
+        return None
+    pts, h = pts[roof], np.maximum(h[roof], LOW_M)
     a, b = frame.to_ab(pts[:, 0], pts[:, 1])
     ring = shapely.segmentize(poly.boundary, 0.1)
     ring_ab = frame.to_ab(*shapely.get_coordinates(ring).T)
