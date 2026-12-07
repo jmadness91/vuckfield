@@ -42,6 +42,13 @@ FLAT_TOLERANCE = 1.1       # flat wins only if it fits within 10% of the best pi
 HIP_GAIN = 0.9             # hipped must beat gabled by 10% to be chosen (gabled is commoner here)
 SHED_GAIN = 0.8            # a lean-to must beat a gable by 20% (a gable whose other half is off the footprint)
 WINGS_MIN_RMS_M = 0.2      # a single roof fitting worse than this may be several wings (#0008)
+RIDGE_GAIN = 0.85          # a gable fitted with its ridge anywhere and each slope its own pitch must beat the plain
+                           # one (or a lean-to) by 15 % (#31) ...
+RIDGE_MIN_RUN_M = 1.0      # ... with at least this much roof each side of its ridge, measured too (else a lean-to)
+RIDGE_STEP_M = 0.25        # ridge positions tried, this far apart
+RIDGE_MIN_GAIN_M = 0.03    # and by this much rms at least (on clean LIDAR both fit to noise)
+RIDGE_MIN_SLOPE = 0.1      # each slope rises at least this (6 degrees) to the ridge ...
+RIDGE_MAX_SLOPE = math.tan(math.radians(60))  # ... and at most this
 FIT_INSET_M = 1.0          # ignore 1 m round the edge: 1 m pixels there blend roof, gutter and ground
 TRIM_FRACTION = 0.15       # refit without the worst 15% of samples (trees, chimneys, dormers)
 LOCAL_SHIFT_M = 1.0        # per-building search radius for sampling (after the region-wide shift)
@@ -126,7 +133,8 @@ class Roof:
     eave: float    # metres above ground (complex: the lowest wing's)
     rise: float    # ridge minus eave, metres (complex: highest ridge minus lowest eave)
     source: str    # "lidar" | "lidar-percentiles" | "tags" | "default"
-    wings: tuple[Wing, ...] = ()  # complex roofs and lean-tos; otherwise one wing over the footprint's frame
+    wings: tuple[Wing, ...] = ()  # complex roofs, lean-tos, and gables whose ridge is off the middle or whose
+                                  # slopes differ (two lean-tos meeting at the ridge, #31); otherwise none
 
     @property
     def ridge(self) -> float:
@@ -148,6 +156,83 @@ def _f(shape: str, a, b, frame: Frame):
     if shape == "gabled_x":
         return np.clip(1 - a / hl, 0, 1)
     return np.clip(np.minimum(hw - b, hl - a) / hw, 0, 1)  # hipped
+
+
+def _capped_rms(z: np.ndarray, h: np.ndarray) -> float:
+    """RMS against every sample, residuals capped at 1 m (trees): what a sliver of roof the trimmed fit threw away
+    still costs."""
+    return float(np.sqrt(np.mean(np.minimum((z - h) ** 2, 1.0))))
+
+
+@dataclass(frozen=True)
+class Ridge:
+    """A gable as two slopes meeting at a ridge at `at` across [lo, hi] (#31): off the middle, each slope its own
+    pitch, so the eaves may differ (a house on a slope, a catslide, an outline offset from its roof)."""
+    lo: float
+    hi: float
+    at: float
+    top: float      # ridge height above ground
+    s_lo: float     # rise per metre of the slope down to lo, and of the one down to hi
+    s_hi: float
+
+    def z(self, c):
+        c = np.asarray(c, dtype=float)
+        return self.top - self.s_lo * np.clip(self.at - c, 0, None) - self.s_hi * np.clip(c - self.at, 0, None)
+
+    @property
+    def eaves(self) -> tuple[float, float]:
+        return self.top - self.s_lo * (self.at - self.lo), self.top - self.s_hi * (self.hi - self.at)
+
+
+def _trimmed_lstsq(X: np.ndarray, h: np.ndarray) -> np.ndarray:
+    """Least squares, then again without the worst TRIM_FRACTION of samples (as _trimmed_fit)."""
+    p = np.linalg.lstsq(X, h, rcond=None)[0]
+    if len(h) >= 10:
+        r = np.abs(X @ p - h)
+        keep = r <= np.quantile(r, 1 - TRIM_FRACTION)
+        p = np.linalg.lstsq(X[keep], h[keep], rcond=None)[0]
+    return p
+
+
+def fit_ridge(c, lo: float, hi: float, h: np.ndarray) -> tuple[float, Ridge] | None:
+    """The best Ridge over [lo, hi] (c: the samples' coordinate across): for each ridge position at least
+    RIDGE_MIN_RUN_M inside both the outline and the samples, ridge height and the two pitches by trimmed least
+    squares; the position by the untrimmed capped rms (trimming would throw away a narrow far slope). (capped rms,
+    ridge), or None if no position gives a plausible roof (both slopes rising to the ridge, eaves above 2 m)."""
+    c = np.asarray(c, dtype=float)
+    if len(c) < 12:
+        return None
+    ridges = np.arange(lo + RIDGE_MIN_RUN_M, hi - RIDGE_MIN_RUN_M + 1e-9, RIDGE_STEP_M)
+    ridges = ridges[(ridges >= c.min() + RIDGE_MIN_RUN_M - 1e-9) & (ridges <= c.max() - RIDGE_MIN_RUN_M + 1e-9)]
+    best = None
+    for at in ridges:
+        X = np.column_stack([np.ones_like(c), -np.clip(at - c, 0, None), -np.clip(c - at, 0, None)])
+        top, s_lo, s_hi = _trimmed_lstsq(X, h)
+        if not (RIDGE_MIN_SLOPE <= s_lo <= RIDGE_MAX_SLOPE and RIDGE_MIN_SLOPE <= s_hi <= RIDGE_MAX_SLOPE):
+            continue
+        r = Ridge(lo, hi, float(at), float(top), float(s_lo), float(s_hi))
+        if min(r.eaves) < EAVE_RANGE_M[0] or max(r.eaves) > EAVE_RANGE_M[1]:
+            continue
+        score = _capped_rms(r.z(c), h)
+        if best is None or score < best[0]:
+            best = (score, r)
+    return best
+
+
+def ridge_wings(frame: Frame, along: str, r: Ridge) -> tuple[Wing, Wing]:
+    """A Ridge whose ridge runs along `along` ("a" | "b") of `frame`, drawn as two lean-tos that meet exactly at it
+    (both reach r.top there)."""
+    out = []
+    for lo, hi, high_at_hi, eave in ((r.lo, r.at, True, r.eaves[0]), (r.at, r.hi, False, r.eaves[1])):
+        mid, half = (lo + hi) / 2, (hi - lo) / 2
+        if along == "a":
+            cx, cy = frame.from_ab(0.0, mid)
+            f, shape = Frame(float(cx), float(cy), frame.ux, frame.uy, frame.hl, half), "shed"
+        else:
+            cx, cy = frame.from_ab(mid, 0.0)
+            f, shape = Frame(float(cx), float(cy), frame.ux, frame.uy, half, frame.hw), "shed_x"
+        out.append(Wing(f if high_at_hi else f.flipped(), shape, eave, r.top - eave))
+    return out[0], out[1]
 
 
 def _regions(shape: str, frame: Frame) -> list[Polygon]:
@@ -226,13 +311,31 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain) -> Roof | None:
     if shed_fit[0] < SHED_GAIN * fits[pitched][0]:
         pitched, wing_frame = shed, shed_frame
         fits[shed] = shed_fit
-    rms, eave, rise = fits[pitched]
+    # A gable fitted with its ridge anywhere and each slope its own pitch (an outline offset from the roof, a house on
+    # a slope, a catslide, #31): it must beat the best so far, a lean-to included.
+    ridge = None
+    _, e0, r0 = fits[pitched]
+    so_far = _capped_rms(e0 + r0 * _f(pitched, *wing_frame.to_ab(pts[:, 0], pts[:, 1]), wing_frame), h)
+    for shape, along, c, half in (("gabled", "a", b, frame.hw), ("gabled_x", "b", a, frame.hl)):
+        o = fit_ridge(c, -half, half, h)
+        if (o is not None and o[0] < min(RIDGE_GAIN * so_far, so_far - RIDGE_MIN_GAIN_M)
+                and (ridge is None or o[0] < ridge[1][0])):
+            ridge = (shape, o, along, c)
+    if ridge is not None:
+        pitched, wing_frame = ridge[0], frame
+        rg = ridge[1][1]
+        rms = float(np.sqrt(np.mean(np.sort((rg.z(ridge[3]) - h) ** 2)[:max(1, int(len(h) * (1 - TRIM_FRACTION)))])))
+        eave, rise = min(rg.eaves), rg.top - min(rg.eaves)
+    else:
+        rms, eave, rise = fits[pitched]
     # Pitched is the norm for houses here; flat has to earn it by fitting about as well.
     source = "lidar"
     flat = rise < MIN_PITCHED_RISE_M or fits["flat"][0] <= FLAT_TOLERANCE * rms
     tag_shape = OSM_ROOF_SHAPES.get(way.tags.get("roof:shape", ""))
     if flat:
         miss = fits["flat"][1] - h
+    elif ridge is not None:
+        miss = ridge[1][1].z(ridge[3]) - h
     else:
         f_best = _f(pitched, *(wing_frame.to_ab(pts[:, 0], pts[:, 1])), wing_frame)
         miss = eave + rise * f_best - h
@@ -240,7 +343,7 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain) -> Roof | None:
     if tag_shape is None and np.sqrt(np.mean(np.minimum(miss ** 2, 1.0))) > WINGS_MIN_RMS_M:
         # No one shape fits: try the roof as several wings (cross gables, extensions, L and T plans).
         from . import wings
-        sections = wings.fit(way, dtm, dsm, frame, (dx, dy))
+        sections = wings.fit(way, dtm, dsm, frame, (dx, dy), None if ridge is None else (ridge[2], ridge[1][1]))
         if sections:
             return complex_roof(sections, float(np.median(ground)))
     if flat:
@@ -252,12 +355,16 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain) -> Roof | None:
             pitched, source = "gabled", "lidar-percentiles"
             eave, rise = float(np.percentile(h, 10)), float(np.percentile(h, 90) - np.percentile(h, 10))
     if tag_shape and tag_shape != pitched:  # mapper knowledge beats the fit for shape
-        pitched = tag_shape
+        pitched, ridge = tag_shape, None
         _, eave, rise = fits[tag_shape if tag_shape in fits else "gabled"]
+    if pitched == "flat":
+        ridge = None
     eave = float(np.clip(eave, *EAVE_RANGE_M))
     rise = float(np.clip(rise, *RISE_RANGE_M)) if pitched != "flat" else 0.0
-    sheds = (Wing(wing_frame, pitched, eave, rise),) if pitched in ("shed", "shed_x") else ()
-    return Roof(pitched, float(np.median(ground)), eave, rise, source, sheds)
+    drawn = (Wing(wing_frame, pitched, eave, rise),) if pitched in ("shed", "shed_x") else ()
+    if ridge is not None:  # drawn as two lean-tos meeting exactly at the ridge
+        drawn = ridge_wings(frame, ridge[2], ridge[1][1])
+    return Roof(pitched, float(np.median(ground)), eave, rise, source, drawn)
 
 
 def complex_roof(sections, ground: float, source: str = "lidar") -> Roof:

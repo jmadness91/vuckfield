@@ -232,7 +232,7 @@ def test_region_1_complex_roofs_draw_each_wall_once_without_cracks():
     n = 0
     for w in osm.buildings(align.shift_ways(ways, a.dx, a.dy), region):
         r = roofs.fit_roof(w, dtm, dsm)
-        if r is None or r.shape != "complex":
+        if r is None or len(r.wings) < 2:  # complex roofs, and gables drawn as two lean-tos (#31)
             continue
         n += 1
         ring = np.asarray(w.polygon().exterior.coords)
@@ -258,3 +258,88 @@ def test_region_1_complex_roofs_draw_each_wall_once_without_cracks():
             rest = shapely.union_all([o for i2, o in enumerate(open_e) if i2 != j and o.distance(e) < 1e-3])
             assert e.difference(rest.buffer(1e-3)).length < 1e-3, f"way {w.id} has a crack at {e}"
     assert n > 50
+
+
+# --- #31: a gable whose ridge is off the middle of its outline --------------------------------------------------
+
+def offset_truth(ridge_y=45.5, eave=5.0, rise=3.0):
+    """One gable over (40, 40)-(50, 48) whose ridge runs east-west at y = ridge_y, not 44: both eaves at `eave`."""
+    return [box_wing(40, 50, 40, ridge_y, "shed", eave, rise),                          # high at +y: its north edge
+            roofs.Wing(box_wing(40, 50, ridge_y, 48, "shed", eave, rise).frame.flipped(), "shed", eave, rise)]
+
+
+OFFSET_PLAN = Polygon([(40, 40), (50, 40), (50, 48), (40, 48)])
+
+
+@pytest.mark.parametrize("ridge_y", [42.75, 45.5])  # 1.25 m and 1.5 m off the middle of 8 m
+def test_offcentre_gable_is_one_roof_with_level_eaves(ridge_y):
+    truth = offset_truth(ridge_y)
+    dtm, dsm = lidar_for(OFFSET_PLAN, truth)
+    roof = roofs.fit_roof(way_of(OFFSET_PLAN), dtm, dsm)
+    assert roof.shape == "gabled" and len(roof.wings) == 2  # one roof, drawn as two lean-tos meeting at the ridge
+    assert {w.shape for w in roof.wings} == {"shed"}
+    assert roof.wings[0].eave == pytest.approx(roof.wings[1].eave, abs=0.05)  # level, as built
+    assert roof.wings[0].ridge == pytest.approx(roof.wings[1].ridge, abs=1e-9)  # they meet: no step at the ridge
+    assert model_rms(roof, OFFSET_PLAN, truth) < 0.15
+
+
+def test_offcentre_gable_across_the_long_side():
+    poly = Polygon([(40, 40), (52, 40), (52, 47), (40, 47)])  # ridge north-south at x = 44, not 46
+    f = lambda x0, x1: U((x0 + x1) / 2, 43.5, 0.0, 1.0, 3.5, (x1 - x0) / 2)  # noqa: E731 - u north, +b west
+    truth = [roofs.Wing(f(40, 44).flipped(), "shed", 4.0, 3.0), roofs.Wing(f(44, 52), "shed", 4.0, 3.0)]
+    dtm, dsm = lidar_for(poly, truth)
+    roof = roofs.fit_roof(way_of(poly), dtm, dsm)
+    assert roof.shape == "gabled_x" and len(roof.wings) == 2
+    assert model_rms(roof, poly, truth) < 0.15
+
+
+def test_centred_gable_stays_plain():
+    poly = Polygon([(40, 40), (50, 40), (50, 47), (40, 47)])
+    dtm, dsm = lidar_for(poly, [box_wing(40, 50, 40, 47, "gabled", 5.0, 3.0)])
+    roof = roofs.fit_roof(way_of(poly), dtm, dsm)
+    assert roof.shape == "gabled" and roof.wings == ()
+
+
+@pytest.mark.parametrize("deg", [0.0, 28.37, 140.37])
+def test_offcentre_gable_is_closed_and_meets_at_its_ridge(deg):
+    poly, truth = _turned(OFFSET_PLAN, offset_truth(45.5), deg)
+    walls, top = roofs.building_parts(poly, roofs.Roof("gabled", GROUND, 5.0, 3.0, "lidar", tuple(truth)),
+                                      GROUND - 0.5, (0.0, 0.0))
+    m = trimesh.Trimesh(*_geometry(roofs.Part.join([walls, top])), process=False)
+    m.merge_vertices(digits_vertex=5)
+    assert m.is_watertight and m.volume > 0
+    assert m.vertices[:, 2].max() == pytest.approx(GROUND + 8.0, abs=1e-6)
+    rm = trimesh.Trimesh(top.verts, top.faces, process=False)
+    assert (rm.face_normals[:, 2] > 0).all()
+    c = rm.triangles_center
+    assert np.allclose(c[:, 2] - GROUND, envelope_z(truth, c[:, 0], c[:, 1]), atol=1e-3)
+
+
+def test_gable_with_eaves_at_different_heights_is_one_roof():
+    """Two slopes of different pitch meeting at one ridge off the middle, eaves 1 m apart (a house on a slope, a
+    catslide): one roof, not two lean-tos with a step between them."""
+    truth = [box_wing(40, 50, 40, 43.5, "shed", 5.5, 2.5),
+             roofs.Wing(box_wing(40, 50, 43.5, 48, "shed", 4.5, 3.5).frame.flipped(), "shed", 4.5, 3.5)]
+    dtm, dsm = lidar_for(OFFSET_PLAN, truth)
+    roof = roofs.fit_roof(way_of(OFFSET_PLAN), dtm, dsm)
+    assert roof.shape == "gabled" and len(roof.wings) == 2
+    assert roof.wings[0].ridge == pytest.approx(roof.wings[1].ridge, abs=1e-9)
+    assert sorted(w.eave for w in roof.wings) == pytest.approx([4.5, 5.5], abs=0.15)
+    assert model_rms(roof, OFFSET_PLAN, truth) < 0.15
+
+
+@pytest.mark.skipif(not (REGION_CACHE / "dsm_lz_1m.tif").exists(), reason="needs cached region 1 LIDAR")
+def test_a_clean_gable_off_its_outline_is_one_roof():
+    """#31's example: 449273799's LIDAR is one gable with its ridge 0.3 m off the middle and its eaves ~0.9 m apart;
+    it was two lean-tos (eaves 6.53 / 5.68 m)."""
+    from vuckfield import align, osm, sources
+    from vuckfield.region import Region
+    region = Region.load("nursery-lane")
+    dtm = Terrain.from_geotiff(sources.fetch_dtm(region))
+    dsm = Terrain.from_geotiff(sources.fetch_dsm(region))
+    ways = osm.read_ways(sources.fetch_osm(region))
+    a = align.estimate_offset(osm.buildings(ways, region), dtm, dsm)
+    house = next(w for w in osm.buildings(align.shift_ways(ways, a.dx, a.dy), region) if w.id == 449273799)
+    roof = roofs.fit_roof(house, dtm, dsm)
+    assert roof.shape in ("gabled", "gabled_x") and len(roof.wings) == 2
+    assert roof.wings[0].ridge == pytest.approx(roof.wings[1].ridge, abs=1e-9)

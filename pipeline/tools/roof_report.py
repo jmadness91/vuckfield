@@ -4,7 +4,7 @@ Run it before and after any change to roof fitting (lesson 2026-12-07: one build
 Usage (from pipeline/):
   python tools/roof_report.py fit out.json [region ...]     # per building: shape, wings, rms vs LIDAR (default: all)
   python tools/roof_report.py compare before.json after.json # per region: complex count, rms, better / worse
-  python tools/roof_report.py defects [region ...]           # complex roofs: triangles drawn twice, cracks
+  python tools/roof_report.py defects [region ...]           # roofs of 2+ wings: triangles drawn twice, cracks
 
 rms: the drawn roof against the LIDAR samples the fit uses (DSM - DTM inside the footprint, roof samples only),
 residuals capped at 1 m (trees, chimneys). Typical on 2026-12-07 (D30): 0.323 / 0.360 / 0.392 m, sample-weighted.
@@ -71,7 +71,9 @@ def fit(out_path: str, region_ids: list[str]) -> None:
             r = roofs.fit_roof(w, dtm, dsm)
             rms = r and roof_rms(w, r, dtm, dsm)
             if rms:
-                out[f"{rid}/{w.id}"] = dict(shape=r.shape, wings=len(r.wings), rms=rms[0], n=rms[1])
+                out[f"{rid}/{w.id}"] = dict(shape=r.shape, wings=len(r.wings), rms=rms[0], n=rms[1],
+                                            kinds=[k.shape for k in r.wings], eaves=[k.eave for k in r.wings],
+                                            ridges=[k.ridge for k in r.wings])
         print(f"{rid}: {sum(k.startswith(rid + '/') for k in out)} buildings fitted in {time.time() - t0:.0f} s")
     with open(out_path, "w") as f:
         json.dump(out, f)
@@ -90,6 +92,20 @@ def compare(a_path: str, b_path: str) -> None:
               f"{weighted(rb):.3f}; better by > 0.1 m: {(rb < ra - 0.1).sum()}, worse: {(rb > ra + 0.1).sum()}")
         print("   most worse:", [(k.split("/")[1], round(A[k]["rms"], 2), round(B[k]["rms"], 2), B[k]["shape"])
                                   for k in worse if B[k]["rms"] > A[k]["rms"] + 0.05])
+        if all("kinds" in X[k] for X in (A, B) for k in ks):
+            print("   complex roofs that are two lean-tos (median eave difference, ridges > 0.3 m apart): "
+                  + " -> ".join(_lean_to_pairs(X, ks) for X in (A, B)))
+
+
+def _lean_to_pairs(X: dict, ks: list[str]) -> str:
+    """Complex roofs that are just two lean-tos (#31: often one gable whose ridge is off the middle)."""
+    pairs = [X[k] for k in ks if X[k]["shape"] == "complex" and X[k]["kinds"] in (["shed"] * 2, ["shed_x"] * 2,
+                                                                                    ["shed", "shed_x"], ["shed_x", "shed"])]
+    if not pairs:
+        return "0"
+    de = np.median([abs(p["eaves"][0] - p["eaves"][1]) for p in pairs])
+    steps = sum(abs(p["ridges"][0] - p["ridges"][1]) > 0.3 for p in pairs)
+    return f"{len(pairs)} ({de:.2f} m, {steps})"
 
 
 def defects(region_ids: list[str]) -> None:
@@ -102,7 +118,7 @@ def defects(region_ids: list[str]) -> None:
         bad = []
         for w in ways:
             r = roofs.fit_roof(w, dtm, dsm)
-            if r is None or r.shape != "complex":
+            if r is None or len(r.wings) < 2:  # complex roofs, and gables drawn as two lean-tos (#31)
                 continue
             n += 1
             poly = w.polygon()
@@ -129,7 +145,7 @@ def defects(region_ids: list[str]) -> None:
             crack_total += crack
             if dup > 0.01 or crack > 0.01:
                 bad.append((w.id, round(dup, 3), round(crack, 3)))
-        print(f"{rid}: {n} complex roofs; drawn twice {dup_total:.2f} m^2, cracks {crack_total:.2f} m; "
+        print(f"{rid}: {n} roofs of several wings; drawn twice {dup_total:.2f} m^2, cracks {crack_total:.2f} m; "
               f"{len(bad)} buildings with any: {bad[:6]}")
 
 

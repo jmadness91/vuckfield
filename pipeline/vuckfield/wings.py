@@ -13,7 +13,8 @@ decomposition approach"), chosen greedily against the LIDAR:
    envelope, while that pays a penalty per wing (PENALTY: no wing for edge blur or a chimney).
 3. Refinement: refit each wing where it is the highest; slide its ridge ends along the ridge (a cross gable stops
    at the main ridge, a wing runs on to a gable end); drop wings the others cover.
-4. Acceptance: the wings must cut the error of the best single roof, refitted on the same samples, by ACCEPT.
+4. Acceptance: the wings must cut the error of the best single roof (or of the gable with its ridge off the middle
+   that roofs.fit_roof chose, #31), refitted on the same samples, by ACCEPT.
 
 Heights are above the local ground; LIDAR ground inside a footprint (an outline drawn too big, a yard) is left
 out, as for a single roof.
@@ -436,9 +437,10 @@ def _without_clashes(boxes: list[_Box], a, b, h, frame, poly, total) -> list[_Bo
 
 
 def fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
-        offset: tuple[float, float]) -> list[roofs.Wing] | None:
+        offset: tuple[float, float], ridge: tuple[str, roofs.Ridge] | None = None) -> list[roofs.Wing] | None:
     """The roof as several wings (BNG frames, heights above the median ground), or None if no set of wings fits
-    the LIDAR clearly better than the best single roof."""
+    the LIDAR clearly better than the best single roof. ridge: (axis it runs along, roofs.Ridge in `frame`) when
+    the single roof is a gable with its ridge off the middle (#31), which the wings must then beat."""
     poly = way.polygon()
     dx, dy = offset
     pts = footprint_samples(way, inset=roofs.FIT_INSET_M)
@@ -473,8 +475,10 @@ def fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
         return None
     single = min(_cost(w.z(a, b), h) for w in singles)
     lam = min(max(PENALTY * single, PENALTY_MIN_M2), PENALTY_MAX_M2)
-
     A0, A1, B0, B1 = whole
+    if ridge is not None:  # the single roof is a gable with its ridge off the middle, slopes free (#31)
+        single = min(single, _cost(ridge[1].z(b if ridge[0] == "a" else a), h))
+
     base = _Box(A0, A1, B0, B1, None, "flat", 0.0, float(max(np.percentile(h, 10), LOW_M)), 0.0)
     total = lambda bs: _cost(_envelope(bs, a, b), h) + sum(_penalty(w, lam) for w in bs[1:])
     # A wing that does not pay for itself over the base alone is left out of the search (it is the flat base's job)
