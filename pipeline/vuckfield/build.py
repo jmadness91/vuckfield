@@ -24,18 +24,21 @@ def _matches(way: osm.Way, landmark: dict) -> bool:
     return way.tags.get("name") == landmark["name"] and way.tags.get(key) == value
 
 
-def _landmark_hits(landmark: dict, roads: list[osm.Way], buildings: list[osm.Way], ways: list[osm.Way]) -> list[osm.Way]:
+def _landmark_hits(landmark: dict, roads: list[osm.Way], buildings: list[osm.Way], ways: list[osm.Way],
+                   taken: frozenset[int] = frozenset()) -> list[osm.Way]:
     """The ways a landmark draws: the roads, or the buildings, with its name and tag. Failing a building, a
     named site whose buildings carry no name (a hospital's or a school's grounds, as OSM often maps them):
-    the region's buildings standing on it."""
+    the region's buildings standing on it, except those in `taken` (another landmark's). A landmark whose named
+    building exists but belongs to a neighbour (D21) draws nothing here, so the build still says so."""
     if landmark["osm"].startswith("highway="):
         return [w for w in roads if _matches(w, landmark)]
     hits = [w for w in buildings if _matches(w, landmark)]
-    if hits:
+    if hits or any("building" in w.tags and _matches(w, landmark) for w in ways):
         return hits
     sites = [w.polygon() for w in ways if w.closed and "building" not in w.tags and _matches(w, landmark)]
     sites = [s for s in sites if s.is_valid]
-    return [w for w in buildings if any(s.contains(w.polygon().representative_point()) for s in sites)]
+    return [w for w in buildings
+            if w.id not in taken and any(s.contains(w.polygon().representative_point()) for s in sites)]
 
 
 def _export(parts: list[trimesh.Trimesh], path: Path, node_prefix: str) -> dict:
@@ -163,9 +166,10 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
 
     landmark_info = []
     claimed: set[int] = set()
+    named = frozenset(w.id for lm in region.landmarks for w in buildings if _matches(w, lm))  # never a site's too
     for lm in region.landmarks:
         is_road = lm["osm"].startswith("highway=")
-        hits = _landmark_hits(lm, roads, buildings, ways)
+        hits = _landmark_hits(lm, roads, buildings, ways, taken=named | claimed)
         if not hits:
             raise RuntimeError(f"landmark {lm['id']!r} not found in OSM data ({lm['osm']}, name={lm['name']!r})")
         claimed.update(w.id for w in hits)

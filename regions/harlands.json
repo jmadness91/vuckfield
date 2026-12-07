@@ -13,7 +13,7 @@
   ],
   "start_view": {"from": "harlands-school", "look_at": "uckfield-community-hospital"},
   "viewpoints": [
-    {"id": "mallard-drive", "from": [547840, 120240], "look_at": [547960, 120095], "snap_to_road": true, "note": "Mallard Drive entering the estate from the school, looking south-east along it"},
+    {"id": "mallard-drive", "from": [547888, 120160], "look_at": [548023, 120050], "snap_to_road": true, "note": "Mallard Drive inside the estate below the school, looking south-east along it to its loop"},
     {"id": "school", "from": [547836, 120250], "look_at": [547850, 120293], "snap_to_road": true, "note": "Harlands Community Primary & Nursery School from Mallard Drive"},
     {"id": "hospital", "from": [547915, 120525], "look_at": [547950, 120609], "snap_to_road": true, "note": "Uckfield Community Hospital from the north end of Shelduck Avenue"},
     {"id": "eastbourne-road", "from": [547850, 119874], "look_at": [548090, 119755], "snap_to_road": true, "note": "Eastbourne Road past Copper Beech Care Home, looking south-east"},
@@ -31,7 +31,7 @@
     "Terrain heights match nursery-lane along E 547800 (N 119500-120150), new-town along E 547800 (N 120150-120700) and town-centre along N 120700 (E 547800-547900): seams without a step",
     "Eastbourne Road and New Road (tertiary), Mallard Drive, Shelduck Avenue, Osprey Drive, Harlands Mews, Bullfinch Gardens, Baxendale Way, Old Common Way, Teelings Drive, Castle Rise, Wigeon Way and Selby Road are present as road meshes",
     "Road meshes crossing a shared seam meet the neighbour's within 0.5 m with no gap: at E 547800 Eastbourne Road, Pipers Field, Highview Lane, Castle Rise, Nightingale Rise and Goldcrest Drive (nursery-lane) and Mallard Drive, Selby Gardens, Selby Rise and Selby Road (new-town); at N 120700 the hospital service road w483703574 (town-centre)",
-    "Uckfield Community Hospital (building relation r19118283 on the amenity=hospital site w618066194), Harlands Community Primary & Nursery School (building w30317985 on the amenity=school site w399366466) and Copper Beech Care Home (w429729750) are present and highlighted as landmarks",
+    "Uckfield Community Hospital (the buildings on the amenity=hospital site w618066194: relation r19118283 and its six outbuildings w1385598106-w1385598111), Harlands Community Primary & Nursery School (building w30317985 on the amenity=school site w399366466) and Copper Beech Care Home (w429729750) are present and highlighted as landmarks",
     "Every OSM building whose centroid is inside the bbox is extruded (928 in the 2026-12-07 OSM extract; one multipolygon relation, the hospital r19118283)",
     "No building is extruded twice or dropped at a seam: every building crossing E 547800 (N 119500-120700) or N 120700 (E 547800-547900) is extruded by exactly one of harlands, nursery-lane, new-town and town-centre",
     "Framfield Stream and the Harlands Farm Pond (w385305479) have water surfaces",

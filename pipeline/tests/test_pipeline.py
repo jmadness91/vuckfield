@@ -225,3 +225,8 @@ def test_a_landmark_named_only_on_its_site_draws_the_buildings_on_it():
     assert [w.id for w in _landmark_hits(lm, [road], [on, off, named], [site, on, off, named])] == [5]
     assert _landmark_hits({**lm, "osm": "highway=service"}, [road], [on], [site, on, road]) == [road]
     assert _landmark_hits({**lm, "name": "Elsewhere"}, [road], [on, off], [site, on, off]) == []
+    # Another landmark's building on the site stays that landmark's alone.
+    chapel = Way(6, {"building": "chapel", "amenity": "place_of_worship", "name": "C"}, sq(30, 10, 8))
+    assert [w.id for w in _landmark_hits(lm, [], [on, chapel], [site, on, chapel], taken=frozenset({6}))] == [2]
+    # The named building exists but a neighbour owns it (D21): draw nothing, so the build reports it.
+    assert _landmark_hits(lm, [], [on], [site, on, named]) == []
