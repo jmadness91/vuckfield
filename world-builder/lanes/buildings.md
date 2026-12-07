@@ -6,7 +6,7 @@ roofs, wings, textures (facades, doors) and the building parts of meshes (shared
 Queue: `gh issue list --label lane:buildings`.
 
 ## Now
-- Idle after #30 (aerial-photo half) and #31; next pick from Next.
+- Idle after #30 (aerial-photo half), #31 and #34; next pick from Next.
 
 ## Done this session
 - #30, aerial-photo half (D35; 27cb135, 291f9ce): roof materials from roof colour in the EA's 2009 10 cm photos.
@@ -24,6 +24,8 @@ Queue: `gh issue list --label lane:buildings`.
   0.392 -> 0.346/0.345/0.299/0.379; 473 better by > 0.1 m, none worse; two-lean-to complex roofs 300 -> 17, ridge
   steps 40 -> 10; defects: 0 drawn twice, 0 cracks on 2,479 multi-wing roofs. 449273799 is one roof (test).
   UNVERIFIED in Unreal: ~1,400 roofs reshaped (fewer wings), same files and materials.
+- #34 (owner's choice, D39, c098915): roofs the photo misses are 45 % clay (`ROOF_MIX`, was 70 %); clay roofs in the
+  five regions 2,924 -> 1,995 of 4,517 (65 % -> 44 %). UNVERIFIED in Unreal.
 - `tools/roof_report.py`: `fit` records wing shapes, `compare` counts lean-to pairs and ridge steps, `defects`
   checks every roof of two or more wings.
 
