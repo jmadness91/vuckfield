@@ -366,6 +366,33 @@ def _clip_to_region(mesh: trimesh.Trimesh, uv: np.ndarray, region: Region) -> tu
     return trimesh.Trimesh(v, f[keep], process=False), t
 
 
+def _cut_caps(top: trimesh.Trimesh, region: Region) -> list[tuple[trimesh.Trimesh, np.ndarray]]:
+    """Where a deck's road ribbon `top` (from _ribbon) crosses the region's edge, the slab's end there: a quad on
+    the edge from the ribbon's two sides down DECK_THICKNESS_M, facing out of the region, so a deck cut on the
+    world's edge is not left hollow. At a seam the neighbour's cap meets it back to back inside the joined slab."""
+    k = len(top.vertices) // 2
+    sides = (top.vertices[:k] - [0, 0, 0.02], top.vertices[k:] - [0, 0, 0.02])  # just under the road, as _slab
+    x0, y0 = region.to_local(region.min_e, region.min_n)
+    x1, y1 = region.to_local(region.max_e, region.max_n)
+    out = []
+    for axis, value, sign, (lo, hi) in ((0, x0, -1.0, (y0, y1)), (0, x1, 1.0, (y0, y1)),
+                                        (1, y0, -1.0, (x0, x1)), (1, y1, 1.0, (x0, x1))):
+        crossings = []
+        for p in sides:
+            d = p[:, axis] - value
+            i = np.flatnonzero((d[:-1] >= 0) != (d[1:] >= 0))
+            t = d[i] / (d[i] - d[i + 1])
+            crossings.append(p[i] + (p[i + 1] - p[i]) * t[:, None])
+        outward = np.zeros(3)
+        outward[axis] = sign
+        for a, b in zip(*crossings):  # the n-th crossing of the left side pairs with the n-th of the right
+            if not all(lo - 1e-6 <= q[1 - axis] <= hi + 1e-6 for q in (a, b)):
+                continue
+            down = np.array([0.0, 0.0, DECK_THICKNESS_M])
+            out.append(_strip(np.array([a, a - down]), np.array([b, b - down]), outward))
+    return out
+
+
 def road_meshes(ways: list[Way], region: Region, terrain: Terrain | TerrainSurface, material: str | None = None,
                 decks: list | tuple = ()) -> list[trimesh.Trimesh]:
     """Ribbons, one per way: what draws a bridge deck's span (streets.street_meshes). decks: bridges.Deck
@@ -389,6 +416,7 @@ def road_meshes(ways: list[Way], region: Region, terrain: Terrain | TerrainSurfa
                 m, uv = _clip_to_region(*piece, region)
                 if len(m.faces):
                     parts[k].append((m, uv))
+            parts["structure"] += _cut_caps(r[0], region)
             continue
         for line in _clip_lines(way, region):
             r = _ribbon(line, width, lift, region, ground)

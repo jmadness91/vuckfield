@@ -264,21 +264,30 @@ def test_water_carries_on_across_every_seam_at_the_same_level():
     if not all(regions.built(r) for a, b, _, _ in SEAMS for r in (a, b)):
         pytest.skip("every world region must be built")
 
-    def on_line(rid, axis, value):
+    def on_line(rid, axis, value, lo, hi):
+        """{position along the seam (mm): water height} for water vertices on the seam's shared stretch."""
         m = regions.manifest(rid)
         if "water" not in m["files"]:
-            return np.empty(0)
+            return {}
         o = m["coordinates"]["origin_bng"]
         v = trimesh.load(regions.path(rid) / m["files"]["water"]["file"], force="mesh").vertices
         e, n, z = v[:, 0] + o["e"], -v[:, 2] + o["n"], v[:, 1]
-        return z[np.abs((e if axis == "e" else n) - value) < 1e-3]
+        across, along = (e, n) if axis == "e" else (n, e)
+        on = (np.abs(across - value) < 1e-3) & (along >= lo) & (along <= hi)
+        return {int(round(a * 1000)): h for a, h in zip(along[on], z[on])}
 
+    from vuckfield.region import Region
     crossed = []
     for a, b, axis, value in SEAMS:
-        za, zb = on_line(a, axis, value), on_line(b, axis, value)
-        if len(za) and len(zb):
+        ra, rb = Region.load(a), Region.load(b)
+        lo, hi = ((max(ra.min_n, rb.min_n), min(ra.max_n, rb.max_n)) if axis == "e"
+                  else (max(ra.min_e, rb.min_e), min(ra.max_e, rb.max_e)))
+        za, zb = on_line(a, axis, value, lo, hi), on_line(b, axis, value, lo, hi)
+        if za or zb:
             crossed.append(f"{a}|{b}")
-            step = abs(float(np.median(za)) - float(np.median(zb)))
+            shared = sorted(set(za) & set(zb))
+            assert len(shared) >= 2, f"water on the {a}|{b} seam drawn from one side only"
+            step = max(abs(za[k] - zb[k]) for k in shared)
             assert step < 0.05, f"water steps {step:.3f} m across the {a}|{b} seam"
     assert crossed, "no water crosses any seam: the River Uck crosses town-centre|west-park"
 
@@ -533,7 +542,7 @@ def _drawn_with_deck(region):
     (deck,) = bridges.find_decks(roads, surface, _DeckSeen(line), meshes.road_width, region, beyond)
     out, _ = streets.street_meshes(streets.plan(roads, [], [deck], region), region, surface, roads, beyond=beyond)
     tris = np.concatenate([_bng(m, region)[m.faces] for m in out])
-    normals = np.concatenate([m.face_normals[:, 1] for m in out])  # glTF y-up
+    normals = np.concatenate([m.face_normals for m in out])  # glTF: x east, y up, z south
     areas = np.concatenate([m.area_faces for m in out])
     return deck, tris, normals, areas
 
@@ -543,7 +552,8 @@ def test_a_bridge_crossing_a_seam_is_drawn_up_to_the_line_from_both_sides():
     end fell short and half crossed into the neighbour (and its slab with it). It is now drawn whole and cut exactly
     on the region's edge; both regions find the same deck, so the two halves meet at the same height."""
     a, b, both = _box_region("a", 0, 100), _box_region("b", 100, 200), _box_region("ab", 0, 200)
-    (da, ta, na, aa), (db, tb, nb, ab), (dab, tab, nab, aab) = (_drawn_with_deck(r) for r in (a, b, both))
+    (da, ta, ka, aa), (db, tb, kb, ab), (dab, tab, kab, aab) = (_drawn_with_deck(r) for r in (a, b, both))
+    na, nb, nab = ka[:, 1], kb[:, 1], kab[:, 1]
     assert (da.c0, da.c1, da.z0, da.z1) == pytest.approx((db.c0, db.c1, db.z0, db.z1))
     assert da.z0 == pytest.approx(20.0) and da.z1 == pytest.approx(20.0)
     assert ta[:, :, 0].max() <= 100.0 + 1e-6 and tb[:, :, 0].min() >= 100.0 - 1e-6
@@ -555,7 +565,14 @@ def test_a_bridge_crossing_a_seam_is_drawn_up_to_the_line_from_both_sides():
     assert ha.sum() > 300 and np.array_equal(ha, hb)  # the same stretch of the line, from both sides
     assert np.abs(za[ha] - zb[hb]).max() < 1e-4
     deck_at_seam = ha & (za > 20.0)
-    assert deck_at_seam.sum() * 0.02 == pytest.approx(7.0 / np.cos(np.arctan(25.5 / 120.0)), abs=0.1)  # its width
+    across = 7.0 / np.cos(np.arctan(25.5 / 120.0))
+    assert deck_at_seam.sum() * 0.02 == pytest.approx(across, abs=0.1)  # its width
+    # each half's slab is closed at the cut (a deck cut on the world's edge is not hollow): a cap on the line,
+    # facing out of its region, as wide as the deck and as deep as the slab
+    from vuckfield import meshes
+    for t, k, ar, east in ((ta, ka, aa, 1.0), (tb, kb, ab, -1.0)):
+        cap = (np.abs(t[:, :, 0] - 100.0) < 1e-6).all(axis=1) & (k[:, 0] * east > 0.99)
+        assert ar[cap].sum() == pytest.approx(across * meshes.DECK_THICKNESS_M, rel=1e-3)
 
 
 class _Channel:
@@ -567,7 +584,7 @@ class _Channel:
         return np.where((e >= 15) & (e <= 35), 16.5, 14.0 + 0.01 * e) + 0 * np.asarray(n, dtype=float)
 
 
-def _river_levels(region, pins=True):
+def _river_levels(region, pins=True, seams=None):
     from shapely.geometry import LineString
     from vuckfield import meshes, water
     from vuckfield.osm import Way
@@ -576,7 +593,9 @@ def _river_levels(region, pins=True):
     beyond = meshes.GroundBeyond(region, surface, ground)
     river = Way(5, {"waterway": "river"}, [(-300.0, 100.0), (500.0, 100.0)])
     if pins:
-        _, (p,), _ = water.build(region, [river], surface, beyond)
+        import shapely
+        seam = shapely.MultiLineString([[(100.0, 0.0), (100.0, 200.0)]]) if seams is None else seams
+        _, (p,), _ = water.build(region, [river], surface, beyond, seams=seam)
     else:
         line = river.line().intersection(beyond.extent())
         p = water.Profile(line, water.width(river) / 2, beyond)
@@ -598,3 +617,7 @@ def test_a_river_crossing_a_seam_meets_its_neighbour_at_the_same_level():
     # either side of the seam, where both reach, the levels agree too
     for e in (95.0, 105.0):
         assert float(pa.at([e], [100.0])[0]) == pytest.approx(float(pb.at([e], [100.0])[0]), abs=0.05)
+    # only seams are pinned: a's west edge (e = 0) is the world's edge, where nothing has to meet it and a pin would
+    # only take whatever the ground reads there (here the bad readings, 15 m from it)
+    from shapely.geometry import Point
+    assert [round(c, 3) for c, _ in pa.pins] == [round(float(pa.line.project(Point(100.0, 100.0))), 3)]

@@ -40,6 +40,17 @@ def nearby_regions(region: Region, reach_m: float, path: Path = WORLD_FILE) -> l
     return out
 
 
+def seams(region: Region, path: Path = WORLD_FILE):
+    """The parts of `region`'s outline it shares with the world's other regions (a MultiLineString, maybe empty):
+    where a neighbour's drawing must meet its own."""
+    import shapely
+    mine = shapely.box(region.min_e, region.min_n, region.max_e, region.max_n).boundary
+    shared = [mine.intersection(shapely.box(r.min_e, r.min_n, r.max_e, r.max_n).boundary)
+              for r in nearby_regions(region, 0.0, path)]
+    lines = [g for part in shared for g in getattr(part, "geoms", [part]) if g.geom_type == "LineString" and g.length > 0]
+    return shapely.MultiLineString(lines) if lines else shapely.MultiLineString()
+
+
 def load_definition(path: Path = WORLD_FILE) -> dict:
     return json.loads(path.read_text())
 

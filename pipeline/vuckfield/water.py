@@ -7,11 +7,15 @@ curve through those (isotonic regression) is the level, so weirs become steps an
 drags the rest of the river down. Lines drawn against the slope are reversed. Ponds and reservoirs with no
 waterway get one flat level.
 
-Where a waterway crosses the region's edge, its level is pinned to the median of the readings PIN_STATIONS
-stations either side of the crossing, on the ground both neighbours read there (meshes.GroundBeyond), and each
-stretch between pins is fitted on its own between their levels. Neighbours fit their never-rising curves over
-different reaches, so without the pins a bad reading one region sees and the other does not set different levels
-at the seam (#37: 0.15 m at town-centre|west-park); with them both meet at the same level by construction.
+Where a waterway crosses a seam with a world neighbour, its level is pinned there to the median of the readings
+at up to PIN_STATIONS stations either side of the crossing (as many on each side, so a way's end or a short reach
+does not make it one-sided), on the ground both neighbours read there (meshes.GroundBeyond), and each stretch
+between pins is fitted on its own between their levels. Neighbours fit their never-rising curves over different
+reaches, so without the pins a bad reading one region sees and the other does not set different levels at the
+seam (#37: 0.15 m at town-centre|west-park). Both sides compute the same pin when both reach PIN_STATIONS x STEP_M
+past the seam (GroundBeyond's 60 m; not nursery-lane's 8 m) and a river crosses no other seam upstream at a lower
+level (pins are made never rising). Outer edges get no pin: there is nothing to meet, and a pin there only takes
+whatever the ground reads (a culvert, a road over a stream: #37's review). D43.
 
 The outline is the OSM water areas (natural=water, waterway=riverbank, reservoirs and basins) plus each
 waterway line widened to its width (tag, or a default by kind), so streams without a mapped area still
@@ -38,7 +42,7 @@ LIFT_M = 0.15            # above the level: the drawn 2 m ground is not perfectl
 LEVEL_PERCENTILE = 25
 MEDIAN_STATIONS = 5      # a one-off deep hole (a pool, a LIDAR void) must not set the level for the reach
 REVERSE_M = 0.3          # a line whose end is this much higher than its start is drawn against the flow
-PIN_STATIONS = 10        # an edge's level: the median of the readings this many stations either side (#37)
+PIN_STATIONS = 10        # a seam's level: the median of the readings this many stations either side (#37)
 SEARCH_M = 30.0  # outline pieces take the level of the nearest waterway within this distance
 WIDTH_M = {"river": 6.0, "canal": 6.0, "stream": 2.0, "ditch": 1.0, "drain": 1.0}
 AREA_TAGS = (("natural", "water"), ("waterway", "riverbank"), ("landuse", "reservoir"), ("landuse", "basin"))
@@ -92,7 +96,7 @@ def _non_increasing(y: np.ndarray) -> np.ndarray:
 
 class Profile:
     """Water level along one waterway, falling (never rising) in its direction of flow. edges: lines (the region's
-    outline) where the level is pinned so that the neighbour across meets it (#37)."""
+    seams with its world neighbours) where the level is pinned so that the neighbour across meets it (#37)."""
 
     def __init__(self, line: LineString, half_width: float, surface, edges=None):
         raw = self._raw(line, half_width, surface)
@@ -106,9 +110,10 @@ class Profile:
 
     @classmethod
     def _pins(cls, line: LineString, half_width: float, surface, edges) -> list[tuple[float, float]]:
-        """(chainage, level) where the line crosses `edges`: the median reading at stations PIN_STATIONS x STEP_M
-        either side of the crossing, placed from the crossing itself so a neighbour (whose line starts elsewhere)
-        samples the same points. In flow order, levels made never rising."""
+        """(chainage, level) where the line crosses `edges`: the median reading at stations STEP_M apart, as many
+        either side of the crossing (up to PIN_STATIONS) as the line reaches on both, placed from the crossing itself
+        so a neighbour (whose line starts elsewhere) samples the same points. In flow order, levels made never
+        rising."""
         if edges is None:
             return []
         hits = line.intersection(edges)
@@ -116,8 +121,8 @@ class Profile:
         at = sorted({round(line.project(p), 6) for p in points})
         pins = []
         for c in at:
-            cs = c + STEP_M * np.arange(-PIN_STATIONS, PIN_STATIONS + 1)
-            cs = cs[(cs >= 0.0) & (cs <= line.length)]
+            k = int(min(PIN_STATIONS, np.floor(c / STEP_M + 1e-9), np.floor((line.length - c) / STEP_M + 1e-9)))
+            cs = c + STEP_M * np.arange(-k, k + 1)
             pins.append((c, float(np.median(cls._raw(line, half_width, surface, cs)))))
         level = np.minimum.accumulate([lv for _, lv in pins]) if pins else []
         return [(c, float(lv)) for (c, _), lv in zip(pins, level)]
@@ -139,11 +144,13 @@ class Profile:
         return np.interp(c, self.c, self.z)
 
 
-def build(region: Region, ways: list[Way], surface, beyond=None) -> tuple[list[Polygon], list[Profile], list]:
+def build(region: Region, ways: list[Way], surface, beyond=None,
+          seams=None) -> tuple[list[Polygon], list[Profile], list]:
     """Water outline pieces clipped to the region, the waterway profiles, and flat-level areas. beyond
     (meshes.GroundBeyond): profiles are fitted on the LIDAR up to its reach past the region and no further; the
     drawn surface only repeats its edge out there, which once floated west-park's River Uck 1.5 m and stepped it
-    1.4 m at the seam."""
+    1.4 m at the seam. seams: the region's edges shared with world neighbours (world.seams), where levels are
+    pinned so both sides meet (#37)."""
     bbox = box(region.min_e, region.min_n, region.max_e, region.max_n)
     lines = [w for w in ways if width(w) is not None and "waterway" in w.tags and not w.closed
              and w.line().intersects(bbox)]
@@ -154,7 +161,7 @@ def build(region: Region, ways: list[Way], surface, beyond=None) -> tuple[list[P
         for part in getattr(line, "geoms", [line]):
             if isinstance(part, LineString) and part.length > 2 * STEP_M:
                 profiles.append(Profile(part, width(w) / 2, beyond if beyond is not None else surface,
-                                        edges=bbox.boundary if beyond is not None else None))
+                                        edges=seams if beyond is not None else None))
     flats = []  # (polygon, level): water areas no waterway runs through (ponds, reservoirs)
     for a in areas:
         poly = a.polygon()

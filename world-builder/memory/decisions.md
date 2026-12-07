@@ -455,7 +455,8 @@ reach was flat for the same reason), and Rocks Road's deck over the A22 ended 3.
 fitting a river on the whole OSM way from a wider DTM download (more data per region for every river; the 60 m
 reach already puts both neighbours on the same LIDAR near their seam). Consequence: a water seam test
 (test_world.py); every region with a river or a bridge near an edge was rebuilt.
-Superseded in part by D41 (past the edge: the region's own grid carried on over the DTM, not the raw DTM).
+Superseded in part by D41 (past the edge: the region's own grid carried on over the DTM, not the raw DTM) and D43
+(a river's level is pinned where it crosses a seam).
 
 ## D41: A building past the world's edge stands on ground its region draws there, on its own grid carried on
 2026-12-07. #20. A region draws a building by its raw centroid (D21), so 31 buildings on the world's outer edge hung
@@ -492,3 +493,21 @@ were plain gables and 880 complex; none of those faults remain (0 pitch pairs ov
 whose wings beat the ridge roof, but not by ACCEPT's 30 %; one roof where there were wings); two-lean-to complex
 roofs 300 -> 25, ridge steps 40 -> 12; defects 0 on 2,774 roofs of two or more wings (five regions). A step at the
 ridge cannot occur (both halves share one ridge height) and `defects` would not see one (a step gets a wall).
+
+## D43: Decks are cut exactly on the region's edge; a river's level is pinned where it crosses a seam
+2026-12-07. #28, #37. (1) A bridge on a deck is drawn whole, on `GroundBeyond` past the edge (both neighbours read
+the same grid there, D41), and its ribbon and slab are then cut exactly on the region's edge (trimesh plane slices,
+UVs carried), with a cap on the cut; at a seam the two caps meet back to back inside the joined slab. Before, a
+deck was clipped on its centreline and ended square, so on a slanted seam half its end fell short and half
+crossed. (2) Where a waterway crosses a seam with a world neighbour (`world.seams`), its level is pinned to the
+median reading at up to 10 stations (2 m) either side of the crossing, as many on each side, placed from the
+crossing; each stretch between pins is fitted never-rising on its own, between the pins' levels. The River Uck at
+town-centre|west-park went from 14.89 / 15.03 m to 14.808 m on both sides, every shared vertex equal. Why: each
+region fits its river over its own reach, so a bad reading one sees and the other does not sets different levels
+at the seam. Rejected: one fit over both regions' reaches (each region has only its own DTM, 64 m past its edge);
+pins at every edge (the review found outer-edge pins taking a culvert's or a road's height and raising Framfield
+Stream 0.37-0.41 m: nothing has to meet there); outlier rejection alone (it narrows the step, it does not close
+it). Consequences: both sides compute the same pin only if both reach 20 m past the seam (not nursery-lane's 8 m,
+D41) and the river crosses no other seam upstream at a lower level; a deck agrees across a seam only if both
+regions see both its abutments within GroundBeyond's 60 m (the longest real deck is 48.7 m). Rail is still cut
+the old way (#39). Supersedes D40's river-level rule in part.

@@ -166,7 +166,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     apron = meshes.apron_cells(beyond.grid, list(footprints.values()), world_area, limit=beyond.extent())
     files["terrain"] = _export([meshes.terrain_mesh(region, surface, (beyond.grid, apron))], out / "terrain.glb",
                                "Terrain")
-    pieces, profiles, flats = water.build(region, ways, surface, beyond)
+    pieces, profiles, flats = water.build(region, ways, surface, beyond, seams=world.seams(region))
     water_mesh = water.water_mesh(region, pieces, profiles, flats, surface, region.mesh_spacing_m)
     if water_mesh is not None:
         # Flat-coloured (no texture) and no collision: the walker wades on the bed, not the surface.
