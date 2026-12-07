@@ -39,6 +39,7 @@ PAVEMENT_CLASSES = {"primary", "secondary", "tertiary", "unclassified", "residen
                     "primary_link", "secondary_link", "tertiary_link"}
 FRONTAGE_GAP_M = 4.0           # a building this close to a main road's pavement fronts onto it
 SHOP_GAP_M = 6.0               # the pavement runs up to a frontage (shop, or such a building) this close
+PRIVATE_CLASSES = {"service", "track"}  # driveways, yards, parking aisles: not what a front door faces
 MAIN_CLASSES = {"primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"}
 KERB_OVERLAP_M = 0.3            # a pavement band starts this far inside the carriageway, which then cuts it
 SEPARATE_SIDEWALK_SHARE = 0.5  # a side whose band is this much covered by a mapped sidewalk gets no band
@@ -75,6 +76,7 @@ class Streets:
     decks: list = field(default_factory=list)
     roads_near: object = None                 # carriageways (landmarks included) and paved surfaces as far as
     paved_near: object = None                 # REACH_M past the edge: what a building near a seam faces
+    public_near: object = None                # the carriageways of public roads only (not service ways, tracks)
 
 
 def _junctions(ways: list[Way]) -> list[tuple[float, float]]:
@@ -137,7 +139,7 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
                  for p in getattr(line, "geoms", [line]) if p.length > 0]
         return off_decks(way, shapely.union_all(parts)) if parts else shapely.GeometryCollection()
 
-    carriage, foot, bands, sidewalk_lines, bodies, main_bands = [], [], [], [], {}, []
+    carriage, foot, bands, sidewalk_lines, bodies, main_bands, public = [], [], [], [], {}, [], []
     near_roads = []
     for w in roads:
         width = width_of(w)
@@ -154,6 +156,8 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
             continue
         bodies[w.id] = body
         carriage.append(body)
+        if w.tags.get("highway") not in PRIVATE_CLASSES:
+            public.append(body)
         near_roads.append((w, line, width))
     mapped = (shapely.union_all([l.buffer(1.5) for l in sidewalk_lines]) if sidewalk_lines
               else shapely.GeometryCollection())
@@ -198,7 +202,8 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
         paved = shapely.union_all([paved, fill])
     paved = paved.difference(carriageway).difference(built)  # a path under a bridge stays, on the ground
 
-    out = Streets(carriageway=None, decks=list(decks), roads_near=carriageway, paved_near=paved)
+    out = Streets(carriageway=None, decks=list(decks), roads_near=carriageway, paved_near=paved,
+                  public_near=shapely.union_all(public) if public else shapely.GeometryCollection())
     for lid, ids in (landmark_ways or {}).items():
         mine = [bodies[i] for i in ids if i in bodies]
         if not mine:

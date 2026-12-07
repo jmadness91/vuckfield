@@ -219,3 +219,12 @@ def test_a_house_out_of_reach_of_every_street_still_gets_a_door_facing_the_neare
     far_east = shapely.box(95, 0, 100, 100)                         # 43 m east of the house
     door = next(m for n, m in parts(house(), street=far_east, roads=far_east).items() if n.startswith("M_door_"))
     assert np.allclose(_bng(door)[0], 52.0)                          # on the east wall
+
+
+def test_the_front_door_faces_the_public_road_not_the_driveway_beside_the_house():
+    driveway = shapely.box(52.5, 30, 55.5, 60)                     # 0.5 m east of the house
+    road_south = STREET_SOUTH
+    p = parts(house(), street=shapely.union_all([driveway, road_south]),
+              roads=shapely.union_all([driveway, road_south]), public=road_south)
+    door = next(m for n, m in p.items() if n.startswith("M_door_"))
+    assert np.allclose(_bng(door)[1], 40.0)                        # the south wall, facing the road

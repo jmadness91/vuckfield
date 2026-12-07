@@ -174,7 +174,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     files["roads"] = _export(road_parts, out / "roads.glb", "Roads")
     files["buildings"] = _export(
         meshes.building_meshes([w for w in buildings if w.id not in claimed], region, surface, fitted, shops=shops,
-                               street=street_surfaces, roads=street_plan.roads_near, stats=door_stats),
+                               street=street_surfaces, roads=street_plan.roads_near,
+                               public=street_plan.public_near, stats=door_stats),
         out / "buildings.glb", "Buildings")
 
     grid = terrain.sample(*np.meshgrid(np.linspace(region.min_e, region.max_e, 50),

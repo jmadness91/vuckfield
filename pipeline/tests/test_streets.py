@@ -162,3 +162,13 @@ def test_on_a_main_road_the_pavement_runs_up_to_any_building_close_to_it():
     office = Way(5, {"building": "yes"}, [(20, edge + 2), (35, edge + 2), (35, edge + 12), (20, edge + 12), (20, edge + 2)])
     plan = streets.plan([street], [office], [], region())
     assert plan.paved.contains(Point(27, edge + 1.9))
+
+
+def test_what_a_building_faces_is_not_cut_at_the_region_edge():
+    """A road just across the seam must still count as the street a house faces (doors near seams)."""
+    across = road(1, [(-50, 205), (250, 205)])                     # 5 m north of the region's north edge
+    drive = Way(2, {"highway": "service"}, [(50.0, 150.0), (50.0, 190.0)])
+    plan = streets.plan([across, drive], [], [], region())
+    assert plan.carriageway.intersection(shapely.box(0, 201, 200, 210)).is_empty    # drawn by the neighbour
+    assert plan.roads_near.contains(Point(100, 205))                                 # but faced from here
+    assert plan.public_near.contains(Point(100, 205)) and not plan.public_near.contains(Point(50, 170))

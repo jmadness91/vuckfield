@@ -312,10 +312,11 @@ def _facing(p0: np.ndarray, p1: np.ndarray, street, reach: float) -> np.ndarray:
     return out
 
 
-def front_door(way: Way, roads, street=None) -> tuple[float, float] | None:
-    """Where the front door goes (BNG), on the front wall: the one with the nearest road straight in front of it;
-    failing that, the nearest street or path; failing that (nothing within FRONT_REACH_M), the wall turned most
-    towards the nearest road. Ties go to the longer wall. None only if there is no street at all."""
+def front_door(way: Way, roads, street=None, public=None) -> tuple[float, float] | None:
+    """Where the front door goes (BNG), on the front wall: the one with the nearest public road straight in front
+    of it; failing that any road (a service lane), then the nearest street or path; failing that (nothing within
+    FRONT_REACH_M), the wall turned most towards the nearest road. Ties go to the longer wall. None only if there
+    is no street at all."""
     ring = np.asarray(orient(way.polygon(), 1.0).exterior.coords)
     p0, p1 = ring[:-1], ring[1:]
     length = np.hypot(*(p1 - p0).T)
@@ -323,7 +324,7 @@ def front_door(way: Way, roads, street=None) -> tuple[float, float] | None:
     if not long.any():
         return None
     i = None
-    for target in (roads, street):
+    for target in (public, roads, street):
         if target is None or target.is_empty:
             continue
         dist = _facing(p0, p1, target, FRONT_REACH_M)
@@ -332,7 +333,7 @@ def front_door(way: Way, roads, street=None) -> tuple[float, float] | None:
             i = int(np.lexsort((-length, np.round(dist, 1)))[0])
             break
     if i is None:
-        target = next((g for g in (roads, street) if g is not None and not g.is_empty), None)
+        target = next((g for g in (public, roads, street) if g is not None and not g.is_empty), None)
         if target is None:
             return None
         aim = np.asarray(shapely.ops.nearest_points(target, way.polygon().centroid)[0].coords[0])
@@ -365,7 +366,7 @@ def building_roof(way: Way, surface: TerrainSurface, fitted: dict[int, roofs.Roo
 def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                     fitted: dict[int, roofs.Roof] | None = None,
                     override: str | None = None, shops: frozenset[int] = frozenset(),
-                    street=None, roads=None, stats: dict | None = None) -> list[trimesh.Trimesh]:
+                    street=None, roads=None, public=None, stats: dict | None = None) -> list[trimesh.Trimesh]:
     """One mesh per material (walls incl. floors, roofs). `fitted` holds LIDAR roofs by way id;
     buildings without one get tag/default heights. `override` forces one material for walls and
     roof (landmarks: the whole building stays highlighted). street: the street and path surfaces, roads: the
@@ -382,6 +383,10 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         shapely.prepare(roads)
     else:
         roads = None
+    if public is not None and not public.is_empty:
+        shapely.prepare(public)
+    else:
+        public = None
     ox, oy = region.origin_e, region.origin_n
 
     def street_wall(p0, p1):  # local metres -> faces a street?
@@ -395,7 +400,8 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         roof = building_roof(way, surface, fitted)
         facade = override is None and has_windows(way)
         shop = facade and is_shop(way, shops)
-        front = front_door(way, roads, street) if (facade and (street is not None or roads is not None)) else None
+        front = (front_door(way, roads, street, public) if (facade and (street is not None or roads is not None))
+                 else None)
         door = None if shop else front
         # The ground floor is at the street, not at the lowest corner: on a slope the front door would be buried.
         floor_z = max(lowest, float(surface.sample(*front))) if front else lowest
