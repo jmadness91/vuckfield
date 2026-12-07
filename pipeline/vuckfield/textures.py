@@ -225,7 +225,7 @@ def _leaves() -> np.ndarray:
         v = -(xx - cx) * np.sin(ang) + (yy - cy) * np.cos(ang)
         inside = (u / L) ** 2 + (v / W) ** 2 < 1
         shade = rng.uniform(0.75, 1.15)
-        base = np.array([46, 82, 30]) * shade
+        base = np.array([54, 92, 34]) * shade
         colour = np.where((v > 0)[..., None], base * 1.18, base)
         colour = np.where((np.abs(v) < 0.8)[..., None] & inside[..., None], base * 0.7, colour)
         a[inside, :3] = np.clip(colour[inside], 0, 255)

@@ -200,3 +200,14 @@ pavement) across a gap under 6 m, kept near both. Facing uses the street surface
 region, so a road across a seam counts. Why: the reviewer measured 82 % of doors making T-junctions at corners,
 366 doors buried over 0.5 m on slopes, and doors lost or misplaced near seams; a town centre has no grass strip
 between pavement and shops. Rejected: doors facing the nearest path first (it put 148 doors on a back path).
+
+## D25: Tree crowns are cut-out foliage cards; conifers are the crowns LIDAR cannot see through
+2026-12-07. Crowns are double-sided cards with procedural RGBA leaf or needle sprays (glTF alphaMode MASK;
+Interchange imports them as instances of its MI_Default_Mask_DS), not solid meshes: broadleaf crowns are ~76 cards
+in an ellipsoid shell, conifers 11 drooping tiers in a cone. A tree is a conifer when under 30% of its crown cells
+let the last return into the crown's lower half: the EA survey is leaf-off (in most crowns the pulses reach the
+ground), so a crown that stops them is evergreen, and evergreens in these gardens are nearly all conifers.
+Why: solid crowns were black underneath in shade (#0024). Rejected: a two-sided foliage material authored in
+Unreal (needs a hand-made material asset; the glTF route keeps everything generated); classifying by crown shape
+(cone vs dome at 1 m LIDAR did not separate the groups). Consequence: holly, laurel and other evergreen broadleaves
+are drawn as conifers; a leaf-on survey would make every tree a conifer, so revisit if the source data changes.

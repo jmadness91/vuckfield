@@ -160,3 +160,14 @@ def test_town_centre_has_a_plausible_number_of_trees():
     m = json.loads((ROOT / "build" / "regions" / "town-centre" / "manifest.json").read_text())
     t = m["trees"]
     assert 1500 < t["count"] < 6000 and 6 < t["height_m"]["median"] < 14
+
+
+def test_crown_normals_lean_out_from_the_middle_so_the_crown_shades_as_one_volume():
+    import io
+    import trimesh
+    m = trees.crown_mesh(0)
+    back = list(trimesh.load(io.BytesIO(trimesh.Scene([m]).export(file_type="glb", include_normals=True)),
+                             file_type="glb").geometry.values())[0]
+    out = back.vertices - [0, (trees.CROWN_BASE + 1) / 2, 0]
+    out /= np.linalg.norm(out, axis=1)[:, None]
+    assert np.einsum("ij,ij->i", back.vertex_normals, out).mean() > 0.8  # survives the glb export

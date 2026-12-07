@@ -52,7 +52,9 @@ EVERGREEN_MAX_DEEP = 0.3  # a conifer: under this share of its crown lets the la
 TRUNK_TOP = 0.45          # prototype, in units of tree height
 CROWN_BASE, CROWN_TOP = 0.24, 1.0
 CONIFER_BASE = 0.12       # conifers keep their branches nearly to the ground
-TRUNK_RADIUS = 0.08       # in units of crown radius
+TRUNK_RADIUS = 0.045      # in units of crown radius (a 5 m crown: 45 cm across at the foot)
+BRANCHES = 4              # limbs from the trunk into the crown, so a see-through crown is not on a bare pole
+RADIAL_NORMALS = 0.6      # card normals leaned this far towards "out from the crown's middle": shaded as a mass
 # Instances are stretched to (radius, radius, height); crowns are about 2.5 times taller than wide, so cards are
 # authored squashed by these factors to come out roughly square.
 BROADLEAF_ASPECT, CONIFER_ASPECT = 0.4, 0.3
@@ -193,12 +195,50 @@ def _export_glb(mesh: trimesh.Trimesh, path: Path) -> dict:
 
 # --- prototypes: 1 m tall, crown radius 1 m, trunk at the origin, z-up then converted like all meshes ----
 
+def _limb(p0: np.ndarray, p1: np.ndarray, r0: float, r1: float, sections: int = 7) -> trimesh.Trimesh:
+    """A closed tapered cylinder from p0 (radius r0) to p1 (radius r1), in prototype units."""
+    axis = p1 - p0
+    length = float(np.linalg.norm(axis))
+    c = trimesh.creation.cylinder(radius=1.0, height=length, sections=sections)
+    v = c.vertices.copy()
+    t = (v[:, 2] + length / 2) / length                  # 0 at p0, 1 at p1
+    v[:, :2] *= (r0 + (r1 - r0) * t)[:, None]
+    v[:, 2] += length / 2
+    z = axis / length
+    x = np.cross([0.0, 0.0, 1.0], z) if abs(z[2]) < 0.99 else np.array([1.0, 0.0, 0.0])
+    x /= np.linalg.norm(x)
+    y = np.cross(z, x)
+    return trimesh.Trimesh(v @ np.vstack([x, y, z]) + p0, c.faces, process=False)
+
+
 def trunk_mesh() -> trimesh.Trimesh:
-    t = trimesh.creation.cylinder(radius=TRUNK_RADIUS, height=TRUNK_TOP + 0.05, sections=8)
-    t.apply_translation([0, 0, (TRUNK_TOP + 0.05) / 2 - 0.05])  # 5% below ground so it never floats
-    v = t.vertices
+    """A tapering trunk from just below ground into the crown, with BRANCHES limbs fanning up into it."""
+    r = TRUNK_RADIUS
+    parts = [_limb(np.array([0.0, 0.0, -0.05]), np.array([0.0, 0.0, 0.62]), r, r * 0.45)]
+    for k in range(BRANCHES):
+        ang = 2 * np.pi * k / BRANCHES + 0.4
+        start = np.array([0.0, 0.0, 0.36 + 0.06 * k])
+        end = np.array([np.cos(ang) * 0.45, np.sin(ang) * 0.45, 0.62 + 0.05 * (k % 2)])
+        parts.append(_limb(start, end, r * 0.42, r * 0.15, sections=6))
+    m = trimesh.util.concatenate(parts)
+    v = m.vertices
     uv = np.column_stack([np.arctan2(v[:, 1], v[:, 0]) / (2 * np.pi), v[:, 2] * 4])
-    return meshes._finish(trimesh.Trimesh(v, t.faces, process=False), "bark", uv_m=uv * meshes._tile("bark"))
+    return meshes._finish(trimesh.Trimesh(v, m.faces, process=False), "bark", uv_m=uv * meshes._tile("bark"))
+
+
+def _radial_normals(m: trimesh.Trimesh, centre_y: float, axis_only: bool = False) -> trimesh.Trimesh:
+    """Lean each card's normals out from the crown's middle (glTF y-up), so the crown shades as one volume."""
+    v = m.vertices
+    out = v - [0.0, centre_y, 0.0]
+    if axis_only:  # conifers: out from the trunk, level
+        out[:, 1] = 0.0
+    out /= np.maximum(np.linalg.norm(out, axis=1), 1e-9)[:, None]
+    face = m.face_normals[np.repeat(np.arange(len(m.faces)), 3)]
+    normals = np.zeros_like(v)
+    normals[m.faces.ravel()] = face  # each card has its own vertices: one face normal per vertex
+    blended = (1 - RADIAL_NORMALS) * normals + RADIAL_NORMALS * out
+    m.vertex_normals = blended / np.maximum(np.linalg.norm(blended, axis=1), 1e-9)[:, None]
+    return m
 
 
 def _cards(cards: list[tuple[np.ndarray, np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -241,7 +281,7 @@ def broadleaf_crown(variant: int) -> trimesh.Trimesh:
         cards.append((centre * [1, 1, 1 / BROADLEAF_ASPECT] * squash, a * size * squash, b * size * squash))
     v, f, uv = _cards(cards)
     m = trimesh.Trimesh(_fit(v, CROWN_BASE), f, process=False)
-    return meshes._finish(m, "leaves", uv_m=uv * meshes._tile("leaves"))
+    return _radial_normals(meshes._finish(m, "leaves", uv_m=uv * meshes._tile("leaves")), (CROWN_BASE + 1) / 2)
 
 
 def conifer_crown(variant: int) -> trimesh.Trimesh:
@@ -270,7 +310,7 @@ def conifer_crown(variant: int) -> trimesh.Trimesh:
         cards.append((np.array([0.0, 0.0, 0.97]), side, np.array([0.0, 0.0, 0.1])))
     v, f, uv = _cards(cards)
     m = trimesh.Trimesh(_fit(v, CONIFER_BASE), f, process=False)
-    return meshes._finish(m, "needles", uv_m=uv * meshes._tile("needles"))
+    return _radial_normals(meshes._finish(m, "needles", uv_m=uv * meshes._tile("needles")), 0.0, axis_only=True)
 
 
 def crown_mesh(variant: int) -> trimesh.Trimesh:
