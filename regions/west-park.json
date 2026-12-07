@@ -1,0 +1,40 @@
+{
+  "id": "west-park",
+  "name": "West Park and Rocks Park: Bellbrook to Rocks Road, the bypass to the town centre",
+  "description": "Region 5. West of the town centre: Bellbrook Industrial Estate and Bell Lane along the River Uck in the south, the West Park and Rocks Park estates (Bell Farm Road, Calvert Road, Lashbrooks Road), Rocks Road out past Rocks Park Primary School, and the A22 Uckfield Bypass with the Copwood roundabout on the west side. Abuts town-centre along E 546900 (N 120700-122000).",
+  "crs": "EPSG:27700",
+  "bbox_bng": { "min_e": 546100, "min_n": 120700, "max_e": 546900, "max_n": 122000 },
+  "origin_bng": { "e": 546500, "n": 121350 },
+  "terrain": { "source": "ea-lidar-dtm-1m", "mesh_spacing_m": 2.0 },
+  "landmarks": [
+    { "id": "rocks-park-school", "name": "Rocks Park Primary School", "osm": "amenity=school", "lat": 50.9745202, "lon": 0.0893464 },
+    { "id": "west-park-pavilion", "name": "West Park Pavilion", "osm": "building=pavilion", "lat": 50.9723137, "lon": 0.0854554 }
+  ],
+  "start_view": {"from": "west-park-pavilion", "look_at": "rocks-park-school"},
+  "viewpoints": [
+    {"id": "rocks-road", "from": [546880, 121558], "look_at": [546761, 121642], "snap_to_road": true, "note": "Rocks Road leaving the town centre westwards, uphill past Rocks Park"},
+    {"id": "school", "from": [546815, 121618], "look_at": [546783, 121534], "snap_to_road": true, "note": "Rocks Park Primary School from Rocks Road"},
+    {"id": "pavilion", "from": [546560, 121240], "look_at": [546517, 121281], "note": "West Park Pavilion on the playing field"},
+    {"id": "bellbrook", "from": [546700, 120925], "look_at": [546600, 120935], "snap_to_road": true, "note": "Bellbrook Industrial Estate from Bell Lane"},
+    {"id": "copwood-roundabout", "from": [546260, 120960], "look_at": [546175, 120960], "snap_to_road": true, "note": "The A22 bypass at the Copwood roundabout"},
+    {"id": "seam-east-rocks-road", "from": [546890, 121548], "look_at": [546990, 121460], "snap_to_road": true, "note": "Looking east down Rocks Road across the town-centre seam (E 546900); judge in the world level"},
+    {"id": "seam-east-bell-lane", "from": [546890, 120922], "look_at": [547000, 120922], "snap_to_road": true, "note": "Looking east along Bell Lane across the town-centre seam (E 546900); judge in the world level"},
+    {"id": "aerial", "from": [546150, 120750], "look_at": [546600, 121350], "eye_m": 110, "note": "Aerial from the south-west over Bellbrook and West Park"}
+  ],
+  "walks": [
+    {"id": "rocks-road", "from": [546900.0, 121540.0], "to": [546585, 121739], "note": "World walk leg 2 of high-street-to-west-park: the town-centre seam on Rocks Road (E 546900) west up Rocks Road past the school"}
+  ],
+  "acceptance": [
+    "Terrain mesh covers the full bbox with no holes",
+    "Terrain heights match town-centre along E 546900 (N 120700-122000): a seam without a step",
+    "The Uckfield Bypass (trunk) with the Copwood roundabout, Bell Farm Road (secondary), Rocks Road (tertiary), Bell Lane, Brookside, Calvert Road, Lashbrooks Road, Streatfield Road, Rocks Park Road, Copwood Avenue, Markland Way and Hart Close are present as road meshes",
+    "Road meshes crossing the seam meet town-centre's within 0.5 m with no gap: at E 546900 Bell Lane, Bell Farm Road, Oaklea Way, Rocks Park Road, Rocks Road and Hunters Way among others",
+    "Rocks Road crosses the bypass on a bridge deck at the west edge, and Brookside crosses the River Uck on its deck, not dipping to the ground under them",
+    "Rocks Park Primary School (building w471248313 on the amenity=school site w399366776) and West Park Pavilion (w409872908) are present and highlighted as landmarks",
+    "Every OSM building whose centroid is inside the bbox is extruded (637 in the 2026-12-07 OSM extract)",
+    "No building is extruded twice or dropped at the seam: every building crossing E 546900 (N 120700-122000) is extruded by exactly one of west-park and town-centre",
+    "The River Uck has a water surface from the bypass to the seam (where it crosses E 546900 at N ~120838)",
+    "In Unreal, the level opens and a camera can fly from West Park Pavilion up Rocks Road past Rocks Park Primary School",
+    "In the joined world, a walker goes from the High Street along Church Street and Rocks Road into West Park with no visible step at the seam"
+  ]
+}

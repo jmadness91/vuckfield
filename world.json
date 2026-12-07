@@ -10,7 +10,8 @@
     "nursery-lane",
     "new-town",
     "town-centre",
-    "harlands"
+    "harlands",
+    "west-park"
   ],
   "start_region": "nursery-lane",
   "walks": [
@@ -60,6 +61,19 @@
           "mallard-drive"
         ]
       ]
+    },
+    {
+      "id": "high-street-to-west-park",
+      "legs": [
+        [
+          "town-centre",
+          "to-west-park"
+        ],
+        [
+          "west-park",
+          "rocks-road"
+        ]
+      ]
     }
   ],
   "viewpoints": [
@@ -89,6 +103,18 @@
     ],
     [
       "harlands",
+      "aerial"
+    ],
+    [
+      "west-park",
+      "seam-east-rocks-road"
+    ],
+    [
+      "west-park",
+      "seam-east-bell-lane"
+    ],
+    [
+      "west-park",
       "aerial"
     ]
   ]
