@@ -1,10 +1,10 @@
 {
   "id": "west-park",
   "name": "West Park and Rocks Park: Bellbrook to Rocks Road, the bypass to the town centre",
-  "description": "Region 5. West of the town centre: Bellbrook Industrial Estate and Bell Lane along the River Uck in the south, the West Park and Rocks Park estates (Bell Farm Road, Calvert Road, Lashbrooks Road), Rocks Road out past Rocks Park Primary School, and the A22 Uckfield Bypass with the Copwood roundabout on the west side. Abuts town-centre along E 546900 (N 120700-122000).",
+  "description": "Region 5. West of the town centre: Bellbrook Industrial Estate and Bell Lane along the River Uck in the south, the West Park and Rocks Park estates (Bell Farm Road, Calvert Road, Lashbrooks Road), Rocks Road out past Rocks Park Primary School, and the A22 Uckfield Bypass with the Copwood roundabout on the west side. Abuts town-centre along E 546900 (N 120700-122000); the south edge, N 120500, lies past the whole Bellbrook estate (N 120700 would have cut it, D40).",
   "crs": "EPSG:27700",
-  "bbox_bng": { "min_e": 546100, "min_n": 120700, "max_e": 546900, "max_n": 122000 },
-  "origin_bng": { "e": 546500, "n": 121350 },
+  "bbox_bng": { "min_e": 546100, "min_n": 120500, "max_e": 546900, "max_n": 122000 },
+  "origin_bng": { "e": 546500, "n": 121250 },
   "terrain": { "source": "ea-lidar-dtm-1m", "mesh_spacing_m": 2.0 },
   "landmarks": [
     { "id": "rocks-park-school", "name": "Rocks Park Primary School", "osm": "amenity=school", "lat": 50.9745202, "lon": 0.0893464 },
@@ -31,9 +31,9 @@
     "Road meshes crossing the seam meet town-centre's within 0.5 m with no gap: at E 546900 Bell Lane, Bell Farm Road, Oaklea Way, Rocks Park Road, Rocks Road and Hunters Way among others",
     "Rocks Road crosses the bypass on a bridge deck at the west edge, and Brookside crosses the River Uck on its deck, not dipping to the ground under them",
     "Rocks Park Primary School (building w471248313 on the amenity=school site w399366776) and West Park Pavilion (w409872908) are present and highlighted as landmarks",
-    "Every OSM building whose centroid is inside the bbox is extruded (637 in the 2026-12-07 OSM extract)",
+    "Every OSM building whose centroid is inside the bbox is extruded, and none crosses the south edge (N 120500)",
     "No building is extruded twice or dropped at the seam: every building crossing E 546900 (N 120700-122000) is extruded by exactly one of west-park and town-centre",
-    "The River Uck has a water surface from the bypass to the seam (where it crosses E 546900 at N ~120838)",
+    "The River Uck has a water surface through the region, at the level of its channel in the LIDAR, meeting town-centre's without a step where it crosses E 546900 at N ~120838",
     "In Unreal, the level opens and a camera can fly from West Park Pavilion up Rocks Road past Rocks Park Primary School",
     "In the joined world, a walker goes from the High Street along Church Street and Rocks Road into West Park with no visible step at the seam"
   ]

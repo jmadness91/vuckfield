@@ -92,13 +92,21 @@ class Profile:
         return np.interp(c, self.c, self.z)
 
 
-def build(region: Region, ways: list[Way], surface) -> tuple[list[Polygon], list[Profile], list]:
-    """Water outline pieces clipped to the region, the waterway profiles, and flat-level areas."""
+def build(region: Region, ways: list[Way], surface, beyond=None) -> tuple[list[Polygon], list[Profile], list]:
+    """Water outline pieces clipped to the region, the waterway profiles, and flat-level areas. beyond
+    (meshes.GroundBeyond): profiles are fitted on the LIDAR up to its reach past the region and no further; the
+    drawn surface only repeats its edge out there, which once floated west-park's River Uck 1.5 m and stepped it
+    1.4 m at the seam."""
     bbox = box(region.min_e, region.min_n, region.max_e, region.max_n)
     lines = [w for w in ways if width(w) is not None and "waterway" in w.tags and not w.closed
              and w.line().intersects(bbox)]
     areas = [w for w in ways if is_area(w) and w.polygon().is_valid and w.polygon().intersects(bbox)]
-    profiles = [Profile(w.line(), width(w) / 2, surface) for w in lines]
+    profiles = []
+    for w in lines:
+        line = w.line() if beyond is None else w.line().intersection(beyond.extent())
+        for part in getattr(line, "geoms", [line]):
+            if isinstance(part, LineString) and part.length > 2 * STEP_M:
+                profiles.append(Profile(part, width(w) / 2, beyond if beyond is not None else surface))
     flats = []  # (polygon, level): water areas no waterway runs through (ponds, reservoirs)
     for a in areas:
         poly = a.polygon()

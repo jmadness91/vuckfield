@@ -230,12 +230,12 @@ def platform_meshes(area, lines: list[Way], region: Region, surface, decks) -> l
                            uv_m=np.vstack([uv for _, uv in walls]))]
 
 
-def build(ways: list[Way], region: Region, surface, dsm):
+def build(ways: list[Way], region: Region, surface, dsm, beyond=None):
     """ways: warped OSM ways. Returns the meshes for rail.glb, the manifest's rail counts, and the ground they
     cover (BNG; trees keep off it)."""
     lines = [w for w in ways if is_line(w)]
     drawn = [w for w in lines if meshes._clip_lines(w, region)]
-    decks = bridges.find_decks(lines, surface, dsm, lambda w: BED_WIDTH_M, region) if lines else []
+    decks = bridges.find_decks(lines, surface, dsm, lambda w: BED_WIDTH_M, region, beyond) if lines else []
     every_building = [w for w in ways if "building" in w.tags and w.closed and len(w.coords) >= 4]
     area = platform_outline([w for w in ways if is_platform(w)], lines, region, every_building)
     parts = track_meshes(drawn, region, surface, decks) + platform_meshes(area, lines, region, surface, decks)

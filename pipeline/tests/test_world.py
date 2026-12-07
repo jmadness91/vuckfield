@@ -255,3 +255,28 @@ def test_roads_carry_on_across_every_seam_without_a_gap_or_step(a, b, axis, valu
     both = ha & hb
     step_m = np.abs(za[both] - zb[both]).max()
     assert step_m < 0.02, f"road surface steps {step_m:.3f} m across the {a}|{b} seam"
+
+
+def test_water_carries_on_across_every_seam_at_the_same_level():
+    """The River Uck crosses town-centre|west-park. Each region fitted its level on its own surface, which
+    repeats its edge past the region, and the river stepped 1.4 m at the seam (GroundBeyond fixed it)."""
+    if not all(regions.built(r) for a, b, _, _ in SEAMS for r in (a, b)):
+        pytest.skip("every world region must be built")
+
+    def on_line(rid, axis, value):
+        m = regions.manifest(rid)
+        if "water" not in m["files"]:
+            return np.empty(0)
+        o = m["coordinates"]["origin_bng"]
+        v = trimesh.load(regions.path(rid) / m["files"]["water"]["file"], force="mesh").vertices
+        e, n, z = v[:, 0] + o["e"], -v[:, 2] + o["n"], v[:, 1]
+        return z[np.abs((e if axis == "e" else n) - value) < 1e-3]
+
+    crossed = []
+    for a, b, axis, value in SEAMS:
+        za, zb = on_line(a, axis, value), on_line(b, axis, value)
+        if len(za) and len(zb):
+            crossed.append(f"{a}|{b}")
+            step = abs(float(np.median(za)) - float(np.median(zb)))
+            assert step < 0.15, f"water steps {step:.2f} m across the {a}|{b} seam"
+    assert crossed, "no water crosses any seam: the River Uck crosses town-centre|west-park"

@@ -174,6 +174,33 @@ def _ribbon(line: LineString, width: float, lift: float, region: Region,
     return trimesh.Trimesh(v, faces, process=False), uv
 
 
+REACH_BEYOND_M = 60.0  # the DTM is fetched 64 m past the region (sources.DTM_MARGIN_M)
+
+
+class GroundBeyond:
+    """The drawn surface inside the region and the raw DTM up to REACH_BEYOND_M past its edge, where the drawn
+    surface only repeats its edge: for fits that look past the edge (a river's level, a bridge's abutments), so
+    neighbours read the same LIDAR near their seam."""
+
+    def __init__(self, region: Region, surface: TerrainSurface, terrain: Terrain, reach: float = REACH_BEYOND_M):
+        self.region, self.surface, self.terrain, self.reach = region, surface, terrain, reach
+
+    def covers(self, e, n):
+        r, m = self.region, self.reach
+        return (np.asarray(e) >= r.min_e - m) & (np.asarray(e) <= r.max_e + m) & \
+            (np.asarray(n) >= r.min_n - m) & (np.asarray(n) <= r.max_n + m)
+
+    def extent(self):
+        r, m = self.region, self.reach
+        return box(r.min_e - m, r.min_n - m, r.max_e + m, r.max_n + m)
+
+    def sample(self, e, n):
+        e, n = np.asarray(e, dtype=np.float64), np.asarray(n, dtype=np.float64)
+        r = self.region
+        inside = (e >= r.min_e) & (e <= r.max_e) & (n >= r.min_n) & (n <= r.max_n)
+        return np.where(inside, self.surface.sample(e, n), self.terrain.sample(e, n))
+
+
 def _clip_lines(way: Way, region: Region) -> list[LineString]:
     clipped = way.line().intersection(box(region.min_e, region.min_n, region.max_e, region.max_n))
     if isinstance(clipped, LineString):

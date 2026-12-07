@@ -157,14 +157,15 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     files: dict[str, dict] = {}
     surface = meshes.TerrainSurface(region, terrain)
     drawn_roads = [w for w in roads if meshes.road_width(w) is not None]
-    decks = bridges.find_decks(drawn_roads, surface, dsm, meshes.road_width, region)
+    beyond = meshes.GroundBeyond(region, surface, terrain)  # past the edge: the raw DTM, not the clamped surface
+    decks = bridges.find_decks(drawn_roads, surface, dsm, meshes.road_width, region, beyond)
     files["terrain"] = _export([meshes.terrain_mesh(region, surface)], out / "terrain.glb", "Terrain")
-    pieces, profiles, flats = water.build(region, ways, surface)
+    pieces, profiles, flats = water.build(region, ways, surface, beyond)
     water_mesh = water.water_mesh(region, pieces, profiles, flats, surface, region.mesh_spacing_m)
     if water_mesh is not None:
         # Flat-coloured (no texture) and no collision: the walker wades on the bed, not the surface.
         files["water"] = {**_export([water_mesh], out / "water.glb", "Water"), "untextured": True, "collision": False}
-    rail_parts, rail_counts, rail_ground = rail.build(ways, region, surface, dsm)  # track, platforms (#10)
+    rail_parts, rail_counts, rail_ground = rail.build(ways, region, surface, dsm, beyond)  # track, platforms (#10)
     if rail_parts:
         files["rail"] = _export(rail_parts, out / "rail.glb", "Rail")
 

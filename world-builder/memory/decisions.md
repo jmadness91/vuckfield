@@ -441,3 +441,17 @@ edge of the centre; nothing to set Ridgewood, harlands or west-park by); keeping
 the five regions 2,924 -> 1,995 of 4,517 buildings (65 % -> 44 %), slate 1,548 -> 2,477; felt (flat roofs) 45 as
 before; the pick is still by way id, so a building keeps its roof across rebuilds unless it crosses the new cut.
 Revisit if newer aerial photography covers the rest of the town.
+
+## D40: A region's edge stays off buildings; fits that look past an edge read the raw DTM there
+2026-12-07. Two rules from west-park's review (#32). (1) A region edge follows D33's grid unless the grid line cuts
+a built-up estate; then it moves to the nearest line that crosses no building. West-park's south edge is N 120500,
+not 120700: N 120700 cut Bellbrook Industrial Estate (a warehouse hung 43 m past the edge, beyond the terrain, and
+6 buildings south of it were drawn by no region); N 120500 crosses none. Its south-east corner (E 546900, N
+120500-120700) abuts nothing yet. (2) River levels (water.Profile) and bridge abutments (bridges.find_decks) are
+fitted on `meshes.GroundBeyond`: the drawn surface inside the region, the raw DTM up to 60 m past it (it is fetched
+with a 64 m margin), and no further. The drawn surface only repeats its edge out there: west-park's River Uck was
+fitted on 2 km of clamped readings and floated 1.5 m, stepping 1.4 m at the town-centre seam (town-centre's own
+reach was flat for the same reason), and Rocks Road's deck over the A22 ended 3.4 m low at the west edge. Rejected:
+fitting a river on the whole OSM way from a wider DTM download (more data per region for every river; the 60 m
+reach already puts both neighbours on the same LIDAR near their seam). Consequence: a water seam test
+(test_world.py); every region with a river or a bridge near an edge was rebuilt.

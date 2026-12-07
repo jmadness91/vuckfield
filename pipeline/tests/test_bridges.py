@@ -154,3 +154,32 @@ def test_merged_streets_leave_the_span_to_the_deck_and_keep_the_path_under_it():
     roads, _ = streets.street_meshes(plan, r, DTM, ROADS)
     assert top_heights(roads, 1100, 2046, 2054).max() == pytest.approx(20.0 + meshes.LIFT_ROAD_M)  # on the deck
     assert top_heights(roads, 1090, 2049, 2051, half=1.0).max() == pytest.approx(15.0 + meshes.LIFT_FOOTWAY_M)
+
+
+def test_a_bridge_running_out_of_the_region_finds_its_abutment_on_the_dtm_beyond():
+    """Rocks Road over the A22 at west-park's west edge: the drawn surface repeats its edge (here the cutting's
+    floor) past the region, so the deck's far end sat 3.4 m low. Past the edge the raw DTM decides."""
+    from vuckfield.meshes import GroundBeyond
+    from vuckfield.region import Region
+    region = Region(id="r", name="r", min_e=0, min_n=0, max_e=100, max_n=100, origin_e=50, origin_n=50,
+                    mesh_spacing_m=2.0)
+
+    class Ground:  # a 6 m cutting under the bridge from E 90 to 120; 10 m either side
+        def sample(self, e, n):
+            e = np.asarray(e, dtype=float)
+            return np.where((e > 90) & (e < 120), 4.0, 10.0) + 0 * np.asarray(n, dtype=float)
+
+    class Clamped(Ground):  # the drawn surface: inside the region only, its edge repeated beyond
+        def sample(self, e, n):
+            return super().sample(np.minimum(np.asarray(e, dtype=float), 99.0), n)
+
+    road = [Way(1, {"highway": "tertiary"}, [(40.0, 50.0), (85.0, 50.0)]),
+            Way(2, {"highway": "tertiary", "bridge": "yes"}, [(85.0, 50.0), (125.0, 50.0)]),
+            Way(3, {"highway": "tertiary"}, [(125.0, 50.0), (160.0, 50.0)])]
+    dsm = Ground()
+    dsm.sample = lambda e, n: np.full(np.shape(e), 10.0)  # the deck and the ground either side, level
+    width = lambda w: 6.5  # noqa: E731
+    (old,) = bridges.find_decks(road, Clamped(), dsm, width, region)
+    (new,) = bridges.find_decks(road, Clamped(), dsm, width, region, GroundBeyond(region, Clamped(), Ground()))
+    assert old.z1 == pytest.approx(4.0)                      # the bug: the far end on the cutting's floor
+    assert (new.z0, new.z1) == pytest.approx((10.0, 10.0))   # abutments on the ground either side

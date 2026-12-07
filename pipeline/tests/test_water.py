@@ -103,3 +103,27 @@ def test_town_centre_has_the_river_and_nursery_lane_none():
     w = tc["files"]["water"]
     assert w["untextured"] and not w["collision"] and 13 < w["bounds_local_m"]["z"][0] < 17
     assert "water" not in nl["files"]
+
+
+def test_a_river_level_is_fitted_on_the_lidar_past_the_edge_not_the_clamped_surface():
+    """West-park's River Uck ran 2 km past the region; the drawn surface repeated its edge out there and the
+    never-rising fit floated the river 1.5 m above its bed. With GroundBeyond the profile stops at the DTM's
+    reach and reads the DTM, so the level at the edge is the channel's."""
+    from shapely.geometry import LineString as L
+    from vuckfield.meshes import GroundBeyond
+    from vuckfield.osm import Way as W
+    from vuckfield.region import Region as R
+    region = R(id="r", name="r", min_e=0, min_n=0, max_e=100, max_n=100, origin_e=50, origin_n=50, mesh_spacing_m=2.0)
+
+    class Channel:  # the bed falls 1 cm per metre eastward: 15 m at E 0, 14 m at E 100, on to 11 m at E 400
+        def sample(self, e, n):
+            return 15.0 - 0.01 * np.asarray(e, dtype=float) + 0 * np.asarray(n, dtype=float)
+
+    class Clamped(Channel):
+        def sample(self, e, n):
+            return super().sample(np.clip(np.asarray(e, dtype=float), 0.0, 100.0), n)
+
+    river = W(9, {"waterway": "river"}, [(-300.0, 50.0), (400.0, 50.0)])
+    _, (p,), _ = water.build(region, [river], Clamped(), GroundBeyond(region, Clamped(), Channel()))
+    assert p.line.bounds[0] >= -60.0 - 1e-6 and p.line.bounds[2] <= 160.0 + 1e-6
+    assert float(p.at([100.0], [50.0])[0]) == pytest.approx(14.0, abs=0.1)
