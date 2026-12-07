@@ -26,21 +26,20 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 -Rebuild`.
-- Last run: 2026-12-07 on 5db6a4a (main e804b25: west-park review fixes ac73783, water and bridges; `-Rebuild`):
+- Last run: 2026-12-07 on 27273e0 (main 1d7e7d2: #20 aprons and their review fixes, #31 review fixes 72ebe0a; with
+  the surround kept under the aprons; pipeline rebuilt from 27273e0 just before, `c:\source\vuckfield-unreal`):
   **AUTOMATION PASS**: harlands, new-town, nursery-lane, town-centre, west-park and world all PASS; walker on the
-  road in all six; every walk passes (west-park rocks-road 380/382 m, town-centre to-west-park 564/566, world
-  high-street-to-west-park 946/949, the others as below); town-centre's rail file imports, 6 of 6 material slots
-  textured, 13,212 triangles; surround placed (115,222 triangles). Not yet checked: 4c4184c (#20 aprons), 72ebe0a.
-- Before: 0958504 (main 5c65a2b: railway #10, photo roofs #30, #31, #34, west-park; #29 fix, surround v2): PASS.
-- Before: 2026-12-07 on 253f1a9 (main with harlands, 224d5a1; pipeline rebuilt; `c:\source\vuckfield-unreal`):
-  **AUTOMATION PASS**: harlands, new-town, nursery-lane, town-centre and world all PASS; the walker spawns on the
-  road in all five; every walk passes: harlands eastbourne-road-to-old-common-way 822/835 m, mallard-drive 515/519 m;
+  road in all six; every walk passes: harlands eastbourne-road-to-old-common-way 822/835 m, mallard-drive 515/519;
   new-town ridgewood-to-town 585/590, to-harlands 349/351; nursery-lane to-new-town 634/637, to-highlands 509/513,
-  to-harlands 530/536; town-centre new-town-to-london-road 1195/1200, high-street 1013/1016; world
-  nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands 1499/1507.
-  Screenshots: `unreal/Saved/Vuckfield/screenshots/` there. 0434a77 also passed (second run; the first run in the
-  fresh folder spawned a DefaultPawn, #33, and then could not load the next level; that cascade is fixed).
-- Commits after 2c6c6a2 that change pipeline or `unreal/` output are unverified in Unreal until the next run.
+  to-harlands 530/536; town-centre new-town-to-london-road 1195/1200, high-street 1013/1016, to-west-park 564/566;
+  west-park rocks-road 380/382; world nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371,
+  roundabout-to-harlands 1499/1507, high-street-to-west-park 946/949. Rail file 6/6 slots textured, 13,212
+  triangles; surround placed (115,222 triangles). Screenshots: `unreal/Saved/Vuckfield/screenshots/` there; the
+  owner's set: `unreal\Saved\Vuckfield\pairs\owner-2026-12-07\`.
+- Earlier the same day, all PASS: 5db6a4a (west-park water, ac73783), 0958504 (railway, photo roofs, #31, #34,
+  west-park, #29 fix, surround v2), 44cd7b0, 253f1a9 (harlands), 0434a77 (second run; the first, in the fresh folder,
+  spawned a DefaultPawn, #33).
+- Commits after 27273e0 that change pipeline or `unreal/` output are unverified in Unreal until the next run.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -52,6 +51,9 @@ Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1 
   the pipeline draw it from the point cloud?
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - #27 + #16: keep the red landmark highlights (they stop at seams, render salmon), or drop them?
+- Unreal (2026-12-07): look at `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\owner-2026-12-07\`: do walls
+  in tree shade read right now (#29, 09), and does the land past the world's edge read as countryside from the air
+  (#17, 05)? A thin haze band is left at the horizon (#38).
 - #13 Street View comparison at three viewpoints (M1 exit test); #22 what Vuckfield becomes.
 - (Push: standing permission since 2026-12-06; every lane pushes after each working step.)
 
