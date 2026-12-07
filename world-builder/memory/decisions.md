@@ -455,3 +455,18 @@ reach was flat for the same reason), and Rocks Road's deck over the A22 ended 3.
 fitting a river on the whole OSM way from a wider DTM download (more data per region for every river; the 60 m
 reach already puts both neighbours on the same LIDAR near their seam). Consequence: a water seam test
 (test_world.py); every region with a river or a bridge near an edge was rebuilt.
+
+## D41: A building past the world's edge stands on ground its region draws there, on its own grid carried on
+2026-12-07. #20. A region draws a building by its raw centroid (D21), so 31 buildings on the world's outer edge hung
+up to 8 m past the terrain, their walls stopping at the edge's height (the drawn surface repeats its edge). Now
+`meshes.apron_cells` picks the cells of the region's 2 m grid carried on past its edge that lie under such a
+building's outside part or within 2 m of it, and not in any world region; `terrain.glb` draws them with the grid
+(sharing its edge vertices, so no crack), and buildings stand on `GroundBeyond`, whose ground past the edge is now
+that same carried-on grid, not the raw 1 m DTM (D40): it is exactly what a neighbour on the grid draws there, so
+a building over a seam stands on its neighbour's terrain and fits that look past an edge (rivers, decks) read the
+neighbour's own heights. The manifest lists the apron's patches (`terrain_apron`), and `world.build` refuses a
+region whose apron lies in a region added since. Why: the building stays whole, at Nursery Lane where Play starts
+too. Rejected: dropping edge buildings (31 gaps along the world's edge, 9 at Nursery Lane); clipping them (open
+walls); relying on the surround (D37): region levels have none, and its 25 m ring sags under a 5 m overhang.
+Consequences: adding a region makes its neighbours' aprons stale, like their shifts (D22): rebuild them. In
+`L_uckfield` an apron lies over the surround's first ring, which may show through it where the two cross.

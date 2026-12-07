@@ -280,3 +280,114 @@ def test_water_carries_on_across_every_seam_at_the_same_level():
             step = abs(float(np.median(za)) - float(np.median(zb)))
             assert step < 0.15, f"water steps {step:.2f} m across the {a}|{b} seam"
     assert crossed, "no water crosses any seam: the River Uck crosses town-centre|west-park"
+
+
+class _FallsPastTheEdge:
+    """Level ground to e = 100, then falling 0.5 m per metre east: a building hanging over the edge would float."""
+
+    def sample(self, e, n):
+        e = np.asarray(e, dtype=float)
+        return 10.0 - 0.5 * np.clip(e - 100.0, 0.0, None) + 0 * np.asarray(n, dtype=float)
+
+
+def _edge_house():
+    from vuckfield.osm import Way
+    return Way(7, {"building": "house"}, [(94.0, 40.0), (106.0, 40.0), (106.0, 52.0), (94.0, 52.0), (94.0, 40.0)])
+
+
+def _terrain_with_apron(neighbours=()):
+    import shapely
+    from vuckfield import meshes
+    region = _box_region("a", 0, 100)
+    ground = _FallsPastTheEdge()
+    surface = meshes.TerrainSurface(region, ground)
+    beyond = meshes.GroundBeyond(region, surface, ground)
+    world_area = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n) for r in (region, *neighbours)])
+    cells = meshes.apron_cells(beyond.grid, [_edge_house().polygon()], world_area)
+    return region, surface, beyond, cells, meshes.terrain_mesh(region, surface, (beyond.grid, cells))
+
+
+def _bng(mesh, region):
+    v = mesh.vertices  # glTF y-up local -> BNG (e, n, z)
+    return np.column_stack([v[:, 0] + region.origin_e, -v[:, 2] + region.origin_n, v[:, 1]])
+
+
+def test_a_building_past_the_worlds_edge_stands_on_ground_drawn_there():
+    """#20: a region draws a building by its centroid (D21), so one on the world's edge hung up to 8 m over nothing,
+    its walls stopping at the edge's height. The region now draws the ground under it (and APRON_PAD_M round it) on
+    its own grid carried on past the edge, and the walls reach that ground."""
+    import shapely
+    from vuckfield import meshes
+    region, surface, beyond, cells, mesh = _terrain_with_apron()
+    v = _bng(mesh, region)
+    rows, cols = surface.Z.shape
+    tris = v[mesh.faces]
+    drawn = shapely.union_all(shapely.polygons(np.concatenate([tris[:, :, :2], tris[:, :1, :2]], axis=1)))
+    assert drawn.covers(_edge_house().polygon().buffer(meshes.APRON_PAD_M - 0.01))
+    assert v[:, 0].max() == pytest.approx(108.0) and v[:, 0].max() < 100 + meshes.REACH_BEYOND_M
+    assert np.allclose(v[:, 2], _FallsPastTheEdge().sample(v[:, 0], v[:, 1]))  # the DTM at every grid vertex
+    # one surface: the apron uses the region's own vertices on the edge, so no point is drawn twice
+    assert len(np.unique(np.round(v[:, :2], 6), axis=0)) == len(v)
+    assert len(v) > rows * cols and np.array_equal(v[:rows * cols, 2], surface.Z.ravel())  # the grid comes first
+    walls = trimesh.util.concatenate(meshes.building_meshes([_edge_house()], region, beyond))
+    lowest = _bng(walls, region)[:, 2].min()
+    assert lowest <= 10.0 - 0.5 * 6.0 - meshes.BUILDING_SINK_M + 1e-6  # into the ground 6 m past the edge, at 7 m
+    floating = trimesh.util.concatenate(meshes.building_meshes([_edge_house()], region, surface))
+    assert _bng(floating, region)[:, 2].min() > lowest + 2.5  # what it was: the edge's 10 m repeated
+
+
+def test_no_ground_is_drawn_past_an_edge_where_a_neighbour_is():
+    """At a seam the neighbour's terrain covers the building's far side already (and draws the same heights)."""
+    region, surface, beyond, cells, mesh = _terrain_with_apron(neighbours=[_box_region("b", 100, 200)])
+    assert not cells.any() and len(mesh.vertices) == surface.Z.size
+    from vuckfield import meshes
+    walls = trimesh.util.concatenate(meshes.building_meshes([_edge_house()], region, beyond))
+    assert _bng(walls, region)[:, 2].min() == pytest.approx(7.0 - meshes.BUILDING_SINK_M)  # on b's ground
+
+
+def test_a_region_drawing_ground_where_another_region_now_is_is_refused(tmp_path):
+    regions_dir = fake_build(tmp_path)
+    for rid, (w, e) in (("a", (900, 1100)), ("b", (1100, 1300))):
+        m = json.loads((regions_dir / rid / "manifest.json").read_text())
+        o = m["coordinates"]["origin_bng"]
+        m["coordinates"]["extent_local_m"] = {"x_east": [w - o["e"], e - o["e"]], "y_north": [-100, 100]}
+        m["terrain_apron"] = {"cells": 6, "boxes_bng": [[1100.0, 1990.0, 1104.0, 1996.0]] if rid == "a" else []}
+        (regions_dir / rid / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(ValueError, match="region a draws ground past its edge where b now is"):
+        world.build(DEF, regions_dir, tmp_path / "world")
+
+
+def test_every_building_past_the_worlds_edge_stands_on_its_regions_ground():
+    """#20 on the built world: every vertex of a building that lies outside every region of the world lies over its
+    own region's terrain (the apron), so nothing hangs over the void."""
+    import shapely
+    from vuckfield.region import Region
+    d = json.loads((ROOT / "world.json").read_text())
+    if not all(regions.built(r) for r in d["regions"]):
+        pytest.skip("every world region must be built")
+    rs = [Region.load(r) for r in d["regions"]]
+    world_area = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n) for r in rs])
+    checked = 0
+    for r in rs:
+        m = regions.manifest(r.id)
+        keys = ["buildings", *(f"landmark_{lm['id']}" for lm in r.landmarks if not lm["osm"].startswith("highway="))]
+        pts = []
+        for key in keys:
+            if key in m["files"]:
+                mesh = trimesh.load(regions.path(r.id) / m["files"][key]["file"], force="mesh")
+                pts.append(_bng(mesh, r)[:, :2])
+        pts = np.unique(np.round(np.concatenate(pts), 3), axis=0)
+        past = pts[~shapely.contains_xy(world_area.buffer(0.01), pts[:, 0], pts[:, 1])]
+        if not len(past):
+            continue
+        terrain = trimesh.load(regions.path(r.id) / m["files"]["terrain"]["file"], force="mesh")
+        tris = _bng(terrain, r)[terrain.faces]
+        out = (tris[:, :, 0].mean(axis=1) < r.min_e) | (tris[:, :, 0].mean(axis=1) > r.max_e) | \
+              (tris[:, :, 1].mean(axis=1) < r.min_n) | (tris[:, :, 1].mean(axis=1) > r.max_n)
+        apron = shapely.union_all(shapely.polygons(np.concatenate([tris[out, :, :2], tris[out, :1, :2]], axis=1)))
+        bare = past[~shapely.contains_xy(apron.buffer(1e-3), past[:, 0], past[:, 1])]
+        assert not len(bare), f"{r.id}: {len(bare)} building vertices past the world's edge over no ground, e.g. {bare[:3]}"
+        assert m["counts"]["buildings_past_world_edge"] > 0
+        checked += len(past)
+    if not checked:
+        pytest.skip("no building crosses the world's outer edge")

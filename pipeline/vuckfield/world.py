@@ -68,6 +68,20 @@ def build(definition: dict | None = None, build_dir: Path = BUILD_DIR, out_dir: 
                 raise ValueError(f"region {rid} was built with an older OSM shift for {other}: "
                                  f"python -m vuckfield build {rid}")
 
+    def bbox(m):  # a region's BNG box from its manifest, if it says
+        c = m.get("coordinates", {})
+        ext, o = c.get("extent_local_m"), c.get("origin_bng")
+        return None if ext is None or o is None else (o["e"] + ext["x_east"][0], o["n"] + ext["y_north"][0],
+                                                     o["e"] + ext["x_east"][1], o["n"] + ext["y_north"][1])
+
+    for rid, m in manifests.items():  # ground a region drew past its edge (#20) must not lie in a region added since
+        for w, s, e, n in m.get("terrain_apron", {}).get("boxes_bng", []):
+            for other, om in manifests.items():
+                b = bbox(om) if other != rid else None
+                if b and min(e, b[2]) - max(w, b[0]) > 1e-6 and min(n, b[3]) - max(s, b[1]) > 1e-6:
+                    raise ValueError(f"region {rid} draws ground past its edge where {other} now is: "
+                                     f"python -m vuckfield build {rid}")
+
     def shifted(points, rid):
         dx, dy, dz = offsets[rid]
         return [[round(x + dx, 1), round(y + dy, 1), round(z + dz, 1)] for x, y, z in points]

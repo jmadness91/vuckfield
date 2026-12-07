@@ -4,6 +4,7 @@ y-up convention only at export time.
 """
 from __future__ import annotations
 
+import math
 import re
 
 import numpy as np
@@ -87,12 +88,14 @@ def _finish(mesh: trimesh.Trimesh, material: str, uv_m: np.ndarray | None = None
 class TerrainSurface:
     """The terrain mesh's exact surface: heights on the region grid, interpolated on the same two
     triangles per cell that the mesh uses. Roads and buildings sample this, not the raw 1 m DTM,
-    so nothing dips below the triangles that are actually drawn."""
+    so nothing dips below the triangles that are actually drawn. margin_m: the same grid carried on that far
+    (rounded up to whole cells) past every edge: what a neighbouring region on that grid draws there."""
 
-    def __init__(self, region: Region, terrain: Terrain):
+    def __init__(self, region: Region, terrain: Terrain, margin_m: float = 0.0):
         s = region.mesh_spacing_m
-        self.es = np.arange(region.min_e, region.max_e + s / 2, s)
-        self.ns = np.arange(region.min_n, region.max_n + s / 2, s)
+        pad = math.ceil(margin_m / s - 1e-9) * s
+        self.es = np.arange(region.min_e - pad, region.max_e + pad + s / 2, s)
+        self.ns = np.arange(region.min_n - pad, region.max_n + pad + s / 2, s)
         self.E, self.N = np.meshgrid(self.es, self.ns)  # rows run south -> north
         self.Z = terrain.sample(self.E, self.N)
         self.spacing = s
@@ -113,7 +116,10 @@ class TerrainSurface:
         return np.where(fx >= fy, lower, upper)
 
 
-def terrain_mesh(region: Region, surface: TerrainSurface) -> trimesh.Trimesh:
+def terrain_mesh(region: Region, surface: TerrainSurface, apron: tuple | None = None) -> trimesh.Trimesh:
+    """The region's grid, and with `apron` = (grid, cells) (apron_cells) those cells of the wider grid past its
+    edge too. Vertices: the region's grid first, row-major south -> north, then the apron's own; an apron cell
+    on the edge uses the region's edge vertices, so the two are one surface with no crack."""
     x, y = region.to_local(surface.E, surface.N)
     verts = np.column_stack([x.ravel(), y.ravel(), surface.Z.ravel()])
     rows, cols = surface.E.shape
@@ -121,8 +127,63 @@ def terrain_mesh(region: Region, surface: TerrainSurface) -> trimesh.Trimesh:
     a, b = idx[:-1, :-1].ravel(), idx[:-1, 1:].ravel()
     c, d = idx[1:, :-1].ravel(), idx[1:, 1:].ravel()
     # Counter-clockwise seen from above (+z) so normals face up. Must match TerrainSurface.sample.
-    faces = np.concatenate([np.column_stack([a, b, d]), np.column_stack([a, d, c])])
-    return _finish(trimesh.Trimesh(verts, faces, process=False), "grass", uv_m=verts[:, :2])
+    faces = [np.column_stack([a, b, d]), np.column_stack([a, d, c])]
+    if apron is not None and apron[1].any():
+        grid, cells = apron
+        j0 = int(round((region.min_e - grid.es[0]) / grid.spacing))
+        i0 = int(round((region.min_n - grid.ns[0]) / grid.spacing))
+        wide = np.full(grid.Z.shape, -1)  # the wider grid's vertex -> index in verts
+        wide[i0:i0 + rows, j0:j0 + cols] = idx
+        ii, jj = np.nonzero(cells)
+        corners = np.concatenate([np.column_stack([ii + di, jj + dj]) for di in (0, 1) for dj in (0, 1)])
+        new = np.unique(corners[wide[corners[:, 0], corners[:, 1]] < 0], axis=0)
+        wide[new[:, 0], new[:, 1]] = rows * cols + np.arange(len(new))
+        nx, ny = region.to_local(grid.E[new[:, 0], new[:, 1]], grid.N[new[:, 0], new[:, 1]])
+        verts = np.vstack([verts, np.column_stack([nx, ny, grid.Z[new[:, 0], new[:, 1]]])])
+        a, b, c, d = wide[ii, jj], wide[ii, jj + 1], wide[ii + 1, jj], wide[ii + 1, jj + 1]
+        faces += [np.column_stack([a, b, d]), np.column_stack([a, d, c])]
+    return _finish(trimesh.Trimesh(verts, np.concatenate(faces), process=False), "grass", uv_m=verts[:, :2])
+
+
+APRON_PAD_M = 2.0  # ground drawn this far round the part of a building past the world's edge
+
+
+def apron_cells(grid: TerrainSurface, footprints: list, world) -> np.ndarray:
+    """Cells of `grid` (the region's grid carried on past its edge) to draw beyond the region (#20): those under, or
+    within APRON_PAD_M of, the parts of `footprints` (the region's own buildings, BNG polygons; D21 gives it a
+    building by its centroid, so one on the edge hangs over it) that no region of the world covers. `world`: the
+    union of the world's region boxes, this region's included. At a seam the neighbour's terrain is there already
+    and draws the same heights, so no cell inside any region is drawn. Returns (rows - 1, cols - 1) booleans."""
+    keep = np.zeros((len(grid.ns) - 1, len(grid.es) - 1), bool)
+    past = shapely.union_all(footprints).difference(world) if footprints else shapely.Polygon()
+    if past.is_empty or past.area < 1e-6:
+        return keep
+    pad = past.buffer(APRON_PAD_M)
+    s = grid.spacing
+    w, so, e, n = pad.bounds
+    ja, jb = max(int(np.floor((w - grid.es[0]) / s)), 0), min(int(np.ceil((e - grid.es[0]) / s)), keep.shape[1])
+    ia, ib = max(int(np.floor((so - grid.ns[0]) / s)), 0), min(int(np.ceil((n - grid.ns[0]) / s)), keep.shape[0])
+    jj, ii = np.meshgrid(np.arange(ja, jb), np.arange(ia, ib))
+    jj, ii = jj.ravel(), ii.ravel()
+    cells = shapely.box(grid.es[jj], grid.ns[ii], grid.es[jj] + s, grid.ns[ii] + s)
+    under = shapely.area(shapely.intersection(cells, pad)) > 1e-6
+    taken = shapely.area(shapely.intersection(cells, world)) > 1e-6
+    keep[ii[under & ~taken], jj[under & ~taken]] = True
+    return keep
+
+
+def apron_boxes(grid: TerrainSurface, cells: np.ndarray) -> list[list[float]]:
+    """[west, south, east, north] (BNG) of each connected patch of apron cells, for the world's check that no region
+    draws ground where another region now is."""
+    from scipy import ndimage
+    labels, count = ndimage.label(cells)
+    s = grid.spacing
+    out = []
+    for sl in ndimage.find_objects(labels):
+        rows, cols = sl
+        out.append([float(grid.es[cols.start]), float(grid.ns[rows.start]),
+                    float(grid.es[cols.stop - 1] + s), float(grid.ns[rows.stop - 1] + s)])
+    return out
 
 
 # --- roads -------------------------------------------------------------------
@@ -178,12 +239,15 @@ REACH_BEYOND_M = 60.0  # the DTM is fetched 64 m past the region (sources.DTM_MA
 
 
 class GroundBeyond:
-    """The drawn surface inside the region and the raw DTM up to REACH_BEYOND_M past its edge, where the drawn
-    surface only repeats its edge: for fits that look past the edge (a river's level, a bridge's abutments), so
-    neighbours read the same LIDAR near their seam."""
+    """The drawn surface inside the region and, up to REACH_BEYOND_M past its edge (where the drawn surface only
+    repeats its edge), the same grid carried on over the DTM (`grid`): exactly what a neighbour on that grid draws
+    there, and the region's own apron under buildings past the world's edge (#20). For fits that look past the edge
+    (a river's level, a bridge's abutments) and for the ground under a building on the edge, so neighbours read the
+    same heights near their seam."""
 
     def __init__(self, region: Region, surface: TerrainSurface, terrain: Terrain, reach: float = REACH_BEYOND_M):
         self.region, self.surface, self.terrain, self.reach = region, surface, terrain, reach
+        self.grid = TerrainSurface(region, terrain, margin_m=reach)
 
     def covers(self, e, n):
         r, m = self.region, self.reach
@@ -198,7 +262,7 @@ class GroundBeyond:
         e, n = np.asarray(e, dtype=np.float64), np.asarray(n, dtype=np.float64)
         r = self.region
         inside = (e >= r.min_e) & (e <= r.max_e) & (n >= r.min_n) & (n <= r.max_n)
-        return np.where(inside, self.surface.sample(e, n), self.terrain.sample(e, n))
+        return np.where(inside, self.surface.sample(e, n), self.grid.sample(e, n))
 
 
 def _clip_lines(way: Way, region: Region) -> list[LineString]:

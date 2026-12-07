@@ -157,9 +157,15 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     files: dict[str, dict] = {}
     surface = meshes.TerrainSurface(region, terrain)
     drawn_roads = [w for w in roads if meshes.road_width(w) is not None]
-    beyond = meshes.GroundBeyond(region, surface, terrain)  # past the edge: the raw DTM, not the clamped surface
+    beyond = meshes.GroundBeyond(region, surface, terrain)  # past the edge: the grid carried on, not the clamped edge
     decks = bridges.find_decks(drawn_roads, surface, dsm, meshes.road_width, region, beyond)
-    files["terrain"] = _export([meshes.terrain_mesh(region, surface)], out / "terrain.glb", "Terrain")
+    # Ground past the world's edge under this region's buildings that hang over it (#20); at a seam the neighbour's.
+    world_area = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n)
+                                    for r in [region, *world.nearby_regions(region, meshes.REACH_BEYOND_M)]])
+    footprints = {w.id: shapely.make_valid(w.polygon()) for w in buildings}
+    apron = meshes.apron_cells(beyond.grid, list(footprints.values()), world_area)
+    files["terrain"] = _export([meshes.terrain_mesh(region, surface, (beyond.grid, apron))], out / "terrain.glb",
+                               "Terrain")
     pieces, profiles, flats = water.build(region, ways, surface, beyond)
     water_mesh = water.water_mesh(region, pieces, profiles, flats, surface, region.mesh_spacing_m)
     if water_mesh is not None:
@@ -190,7 +196,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             raise RuntimeError(f"landmark {lm['id']!r} not found in OSM data ({lm['osm']}, name={lm['name']!r})")
         claimed.update(w.id for w in hits)
         parts = (landmark_road_parts.get(lm["id"], []) if is_road
-                 else meshes.building_meshes(hits, region, surface, fitted, override="landmark"))
+                 else meshes.building_meshes(hits, region, beyond, fitted, override="landmark"))
         if not parts:
             raise RuntimeError(f"landmark {lm['id']!r} produced no geometry inside the region bbox")
         key = f"landmark_{lm['id']}"
@@ -208,7 +214,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
 
     files["roads"] = _export(road_parts, out / "roads.glb", "Roads")
     files["buildings"] = _export(
-        meshes.building_meshes([w for w in buildings if w.id not in claimed], region, surface, fitted, shops=shops,
+        # on `beyond`: the part of a building past the edge stands on the ground drawn there (the apron or the
+        # neighbour's terrain), not on the edge repeated (#20)
+        meshes.building_meshes([w for w in buildings if w.id not in claimed], region, beyond, fitted, shops=shops,
                                street=street_surfaces, roads=street_plan.roads_near,
                                public=street_plan.public_near, stats=door_stats, seen=seen),
         out / "buildings.glb", "Buildings")
@@ -241,6 +249,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                                    and meshes._clip_lines(w, region)),
             **rail_counts,
             "buildings": len(buildings),
+            "buildings_past_world_edge": sum(1 for f in footprints.values() if f.difference(world_area).area > 1e-6),
             "unnamed_buildings": sum(1 for w in buildings if "name" not in w.tags),
             "buildings_from_relations": sum(1 for w in buildings if w.id < 0),
             "shopfronts": sum(1 for w in buildings if meshes.has_windows(w) and meshes.is_shop(w, shops)),
@@ -260,6 +269,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         },
         "landmarks": landmark_info,
         "building_ids": sorted(w.id for w in buildings),  # lets the world check seams on what was drawn
+        # ground drawn past the edge (#20); world.build refuses one that now lies in another region
+        "terrain_apron": {"cells": int(apron.sum()), "boxes_bng": meshes.apron_boxes(beyond.grid, apron)},
         "start_view": region.start_view,
         "viewpoints": viewpoints.resolve(region, surface, drawn_roads),
         "player_start": routes.player_start(region, surface, drawn_roads, decks, {lm["id"]: lm for lm in landmark_info}),

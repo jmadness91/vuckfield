@@ -151,7 +151,10 @@ def test_region_1_roads_never_below_terrain():
     region = Region.load("nursery-lane")
     d = REGIONS_DIR.parent / "build" / "regions" / "nursery-lane"
     tv = trimesh.load(d / "terrain.glb", force="mesh").vertices
-    # Rebuild the drawn surface from the committed terrain.glb itself (grid order is row-major S->N).
+    # Rebuild the drawn surface from the committed terrain.glb itself (grid order is row-major S->N; the grid's
+    # vertices come first, then any apron's past the world's edge, #20).
+    s = region.mesh_spacing_m
+    tv = tv[:int(round((region.max_e - region.min_e) / s + 1) * round((region.max_n - region.min_n) / s + 1))]
     surface = meshes.TerrainSurface.__new__(meshes.TerrainSurface)
     surface.spacing = region.mesh_spacing_m
     surface.es = np.unique(np.round(tv[:, 0], 6)) + region.origin_e
