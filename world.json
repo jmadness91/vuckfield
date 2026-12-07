@@ -13,7 +13,8 @@
     "harlands",
     "west-park",
     "ringles-cross",
-    "hempstead"
+    "hempstead",
+    "ridgewood"
   ],
   "start_region": "nursery-lane",
   "walks": [
@@ -128,6 +129,53 @@
           "bird-in-eye-hill"
         ]
       ]
+    },
+    {
+      "id": "nursery-lane-to-hereford-way",
+      "legs": [
+        [
+          "nursery-lane",
+          "to-ridgewood"
+        ],
+        [
+          "ridgewood",
+          "lewes-road"
+        ]
+      ]
+    },
+    {
+      "id": "nursery-lane-to-village-hall",
+      "legs": [
+        [
+          "nursery-lane",
+          "to-harlands"
+        ],
+        [
+          "harlands",
+          "new-road"
+        ],
+        [
+          "ridgewood",
+          "new-road"
+        ]
+      ]
+    },
+    {
+      "id": "nursery-lane-to-health-boutique",
+      "legs": [
+        [
+          "nursery-lane",
+          "to-harlands"
+        ],
+        [
+          "harlands",
+          "eastbourne-road-south"
+        ],
+        [
+          "ridgewood",
+          "eastbourne-road"
+        ]
+      ]
     }
   ],
   "viewpoints": [
@@ -209,6 +257,22 @@
     ],
     [
       "hempstead",
+      "aerial"
+    ],
+    [
+      "ridgewood",
+      "seam-north-lewes-road"
+    ],
+    [
+      "ridgewood",
+      "seam-north-new-road"
+    ],
+    [
+      "ridgewood",
+      "seam-north-eastbourne-road"
+    ],
+    [
+      "ridgewood",
       "aerial"
     ]
   ]

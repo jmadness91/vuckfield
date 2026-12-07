@@ -25,16 +25,18 @@
   "walks": [
     {"id": "eastbourne-road-to-old-common-way", "from": [547800.0, 119903.0], "to": [548474, 119968], "note": "World walk leg 2 of nursery-lane-to-harlands: the nursery-lane seam on Eastbourne Road (E 547800) south-east along it and up Old Common Way"},
     {"id": "mallard-drive", "from": [547800.0, 120256.0], "to": [548186, 120155], "note": "World walk leg 3 of roundabout-to-harlands: the new-town seam on Mallard Drive (E 547800) round Mallard Drive into the estate"},
-    {"id": "to-hempstead", "from": [547915, 120525], "to": [548014.9, 120700.0], "note": "World walk leg 1 of hospital-to-bird-in-eye: Shelduck Avenue by Wigeon Way, a footway and the hospital's service road to the hempstead seam (N 120700)"}
+    {"id": "to-hempstead", "from": [547915, 120525], "to": [548014.9, 120700.0], "note": "World walk leg 1 of hospital-to-bird-in-eye: Shelduck Avenue by Wigeon Way, a footway and the hospital's service road to the hempstead seam (N 120700)"},
+    {"id": "new-road", "from": [547800.0, 119903.0], "to": [547873.1, 119500.0], "note": "World walk leg 2 of nursery-lane-to-village-hall: the nursery-lane seam on Eastbourne Road (E 547800) south-east along it and down New Road to the ridgewood seam (N 119500)"},
+    {"id": "eastbourne-road-south", "from": [547800.0, 119903.0], "to": [548451.6, 119500.0], "note": "World walk leg 2 of nursery-lane-to-health-boutique: the nursery-lane seam on Eastbourne Road (E 547800) south-east along it past the industrial estate to the ridgewood seam (N 119500)"}
   ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",
-    "Terrain heights match nursery-lane along E 547800 (N 119500-120150), new-town along E 547800 (N 120150-120700) and town-centre along N 120700 (E 547800-547900): seams without a step",
+    "Terrain heights match nursery-lane along E 547800 (N 119500-120150), new-town along E 547800 (N 120150-120700), town-centre along N 120700 (E 547800-547900), hempstead along N 120700 (E 547900-548600) and ridgewood along N 119500 (E 547800-548600): seams without a step",
     "Eastbourne Road and New Road (tertiary), Mallard Drive, Shelduck Avenue, Osprey Drive, Harlands Mews, Bullfinch Gardens, Baxendale Way, Old Common Way, Teelings Drive, Castle Rise, Wigeon Way and Selby Road are present as road meshes",
     "Road meshes crossing a shared seam meet the neighbour's within 0.5 m with no gap: at E 547800 Eastbourne Road, Pipers Field, Highview Lane, Castle Rise, Nightingale Rise and Goldcrest Drive (nursery-lane) and Mallard Drive, Selby Gardens, Selby Rise and Selby Road (new-town); at N 120700 the hospital service road w483703574 (town-centre)",
     "Uckfield Community Hospital (the buildings on the amenity=hospital site w618066194: relation r19118283 and its six outbuildings w1385598106-w1385598111), Harlands Community Primary & Nursery School (building w30317985 on the amenity=school site w399366466) and Copper Beech Care Home (w429729750) are present and highlighted as landmarks",
     "Every OSM building whose centroid is inside the bbox is extruded (928 in the 2026-12-07 OSM extract; one multipolygon relation, the hospital r19118283)",
-    "No building is extruded twice or dropped at a seam: every building crossing E 547800 (N 119500-120700) or N 120700 (E 547800-547900) is extruded by exactly one of harlands, nursery-lane, new-town and town-centre",
+    "No building is extruded twice or dropped at a seam: every building crossing E 547800 (N 119500-120700), N 120700 (E 547800-548600) or N 119500 (E 547800-548600) is extruded by exactly one of harlands, nursery-lane, new-town, town-centre, hempstead and ridgewood",
     "Framfield Stream and the Harlands Farm Pond (w385305479) have water surfaces",
     "In Unreal, the level opens and a camera can fly from Harlands school round Mallard Drive and Shelduck Avenue to Uckfield Community Hospital",
     "In the joined world, a walker goes from Nursery Lane along Eastbourne Road into Harlands, and from the Ridgewood roundabout along Mallard Drive into the estate, with no visible step at either seam"
