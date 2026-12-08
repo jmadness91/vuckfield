@@ -7,8 +7,9 @@ lighting, the player, `Scripts/build_headless.ps1`, `Scripts/check_plan.py`, `Sc
 only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- Main is verified in Unreal up to f13abb8 (#71, #69; new-barn-lane in its own level; STATE.md, "Unreal check").
-  Next: bfc138a (town's new-barn-lane joined to the world: 4 regions changed, 3 new world walks, 6 new viewpoints).
+- Main is verified in Unreal up to bfc138a (new-barn-lane joined; STATE.md, "Unreal check"). Queued, each its own
+  `-Changed` check, coordinator's order: buildings' #72 D71/#74 D72, town's #73 (terrain and buildings in all nine
+  regions), textures' #76 walls (land `wip/unreal-normals` just before it, Next 2).
 - How to run and record a check: `unreal\Scripts\build_headless.ps1 -Changed` after rebasing. Launched from Claude
   Code as a background command, give it a timeout over the run's length (6000000 ms), not the 10-minute default.
   Message the coordinator before launching: the textures lane's previews and a Blender renderer share the PC.
@@ -26,15 +27,19 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
     missed twice (a gable wall; the shop in front).
 - Don't run the full pytest during a check (it slowed one from ~34 to 46 min). Run it before, or after the pipeline
   step only the tests the change touches.
-- Cameras for the new-barn-lane join's pairs (picked on f13abb8's build): `nbl-brome-seam-along/-side` (547196/119500,
-  the ridgewood seam by 13 Brome Grove), `nbl-shepherds3-w/-n` (3 Shepherds Way's roof), `nbl-redclover30-nw/-ne`
-  (30 Red Clover Road). Pairs into `pairs\new-barn-lane-join-<sha>\`, with the check's new seam viewpoints.
+- Befores for all three queued batches, on bfc138a's world level: `experiments\before-72-73-74-76-bfc138a\` (33
+  views; cameras in its spec.json). #72/#74 `r71-oaklea-*`, `r72-*`, `r55-*`, `r74-*` (16); #76 `w76-*` (7: four
+  viewpoints as fixed cameras, the tile-hung house's S and E faces, the weatherboard); #73 `r73*` (10). After EACH
+  batch's check, before the next one rebuilds: `experiment.ps1 -CamerasFrom` that spec, then pair that batch's ids
+  (`compare_shots.py`; scripts and `diffpairs.py`, changed share per view, in `experiments\pending-scripts\`).
 
 ## Done this session (7)
 - Took over session 6's check of f13abb8 after the coordinator's restart killed its script: the editor ran on and
   passed; recorded by hand (`check_plan.py record`). PASS, all 9 re-checked, 39.6 min. Afters for #71/#69 by
   `-CamerasFrom`; pairs `roofs-71-69-f13abb8\` (28).
-- Textures lane's ask: the normal-map check, reviewed, parked on `wip/unreal-normals` (Next 2).
+- Check of bfc138a (new-barn-lane joined): PASS, 4 re-checked, 5 carried, world 30/30 and 14/14, 38.9 min. Pairs
+  `new-barn-lane-join-bfc138a\` (6 before/after from befores on f13abb8's level, 6 after-only new viewpoints).
+- Textures lane's ask: the map check, reviewed twice, parked on `wip/unreal-normals` (Next 2).
 
 ## Done session (6)
 - Checks PASS: 5956fe6 (c16837d, 7 re-checked, 38.7 min; pairs `roofs-55-52-53-c16837d\`), ba08aa9 (town's b95fe0b,
@@ -57,9 +62,9 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   Opened #62. Slip: pytest in a fresh worktree built and downloaded everything (lessons.md, `VUCKFIELD_TEST_BUILD=0`).
 
 ## Next
-1. Keep main verified: a `-Changed` check whenever another lane pushes output-changing commits (town: the
-   new-barn-lane join, then #73/#51/#64; buildings: #74, #72; textures: batch 1, walls). The next one after 12:43 on
-   2026-12-09 is full (24 h, D57). Still UNVERIFIED in Unreal: the world spawn check when no world walk is due.
+1. Keep main verified: the three queued checks (Now), each with its afters and pairs; then town's #51/#64. The next
+   check after 12:43 on 2026-12-09 is full (24 h, D57). Still UNVERIFIED in Unreal: the world spawn check when no
+   world walk is due. Message the coordinator before each launch (shared PC).
 2. The textures lane's map check is on origin `wip/unreal-normals` (428a57b; reviewer PASS-WITH-NITS twice, fixed):
    a slot fails as "unmapped" when its glb material's T_x_N or T_x_ORM is not sampled or not in its own parameter,
    "untiled" when a map's Interchange `<map>_TilingMethod` differs from the glb sampler (mirrored facades). On hold

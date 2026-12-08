@@ -182,3 +182,7 @@ Append-only. Things that cost time once and must not cost it twice.
   that render whenever Blender is present rendered during an Unreal check's pipeline step, before the GPU was handed
   over: put a shared-resource rule in the tool (render_glb refuses while UnrealEditor runs), and while the GPU is
   promised elsewhere run the tests with VUCKFIELD_BLENDER pointing at nothing.
+- **2026-12-08 (unreal): a coordinator restart kills `build_headless.ps1`'s parent; the editor runs on.** The check of
+  f13abb8 kept walking after its script died at 19:50, and nothing would have recorded it. Recovery: wait for the editor
+  to exit (`Wait-Process`, not a tight poll), read `automation.json`, then `check_plan.py record` (it refuses a failed,
+  stale or build-changed run). Record each check as soon as it ends; leave HEAD where the check ran until then.

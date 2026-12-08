@@ -35,7 +35,7 @@ re-checked in Unreal and which it carried over, and from which commit.
   hempstead, ringles-cross, town-centre, west-park (as on f13abb8). World all 30 viewpoints and 14 walks: the 11 old as
   on 1b8bfac, the new highlands-to-farm-drive 756/760, hereford-way-to-pasture-place 798/816,
   shepherds-way-to-new-barn-lane 231/239. 16 imported, 146 reused. 38.9 min (pipeline 12.2, Unreal 26.7).
-  Pairs `new-barn-lane-join-bfc138a\` follow (its afters wait for the editor).
+  Pairs `new-barn-lane-join-bfc138a\` (12). Befores for #72/#74, #73 and #76: `experiments\before-72-73-74-76-bfc138a\`.
 - f13abb8 (buildings' #71 D67, #69 D69; new-barn-lane in its own level): **PASS**, all 9 re-checked, world all;
   new-barn-lane's walks farm-drive 324/326, wheatsheaf-avenue 238/245, from-new-town 118/125 m; 39.6 min (pipeline
   7.1, Unreal 32.5; recorded by hand: the script's parent died at 19:50). Pairs `roofs-71-69-f13abb8\`.
@@ -76,6 +76,7 @@ re-checked in Unreal and which it carried over, and from which commit.
   (tagged ridges turned, D67), #69 (seam semis one material, D69); #70 closed as the LIDAR's step (D68).
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+  - `new-barn-lane-join-bfc138a\` (the join: Brome Grove's seam bank, 3 Shepherds Way's ledge, 30 Red Clover Road);
   - `roofs-71-69-f13abb8\` (#71 tagged ridges turned, Lion Mews 1, 4, 7 keep their gables; #69 seam semis one material);
   - `roads-19-b95fe0b\` (#19 D66: streets levelled across; 11-17 the three spots D66 makes worse, #73);
   - `roofs-55-52-53-c16837d\` (#55 ledges gone, #52 offset roofs, #53 Holy Cross's spire; 01: the garages' tall slope?);
