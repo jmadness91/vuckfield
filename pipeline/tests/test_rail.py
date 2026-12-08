@@ -352,7 +352,8 @@ def test_uckfield_station_has_its_track_and_platform_at_the_lidar_height_in_the_
 
 
 # Uckfield's platform from the High Street end (its access ramp included) over the River Uck, within 0.15 m; east of
-# E 547430 it sits 0.19 m higher than the DSM shows (#35), held there.
+# E 547430 it sits 0.16 m higher than the DSM shows (#35, 0.19 m before #64 took the hump out from under it), held
+# there; east of E 547500 (+0.33 m) it is not held.
 WELL_SEEN = [(547288, 547320, 0.15), (547320, 547345, 0.15), (547345, 547430, 0.15), (547430, 547500, 0.25)]
 
 
@@ -778,7 +779,7 @@ def test_by_a_platform_the_ground_goes_down_to_the_tracks_own():
     """#64 (owner, 2026-12-08): the 2 m grid smeared Uckfield's platform edge into the track, so the rails rode a
     0.5 m hump at E 547504 (the track's level is the highest ground across it) and the platform's top with them.
     `shape_ground` lowers the ground under the platform and between it and the track to the track's own ground (the
-    DTM along its centreline), within reach of the track's level; nothing else moves, and nothing rises."""
+    DTM along its centreline), within reach of the track's level; no other vertex moves, and nothing rises."""
     region = _region()
     beyond = _beyond(region, _SideSlope(0.0))  # level at 10 m (not _Flat: its `h` reads as a raster)
     Z0 = beyond.grid.Z.copy()
@@ -788,8 +789,11 @@ def test_by_a_platform_the_ground_goes_down_to_the_tracks_own():
     Z0[smear] += 1.0
     Z = rail.shape_ground([TRACK, PLATFORM], region, beyond, Z0, _Flat(10.0))
     assert (Z <= Z0 + 1e-12).all()
-    assert (Z[smear] == pytest.approx(10.0))  # down to the track's own ground
     assert (Z[~smear] == Z0[~smear]).all()
+    # down to the track's own ground (N 48), except where a vertex's triangles also hold open ground past the
+    # platform's back edge (N 46, whose triangles reach N 44): lowered, it dug a ditch behind the platform
+    assert Z[smear & (N == 48)] == pytest.approx(10.0)
+    assert (Z[smear & (N == 46)] == Z0[smear & (N == 46)]).all()
     surface, b2 = meshes.regraded(region, beyond, Z)
     level = rail.TrackLevel(TRACK.line(), b2)
     e = np.arange(40.0, 120.0, 0.5)

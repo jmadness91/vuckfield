@@ -44,7 +44,8 @@ BED_DEPTH_M = meshes.DECK_THICKNESS_M  # a bed spanning a drop is a deck this th
 RAIL_OFFSET_M = 0.7525    # rail centre from the track centre: half of 1435 mm gauge + half a 70 mm rail head
 RAIL_WIDTH_M = 0.07
 RAIL_HEIGHT_M = 0.16      # rail head above the ballast top (a 159 mm rail on its pad)
-RAIL_FLUSH_M = 0.01       # at a level crossing the rail heads stand this far over the road surface (#51)
+RAIL_FLUSH_M = 0.008      # at a level crossing the rail heads stand this far over the road surface (#51): within
+#                          1 cm of it where the road bends between the heads' vertices, 0.5 m apart
 PLATFORM_WIDTH_M = 5.0    # a platform line with no track near
 PLATFORM_MIN_HALF_M = 1.0
 PLATFORM_EDGE_M = 1.45    # track centreline to platform edge (730 mm from the running edge of the rail)
@@ -893,7 +894,14 @@ def _by_platforms(grid, Z: np.ndarray, ways: list[Way], terrain, decks, spare) -
             continue
         whole = w.line()
         gap = area.buffer(PLATFORM_EDGE_M + 0.05).intersection(whole.buffer(PLATFORM_EDGE_M + 0.05))
-        m = _vertices(grid, shapely.union_all([area, gap]).intersection(whole.buffer(reach, cap_style="flat"))) & ~keep
+        zone = shapely.union_all([area, gap]).intersection(whole.buffer(reach, cap_style="flat"))
+        if zone.is_empty:
+            continue
+        # a vertex whose triangles also hold open ground (past the platform's back edge or its ends, off the bed)
+        # keeps its height: lowered, it pulled that ground down into a ditch behind the platform (review of #64)
+        hidden = shapely.union_all([area, gap, whole.buffer(BED_WIDTH_M / 2, cap_style="flat")])
+        held = streets.spared(grid, zone.buffer(2 * grid.spacing).difference(hidden))
+        m = _vertices(grid, zone) & ~keep & ~held
         if not m.any():
             continue
         c = np.linspace(0.0, whole.length, max(int(round(whole.length / CHAIN_STEP_M)), 1) + 1)
@@ -972,7 +980,11 @@ def shape_ground(ways: list[Way], region: Region, beyond, Z: np.ndarray, dsm, sp
       the line's decks (under one it is the river's bed); within LEVEL_HALF_M plus PLATFORM_CELLS cell diagonals of
       the line, where the track's level reads it. The 2 m grid smeared the platform's edge into the track: the rails
       rode a 0.5 m hump by Uckfield's platform (E 547504) and another at E 547424, and the platform's top with them.
-      A footway's paving reaching the platform keeps its ground, and no deck's end moves;
+      Paving near the platform keeps its ground (`paving`: every highway within 20 m, a road's pavements too, so a
+      footway reaching its end), and so does any vertex whose triangles also hold open ground past the platform's
+      back edge or ends: lowered, it pulled that ground into a ditch behind the platform, 0.94 m deep at E 547303.
+      The decks are found again on the ground so shaped; no deck's end moved at the station (not guaranteed: rail
+      decks are not in `spare`);
     - at a level crossing (#51, the owner's call), the road goes up to the rails: every corner of the terrain
       triangles that hold it within LEVEL_HALF_M of the track's centre (the track's own width) goes up to the highest
       road across that width at its chainage, so the road under the rails is nowhere lower between the grid's
