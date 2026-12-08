@@ -791,11 +791,12 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         front = (front_door(way, roads, street, public) if (facade and (street is not None or roads is not None))
                  else None)
         door = None if shop else front
-        # The ground floor is at the street, not at the lowest corner: on a slope the front door would be buried. And at
-        # the highest ground across the door itself, not only at its point: ground sloping along the front wall, or
-        # raised against it (#73), buried sills: before #73, 1,283 of the nine regions' 6,091 doors by more than 5 cm,
-        # 226 by more than 0.15 m, up to 0.94 m (town-centre w454490368, on a bank).
-        floor_z = max(lowest, door_ground(way, front, surface)) if front else lowest
+        # The ground floor is at the street, not at the lowest corner: on a slope the front door would be buried. And a
+        # door's floor is at the highest ground across the door itself, not only at its point: ground sloping along the
+        # front wall, or raised against it (#73), buried sills. A shop has no door: its floor stays at the ground at the
+        # point (lifted to the top of a bank across its bay, a shopfront floated 0.9 m up, town-centre w454490368).
+        at = (door_ground(way, door, surface) if door else float(surface.sample(*front))) if front else lowest
+        floor_z = max(lowest, at)
         g = roofs.building_part_groups(way.polygon(), roof, base, (region.origin_e, region.origin_n),
                                        floor_z=floor_z, facade=facade,
                                        shop_band=textures.SHOP_BAND_M if shop else None,
