@@ -886,13 +886,15 @@ Consequences (rebuilt town-centre, hempstead; measured on the built meshes):
   3,580 m^2 (hempstead), 1,357 m^2 (town-centre); off a deck no side's foot is over the ground;
 - the shoulders meet the bed's edge within 0.8 cm, and the rail meshes share every vertex on the E 547900 seam
   (`test_a_track_meets_itself_across_every_seam`);
-- heads level across: twist at most 0.031 m anywhere, the crossing included (was 0.205 m there);
-- Hempstead Lane: both heads +0.009 to +0.012 m over the tarmac;
+- heads level across (each head against the one straight across, reviewer): at most 0.001 m (town-centre) and
+  0.024 m (hempstead) away from the crossing, 0.041 m in it (was 0.205 m there);
+- Hempstead Lane: the higher rail +0.009 to +0.012 m over the tarmac, the lower +0.034 to +0.043 m (the road falls
+  7 cm across the track; the twist is capped). Shaping the road to the rails would make both flush (#51, owner);
 - the platform's track edge stands 0.876-0.906 m over the nearest head away from its ramps (UK 0.865-0.915; before,
   15 points over and 15 under). Its top moved median +21 mm, but up to +0.34 m by E 547505 and +0.24 m by E 547424:
   there the 2 m DTM holds a hump up to 0.5 m high and 6 m long at the track's platform side (the platform's edge,
-  smeared), which the rails already rode (D53); the smoothing widens it by 2.5 m each way. Grading the terrain
-  there would remove it (#10, #35).
+  smeared), which the rails already rode (D53); the smoothing widens it by 2.5 m each way (#64).
+Review of 0c1cec9: PASS-WITH-UNVERIFIED.
 UNVERIFIED in Unreal.
 
 ## D57: In a `-Changed` check the world level re-walks and re-shoots only what is near a change; the rest is carried over
@@ -955,3 +957,28 @@ Consequences:
   itself. So a `-Changed` check is full when the last full one is over `FULL_EVERY_H` (24 h) old: every region and
   world walk again, nothing carried (`verified.json`'s `full_date`).
 - A region with a mesh that has no `bounds_local_m` counts as near everything.
+
+## D58: The ground under and behind a pavement is graded down to it, by at most 1 m
+2026-12-08. #40; supersedes D52's "a bank the grid draws inside it covers it" and its rejected alternative.
+`streets.graded` lowers the region's grid (carried past its edge, `GroundBeyond.grid`) before anything is drawn on
+it: every vertex of a terrain cell a pavement beside a kerb overlaps (`streets.pavements`: paving within
+`KERB_REACH_M` of a carriageway), except one in a carriageway, goes down to the pavement's ground there (D52's cap,
+read from the ungraded kerb), or behind the pavement's back edge to `VERGE_M` (0.10 m) over that ground at its nearest
+point, never more than `GRADE_MAX_M` (1 m) down. `build.py` plans the streets first, grades, and draws everything
+(terrain, water, rail, streets, buildings, trees, walks) on the graded ground; the pavements' kerb heights still come
+from the ungraded ground. D52's 1:25 cap on the pavement stays.
+Why: with the bank covering it, the pavement's back edge followed the terrain's triangles across the paving, a
+sawtooth at walking height on Rocks Road (Unreal pair `town-checklist-20cd5dd\01`, still visible), and 8,757 m^2 of
+paving lay under the ground, 2,288 m^2 of it more than 0.3 m, up to 2.75 m (Snatts Road).
+Rejected: capping how deep a bank may cover paving (the reviewer's other option): a pavement under 0.3 m of bank is
+as hidden as one under 2 m, and the sawtooth stays. Grading without a limit: it would cut 2-3 m notches into the
+banks of sunken lanes, where OSM's default pavement probably is not.
+Consequences:
+- paving under the ground, all eight regions (rebuilt): 8,757 -> 413 m^2; more than 0.3 m under: 2,288 -> 78 m^2.
+  Worst: Snatts Road 2.75 -> 1.75 m (the 1 m limit), Castle Rise (harlands) 2.25 -> 1.39 m;
+- by region (m^2): harlands 1,217 -> 160, hempstead 1,520 -> 49, new-town 563 -> 4, nursery-lane 779 -> 48,
+  ridgewood 182 -> 1, ringles-cross 750 -> 23, town-centre 2,705 -> 69, west-park 1,042 -> 58;
+- Rocks Road: the pavements' back edges run clean along the bank in a render (`render_view`), with a verge at most
+  one cell wide behind them; UNVERIFIED in Unreal (west-park `seam-east-rocks-road`);
+- every region's terrain changes near pavements, and with it what stands on it: manifests' counts are unchanged;
+- the heightmap (D12, imported by hand) is still the raw DTM.

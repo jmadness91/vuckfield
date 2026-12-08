@@ -4,6 +4,7 @@ y-up convention only at export time.
 """
 from __future__ import annotations
 
+import copy
 import math
 import re
 
@@ -294,6 +295,20 @@ class GroundBeyond:
         inside = (e >= r.min_e) & (e <= r.max_e) & (n >= r.min_n) & (n <= r.max_n)
         w, s, e_, n_ = self._box()
         return np.where(inside, self.surface.sample(e, n), self.grid.sample(np.clip(e, w, e_), np.clip(n, s, n_)))
+
+
+def regraded(region: Region, beyond: "GroundBeyond", Z: np.ndarray) -> tuple[TerrainSurface, "GroundBeyond"]:
+    """The region's surface and its ground beyond, on heights Z of `beyond.grid` (streets.graded, D58)."""
+    grid = copy.copy(beyond.grid)
+    grid.Z = Z
+    s = grid.spacing
+    i0, j0 = int(round((region.min_n - grid.ns[0]) / s)), int(round((region.min_e - grid.es[0]) / s))
+    surface = copy.copy(beyond.surface)
+    rows, cols = surface.Z.shape
+    surface.Z = Z[i0:i0 + rows, j0:j0 + cols]
+    out = copy.copy(beyond)
+    out.grid, out.surface = grid, surface
+    return surface, out
 
 
 def _raster_room(region: Region, terrain) -> tuple[float, float, float, float]:

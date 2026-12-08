@@ -179,6 +179,16 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     drawn_roads = [w for w in roads if meshes.road_width(w) is not None]
     beyond = meshes.GroundBeyond(region, surface, terrain)  # past the edge: the grid carried on, not the clamped edge
     decks = bridges.find_decks(drawn_roads, surface, dsm, meshes.road_width, region, beyond)
+    # Streets (#0007, D23): merged carriageways with pavements and paths; road landmarks get their own colour.
+    road_landmarks = {lm["id"]: {w.id for w in roads if _matches(w, lm)}
+                      for lm in region.landmarks if lm["osm"].startswith("highway=")}
+    every_building = [w for w in ways if "building" in w.tags and w.closed]  # owned or not: pavements stop at all
+    shop_like = _buildings_containing(every_building, shop_points)  # every building, so neighbours agree (D22)
+    frontages = [w for w in every_building if meshes.has_windows(w) and meshes.is_shop(w, shop_like)]
+    street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks, frontages=frontages)
+    # The ground under and behind pavements is graded down to them (#40, D58); everything after stands on it.
+    kerb_ground = beyond  # the ungraded ground: the pavements' kerb heights
+    surface, beyond = meshes.regraded(region, beyond, streets.graded(beyond.grid, street_plan, kerb_ground))
     # Ground past the world's edge under this region's buildings that hang over it (#20); at a seam the neighbour's.
     world_area = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n)
                                     for r in [region, *world.nearby_regions(region, meshes.REACH_BEYOND_M)]])
@@ -197,15 +207,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     if rail_parts:
         files["rail"] = _export(rail_parts, out / "rail.glb", "Rail")
 
-    # Streets (#0007, D23): merged carriageways with pavements and paths; road landmarks get their own colour.
-    road_landmarks = {lm["id"]: {w.id for w in roads if _matches(w, lm)}
-                      for lm in region.landmarks if lm["osm"].startswith("highway=")}
-    every_building = [w for w in ways if "building" in w.tags and w.closed]  # owned or not: pavements stop at all
-    shop_like = _buildings_containing(every_building, shop_points)  # every building, so neighbours agree (D22)
-    frontages = [w for w in every_building if meshes.has_windows(w) and meshes.is_shop(w, shop_like)]
-    street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks, frontages=frontages)
     road_parts, landmark_road_parts = streets.street_meshes(street_plan, region, surface, drawn_roads, road_landmarks,
-                                                            beyond=beyond)
+                                                            beyond=beyond, kerb_ground=kerb_ground)
     street_surfaces = shapely.union_all([street_plan.roads_near, street_plan.paved_near])  # not cut at the seam
     door_stats: dict = {}
 

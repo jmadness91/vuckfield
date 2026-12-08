@@ -440,6 +440,22 @@ def _ground_at(tris, pts):
     return z
 
 
+def _drawn_at(tris, pts):
+    """The height of the triangles `tris` (t, 3, 3; BNG) over points (e, n); NaN where none lies."""
+    import shapely
+    tree = shapely.STRtree(shapely.polygons(np.concatenate([tris[:, :, :2], tris[:, :1, :2]], axis=1)))
+    pi, ti = tree.query(shapely.points(pts[:, :2]), predicate="dwithin", distance=1e-9)
+    out = np.full(len(pts), np.nan)
+    a, b, c, p = tris[ti, 0], tris[ti, 1], tris[ti, 2], pts[pi, :2]
+    d = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])
+    ok = np.abs(d) > 1e-12
+    l1 = ((p[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (p[:, 1] - a[:, 1])) / np.where(ok, d, 1)
+    l2 = ((b[:, 0] - a[:, 0]) * (p[:, 1] - a[:, 1]) - (p[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])) / np.where(ok, d, 1)
+    z = (1 - l1 - l2) * a[:, 2] + l1 * b[:, 2] + l2 * c[:, 2]
+    out[pi[ok]] = z[ok]
+    return out
+
+
 def test_every_building_past_the_worlds_edge_stands_on_its_regions_ground():
     """#20 on the built world: every vertex of a building that lies outside every region of the world lies over its
     own region's terrain (the apron), and every such building's walls reach down into that ground all along the
@@ -469,6 +485,7 @@ def test_every_building_past_the_worlds_edge_stands_on_its_regions_ground():
             continue
         terrain = trimesh.load(regions.path(r.id) / m["files"]["terrain"]["file"], force="mesh")
         tris = _bng(terrain, r)[terrain.faces[terrain.face_normals[:, 1] > 0.5]]  # the ground, not the skirt
+        drawn = tris  # the ground as drawn (graded under pavements, D58), the apron past the edge included
         c = tris.mean(axis=1)
         tris = tris[(c[:, 0] < r.min_e) | (c[:, 0] > r.max_e) | (c[:, 1] < r.min_n) | (c[:, 1] > r.max_n)]
         apron = shapely.union_all(shapely.polygons(np.concatenate([tris[:, :, :2], tris[:, :1, :2]], axis=1)))
@@ -493,7 +510,9 @@ def test_every_building_past_the_worlds_edge_stands_on_its_regions_ground():
             # Its base: the lowest ground along its walls as GroundBeyond has it, less the sink; a wall bottom there
             # (a terraced neighbour sharing a corner may stand lower, so not just the lowest vertex at its corners).
             along = np.asarray(w.polygon().exterior.segmentize(meshes.WALL_STEP_M).coords)
-            base = float(beyond.sample(along[:, 0], along[:, 1]).min()) - meshes.BUILDING_SINK_M
+            ground = np.asarray(beyond.sample(along[:, 0], along[:, 1]), dtype=float)
+            ground = np.where(np.isnan(z := _drawn_at(drawn, along)), ground, z)  # as drawn where it is drawn
+            base = float(ground.min()) - meshes.BUILDING_SINK_M
             assert np.any(np.abs(pts[near < 0.05, 2] - base) < 0.01), (
                 f"{r.id}: building {w.id} has no wall bottom at {base:.2f} m, the lowest ground beyond its walls")
             wall = np.asarray(w.polygon().exterior.segmentize(0.25).coords)

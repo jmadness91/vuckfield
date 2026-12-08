@@ -211,3 +211,56 @@ def test_a_pavement_does_not_climb_the_bank_of_a_cutting():
     south = n < 98
     assert south.sum() > 50 and v[south, 1] == pytest.approx(surface.sample(e[south], n[south]) + streets.LIFT_PAVED_M)
     assert (held.face_normals[:, 1] > -0.1).all()  # nothing faces down: no skirt from a covered edge up into the bank
+
+
+class _Bank(_Cutting):
+    """The cutting's bank at 1:3, which grading can draw back from the pavement within GRADE_MAX_M."""
+
+    def sample(self, e, n):
+        return 10.0 + np.clip(np.asarray(n, float) - 103.5, 0, None) / 3 + 0 * np.asarray(e, float)
+
+
+def _graded(r, ground, roads):
+    """(plan, the ungraded and the graded surface, and their grids carried 20 m past the edge) over `ground`."""
+    plan = streets.plan(roads, [], [], r)
+    surface = meshes.TerrainSurface(r, ground)
+    grid = meshes.TerrainSurface(r, ground, margin_m=20.0)
+    Z = streets.graded(grid, plan, surface)
+    graded = meshes.TerrainSurface(r, ground)
+    i0, j0 = int(round((r.min_n - grid.ns[0]) / 2)), int(round((r.min_e - grid.es[0]) / 2))
+    graded.Z = Z[i0:i0 + surface.Z.shape[0], j0:j0 + surface.Z.shape[1]]
+    return plan, surface, graded, grid.Z, Z
+
+
+def test_the_ground_is_graded_down_to_a_pavement_so_no_bank_covers_it():
+    """#40 (D58): with the bank of a cutting drawn inside the pavement's band, D52 let it cover the pavement's back
+    edge, which then zigzagged across the paving along the terrain's triangles at Rocks Road. Now the ground under
+    and just behind the pavement is lowered to it (at most GRADE_MAX_M): the whole pavement shows, its kerb heights
+    unchanged, and the carriageway's own ground stays where it was."""
+    r = region()
+    _, _, _, Z0, Z = _graded(r, _Cutting(), [road(1, [(-50, 99.3), (250, 100.9)])])  # 1:1, too steep to grade all
+    assert (Z <= Z0 + 1e-12).all() and (Z0 - Z).max() == pytest.approx(streets.GRADE_MAX_M)
+    plan, surface, graded, Z0, Z = _graded(r, _Bank(), [road(1, [(-50, 99.3), (250, 100.9)])])
+    assert (Z <= Z0 + 1e-12).all() and 0.3 < (Z0 - Z).max() < streets.GRADE_MAX_M
+    E, N = np.meshgrid(np.arange(-20, 221, 2.0), np.arange(-20, 221, 2.0))
+    on_road = shapely.contains_xy(plan.roads_near, E, N)
+    assert (Z[on_road] == Z0[on_road]).all()
+    mesh = streets.surface_mesh(plan.paved, r, graded, streets.LIFT_PAVED_M, "paving", kerb=plan.roads_near,
+                                kerb_ground=surface)
+    up, _ = _top_and_side(mesh)
+    tri = mesh.triangles[up]
+    pts = np.vstack([tri.mean(axis=1), tri.reshape(-1, 3)])
+    e, n = _bng(r, pts)
+    inside = (e > 1) & (e < 199)
+    assert (pts[inside, 1] - graded.sample(e[inside], n[inside]) >= streets.LIFT_PAVED_M - 0.06).all()
+
+
+def test_both_sides_of_a_seam_grade_its_ground_alike():
+    """D58: each region grades its grid carried past its edge from the streets it sees there and the ungraded ground,
+    so the two grade the vertices on their seam to the same heights."""
+    west, east = region(), Region(id="e", name="e", min_e=200, min_n=0, max_e=400, max_n=200, origin_e=300,
+                                  origin_n=100, mesh_spacing_m=2.0)
+    lane = [road(1, [(-50, 99.3), (450, 102.9)])]
+    _, _, gw, _, _ = _graded(west, _Cutting(), lane)
+    _, _, ge, _, _ = _graded(east, _Cutting(), lane)
+    assert np.abs(gw.Z[:, -1] - ge.Z[:, 0]).max() < 1e-9 and (gw.Z[:, -1] < _Cutting().sample(200, gw.ns) - 0.1).any()
