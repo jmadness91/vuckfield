@@ -33,28 +33,19 @@ re-checked in Unreal and which it carried over, and from which commit.
 - Last run: 2026-12-08 20:09-20:48 on bfc138a (town's cab9b80 and bfc138a: new-barn-lane joined to the world, #32;
   `-Changed`): **AUTOMATION PASS**. Re-checked new-barn-lane, new-town, nursery-lane, ridgewood; carried harlands,
   hempstead, ringles-cross, town-centre, west-park (as on f13abb8). World all 30 viewpoints and 14 walks: the 11 old as
-  on 1b8bfac, the new highlands-to-farm-drive 756/760, hereford-way-to-pasture-place 798/816,
+  on every run since 1b8bfac, the new highlands-to-farm-drive 756/760, hereford-way-to-pasture-place 798/816,
   shepherds-way-to-new-barn-lane 231/239. 16 imported, 146 reused. 38.9 min (pipeline 12.2, Unreal 26.7).
   Pairs `new-barn-lane-join-bfc138a\` (12). Befores for #72/#74, #73 and #76: `experiments\before-72-73-74-76-bfc138a\`.
 - f13abb8 (buildings' #71 D67, #69 D69; new-barn-lane in its own level): **PASS**, all 9 re-checked, world all;
   new-barn-lane's walks farm-drive 324/326, wheatsheaf-avenue 238/245, from-new-town 118/125 m; 39.6 min (pipeline
   7.1, Unreal 32.5; recorded by hand: the script's parent died at 19:50). Pairs `roofs-71-69-f13abb8\`.
 - ba08aa9 (town's b95fe0b, #19 step (b), D66): **PASS**, all 8, world all (nursery-lane-to-harlands passes #73's 0.89
-  m drop); 42.4 min. Pairs `roads-19-b95fe0b\`. 5956fe6 (c16837d: #55, #52, #53): **PASS**, 7 re-checked; 38.7 min.
-- b5f391e (#61 D62): **PASS**, D57's first partial run (2 regions re-checked, 6 carried; world 21 of 24 viewpoints, 6
-  of 11 walks; carried PNGs byte-identical; still unverified: the world spawn check when no walk is due). bf47b2e
-  (#65): **PASS**, all eight, 41.8 min. c9b74c2 (#63): **PASS**, all eight, 35.0 min.
-- 1b8bfac (town's D58; buildings' D59): **PASS**, all eight, 40.5 min. World walks (m reached of route; the same on
-  every check since): nursery-lane-to-london-road 2419/2427, -to-harlands 1353/1371, roundabout-to-harlands 1499/1507,
-  high-street-to-west-park 946/949, -to-ringles-cross 656/660, -to-hempstead 1026/1031, ringles-cross-to-hempstead
-  1141/1153, hospital-to-bird-in-eye 1095/1103, highlands-to-hereford-way 1077/1081, nursery-lane-to-village-hall
-  1366/1377, -to-health-boutique 1348/1359. Region levels: nursery-lane-to-highlands 509/513, high-street 1013/1016.
-- c40c3b4 (D56 revised; #33; D57; full, the last full check): **PASS**, 36 walks, 50.6 min. 20cd5dd (full; D52-D55,
-  no fog): **PASS**, 52.4 min; region levels black past their edge from the air (#62).
-- Earlier, all PASS (detail: this file at c404b21 and 7883952, and `unreal\Saved\Vuckfield\verified.json`):
-  2db228e, a8ffb03, 4bc4d60 (ridgewood joined), f427253 (D50), 7a8b4ef (hempstead joined), 33479c1, 29615e0,
-  316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9; 0434a77's first attempt spawned a DefaultPawn (#33).
-  - Unchecked, because no viewpoint shows them: Buckswood Grange and town-centre way 424171404 (#18).
+  m drop); 42.4 min. Pairs `roads-19-b95fe0b\`.
+- Earlier, all PASS (each run's detail, the world walks' lengths and pairs: this file at 1207d0c, c404b21, 7883952;
+  `unreal\Saved\Vuckfield\verified.json`): 5956fe6, b5f391e (D57's first partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4
+  (the last full check, 2026-12-08 12:43), 20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253, 7a8b4ef, 33479c1,
+  29615e0, 316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9. Still unverified: the world spawn check
+  when no world walk is due. Unchecked (no viewpoint shows them): Buckswood Grange, town-centre way 424171404 (#18).
 - **Main is verified up to bfc138a** (new-barn-lane joined). Anything pushed after it that changes outputs is
   UNVERIFIED in Unreal until the next check.
 
