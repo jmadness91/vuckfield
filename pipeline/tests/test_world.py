@@ -196,23 +196,34 @@ def test_no_building_is_drawn_twice_or_dropped_at_a_seam(a, b, axis, value):
     assert not dropped, f"cross the {a}|{b} seam inside the world but neither region draws them: {dropped}"
 
 
-@pytest.mark.parametrize("a, b, axis, value", SEAMS, ids=[f"{a}|{b}" for a, b, _, _ in SEAMS])
-def test_houses_sharing_a_roof_across_a_seam_take_one_material(a, b, axis, value):
+def test_houses_sharing_a_roof_across_a_seam_take_one_material():
     """#69: a semi split by a seam is drawn half by each region (D21). Each region matches its half with the other
-    (manifest roof_seam_pairs: [this house, that one, both materials as chosen here, one roof?]); both must see the
-    same pairs and choose the same materials, and a pair sharing a roof (D60) must be drawn in one material."""
-    if not (regions.built(a) and regions.built(b)):
-        pytest.skip(f"{a} and {b} must be built")
-    A, B = regions.manifest(a), regions.manifest(b)
-    if "roof_seam_pairs" not in A or "roof_seam_pairs" not in B:
+    (manifest roof_seam_pairs: [this house, that one, both materials as chosen here, one roof?]); the region drawing
+    the other half must list the same pair and choose the same materials, and a pair sharing a roof (D60) must be
+    drawn in one material. Over every built region, corners too; and the pairs must be there to check (most of
+    across_seam, counted apart from them: houses touching a house another region draws)."""
+    d = json.loads((ROOT / "world.json").read_text())
+    built = [r for r in d["regions"] if regions.built(r)]
+    if len(built) < 2:
+        pytest.skip("needs the world's regions built")
+    M = {r: regions.manifest(r) for r in built}
+    if any("roof_seam_pairs" not in m for m in M.values()):
         pytest.skip("built before #69: rebuild")
-    pa = {(p[0], p[1]): p for p in A["roof_seam_pairs"] if p[1] in set(B["building_ids"])}
-    pb = {(p[1], p[0]): p for p in B["roof_seam_pairs"] if p[1] in set(A["building_ids"])}
-    assert set(pa) == set(pb), f"pairs one region sees and the other does not: {sorted(set(pa) ^ set(pb))}"
-    apart = [k for k in pa if (pa[k][2], pa[k][3], pa[k][4]) != (pb[k][3], pb[k][2], pb[k][4])]
-    assert not apart, f"{a} and {b} choose apart: {[(pa[k], pb[k]) for k in apart]}"
-    split = [p for p in pa.values() if p[4] and p[2] != p[3]]
-    assert not split, f"sharing one roof across the {a}|{b} seam, drawn in two materials: {split}"
+    drawn_by = {i: r for r, m in M.items() for i in m["building_ids"]}
+    listed = {r: {(p[0], p[1]): p for p in m["roof_seam_pairs"]} for r, m in M.items()}
+    checked = 0
+    for r in built:
+        for (mine, theirs), p in listed[r].items():
+            other = drawn_by.get(theirs)
+            if other is None:
+                continue  # outside the world (Sand Ridge, past nursery-lane): nobody draws it
+            q = listed[other].get((theirs, mine))
+            assert q is not None, f"{r} pairs {mine} with {theirs}, which {other} draws without pairing it back"
+            assert (p[2], p[3], p[4]) == (q[3], q[2], q[4]), f"{r} and {other} choose apart: {p} against {q}"
+            assert not p[4] or p[2] == p[3], f"one roof across the {r}|{other} seam in two materials: {p}"
+            checked += 1
+    across = sum(m["counts"]["roof_pairs"]["across_seam"] for m in M.values())
+    assert checked >= 0.8 * across - 4, f"only {checked} seam pairs listed against {across} houses touching across"
 
 
 def _road_triangles(region_id, axis, value, band=8.0):

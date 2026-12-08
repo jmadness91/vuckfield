@@ -1415,22 +1415,31 @@ count.
 ## D69: A house touching one another region draws is matched with it there and here, from the same inputs
 2026-12-08. #69. Each region also fits and reads (LIDAR roof, 2009 photo, shop points) the houses another region
 draws (D21) that touch one of its own, directly or through a row of such houses (`meshes.seam_neighbours`), as far
-as `build.SEAM_REACH_M` (40 m) past its edge, and chooses roof materials (D60) over its own houses and those
-together. It draws only its own; the others' choices are used for nothing else. The manifest lists each pair across
-the seam (`roof_seam_pairs`: this house, that one, both materials as chosen here, one roof or not) and counts
-`roof_pairs.across_seam_mismatched`; `test_world.py` checks from both sides' manifests that both regions see the same
-pairs and choose the same, and that a pair sharing a roof is drawn in one material.
+as `build.SEAM_REACH_M` (40 m) past its edge and inside its own LIDAR, and chooses roof
+materials (D60) over its own houses and those together. It draws only its own; the others' choices are used for
+nothing else. The manifest lists each pair across a seam (`roof_seam_pairs`: this house, that one, both materials as
+chosen here, one roof or not) and counts `roof_pairs.across_seam_mismatched` (0 by construction: one region's own
+view); `test_world.py` pairs every region's list with the drawing region's, corners too, and checks both see the
+same pairs and choose the same, that a pair sharing a roof is drawn in one material, and that the lists hold most of
+`across_seam` (counted apart from them).
 Why: a semi split by a seam was grouped by neither region, so each half chose alone. The two regions compute alike
-because every input is shared: ownership on raw OSM (D21), the world's one shift field (D22), every building's
-outline check (D44), and LIDAR, photo and OSM margins of 64, 64 and 50 m. Rejected: one region owning the other's half
-for its material (the builds are independent, so neither can read the other's output); a choice from tags and ids
-alone for such pairs (it would ignore a half's photo reading, D35).
+because the inputs are shared: ownership on raw OSM (D21), the world's one shift field (D22), every building's
+outline check (D44), and LIDAR and OSM margins (64 and 50 m; nursery-lane's older LIDAR cache reaches 10 m, and its
+seam houses lie within 9.5 m: a house beyond its LIDAR is left out, and the test would show a pair it splits). The review checked it on all eight regions: the 53 houses another region draws were fitted, read and grouped
+exactly as their own regions do. Rejected: one region owning the other's half for its material (the builds are
+independent, so neither can read the other's output); a choice from tags and ids alone for such pairs (it would
+ignore a half's photo reading, D35).
+Known and left: the photo crops are JPEG re-encoded per region, so the same house's reading can differ between two
+regions (up to 0.0038 in warmth, the clay line at 0.008): a reading within that of the line could choose apart, and
+the world test would say so. None of today's seam groups has a photo reading (all are D39 draws).
 Consequences (all eight regions rebuilt):
-- 13 semis cross a seam (harlands|ridgewood 1, hempstead|town-centre 2, hempstead|ringles-cross 4, nursery-lane|
-  ridgewood 2, ringles-cross|town-centre 4), each listed from both sides, all one roof (D60), all drawn in one material
-  (the #63 review found 7 of them with two); the 2 nursery-lane houses touching houses outside the world (Sand Ridge)
-  are matched with them too;
-- `across_seam` stays 28; no region's own counts change. A row running more than 40 m past an edge would be cut there,
-  and the two sides could then choose apart: the test would say so (none does today);
-- each build fits the neighbours' roofs too: a few dozen more, seconds;
-- UNVERIFIED in Unreal: seam semis that were half clay, half slate now draw one material.
+- 13 groups cross a seam, 53 houses: 4 semis and 9 terraces (harlands|ridgewood 1, hempstead|town-centre 2,
+  hempstead|ringles-cross 4, nursery-lane|ridgewood 2, ringles-cross|town-centre 4); each pair listed from both
+  sides, all one roof, all one material. Choosing alone, 7 of them had two (as the #63 review found); the 2
+  nursery-lane houses touching houses outside the world (Sand Ridge) are matched with them too;
+- 18 houses the regions draw change material: clay in hempstead 246 -> 239, ringles-cross 401 -> 407, nursery-lane
+  141 -> 139, ridgewood 103 -> 104; two town-centre houses swap. `across_seam` stays 28; no roof shape changes;
+- each build fits the neighbours' 55 roofs too (in all), seconds;
+- the first version collided with the town lane's D66 on a variable name after the rebase (`near`) and crashed every
+  build: the review caught it before the push;
+- UNVERIFIED in Unreal: seam rows that were part clay, part slate now draw one material.

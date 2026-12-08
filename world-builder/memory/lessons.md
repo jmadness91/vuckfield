@@ -171,3 +171,8 @@ Append-only. Things that cost time once and must not cost it twice.
 - 2026-12-08 (town): on this PC, stopping a background Bash task (TaskStop) does not stop the `xargs` and `python`
   processes it started: they ran on, and xargs started the next jobs. Find them by command line
   (`Get-CimInstance Win32_Process`), stop the xargs first, then its children, and leave other lanes' processes alone.
+- **2026-12-08 (buildings, #69): a clean rebase can still break the build.** Another lane's commit reused a local
+  name (`near`, a polygon) further down the same function as #69's (`near`, a list); git merged both without a
+  conflict, unit tests passed (none runs `build()`), and every region's build crashed. The reviewer caught it before
+  the push. After any rebase that pulls pipeline code, build at least one region before pushing, and give new locals
+  in `build.build` specific names.

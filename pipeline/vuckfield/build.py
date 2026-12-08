@@ -18,7 +18,7 @@ from .terrain import Terrain
 
 MANIFEST_VERSION = 2  # v2: per-file bounds_local_m for in-editor verification
 SEAM_REACH_M = 40.0  # houses another region draws are matched with this one's this far past its edge (#69), inside
-                     # the OSM (sources.OSM_MARGIN_M) and LIDAR (DTM_MARGIN_M) margins
+                     # the OSM margin (sources.OSM_MARGIN_M), and inside the LIDAR this region has
 
 
 def _matches(way: osm.Way, landmark: dict) -> bool:
@@ -75,12 +75,12 @@ def _buildings_containing(buildings: list[osm.Way], points: list[tuple[float, fl
     return frozenset(buildings[i].id for i in set(hits[1].tolist()))
 
 
-def _roof_material_counts(buildings, surface, fitted, seen, choices, shops, others, near=()) -> dict:
+def _roof_material_counts(buildings, surface, fitted, seen, choices, shops, others, seam_houses=()) -> dict:
     """Roof materials and where they came from; and houses touching along a party wall (#63, meshes.mismatched_pairs)
     with two materials, each choosing alone and as drawn. `others`: buildings this region does not draw (D21): a
-    house touching one is counted in across_seam. `near`: the houses among them matched with this region's (#69,
-    meshes.seam_neighbours; `fitted`, `seen`, `choices` and `shops` cover them too): the pairs across the seam, with
-    both materials as chosen here, are listed in `seam_pairs` for the world's check that the neighbour drew the same."""
+    house touching one is counted in across_seam. `seam_houses`: the houses among them matched with this region's
+    (#69, meshes.seam_neighbours; `fitted`, `seen`, `choices` and `shops` cover them too): the pairs across the seam,
+    with both materials as chosen here, are listed in `seam_pairs` for the world's check that the other drew the same."""
     roof_of = lambda w: meshes.building_roof(w, surface, fitted)  # noqa: E731
     alone = {w.id: meshes.roof_choice(w, roof_of(w), seen.get(w.id))[0] for w in buildings}
     before = meshes.mismatched_pairs(buildings, roof_of, alone, shops)
@@ -92,7 +92,7 @@ def _roof_material_counts(buildings, surface, fitted, seen, choices, shops, othe
         for j in tree.query(o.polygon().buffer(meshes.PAIR_TOUCH_M))
         if houses[int(j)].polygon().distance(o.polygon()) < meshes.PAIR_TOUCH_M)
     mine = [w for w in buildings if meshes._house_row_member(w, roof_of(w), shops)]
-    theirs = [w for w in near if meshes._house_row_member(w, roof_of(w), shops)]
+    theirs = [w for w in seam_houses if meshes._house_row_member(w, roof_of(w), shops)]
     group = {w.id: k for k, g in enumerate(meshes.roof_pairs(mine + theirs, roof_of, shops)) for w in g}
     seam = sorted([a.id, b.id, choices[a.id][0], choices[b.id][0], a.id in group and group[a.id] == group.get(b.id)]
                   for a in mine for b in theirs if a.polygon().distance(b.polygon()) < meshes.PAIR_TOUCH_M)
@@ -204,20 +204,25 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     # shift field, every building's outline check, the LIDAR and photo margins), so both regions group the row alike
     # and draw it in one material (D60). Only their roof material is used here.
     reach = shapely.box(region.min_e, region.min_n, region.max_e, region.max_n).buffer(SEAM_REACH_M, join_style="mitre")
-    near = meshes.seam_neighbours(buildings, [w for w in ways if "building" in w.tags and w.closed
-                                              and w.id not in owned], reach)
-    near_fitted = {w.id: r for w in near
-                   if (r := roofs.fit_roof(w, terrain, dsm, w.id not in unseen, shifts.get(w.id, (0.0, 0.0)))) is not None}
-    near_seen = aerial.roofs_seen(photo, {w.id: w.polygon() for w in near}, all_outlines)
+    for t in (terrain, dsm):  # an older cache's LIDAR may reach only 10 m past the edge (sources.DTM_MARGIN_M)
+        rows, cols = t.h.shape
+        reach = reach.intersection(shapely.box(t.west, t.north - rows * t.res, t.west + cols * t.res, t.north))
+    seam_houses = meshes.seam_neighbours(buildings, [w for w in ways if "building" in w.tags and w.closed
+                                                     and w.id not in owned], reach)
+    seam_fitted = {w.id: r for w in seam_houses
+                   if (r := roofs.fit_roof(w, terrain, dsm, w.id not in unseen, shifts.get(w.id, (0.0, 0.0))))
+                   is not None}
+    seam_seen = aerial.roofs_seen(photo, {w.id: w.polygon() for w in seam_houses}, all_outlines)
 
     # First, so a heightmap that would run past the LIDAR fails before any glb is overwritten.
     landscape = heightmap.export(region, terrain, out)
     files: dict[str, dict] = {}
     surface = meshes.TerrainSurface(region, terrain)
     # one roof material for houses sharing a roof (#63): the halves of a semi, a terrace
-    near_shops = _buildings_containing(near, shop_points)
-    roof_choices = meshes.roof_choices(buildings + near, lambda w: meshes.building_roof(w, surface, fitted | near_fitted),
-                                       seen | near_seen, shops | near_shops)
+    seam_shops = _buildings_containing(seam_houses, shop_points)
+    roof_choices = meshes.roof_choices(buildings + seam_houses,
+                                       lambda w: meshes.building_roof(w, surface, fitted | seam_fitted),
+                                       seen | seam_seen, shops | seam_shops)
     drawn_roads = [w for w in roads if meshes.road_width(w) is not None]
     beyond = meshes.GroundBeyond(region, surface, terrain)  # past the edge: the grid carried on, not the clamped edge
     decks = bridges.find_decks(drawn_roads, surface, dsm, meshes.road_width, region, beyond)
@@ -300,8 +305,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                                choices=roof_choices),
         out / "buildings.glb", "Buildings")
 
-    roof_counts = _roof_material_counts(buildings, surface, fitted | near_fitted, seen | near_seen, roof_choices,
-                                        shops | near_shops, [w for w in every_building if w.id not in owned], near)
+    roof_counts = _roof_material_counts(buildings, surface, fitted | seam_fitted, seen | seam_seen, roof_choices,
+                                        shops | seam_shops, [w for w in every_building if w.id not in owned], seam_houses)
     seam_pairs = roof_counts.pop("seam_pairs")
     grid = terrain.sample(*np.meshgrid(np.linspace(region.min_e, region.max_e, 50),
                                        np.linspace(region.min_n, region.max_n, 50)))
