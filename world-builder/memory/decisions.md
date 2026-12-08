@@ -1152,3 +1152,29 @@ Consequences (eight regions at 1b8bfac, D58 -> D61; faces sampled densely, not a
     harlands, 0.47 %);
   - more than GRADE_MAX_M under, at most 0.003 % (now 0.002 %);
 - UNVERIFIED in Unreal. Revisit if the owner sees a path or a kerb ramp that looks wrong: the limit is one constant.
+
+## D62: A roof whose wings hide a higher wing is searched one wing further
+2026-12-08. #61. When the wings chosen for a roof include one standing 0.3 m above a higher pitched wing over more
+than 10 % of it (`wings._hides`: a lean-to or a flat roof run on under a hip, its walls rising past the hip's eaves;
+judged on the wings as drawn, a pair of gables as its two gables, as roof_report's `hidden` judges them), each of the
+beam's finalists is improved a wing at a time (`wings._improve`: swap one wing for another hypothesis, or add one,
+while the beam's score falls). The cheapest improved set that, refined, hides nothing replaces the chosen one if it
+costs less. Every other roof is fitted as before.
+Why: the beam keeps a few sets per size and no near copies of one wing, so it can miss a set two wings from its own.
+At new-town 424502977 a lean-to over the whole length won and ran up to 1 m above the hip's eaves, hiding the hip
+from the street (the unreal lane's seam-north pair); the hip with the lean-to beside it was two wings away.
+Rejected: the same search for every roof. It moved 74 more roofs, some for the worse (new-town 454072521 became a
+flat box with bumps): elsewhere a cheaper set is as often a worse-looking roof as a better one.
+Consequences (roof_report on eight regions against adc0b93):
+- 3 of 5,983 roofs move, none worse by rms: new-town 424502977 0.433 -> 0.362 (the hip shows), harlands 442957853
+  0.313 -> 0.162 and 714056767 0.412 -> 0.400 (its main wing turns 90 degrees: a cross gable over the whole 9.9 m
+  becomes a 4 m gable along the length, as the LIDAR's cross-profile at that end supports; a small gain in rms);
+- roofs hiding a higher wing 46 -> 43; ledged roofs unchanged (124); complex counts unchanged; defects 0 in harlands
+  and new-town; fitting a hiding roof costs ~0.7 s more (~35 s per eight-region build);
+- the other 43 hiding roofs stay as they are: the improvement found no cheaper set that hides nothing (for 25 of
+  them it found no new set that reached the test). It does not try every one-swap set. Some of the 43 are a higher
+  gable inside a lower hip's or gable's box (new-town 449581749, harlands 714056768), which `hidden` and `_hides`
+  count too: the count overstates the lean-tos run on under hips;
+- review (FAIL, then fixed): new-town 424502977's lean-to still runs 1.2 m into the hip's box, its high corner 1.4 m
+  above the hip's eave, a step on the hip's end slope that `hidden` does not count (the lean-to's box does not hold
+  the hip's); the LIDAR drops ~1 m there, so the step may be real. UNVERIFIED in Unreal.

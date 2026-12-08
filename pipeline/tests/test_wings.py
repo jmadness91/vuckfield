@@ -264,6 +264,62 @@ def test_the_highlands_gets_its_two_front_gables():
     assert min(w.ridge for w in front) > main.ridge  # their ridges stand above the main one, as the LIDAR shows
 
 
+def test_a_set_two_wings_from_the_beams_is_found_by_swapping_a_wing():
+    # #61: the beam keeps a few sets per size and no near copies, so it can miss a set two wings from its own. A
+    # block 8 m high beside one 5 m high: the beam's set is one roof over both at 6.5 m; one swap and one addition
+    # reach the two, which fit exactly.
+    a = np.repeat(np.arange(0.25, 10, 0.5), 8)
+    b = np.tile(np.arange(0.25, 4, 0.5), 20)
+    h = np.where(a < 5, 5.0, 8.0)
+    hyps = [wings._Box(0, 10, 0, 4, None, "flat", 0.0, 6.5, 0.0), wings._Box(0, 5, 0, 4, None, "flat", 0.0, 5.0, 0.0),
+            wings._Box(5, 10, 0, 4, None, "flat", 0.0, 8.0, 0.0)]
+    Z = np.array([wings._box_z(w, a, b) for w in hyps])
+    base = wings._Box(0, 10, 0, 4, None, "flat", 0.0, wings.LOW_M, 0.0)
+    assert wings._improve((0,), hyps, Z, h, base, lam=1.0) == (1, 2)
+    assert wings._improve((1, 2), hyps, Z, h, base, lam=1.0) == (1, 2)  # nothing better: left as it is
+
+
+def test_a_lean_to_run_on_under_a_hip_hides_it_and_a_cross_wing_does_not():
+    # #61: the search looks a wing further only for a roof whose chosen wings hide a higher one (wings._hides).
+    hip = wings._Box(4, 14, 0, 9, "a", "hipped", 0.0, 5.8, 2.6)
+    run_on = wings._Box(0, 14, 0, 9, "a", "shed", 9.0, 5.3, 1.8)  # a lean-to over the hip's length: 7.1 m at its back
+    beside = wings._Box(0, 4, 0, 9, "a", "shed", 9.0, 5.3, 1.8)   # the same lean-to beside the hip: hides nothing
+    base = wings._Box(0, 14, 0, 9, None, "flat", 0.0, 3.3, 0.0)
+    assert wings._hides([base, run_on, hip])
+    assert not wings._hides([base, beside, hip])
+    main = wings._Box(0, 20, 0, 8, "a", "gabled", 0.0, 5.0, 3.0)  # a cross gable projecting 6 m from the main roof,
+    cross = wings._Box(8, 14, 0, 14, "b", "gabled", 0.0, 5.0, 3.5)  # its ridge above the main one: valleys, not hiding
+    assert not wings._hides([base, main, cross])
+
+
+def test_a_pair_of_gables_is_judged_gable_by_gable():
+    # Review of #61 (new-town 456824134): the whole box of a pair of gables holds a higher cross gable across their
+    # valley; neither of its two gables does, as roof_report's `hidden` sees them, so nothing is hidden.
+    pair = wings._Box(0, 12, 0, 12, "a", "gabled", 0.0, 5.0, 2.5, 2)
+    cross = wings._Box(3, 9, 3, 9, "b", "gabled", 0.0, 5.0, 3.0)
+    assert not wings._hides([pair, cross])
+    assert wings._hides([wings._Box(0, 12, 0, 12, "a", "gabled", 0.0, 5.0, 2.5, 1), cross])  # one gable over it all
+
+
+@pytest.mark.skipif(not (REGION_CACHE.parent / "new-town" / "dsm_lz_1m.tif").exists(), reason="needs new-town LIDAR")
+def test_new_town_424502977_shows_its_hip():
+    # #61: under D50 a lean-to ran on under this building's hip, up to 1 m above its eaves, and hid it from the
+    # street (the unreal lane's seam-north pair). The search missed the lean-to beside the hip; a swap finds it.
+    import importlib.util
+    from test_outlines import _need_classes
+    _need_classes("new-town")
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    _, dtm, dsm, ways = roof_report.region_buildings("new-town")
+    way = next(w for w in ways if w.id == 424502977)
+    roof = roofs.fit_roof(way, dtm, dsm, way.id not in roof_report.UNSEEN["new-town"])  # as the build fits it
+    assert max(roof.wings, key=lambda w: w.ridge).shape == "hipped"
+    assert roof_report.hidden(roof) == 0.0 and not roof_report.ledges(roof, way.polygon())
+    assert roof_report.roof_rms(way, roof, dtm, dsm)[0] < 0.40  # 0.433 under D50
+
+
 @pytest.mark.skipif(not (REGION_CACHE / "dsm_lz_1m.tif").exists(), reason="needs cached region 1 LIDAR")
 def test_region_1_complex_roofs_draw_each_wall_once_without_cracks():
     # Reviewer finding (#0008): on real outlines only 25 of 128 complex buildings were closed and most had walls

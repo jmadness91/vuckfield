@@ -59,6 +59,8 @@ WALL_STEP_M = 0.25       # ridge lines are read this often
 WALL_PAIR_M = 1.0        # a pair of gables' two ridge lines must step within this of each other
 WALL_SIDE_M = 0.75       # and lines this far inside the strip's sides (its eaves) must step up there too ...
 WALL_EAVE_M = 1.0        # ... by this much: the wall runs across the wing's whole width
+HIDE_M = 0.3             # a wing standing this far above a higher one's roof ...
+HIDE_SHARE = 0.1         # ... over this share of it hides it (#61)
 
 
 @dataclass(frozen=True)
@@ -520,6 +522,67 @@ def _search(hyps: list[_Box], Z: np.ndarray, h: np.ndarray, base: _Box, lam: flo
     return [k for k, _ in sorted(seen.items(), key=lambda t: t[1])[:FINALISTS]]
 
 
+def _improve(picked: tuple[int, ...], hyps: list[_Box], Z: np.ndarray, h: np.ndarray, base: _Box,
+             lam: float) -> tuple[int, ...]:
+    """A set the beam found, improved a wing at a time: swap one of its wings for another hypothesis, or add one,
+    while that lowers its score (the beam's: the envelope's error plus the penalties). The beam keeps only the best
+    few sets at each size and no two near copies of one wing, so it can miss a set two wings from its own: the hip of
+    a block and the lean-to beside it, neither the best start alone (#61: new-town 424502977, where a lean-to over
+    the whole length won and hid the hip)."""
+    pen = np.array([_penalty(w, lam) for w in hyps])
+    flat = np.full(len(h), base.eave)
+
+    def score(ks):
+        z = np.maximum(flat, Z[list(ks)].max(0)) if ks else flat
+        return float(np.minimum((z - h) ** 2, CLIP_M ** 2).sum() + pen[list(ks)].sum())
+
+    cur, best = list(picked), score(picked)
+    for _ in range(MAX_WINGS):
+        found = None
+        for i in range(len(cur) + 1):  # swap wing i, or (i == len) add one
+            if i == len(cur) and len(cur) >= MAX_WINGS - 1:
+                continue
+            rest = cur[:i] + cur[i + 1:]
+            z = np.maximum(flat, Z[rest].max(0)) if rest else flat
+            costs = np.minimum((np.maximum(z[None, :], Z) - h[None, :]) ** 2, CLIP_M ** 2).sum(1) + pen
+            costs += pen[rest].sum()
+            for k in np.argsort(costs)[:BEAM * 40]:
+                if costs[k] >= best - 1e-6 or (found is not None and costs[k] >= found[0]):
+                    break
+                if int(k) in rest or not all(_compatible(hyps[k], hyps[j]) for j in rest):
+                    continue
+                found = (float(costs[k]), rest + [int(k)])
+                break
+        if found is None:
+            break
+        best, cur = found
+    return tuple(sorted(cur))
+
+
+def _hides(boxes: list[_Box]) -> bool:
+    """#61: a wing whose box holds a higher pitched wing's box (95 % of it, within 0.5 m) stands HIDE_M above that
+    wing's roof over more than HIDE_SHARE of it: a lean-to or a flat roof run on under a hip, its walls rising past
+    the hip's eaves and hiding it from the street (new-town 424502977 under D50). A cross wing projecting past the
+    other's box is not held by it (one inside it is, and counts: a higher gable inside a lower hip's box, new-town
+    449581749); the base stays under every eave. Judged on the wings as drawn, a pair of gables as its two gables
+    (_split), as roof_report's `hidden` judges them: the pair's whole box can hold a cross gable that neither of its
+    gables holds (review of #61: new-town 456824134)."""
+    boxes = [p for w in boxes for p in _split(w)]
+    for hi in boxes:
+        if hi.shape == "flat":
+            continue
+        ga, gb = np.meshgrid(np.linspace(hi.a0, hi.a1, 25), np.linspace(hi.b0, hi.b1, 25))
+        ga, gb = ga.ravel(), gb.ravel()
+        zh = hi.z(ga, gb)
+        for lo in boxes:
+            if lo is hi or lo.eave + lo.rise > hi.eave + hi.rise - HIDE_M:
+                continue
+            held = (ga >= lo.a0 - 0.5) & (ga <= lo.a1 + 0.5) & (gb >= lo.b0 - 0.5) & (gb <= lo.b1 + 0.5)
+            if held.mean() >= 0.95 and ((lo.z(ga, gb) > zh + HIDE_M) & held).mean() > HIDE_SHARE:
+                return True
+    return False
+
+
 def _refine(boxes: list[_Box], a, b, h, whole, frame, poly, total) -> list[_Box]:
     """Refit, slide ridge ends along their ridges (refitting after), and drop wings the others make redundant."""
     A0, A1, B0, B1 = whole
@@ -666,16 +729,28 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
     if extra.any():
         finalists += [s for s in _search(hyps, Z, h, base, lam) if extra[list(s)].any()]
     best = None
-    for picked in finalists:
+
+    def consider(picked, best, hide_ok=True):
         boxes = _refine([base] + [hyps[k] for k in picked], a, b, h, whole, frame, poly, total)
         boxes = _without_clashes(boxes, a, b, h, frame, poly, total)
         if boxes is None or sum(w.n for w in boxes) < 2:
-            continue  # pruned to one roof: that is the single roof's job (and it pays no penalty, so would win here)
+            return best  # pruned to one roof: that is the single roof's job (and it pays no penalty, so would win)
         if _cost(_envelope(boxes, a, b), h) > ACCEPT * single:
-            continue  # not clearly better than one roof
+            return best  # not clearly better than one roof
+        if not hide_ok and _hides(boxes):
+            return best
         t = total(boxes)
-        if best is None or t < best[0]:
-            best = (t, boxes)
+        return (t, boxes) if best is None or t < best[0] else best
+
+    for picked in finalists:
+        best = consider(picked, best)
+    if best is not None and _hides(best[1]):
+        # A wing run on under a higher one hides it (#61): the beam may have missed the set two wings away that does
+        # not. Each finalist improved a wing at a time, and the cheapest of those that hide nothing replaces it, if it
+        # costs less. Only for such roofs: elsewhere a cheaper set is as often a flat box with a bump on it as a
+        # better roof (new-town 454072521), so the search is not widened for every roof.
+        for picked in sorted({s for f in finalists if (s := _improve(f, hyps, Z, h, base, lam)) not in finalists}):
+            best = consider(picked, best, hide_ok=False)
     if best is None:
         return None
     return [_to_wing(frame, p) for w in best[1] for p in _split(w)]
