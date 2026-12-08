@@ -4,7 +4,8 @@ A walkable 3D Uckfield, England, in Unreal Engine 5, built from public data.
 Development is run by **World-Builder**, this repo's own agent framework (`world-builder/`, `.claude/`).
 
 ## Start of every session
-1. Three lanes run in parallel, one session each in its own worktree (D31): `town`, `buildings`, `unreal`.
+1. Four lanes run in parallel, one session each in its own worktree (D31, D70): `town`, `buildings`, `unreal`,
+   `textures`.
    The SessionStart hook prints `world-builder/STATE.md` (shared) and your lane's file
    (`world-builder/lanes/<lane>.md`, from your branch `lane/<lane>`). Together they are the only source of truth
    for "where are we"; do not reconstruct state from git log or memory. Not in a lane? Ask the owner which.

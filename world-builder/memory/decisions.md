@@ -1445,3 +1445,27 @@ Consequences (all eight regions rebuilt):
 - the first version collided with the town lane's D66 on a variable name after the rebase (`near`) and crashed every
   build: the review caught it before the push;
 - UNVERIFIED in Unreal: seam rows that were part clay, part slate now draw one material.
+
+## D70: A fourth lane, `textures`, replaces the procedural textures with photographic CC0 ones
+2026-12-08. The owner asked to improve textures across the board and chose photographic textures. A fourth lane,
+`textures` (`c:\source\vuckfield-textures`, branch `lane/textures`), owns:
+- `pipeline/vuckfield/textures.py` and the texture sets themselves;
+- which surface gets which texture: wall materials by building kind and age, ground, roads, paving, roof coverings;
+- the PBR maps written into the glb materials (base colour, normal, roughness), UV scale.
+The buildings lane keeps building geometry (roof shapes, outlines, window and door placement). The unreal lane
+keeps `unreal/`. A material change there (a master material, macro variation) is asked of the unreal lane through
+the coordinator.
+- **Sources:** CC0 photographic texture libraries (ambientCG, Poly Haven), each set listed in
+  `world-builder/memory/sources.md`. They are downloaded into `data/cache/textures/` (shared, untrusted, read with
+  `python -I`), never committed. A build without them must still work in CI: either the CI seed carries them
+  (`pipeline/tools/publish_source_data.py`) or the procedural texture stays as the fallback.
+- **Unreal:** only one Unreal run at a time. The textures lane may run short `experiment.ps1` previews (under 10 min)
+  after the coordinator says the editor is free; the unreal lane's checks come first. Texture changes reach every
+  region, so the lane pushes in batches (walls, roofs, ground, roads), one Unreal check each.
+Why: the textures were 256 px procedural tiles, one per material, with no normal maps and no local variety (no
+tile-hanging, weatherboarding or flint). That is now the largest gap between the screenshots and Uckfield, and it
+barely overlaps the geometry work in the other lanes. Rejected: improving the procedural textures (it keeps "no
+licence questions, no binary assets", but cannot reach photographic detail); giving it to the unreal lane between
+checks (its checks fill most hours, and the work is mostly pipeline-side); waiting (nothing it depends on is moving).
+Consequences: more Unreal checks queue, and import and check times grow with texture size; measure both. Bigger
+glbs and longer imports are a cost to keep in view (1K-2K maps, not 4K, unless a shot shows the need).

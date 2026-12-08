@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-08
 
-Shared index (D31). Three lanes build in parallel, one Claude Code session each in its own worktree; each lane's
+Shared index (D31). Four lanes (D70) build in parallel, one Claude Code session each in its own worktree; each lane's
 own state (Now / Done / Next / Blocked) is in `world-builder/lanes/<lane>.md`, printed at session start with this
 file. The backlog is GitHub Issues (D32): `gh issue list --label lane:<lane>`; issue #N is old backlog item N.
 
@@ -20,6 +20,7 @@ file. The backlog is GitHub Issues (D32): `gh issue list --label lane:<lane>`; i
 | `town` | `c:\source\vuckfield-town` (`lane/town`) | Regions, terrain, roads, streets, water, bridges, seams, world join | `lanes/town.md` |
 | `buildings` | `c:\source\vuckfield-buildings` (`lane/buildings`) | Building geometry: roofs, facades, doors | `lanes/buildings.md` |
 | `unreal` | `c:\source\vuckfield-unreal` (`lane/unreal`) | `unreal/`; runs the Unreal check for every lane | `lanes/unreal.md` |
+| `textures` | `c:\source\vuckfield-textures` (`lane/textures`) | Surface textures and which surface gets which (D70) | `lanes/textures.md` |
 
 Rules: touch only your lane file (this file: the milestone line, your own owner asks; the unreal lane the Unreal
 check). Rebase on `origin/main` before every push; push with `git push origin HEAD:main`. Set up or re-create a

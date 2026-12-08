@@ -2,7 +2,8 @@
 
 Last updated: 2026-12-08
 Folder `c:\source\vuckfield-buildings`, branch `lane/buildings`. Owns building geometry: `pipeline/vuckfield/`
-roofs, wings, outlines, textures (facades, doors) and the building parts of meshes (shared with care: build.py,
+roofs, wings, outlines, facades and doors (placement; textures are the textures lane's, D70) and the
+building parts of meshes (shared with care: build.py,
 meshes.py). Queue: `gh issue list --label lane:buildings`.
 
 ## Now
