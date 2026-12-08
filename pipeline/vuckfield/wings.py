@@ -59,6 +59,7 @@ WALL_STEP_M = 0.25       # ridge lines are read this often
 WALL_PAIR_M = 1.0        # a pair of gables' two ridge lines must step within this of each other
 WALL_SIDE_M = 0.75       # and lines this far inside the strip's sides (its eaves) must step up there too ...
 WALL_EAVE_M = 1.0        # ... by this much: the wall runs across the wing's whole width
+WALL_DEPTH_STEP_M = 0.05  # the lower roof's depth in front of a wall is read this finely along the ridge line (#55)
 LEDGE_M = (0.3, 2.9)     # a pitched wing end this far short of the outline is a ledge (D50; a wing is 3 m)
 HIDE_M = 0.3             # a wing standing this far above a higher one's roof ...
 HIDE_SHARE = 0.1         # ... over this share of it hides it (#61)
@@ -82,6 +83,7 @@ class _Box:
     eave: float
     rise: float
     n: int = 1          # gabled: this many equal gables side by side across the box (a double-pile or M roof)
+    wall: bool = False  # it starts at a wall inside the footprint (_wall_boxes), and must draw no ledge (#55)
 
     def f(self, a, b):
         if self.shape == "flat":
@@ -283,17 +285,20 @@ def _runs(hit: np.ndarray) -> tuple[np.ndarray, int]:
     return labels, int(start.sum())
 
 
-def _wall_boxes(narrow: list[tuple], height, inside) -> list[_Box]:
+def _wall_boxes(narrow: list[tuple], height, inside, contains=None) -> list[_Box]:
     """Wings whose end is a wall inside the footprint, standing up from a lower roof (The Highlands' two front gables
     behind its single-storey front, a house's gable or hip behind a front extension): every other hypothesis starts at
     the footprint's sides, so such a wing was only searched as a box running on over the lower roof, which fits badly
     until refined, and the beam dropped it (D48). Along each narrow strip's ridge line (a pair of gables: both ridge
     lines, at the same line), a climb of WALL_RISE_M within WALL_RUN_M, steeper than a roof's slope, is such a wall;
     it must also show (WALL_EAVE_M) just inside the strip's sides, as a wall runs across the whole wing, so a strip
-    wider than the wing is not offered; and the lower roof must be a wing wide (MIN_WING_M, as `_sliver` asks of a
-    refined end), else the wall is the footprint's own edge. From it a gable, a pair of gables or a hip runs to each
-    cut line on the high side; least squares chooses among them as for every other box. `height(a, b)`: the LIDAR
-    above the ground; `inside(a, b)`: in the footprint."""
+    wider than the wing is not offered; and the lower roof must be a wing deep (MIN_WING_M, as `_sliver` asks of a
+    refined end) along each of the wing's ridge lines, from the wall to where the line leaves the footprint (#55: not
+    from the strip's end, as the footprint stops sooner at a notch or an inner corner), else the wall is the
+    footprint's own edge. From it a gable, a pair of gables or a hip runs to each cut line on the high side; least
+    squares chooses among them as for every other box. `height(a, b)`: the LIDAR above the ground; `inside(a, b)`: in
+    the footprint (read on a grid: fast); `contains(a, b)`: in the footprint, exactly (the depth; default `inside`)."""
+    contains = contains or inside
     out = set()
     half = WALL_RUN_M / 2
     for axis, t0, t1, c0, c1, cuts in narrow:
@@ -306,11 +311,11 @@ def _wall_boxes(narrow: list[tuple], height, inside) -> list[_Box]:
             lo, hi = ((x, ys - half), (x, ys + half)) if axis == "a" else ((ys - half, x), (ys + half, x))
             return np.where(inside(*lo) & inside(*hi), height(*hi) - height(*lo), 0.0)
 
-        def depth(x0, y, sign):  # how far the footprint runs on from y to the low side, along the line at x0 (#55)
-            s = np.arange(0.0, c1 - c0 + WALL_STEP_M, WALL_STEP_M)
+        def depth(x0, y, sign):  # how far the footprint runs on from y to the low side, along the line at x0 (#55):
+            s = np.arange(0.0, c1 - c0 + WALL_DEPTH_STEP_M, WALL_DEPTH_STEP_M)  # to the last point inside it
             x, yl = np.full(len(s), x0), y - sign * s
-            out = np.flatnonzero(~(inside(x, yl) if axis == "a" else inside(yl, x)))
-            return float(s[out[0]]) if len(out) else float(s[-1])
+            out = np.flatnonzero(~(contains(x, yl) if axis == "a" else contains(yl, x)))
+            return float(s[max(out[0] - 1, 0)]) if len(out) else float(s[-1])
 
         sides = None
         for k in (1, 2):
@@ -326,9 +331,7 @@ def _wall_boxes(narrow: list[tuple], height, inside) -> list[_Box]:
                 lines = [t0 + (i + 0.5) * (t1 - t0) / k for i in range(k)]
                 if min(depth(x0, y, sign) for x0 in lines) < MIN_WING_M - 1e-6:
                     continue  # the lower roof is no wing wide: the footprint's own edge (eave blur, an outline over
-                    # the garden), which wings from the side cover; a wing ending here draws a ledge (review of D48).
-                    # Measured along the ridge lines, not from the strip's end: the footprint can stop sooner there,
-                    # at a notch or an inner corner (#55)
+                    # the garden), which wings from the side cover; a wing ending here draws a ledge (review of D48)
                 near = np.abs(ys - y) <= half
                 if any((sign * r[near]).max(initial=0.0) < WALL_EAVE_M for r in sides):
                     continue  # no wall at the strip's sides: the wing is narrower than the strip
@@ -341,10 +344,10 @@ def _wall_boxes(narrow: list[tuple], height, inside) -> list[_Box]:
                     out.add((bx, "b" if axis == "a" else "a", k))
     shapes = []
     for bx, along, k in sorted(out):
-        shapes.append(_Box(*bx, along, "gabled", 0.0, 0.0, 1.0, k))
+        shapes.append(_Box(*bx, along, "gabled", 0.0, 0.0, 1.0, k, wall=True))
         if k == 1:  # a hip whose eaves stand well above the lower roof shows the same wall: the fit decides
             a0, a1, b0, b1 = bx
-            shapes.append(_Box(*bx, "a" if (a1 - a0) >= (b1 - b0) else "b", "hipped", 0.0, 0.0, 1.0))
+            shapes.append(_Box(*bx, "a" if (a1 - a0) >= (b1 - b0) else "b", "hipped", 0.0, 0.0, 1.0, wall=True))
     return shapes
 
 
@@ -617,6 +620,14 @@ def ledges(ws, poly: Polygon) -> list[tuple[int, float]]:
     return out
 
 
+def _wall_ledge(boxes: list[_Box], frame: roofs.Frame, poly: Polygon) -> bool:
+    """#55: whether a wing from a wall inside the footprint (`wall`, _wall_boxes) draws a ledge (D50, `ledges`). A
+    ledge another wing draws is not the wall box's, so does not count against it."""
+    parts = [p for w in boxes for p in _split(w)]
+    pitched = [p for p in parts if p.shape != "flat"]  # `ledges` numbers the pitched wings in this order
+    return any(pitched[i].wall for i, _ in ledges([_to_wing(frame, p) for p in parts], poly))
+
+
 def _hides(boxes: list[_Box]) -> bool:
     """#61: a wing whose box holds a higher pitched wing's box (95 % of it, within 0.5 m) stands HIDE_M above that
     wing's roof over more than HIDE_SHARE of it: a lean-to or a flat roof run on under a hip, its walls rising past
@@ -757,7 +768,8 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
         return read
 
     known = {(w.a0, w.a1, w.b0, w.b1, w.along, w.shape, w.n) for w in candidates}
-    ends = [w for w in _wall_boxes(narrow, on_grid(0), on_grid(1))
+    exact = lambda a_, b_: shapely.contains_xy(poly, *frame.from_ab(a_, b_))  # noqa: E731
+    ends = [w for w in _wall_boxes(narrow, on_grid(0), on_grid(1), exact)
             if (w.a0, w.a1, w.b0, w.b1, w.along, w.shape, w.n) not in known]
     if not candidates:
         return None  # narrower than a wing
@@ -799,8 +811,8 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
             return best  # pruned to one roof: that is the single roof's job (and it pays no penalty, so would win)
         if _cost(_envelope(boxes, a, b), h) > ACCEPT * single:
             return best  # not clearly better than one roof
-        if extra[list(picked)].any() and ledges([_to_wing(frame, p) for w in boxes for p in _split(w)], poly):
-            return best  # wings from a wall inside the footprint that draw a ledge: the set without them stands (#55)
+        if _wall_ledge(boxes, frame, poly):
+            return best  # a wing from a wall inside the footprint draws a ledge: another set stands (#55)
         if not hide_ok and _hides(boxes):
             return best
         t = total(boxes)

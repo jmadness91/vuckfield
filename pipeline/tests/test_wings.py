@@ -240,6 +240,23 @@ def test_no_wall_box_where_the_lower_roof_stops_short_along_the_ridge_line():
     assert front(wings._wall_boxes(_strip(-6.0, 0.0), height, inside))  # without the notch: offered
     notched = lambda a, b: inside(a, b) & ~((np.asarray(a) > -5) & (np.asarray(a) < -1) & (np.asarray(b) < -5.5))  # noqa: E731
     assert front(wings._wall_boxes(_strip(-6.0, 0.0), height, notched)) == []
+    for d, offered in ((2.9, False), (3.1, True)):  # review of #55: a wing deep, read finely, never rounded up
+        edge = lambda a, b, d=d: inside(a, b) & (np.asarray(b) >= -3.125 - d)  # noqa: E731  (the wall: b = -3.125)
+        assert bool(front(wings._wall_boxes(_strip(-6.0, 0.0), height, edge))) == offered, d
+        assert bool(front(wings._wall_boxes(_strip(-6.0, 0.0), height, inside, edge))) == offered, d  # `contains`
+
+
+def test_a_ledge_counts_against_a_wing_from_a_wall_only_if_that_wing_draws_it():
+    # Review of #55: a set is refused for a ledge its wing from a wall draws (wings._wall_ledge), not for one that
+    # another wing draws, which the set without the wall box would draw as well.
+    frame = roofs.Frame(0.0, 0.0, 1.0, 0.0, 10.0, 6.0)  # the building's frame: a = x, b = y
+    poly = Polygon([(-10, -6), (10, -6), (10, 6), (-10, 6)])
+    base = wings._Box(-10, 10, -6, 6, None, "flat", 0.0, 3.0, 0.0)
+    short = wings._Box(-10, 8.5, -6, 6, "a", "hipped", 0.0, 4.0, 3.0)  # stops 1.5 m short of the east wall
+    assert wings._wall_ledge([base, wings._Box(-10, 8.5, -6, 6, "a", "hipped", 0.0, 4.0, 3.0, wall=True)], frame, poly)
+    assert not wings._wall_ledge([base, short], frame, poly)  # the same ledge, drawn by an ordinary wing
+    cross = wings._Box(-4, 4, -6, 6, "b", "gabled", 0.0, 4.0, 3.0, wall=True)  # a wall box from wall to wall
+    assert not wings._wall_ledge([base, short, cross], frame, poly)
 
 
 def test_wall_boxes_offer_a_gable_and_a_hip_alike():
@@ -262,7 +279,7 @@ def test_a_wing_ending_short_of_the_outline_draws_a_ledge_unless_another_covers_
 @pytest.mark.skipif(not (REGION_CACHE / "dsm_lz_1m.tif").exists(), reason="needs cached region 1 LIDAR")
 def test_wings_from_a_wall_draw_no_ledge():
     # #55: nursery-lane 452763325's wing from a wall inside the footprint stopped 0.25 m short of its outline, a ledge
-    # (D50's review). A set with a wing from a wall that draws a ledge is not chosen; The Highlands keeps its gables.
+    # (D50's review): the lower roof in front of that wall is under a wing deep along the ridge line.
     import importlib.util
     from test_outlines import _need_classes
     _need_classes("nursery-lane")

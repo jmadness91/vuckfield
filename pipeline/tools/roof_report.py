@@ -10,7 +10,7 @@ Usage (from pipeline/):
 rms: the drawn roof against the LIDAR samples the fit uses (DSM - DTM inside the footprint, roof samples only),
 residuals capped at 1 m (trees, chimneys). Typical on 2026-12-07 (D30): 0.323 / 0.360 / 0.392 m, sample-weighted.
 cover: the share of the footprint's samples that stand on raised LIDAR (roof); an outline over a garden has less.
-ledges: pitched wing ends that stop LEDGE_M short of the outline with no pitched wing over the gap, so the flat base
+ledges: pitched wing ends that stop wings.LEDGE_M short of the outline with no pitched wing over the gap, so the flat base
 shows there as a step (D50). They lie in the rim the fit never samples, so rms does not see them.
 """
 from __future__ import annotations
@@ -34,12 +34,11 @@ from vuckfield.terrain import Terrain
 
 UNSEEN: dict[str, set[int]] = {}  # per region: the outlines the 2020 point cloud does not see (region_buildings)
 SHIFTS: dict[str, dict] = {}       # per region: offset outlines' recorded shifts, where their roofs are sampled (#52)
-LEDGE_M = wings.LEDGE_M  # a pitched wing end this far short of the outline is a ledge (D50: 0.3-2.9 m)
 HIDDEN_SHARE = 0.1    # a roof hides a higher wing (hidden()) over more than this share of it
 
 
 def ledges(roof, poly) -> list[tuple[int, float]]:
-    """The roof's ledges (D50, wings.ledges): pitched wing ends that stop LEDGE_M short of the outline with no pitched
+    """The roof's ledges (D50, wings.ledges): pitched wing ends that stop wings.LEDGE_M short of the outline, no pitched
     wing over the gap. (pitched wing index, gap in m)."""
     return wings.ledges(roof.wings, poly)
 
