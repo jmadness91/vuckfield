@@ -768,3 +768,46 @@ def test_hardly_any_paving_lies_under_the_ground_drawn():
     assert total > 100_000
     assert hidden <= HIDDEN_SHARE * total, f"{hidden:.0f} m^2 of {total:.0f} m^2 of paving under the ground"
     assert deep <= DEEP_SHARE * total, f"{deep:.1f} m^2 of paving more than its grading limit under the ground"
+
+
+STEEP_SHARE = 0.0033     # of the carriageway the world draws, at most this much steeper than 15 deg (#19)...
+STEEPER_SHARE = 0.0008   # ...and this much steeper than 25 deg
+
+
+def _carriageway_slopes(region):
+    """(area, tan of the slope) of every top face of a built region's carriageway: roads.glb's tarmac and its road
+    landmarks' (the skirts, vertical, left out)."""
+    o = regions.manifest(region.id)["coordinates"]["origin_bng"]
+    files = ["roads.glb"] + [f"landmark_{lm['id']}.glb" for lm in region.landmarks if lm["osm"].startswith("highway=")]
+    tops = []
+    for f in files:
+        for g in trimesh.load(regions.path(region.id) / f, force="scene").geometry.values():
+            if getattr(g.visual.material, "name", "") not in ("M_tarmac", "M_landmark"):
+                continue
+            t = g.vertices[g.faces[g.face_normals[:, 1] > 1e-3]]
+            tops.append(np.stack([t[..., 0] + o["e"], o["n"] - t[..., 2], t[..., 1]], axis=-1))
+    t = np.concatenate(tops)
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    return 0.5 * np.abs(n[:, 2]), np.hypot(n[:, 0], n[:, 1]) / np.abs(n[:, 2])
+
+
+def test_hardly_any_carriageway_is_steep():
+    """#19 on the built world: a road's edge lay on the 2 m grid's bank wherever OSM draws it off the LIDAR's flat
+    strip, or wider than it is, and 6,445 m^2 of carriageway (1.5 %) was steeper than 15 deg, 1,638 m^2 than 25 deg,
+    up to 51 deg (Belmont Road, Eastbourne Road, Rocks Road). Each street is now levelled across (D66): measured
+    2026-12, 1,273 m^2 (0.30 %) over 15 deg and 278 m^2 (0.065 %) over 25 deg. What stays steep is where levelling it
+    would move the ground more than LEVEL_MAX_M (Rocks Road, Bird in Eye Hill), where a house, water or a deck stops
+    the fill, and where two streets meet on a slope. Losing the blend between streets (LEVEL_BLEND_M) costs about
+    160 m^2."""
+    from vuckfield.region import Region
+    d = json.loads((ROOT / "world.json").read_text())
+    if not all(regions.built(r) for r in d["regions"]):
+        pytest.skip("every world region must be built")
+    area = steep = steeper = 0.0
+    for rid in d["regions"]:
+        a, s = _carriageway_slopes(Region.load(rid))
+        area, steep, steeper = area + a.sum(), steep + a[s > np.tan(np.radians(15))].sum(), \
+            steeper + a[s > np.tan(np.radians(25))].sum()
+    assert area > 300_000
+    assert steep <= STEEP_SHARE * area, f"{steep:.0f} m^2 of {area:.0f} m^2 of carriageway steeper than 15 deg"
+    assert steeper <= STEEPER_SHARE * area, f"{steeper:.0f} m^2 of {area:.0f} m^2 of carriageway steeper than 25 deg"

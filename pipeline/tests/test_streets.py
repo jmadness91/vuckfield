@@ -1,3 +1,4 @@
+import copy
 import math
 
 import numpy as np
@@ -345,3 +346,288 @@ def test_both_sides_of_a_seam_grade_its_ground_alike():
     _, _, gw, _, _ = _graded(west, _Cutting(), lane)
     _, _, ge, _, _ = _graded(east, _Cutting(), lane)
     assert np.abs(gw.Z[:, -1] - ge.Z[:, 0]).max() < 1e-9 and (gw.Z[:, -1] < _Cutting().sample(200, gw.ns) - 0.1).any()
+
+
+class _Hillside:
+    """Ground climbing north at `rise` per metre everywhere: a road along it slopes across, as Belmont Road does
+    (#19)."""
+
+    def __init__(self, rise):
+        self.rise = rise
+
+    def sample(self, e, n):
+        return 10.0 + self.rise * (np.asarray(n, float) - 100.0) + 0.02 * np.asarray(e, float)
+
+
+def _levelled(r, ground, roads, world=None):
+    """(plan, the grid carried 20 m past the edge, its heights levelled, and the region's surface on them)."""
+    plan = streets.plan(roads, [], [], r)
+    grid = meshes.TerrainSurface(r, ground, margin_m=20.0)
+    Z = streets.levelled(grid, plan, world)
+    level = meshes.TerrainSurface(r, ground)
+    i0, j0 = int(round((r.min_n - grid.ns[0]) / 2)), int(round((r.min_e - grid.es[0]) / 2))
+    level.Z = Z[i0:i0 + level.Z.shape[0], j0:j0 + level.Z.shape[1]]
+    return plan, grid, Z, level
+
+
+def _across_along(plan, r, surface, way):
+    """Each conformed carriageway face's slope across and along `way` (a straight road), and its area."""
+    v, f = streets.conform(plan.carriageway, r)
+    t = np.dstack([v[f], surface.sample(v[:, 0], v[:, 1])[f]])
+    nrm = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    g = -nrm[:, :2] / nrm[:, 2:3]
+    d = np.diff(np.asarray(way.coords), axis=0)[0]
+    d /= np.linalg.norm(d)
+    area = 0.5 * np.abs(nrm[:, 2])
+    return np.abs(g @ np.array([-d[1], d[0]])), np.abs(g @ d), area
+
+
+def test_a_carriageway_on_a_hillside_is_levelled_across_but_still_climbs_along():
+    """#19: a road's edge lay on the 2 m grid's bank wherever OSM draws it off the LIDAR's flat strip, or wider than it
+    is: 7,420 m^2 of carriageway steeper than 15 deg, 92 % of it across the road. Each corner of a terrain triangle
+    that holds carriageway now goes to the ground at the nearest point of the road's centreline: level across, and
+    along it as steep as the ground is there."""
+    r = region()
+    lane = road(1, [(-50, 99.3), (250, 104.1)])  # askew to the grid
+    ground = _Hillside(0.2)
+    plan = streets.plan([lane], [], [], r)
+    across0, _, area = _across_along(plan, r, meshes.TerrainSurface(r, ground), lane)
+    assert (across0 > 0.15).all()
+    plan, grid, Z, level = _levelled(r, ground, [lane])
+    across, along, area = _across_along(plan, r, level, lane)
+    assert area.sum() > 1000 and across.max() < 1e-6
+    d = np.array([300.0, 4.8]) / np.hypot(300.0, 4.8)
+    assert along == pytest.approx(np.full(len(along), abs(0.02 * d[0] + 0.2 * d[1])), abs=1e-6)
+    assert (np.abs(Z - grid.Z) <= streets.LEVEL_MAX_M + 1e-12).all() and (Z > grid.Z + 0.3).any() and (
+        Z < grid.Z - 0.3).any()  # a cut on the high side, a fill on the low one
+
+
+def test_levelling_moves_the_ground_at_most_its_limit_and_leaves_the_worlds_edge():
+    """#19: on a hillside steeper than the limit allows, a carriageway's ground moves by at most LEVEL_MAX_M; outside
+    the world (the surround meets its edge at the ungraded heights, D41) it stays as it was."""
+    r = region()
+    lane = [road(1, [(-50, 99.3), (250, 104.1)])]
+    _, grid, Z, _ = _levelled(r, _Hillside(1.0), lane)
+    assert np.abs(Z - grid.Z).max() == pytest.approx(streets.LEVEL_MAX_M)
+    world = shapely.box(0, 0, 200, 200)
+    _, grid, Zw, _ = _levelled(r, _Hillside(1.0), lane, world)
+    E, N = np.meshgrid(grid.es, grid.ns)
+    inside = shapely.contains_xy(world, E, N)
+    assert (Zw[~inside] == grid.Z[~inside]).all() and (Z[~inside] != grid.Z[~inside]).any()
+    assert (Zw[inside] == Z[inside]).all()
+
+
+def test_a_pavement_beside_a_levelled_carriageway_keeps_its_kerb():
+    """#19: the pavements' kerb heights are read from the levelled ground, so on both sides the pavement stands KERB_M
+    over the road at the kerb and rises from it no faster than PAVEMENT_CROSSFALL: the high side's ground is graded
+    down to it (D58, D61), the low side's lies level with the road as far as the levelling reaches."""
+    r = region()
+    lane = road(1, [(-50, 99.3), (250, 104.1)])
+    plan, grid, Z, level = _levelled(r, _Hillside(0.2), [lane])
+    kerb_ground = copy.copy(grid)
+    kerb_ground.Z = Z
+    graded = streets.graded(kerb_ground, plan, kerb_ground)
+    surface = meshes.TerrainSurface(r, _Hillside(0.2))
+    i0, j0 = int(round((r.min_n - grid.ns[0]) / 2)), int(round((r.min_e - grid.es[0]) / 2))
+    surface.Z = graded[i0:i0 + surface.Z.shape[0], j0:j0 + surface.Z.shape[1]]
+    kerb = plan.roads_near.boundary
+    pts = np.asarray(shapely.segmentize(kerb, 0.5).coords) if kerb.geom_type == "LineString" else np.vstack(
+        [np.asarray(shapely.segmentize(g, 0.5).coords) for g in kerb.geoms])
+    pts = pts[(pts[:, 0] > 10) & (pts[:, 0] < 190)]
+    mid = (99.3 + 104.1) / 2 + 4.8 / 300 * (pts[:, 0] - 100)  # the centreline's northing at each point
+    out = np.sign(pts[:, 1] - mid)[:, None] * np.array([0.0, 0.5])  # 0.5 m out, near enough square to the road
+    q_in, q_out = pts - out, pts + out
+    road_top = surface.sample(q_in[:, 0], q_in[:, 1]) + streets.LIFT_CARRIAGEWAY_M
+    cap = streets._kerb_cap(q_out, plan.roads_near, kerb_ground)
+    pave_top = np.minimum(surface.sample(q_out[:, 0], q_out[:, 1]), cap) + streets.LIFT_PAVED_M
+    assert len(pts) > 500
+    assert (pave_top - road_top == pytest.approx(np.full(len(pts), streets.KERB_M), abs=0.04))
+
+
+def test_both_sides_of_a_seam_level_its_ground_alike():
+    """#19: each region levels its grid carried past its edge from the centrelines it sees there and the ungraded
+    ground, so the two level the vertices on their seam to the same heights."""
+    west, east = region(), Region(id="e", name="e", min_e=200, min_n=0, max_e=400, max_n=200, origin_e=300,
+                                  origin_n=100, mesh_spacing_m=2.0)
+    lane = [road(1, [(-50, 99.3), (450, 112.9)]), road(2, [(150, 20), (260, 190)], highway="tertiary")]
+    _, _, _, lw = _levelled(west, _Hillside(0.3), lane)
+    _, _, _, le = _levelled(east, _Hillside(0.3), lane)
+    assert np.abs(lw.Z[:, -1] - le.Z[:, 0]).max() < 1e-9
+    assert np.abs(lw.Z[:, -1] - _Hillside(0.3).sample(200, lw.ns)).max() > 0.3
+
+
+class _Slope:
+    """Ground climbing 0.1 per metre east and 0.2 per metre north: a T-junction on a hillside."""
+
+    def sample(self, e, n):
+        return 10.0 + 0.1 * np.asarray(e, float) + 0.2 * (np.asarray(n, float) - 100.0)
+
+
+def test_where_two_streets_meet_their_level_passes_smoothly_from_one_to_the_other(monkeypatch):
+    """#19: each street is levelled to its own centreline's height, and two that meet differ a few metres from where
+    they do. Taking the nearest centreline's alone stepped the ground wherever the nearest changed (299 m^2 of
+    carriageway newly steeper than 15 deg in the eight regions, mostly at junctions); a blend of the centrelines within
+    LEVEL_BLEND_M of the nearest passes from one to the other with no step (119 m^2)."""
+    r = region()
+    plan = streets.plan([road(1, [(-50, 100), (250, 100)]), road(2, [(100, 100), (100, 250)])], [], [], r)
+    grid = meshes.TerrainSurface(r, _Slope(), margin_m=20.0)
+    segs, ids = streets._segments(plan.centrelines)
+    across = np.linspace([108.0, 102.0], [102.0, 108.0], 601)  # 1 cm steps across where the nearest one changes
+    level = streets._street_level(grid, across, segs, ids)
+    assert np.abs(np.diff(level)).max() < 0.01
+    monkeypatch.setattr(streets, "LEVEL_BLEND_M", 1e-6)
+    assert np.abs(np.diff(streets._street_level(grid, across, segs, ids))).max() > 0.2
+
+
+def test_levelling_leaves_no_path_steeper_than_it_was_or_than_the_limit():
+    """#19, as D61 for grading: a path off a levelled street's pavement keeps its slope, or SHAPE_PATH_SLOPE."""
+    r = region()
+    lane = road(1, [(-50, 99.3), (250, 104.1)])
+    path = Way(2, {"highway": "footway"}, [(101.0, 108.0), (99.0, 140.0)])  # off the north pavement, up the hill
+    plan, grid, Z, level = _levelled(r, _Hillside(0.9), [lane, path])
+    beyond = plan.paved.difference(plan.roads_near.buffer(streets.KERB_REACH_M))
+    v, f = streets.conform(beyond, r)
+    assert len(f) > 20
+
+    def slope(ground):
+        t = np.dstack([v[f], ground.sample(v[:, 0], v[:, 1])[f]])
+        nrm = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        return np.hypot(nrm[:, 0], nrm[:, 1]) / np.abs(nrm[:, 2])
+
+    assert (slope(level) <= np.maximum(slope(meshes.TerrainSurface(r, _Hillside(0.9))), streets.SHAPE_PATH_SLOPE)
+            + 1e-6).all()
+    assert np.abs(Z - grid.Z).max() > 0.5
+
+
+def test_the_open_ground_round_a_levelled_street_follows_it():
+    """#19 (D66): levelling a street on a slope cuts its high side and fills its low one, and grading cuts behind the
+    pavement, each within one 2 m cell: banks steeper than 45 deg along the street. The open ground round them now
+    follows, BANK_ROUNDS cells out, no steeper than BANK_SLOPE along any edge (or than it was), no vertex further than
+    the one it follows; the street's own surfaces keep their ground, and the world's edge its height."""
+    r = region()
+    lane = road(1, [(-50, 99.3), (250, 104.1)])
+    path = Way(2, {"highway": "footway"}, [(60.0, 115.0), (60.0, 160.0)])  # well off the street, up the hill
+    world = shapely.box(-10, 0, 200, 200)
+    plan, grid, Z, _ = _levelled(r, _Hillside(0.45), [lane, path], world)
+    kerb_ground = copy.copy(grid)
+    kerb_ground.Z = Z
+    graded = streets.graded(kerb_ground, plan, kerb_ground, world)
+    banked = streets.banked(graded, grid, plan, world)
+
+    def steep(H):  # terrain triangles inside the region newly steeper than 45 deg
+        za, zb, zc, zd = H[:-1, :-1], H[:-1, 1:], H[1:, :-1], H[1:, 1:]
+        lower, upper = np.hypot((zb - za) / 2, (zd - zb) / 2), np.hypot((zd - zc) / 2, (zc - za) / 2)
+        za, zb, zc, zd = grid.Z[:-1, :-1], grid.Z[:-1, 1:], grid.Z[1:, :-1], grid.Z[1:, 1:]
+        lower0, upper0 = np.hypot((zb - za) / 2, (zd - zb) / 2), np.hypot((zd - zc) / 2, (zc - za) / 2)
+        return int(((lower > 1) & (lower0 <= 1)).sum() + ((upper > 1) & (upper0 <= 1)).sum())
+
+    assert steep(graded) > 100 and steep(banked) < steep(graded) / 5
+    E, N = np.meshgrid(grid.es, grid.ns)
+    street = shapely.contains_xy(shapely.union_all([plan.roads_near, streets.pavements(plan)]), E, N)
+    assert street.sum() > 300 and (banked[street] == graded[street]).all()
+    v, f = streets.conform(plan.paved.difference(plan.roads_near.buffer(streets.KERB_REACH_M)), r)
+
+    def slope(H):
+        ground = meshes.TerrainSurface(r, _Hillside(0.45))
+        i0, j0 = int(round((r.min_n - grid.ns[0]) / 2)), int(round((r.min_e - grid.es[0]) / 2))
+        ground.Z = H[i0:i0 + ground.Z.shape[0], j0:j0 + ground.Z.shape[1]]
+        t = np.dstack([v[f], ground.sample(v[:, 0], v[:, 1])[f]])
+        nrm = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        return np.hypot(nrm[:, 0], nrm[:, 1]) / np.abs(nrm[:, 2])
+
+    assert len(f) > 20 and (slope(banked) <= np.maximum(slope(graded), streets.PATH_SLOPE_MAX) + 1e-6).all()
+    assert (banked[~shapely.contains_xy(world, E, N)] == grid.Z[~shapely.contains_xy(world, E, N)]).all()
+    assert np.abs(banked - grid.Z).max() <= np.abs(graded - grid.Z).max() + 1e-9
+    assert ((banked != graded) & ~street).sum() > 200  # it does move the open ground
+
+
+def test_levelling_raises_no_ground_under_a_building_or_water():
+    """#19 (D66), review: the fill on a street's low side rose against house fronts within a cell of the pavement, by
+    up to LEVEL_MAX_M (166 buildings by more than 0.3 m; three front doors lost), and beside a stream. No corner of a
+    terrain triangle that holds a building or water (`spared`) is raised now, by levelling or by the banks; the high
+    side still cuts."""
+    r = region()
+    lane = road(1, [(-50, 99.3), (250, 104.1)])
+    edge = 99.3 + 2.4 - 2.75 - streets.PAVEMENT_M  # the south pavement's back edge, near e = 100
+    house = Way(9, {"building": "house"}, [(90, edge - 9), (110, edge - 9), (110, edge - 0.3), (90, edge - 0.3),
+                                           (90, edge - 9)])
+    plan = streets.plan([lane], [house], [], r)
+    grid = meshes.TerrainSurface(r, _Hillside(0.3), margin_m=20.0)
+    spare = streets.spared(grid, house.polygon())
+    assert spare.sum() > 20
+    free, level = streets.shape(grid, plan)[1], streets.shape(grid, plan, spare=spare)
+    assert (free[spare] > grid.Z[spare] + 0.3).any()  # without it, the fill rises against the house
+    assert (level[0][spare] <= grid.Z[spare] + 1e-12).all() and (level[1][spare] <= grid.Z[spare] + 1e-12).all()
+    assert (level[1] > grid.Z + 0.3).any() and (level[1] < grid.Z - 0.3).any()  # elsewhere it still fills and cuts
+    # The ground along the house's walls, as a building reads it (meshes.building_meshes), does not rise either.
+    walls = np.asarray(house.polygon().exterior.segmentize(0.5).coords)
+    shaped, ground = copy.copy(grid), copy.copy(grid)
+    shaped.Z = level[1]
+    assert (shaped.sample(*walls.T) <= ground.sample(*walls.T) + 1e-9).all()
+    # ...and `shape` ends with the banks: the open ground round the street follows it.
+    kerb = copy.copy(grid)
+    kerb.Z = level[0]
+    unbanked = streets.graded(kerb, plan, kerb)
+    assert (np.abs(level[1] - unbanked) > 0.1).sum() > 50
+
+
+def _flat_street():
+    """A street on level ground (10 m) and its plan: a cut 2 m deep just past the north pavement's back edge, as
+    grading cuts behind a pavement under a bank, and a path off that pavement across it."""
+    r = region()
+    lane = road(1, [(-50, 100.0), (250, 100.0)])
+    path = Way(2, {"highway": "footway"}, [(150.0, 104.75), (150.0, 140.0)])
+    plan = streets.plan([lane, path], [], [], r)
+    grid = meshes.TerrainSurface(r, _Hillside(0.0), margin_m=20.0)
+    grid.Z = np.full(grid.Z.shape, 10.0)
+    Z = grid.Z.copy()
+    cut = (np.abs(grid.ns - 108.0) < 0.1)[:, None] & np.ones(len(grid.es), bool)
+    Z[cut] -= 2.0
+    return r, plan, grid, Z, cut
+
+
+def test_the_banks_keep_the_street_and_hold_a_path_to_its_slope():
+    """#19 (D66), review: no corner of a carriageway's or a pavement's triangle moves with the banks, and a path that
+    follows them ends up no steeper than SHAPE_PATH_SLOPE, or than it was."""
+    r, plan, grid, Z, cut = _flat_street()
+    banked = streets.banked(Z, grid, plan)
+    keep = streets.spared(grid, shapely.union_all([plan.roads_near, streets.pavements(plan)]))
+    assert keep.sum() > 300 and (banked[keep] == Z[keep]).all()
+    E, N = np.meshgrid(grid.es, grid.ns)
+    open_ground = ~keep & (N > 109) & (N < 111) & ~shapely.contains_xy(plan.paved_near.buffer(3), E, N)
+    assert open_ground.sum() > 50 and (banked[open_ground] < Z[open_ground] - 0.5).all()  # the next row follows
+    v, f = streets.conform(plan.paved.difference(plan.roads_near.buffer(streets.KERB_REACH_M)), r)
+
+    def slope(H):
+        ground = meshes.TerrainSurface(r, _Hillside(0.0))
+        i0, j0 = int(round((r.min_n - grid.ns[0]) / 2)), int(round((r.min_e - grid.es[0]) / 2))
+        ground.Z = H[i0:i0 + ground.Z.shape[0], j0:j0 + ground.Z.shape[1]]
+        t = np.dstack([v[f], ground.sample(v[:, 0], v[:, 1])[f]])
+        nrm = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        return np.hypot(nrm[:, 0], nrm[:, 1]) / np.abs(nrm[:, 2])
+
+    assert len(f) > 20 and slope(Z).max() > 0.9  # the cut already tilts the path where it crosses it
+    assert (slope(banked) <= np.maximum(slope(Z), streets.SHAPE_PATH_SLOPE) + 1e-6).all()
+    # Ground moved round the path as levelling and grading may leave it: here the banks alone would tilt it to 1.44.
+    Z = grid.Z.copy()
+    Z[[73, 64, 71, 71, 63, 68], [88, 89, 86, 90, 85, 80]] += [0.848, 2.116, 0.558, -1.439, 2.039, 0.057]
+    assert (slope(streets.banked(Z, grid, plan)) <= np.maximum(slope(Z), streets.SHAPE_PATH_SLOPE) + 1e-6).all()
+
+
+def test_both_sides_of_a_seam_shape_its_ground_alike():
+    """#19 (D66): levelling, grading and the banks each read what both regions at a seam see, so the two shape the
+    vertices on their seam to the same heights."""
+    west, east = region(), Region(id="e", name="e", min_e=200, min_n=0, max_e=400, max_n=200, origin_e=300,
+                                  origin_n=100, mesh_spacing_m=2.0)
+    roads = [road(1, [(-50, 99.3), (450, 112.9)]), road(2, [(150, 20), (260, 190)], highway="tertiary"),
+             Way(3, {"highway": "footway"}, [(199.0, 115.0), (201.0, 160.0)])]
+    house = Way(9, {"building": "house"}, [(195, 92), (205, 92), (205, 99), (195, 99), (195, 92)])
+    heights = []
+    for r in (west, east):
+        plan = streets.plan(roads, [house], [], r)
+        grid = meshes.TerrainSurface(r, _Hillside(0.3), margin_m=40.0)
+        _, Z = streets.shape(grid, plan, spare=streets.spared(grid, house.polygon()))
+        column = int(round((200 - grid.es[0]) / 2))
+        heights.append(Z[:, column])
+    assert np.abs(heights[0] - heights[1]).max() < 1e-9
+    assert np.abs(heights[0] - _Hillside(0.3).sample(200, west.min_n - 40 + 2 * np.arange(len(heights[0])))).max() > 0.3

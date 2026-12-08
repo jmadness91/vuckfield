@@ -209,11 +209,18 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     # The world's regions as far as this region's ground reaches past its edge (meshes.REACH_BEYOND_M).
     world_area = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n)
                                     for r in [region, *world.nearby_regions(region, meshes.REACH_BEYOND_M)]])
-    # The ground under and behind pavements is graded down to them (#40, D58), inside the world and keeping roads and
-    # paths as they were (#65, D61); everything after stands on it.
-    kerb_ground = beyond  # the ungraded ground: the pavements' kerb heights
-    surface, beyond = meshes.regraded(region, beyond,
-                                      streets.graded(beyond.grid, street_plan, kerb_ground, world_area))
+    # Each street's ground is levelled across the road (#19, D66); on that, the ground under and behind pavements is
+    # graded down to them (#40, D58), inside the world and keeping roads and paths as they were (#65, D61); the open
+    # ground round both follows them (D66), never rising under a building, water or a bridge's deck. Everything after
+    # stands on it.
+    near = shapely.box(region.min_e, region.min_n, region.max_e, region.max_n).buffer(
+        streets.REACH_M + 15.0, join_style="mitre")  # as far as levelling and its banks reach past the edge
+    standing = shapely.union_all([shapely.make_valid(w.polygon()) for w in every_building
+                                  if w.polygon().intersects(near)]
+                                 + [water.outline(ways, near)] + [streets.deck_footprint(d) for d in decks])
+    level, shaped = streets.shape(beyond.grid, street_plan, world_area, streets.spared(beyond.grid, standing))
+    _, kerb_ground = meshes.regraded(region, beyond, level)  # the pavements' kerb heights: the street levelled
+    surface, beyond = meshes.regraded(region, beyond, shaped)
     # Ground past the world's edge under this region's buildings that hang over it (#20); at a seam the neighbour's.
     footprints = {w.id: shapely.make_valid(w.polygon()) for w in buildings}
     apron = meshes.apron_cells(beyond.grid, list(footprints.values()), world_area, limit=beyond.extent())

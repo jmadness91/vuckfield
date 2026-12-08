@@ -162,3 +162,12 @@ Append-only. Things that cost time once and must not cost it twice.
   said "against 689be17's code". They held on the true base, but the reviewer had to prove it. Copy the tree from
   the commit you will cite (`git archive <sha> pipeline`), and name it in the message. Also: `git reset --hard` is
   refused in this environment; rework a reviewed commit with follow-up "Review fixes for #N" commits instead.
+- **2026-12-08 (town, #19): ground that can rise buries what stands on it.** D58 and D61 only ever lowered ground, so
+  nothing on it could be buried; D66's first version also filled, by up to 1 m, and its review found 166 house fronts
+  with the ground along their walls raised more than 0.3 m, three front doors gone, a stream raised 1 m and a
+  footbridge's end pushed up. Every street measure (carriageway, paving, kerbs, terrain, seams) had passed. When a
+  change can raise ground, measure what stands on it too: walls' ground, `front_doors` and the other manifest counts
+  against main's build, water levels, deck ends, walks.
+- 2026-12-08 (town): on this PC, stopping a background Bash task (TaskStop) does not stop the `xargs` and `python`
+  processes it started: they ran on, and xargs started the next jobs. Find them by command line
+  (`Get-CimInstance Win32_Process`), stop the xargs first, then its children, and leave other lanes' processes alone.

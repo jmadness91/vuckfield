@@ -986,6 +986,7 @@ Consequences:
 - every region's terrain changes near pavements, and with it what stands on it: manifests' counts are unchanged;
 - the heightmap (D12, imported by hand) is still the raw DTM.
 Superseded in part by D61 (which corners are lowered, and how far behind the back edge).
+Superseded in part by D66 (the pavements' kerb heights come from the street levelled across).
 
 ## D59: Touching outlines are judged together, as one; their shared walls stay where OSM draws them
 2026-12-08. #41. Revises D44's "it touches no other building". Outlines that touch (nearer than 0.3 m: terraces,
@@ -1267,3 +1268,92 @@ Consequences:
   order, the same roof; fitting is no slower; the spire's mesh is closed, nothing drawn twice, no cracks;
 - left: the base at 6.4 m (the roof samples' 10th percentile) still fills the east porch, which the LIDAR shows at
   2.6 m; it is under a wing wide (3 m), so no wing can draw it. UNVERIFIED in Unreal (the `holy-cross` view).
+
+## D66: Each street is levelled across, kerb to kerb and to the back of its pavements, by at most 1 m; the open ground round it follows, never rising under a building, water or a deck
+2026-12-08. #19 step (b), the coordinator's option (c). `streets.shape` shapes the ground before anything is drawn
+on it:
+- `levelled`: each corner of a terrain triangle that holds carriageway, or a pavement beside it (`pavements`), goes
+  to the street's level there, by at most `LEVEL_MAX_M` (1 m) up or down. The level is the ground as it was at the
+  nearest point of the street's centreline (`Streets.centrelines`: the drawn ways, off any deck), blended over the
+  centrelines no more than `LEVEL_BLEND_M` (4 m) further than the nearest (`_street_level`, weights 1 down to 0), so
+  it passes smoothly from one street to the next. The street is then level across and climbs as its centreline does:
+  a cut on the high side, a fill on the low one;
+- `graded` (D58, D61) on that, the pavements' kerbs reading the levelled ground; its 1 m counts from there;
+- `banked`: the open ground round what levelling and grading moved follows them, `BANK_ROUNDS` (3) cells out, no
+  mesh edge steeper than `BANK_SLOPE` (0.7) or than it was, as far as two neighbours pulling apart allow;
+- no corner of a triangle that holds a building, water or a bridge's deck (`spared`) is raised, by levelling or the
+  banks; no corner of a carriageway's or a pavement's triangle moves with the banks; nothing on or past the world's
+  edge moves (D61);
+- levelling and the banks leave no path steeper than `SHAPE_PATH_SLOPE` (1:2) or than it was (`_no_steeper`); D61's
+  own grading keeps its 1:1 (`PATH_SLOPE_MAX`, the owner's call).
+Why: a road's edge lay on the 2 m grid's bank wherever OSM draws it off the LIDAR's flat strip, or wider than it is:
+7,420 m^2 of carriageway steeper than 15 deg, 92 % of it across the road. Levelling what a walker sees fixes most of
+it, whatever the cause; snapping roads to the LIDAR (step (a)) comes later, only where a shot shows one beside its
+real one.
+Rejected (each measured on the eight regions from the same inputs, faces sampled densely; `tools/street_ground.py`):
+- the carriageway alone: the low side's pavement fell away down the fill (paving newly steeper than 1:2: 751 m^2),
+  and the high side's, its kerb now lower, lay under the bank (paving hidden: 1,255 m^2);
+- the nearest centreline's level alone: it steps where the nearest changes (299 m^2 of carriageway newly over 15 deg,
+  the steepest face 75 deg; blended 119 m^2, 48 deg, before buildings were spared);
+- a 1.5 m limit: 660 m^2 over 15 deg instead of 1,086, but 6,454 m^2 of new terrain over 45 deg before any banks;
+- bounding the grading by the ground as it was, so levelling and grading together cut at most 1 m: the high side's
+  pavement now sits lower, and 2,440 m^2 of paving lay under the ground (0.87 %, over four times the test's bound);
+- no banks: 4,382 m^2 of new terrain over 45 deg (164 over 60); banks before grading (which then cuts again): 2,098;
+  banks that keep every path's corners still: 246, and a crease at the nursery-lane patch (#65's shot 12) of 41 deg;
+- raising ground under buildings (the first version, review FAIL): the fill rose against house fronts within a cell
+  of a pavement's back edge, along the walls of 166 buildings by more than 0.3 m (33 by more than 0.7 m), and three
+  front doors went (new-town 547782/120440, harlands 547884/120505 and 547834/120472: no storey's room under the
+  eaves). It also raised a stream beside Baxendale Way by 1 m (harlands 548214/119766) and the ground 0.21 m over a
+  footbridge's end (town-centre 547436/121028);
+- paths held to 1:1 in levelling and the banks: 371 m^2 of paths newly steeper than 1:2, against 98 at 1:2 (D61
+  alone: 76), for 43 m^2 less paving under the ground; a walk got a hump (harlands `eastbourne-road-to-old-common-way`,
+  points 68-73, then 1.06 m down over 5 m).
+Consequences (eight regions at b5f391e's inputs, D61 as on main -> D66; "newly" against the ground as it was):
+- carriageway steeper than 15 / 25 deg: 6,445 / 1,638 -> 1,265 / 275 m^2 (as it was: 7,420 / 2,248); newly over
+  15 deg 0.4 -> 168 m^2; the steepest face 51 -> 50 deg; clusters of 10 m^2 or more 122 -> 32;
+- the worst places (m^2 over 15 deg within 15 m; the steepest face): Belmont Road 547033/121237 103, 33 deg -> 5, 18;
+  Eastbourne Road 548406/119532 100, 32 -> 45, 24 and 547968/119821 77, 38 -> 23, 25; Rocks Road 546636/121727
+  124, 51 -> 86, 38; Bird in Eye Hill 548673/120973 84, 43 -> 48, 37; Baxendale Way 548221/119770 115, 38 -> 24, 39
+  (its stream stops the fill); Snatts Road 546874/121751 61, 40 -> 13, 22;
+- what stays steep: where levelling would move the ground more than 1 m (Rocks Road, Eastbourne Road, Bird in Eye
+  Hill: step (a)'s places); where a house, water or a deck stops the fill, which can tilt a road's edge further and
+  drop the pavement below the road in front of it: harlands 547890/120506 by a house front, a face 15 -> 44 deg, the
+  pavement 0.19 -> 0.81 m below the road top; new-town 547778/120435 26 -> 39 deg; ridgewood 547292/119447 13 -> 36
+  deg. Of what got worse, a triangle with a spared corner holds 99 of the 240 m^2 of carriageway over 15 deg and
+  steeper than on main, 185 of the 214 m^2 of pavement newly over 1:2, 365 of the 435 m of kerb below the road, and 32
+  of the 170 m^2 of new terrain over 45 deg. Holding such a triangle to 15 deg instead un-levelled more road than it
+  saved. And where two streets meet on a slope; and
+  where the ground along a centreline itself steps, which levelling keeps (Rocks Road by deck 103964563, 546728/121658
+  7 -> 27 deg). Carriageway newly steeper than 10 deg: 3 -> 673 m^2;
+- paving under the ground: 484 -> 290 m^2 (0.17 -> 0.10 %); more than 0.3 / 1 m under: 85 / 5.3 -> 90 / 4.0 m^2. The
+  most in one region: harlands, 0.47 -> 0.30 %. Deeper at the world's edge, which is not shaped (hempstead
+  548749.5/120979.1 1.15 -> 1.55 m; ringles-cross 547739/122999.9 0.72 -> 0.92 m);
+- kerbs, every 0.5 m along the 98.7 km of carriageway edge with paving beside it (the pavement's top 0.5 m out less
+  the road's 0.5 m in; 0.12 m on level ground): off by more than 0.1 m 8,690 -> 1,637 m; the pavement below the road
+  1,447 -> 435 m (mostly in front of a house the fill stops at); more than 0.4 m over it 894 -> 170 m;
+- paving newly steeper than 1:3 / 1:2 / 1:1: 488 / 150 / 0 -> 1,406 / 311 / 5 m^2:
+  - paths 113 / 76 / 0 -> 830 / 98 / 0; over 30 / 35 / 40 deg 72 / 35 / 15 -> 82 / 52 / 16; more than 10 deg steeper
+    than they were 114 -> 991 m^2. A path ramps to a street levelled beside it, mostly to under 1:2;
+  - pavements beside a kerb 375 / 74 / 0 -> 576 / 214 / 5, where a house front stops the fill and the pavement falls
+    to it;
+- terrain newly steeper than 45 / 60 deg: 886 / 8 -> 170 / 2 m^2;
+- vertices moved more than 0.05 m: 10,183 lowered -> 42,906 raised and 99,973 lowered; 971 go down more than 1.5 m, at
+  most 2 m (1 m of levelling, then 1 m of grading behind a pavement still under a bank); none raised under a building,
+  water or a deck;
+- seams: all 12 meet with |dz| < 1e-13. No longer by construction: chained path rules (levelling's, grading's, the
+  banks') reach about 54 m, past REACH_M (30 m), and each region's ground past its edge now differs from its
+  neighbour's from 16 m in (nursery-lane, whose DTM reaches 8 m past its edge, from 6 m, by up to 0.89 m). Only one
+  building reads them: nursery-lane's at 547685/120149 hangs into new-town, its walls' ground there up to 0.07 m over
+  new-town's (it sinks 0.5 m, BUILDING_SINK_M). `test_terrain_meets_without_a_step_at_every_seam` checks every build;
+- #65's new spots: the Mill Lane island (town-centre, shot 04): paving under the ground 3.5 -> 2.1 m^2, 0.20 -> 0.06 m
+  deep; its west tip clear (0.44 -> 0.04 m^2); the rest lies between two roads on two levels, where D61 keeps the
+  upper one's edge. The nursery-lane bank (within 12 m of 547548/119631, shot 12): steepest face 52 -> 43 deg, but the
+  crease where the patch meets the bank sharpens, 28 -> 40 deg at 547539/119639, 4 triangles over 40 deg (an issue
+  if the shot shows it);
+- built (all eight regions rebuilt on 5956fe6 with D66): carriageway over 15 / 25 deg 1,273 / 278 m^2 of 429,769
+  (0.30 / 0.065 %); every manifest count (front doors included) as main's build; the walk
+  `eastbourne-road-to-old-common-way` (harlands) rises up to 0.62 m along a street the fill raised, then drops 0.89 m
+  over 5 m where it turns onto a path at the ground as it was (main 0.27 m), its steepest 5 m 1.27 -> 1.44 m;
+- `test_world.py::test_hardly_any_carriageway_is_steep` bounds steep carriageway on the built world;
+- UNVERIFIED in Unreal. Revisit LEVEL_MAX_M, or do step (a) at a place, where a shot shows a road still tilted or a
+  bank too high beside it.

@@ -13,6 +13,7 @@ of the merged surfaces and drawn as ribbons over the deck (bridges.py, meshes.ro
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 
 import mapbox_earcut
@@ -80,6 +81,7 @@ class Streets:
     roads_near: object = None                 # carriageways (landmarks included) and paved surfaces as far as
     paved_near: object = None                 # REACH_M past the edge: what a building near a seam faces
     public_near: object = None                # the carriageways of public roads only (not service ways, tracks)
+    centrelines: list = field(default_factory=list)  # each carriageway's way as far as roads_near, off any deck
 
 
 def _junctions(ways: list[Way]) -> list[tuple[float, float]]:
@@ -206,7 +208,8 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
     paved = paved.difference(carriageway).difference(built)  # a path under a bridge stays, on the ground
 
     out = Streets(carriageway=None, decks=list(decks), roads_near=carriageway, paved_near=paved,
-                  public_near=shapely.union_all(public) if public else shapely.GeometryCollection())
+                  public_near=shapely.union_all(public) if public else shapely.GeometryCollection(),
+                  centrelines=[c for w, line, _ in near_roads if not (c := off_decks(w, line)).is_empty])
     for lid, ids in (landmark_ways or {}).items():
         mine = [bodies[i] for i in ids if i in bodies]
         if not mine:
@@ -364,6 +367,224 @@ def _held(geom, tri: np.ndarray, s: float) -> np.ndarray:
         keep = shapely.area(cut) > MIN_HOLD_M2
         out[idx[keep]] = cut[keep]
     return out
+
+
+LEVEL_MAX_M = 1.0               # a street's ground moves at most this much, up or down, to lie level across (#19, D66)
+LEVEL_BLEND_M = 4.0             # ...to a blend of the centrelines no further than this past the nearest (junctions)
+BANK_SLOPE = 0.7                # the open ground round what levelling and grading moved follows it no steeper than this
+BANK_ROUNDS = 3                 # ...this many cells out
+# Levelling and the banks leave no path steeper than SHAPE_PATH_SLOPE (1:2), or than it was; D61's own grading keeps
+# PATH_SLOPE_MAX (1:1, the owner's call). At 1:1, 371 m^2 of paths ramped past 1:2 to meet a levelled street, at 1:2
+# 98 (D61 alone: 76), for 43 m^2 more paving under the ground.
+SHAPE_PATH_SLOPE = 0.5
+
+
+def _segments(lines) -> tuple[np.ndarray, np.ndarray]:
+    """((k, 2, 2) every segment of these (Multi)LineStrings (and collections holding them), (k,) which line each is
+    of)."""
+    segs, ids = [], []
+    for i, g in enumerate(lines):
+        for p in shapely.get_parts(g):
+            for q in shapely.get_parts(p) if p.geom_type in ("LineString", "MultiLineString") else []:
+                c = np.asarray(q.coords)[:, :2]
+                if len(c) > 1:
+                    segs.append(np.stack([c[:-1], c[1:]], axis=1))
+                    ids.append(np.full(len(c) - 1, i))
+    if not segs:
+        return np.empty((0, 2, 2)), np.empty(0, int)
+    return np.concatenate(segs), np.concatenate(ids)
+
+
+def _star(corners: np.ndarray, i0: int, i1: int, j0: int, j1: int) -> np.ndarray:
+    """(k, 6): the six triangles (_grid_triangles' numbers for the window [i0, i1) x [j0, j1)) round each corner (row,
+    column): cell (i, j)'s two, (i, j - 1)'s south-east one, (i - 1, j)'s north-west one and (i - 1, j - 1)'s two; -1
+    where that cell is outside the window."""
+    w, cells = j1 - j0, (i1 - i0) * (j1 - j0)
+    ci = corners[:, :1] - i0 + np.array([0, 0, 0, -1, -1, -1])
+    cj = corners[:, 1:] - j0 + np.array([0, 0, -1, 0, -1, -1])
+    return np.where((ci < 0) | (ci >= i1 - i0) | (cj < 0) | (cj >= w), -1,
+                    ci * w + cj + np.array([0, cells, 0, cells, 0, cells]))
+
+
+def _street_level(grid, pts: np.ndarray, segs: np.ndarray, ids: np.ndarray) -> np.ndarray:
+    """The street's level at each point: the ground (`grid`) at the nearest point of each centreline no more than
+    LEVEL_BLEND_M further from it than the nearest one, weighted from 1 at the nearest down to 0 at that distance. On
+    one road that is the ground at the nearest point of its centreline; where two meet, it passes smoothly from one to
+    the other, as their centrelines meet at the same height."""
+    tree = shapely.STRtree(shapely.linestrings(segs))
+    p = shapely.points(pts)
+    first = shapely.distance(p, tree.geometries[tree.query_nearest(p, all_matches=False)[1]])
+    pv, ps = tree.query(p, predicate="dwithin", distance=first + LEVEL_BLEND_M)
+    a, b = segs[ps, 0], segs[ps, 1]
+    ab = b - a
+    t = np.clip(np.einsum("ij,ij->i", pts[pv] - a, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12), 0, 1)
+    k = a + t[:, None] * ab
+    d = np.hypot(*(pts[pv] - k).T)
+    order = np.lexsort((d, ids[ps], pv))  # each point's nearest stretch of each centreline
+    keep = order[np.r_[True, (np.diff(pv[order]) != 0) | (np.diff(ids[ps][order]) != 0)]]
+    w = np.clip(1 - (d[keep] - first[pv[keep]]) / LEVEL_BLEND_M, 0, 1)
+    h = np.asarray(grid.sample(k[keep, 0], k[keep, 1]), float)
+    num, den = np.zeros(len(pts)), np.zeros(len(pts))
+    np.add.at(num, pv[keep], w * h)
+    np.add.at(den, pv[keep], w)
+    return num / den
+
+
+def levelled(grid, streets: Streets, world=None, spare=None) -> np.ndarray:
+    """The heights of `grid` (meshes.TerrainSurface: the region's grid carried on past its edge) with every street
+    level across (#19). Each corner of a terrain triangle that holds carriageway, or pavement beside it (`pavements`),
+    goes to the street's level there (_street_level: the ground at the nearest point of its centreline,
+    Streets.centrelines), by at most LEVEL_MAX_M up or down: the street is then level across, kerb to kerb and to the
+    back of its pavements, and still climbs along the road as its centreline does. The triangles round it take up the
+    difference: a cut bank on the high side, a fill on the low one. A road's edge lay on the 2 m grid's bank wherever
+    OSM draws the road off the LIDAR's flat strip, or wider than it is: 7,420 m^2 of carriageway was steeper than
+    15 deg, up to 51 deg (Belmont Road, Eastbourne Road, Rocks Road), 92 % of it across the road.
+    With `world` (the world's regions, a polygon), a vertex not inside it stays where it is (as in `graded`); with
+    `spare` (`spared`: the corners of the triangles that hold a building or water), a vertex is not raised: a fill
+    against a house front buried its walls and front doors, and one beside a stream raised its water. Both regions at
+    a seam level its vertices alike: from the same centrelines, ground, buildings and water."""
+    Z = np.array(grid.Z, dtype=float, copy=True)
+    roads, (segs, ids) = streets.roads_near, _segments(streets.centrelines)
+    if roads is None or roads.is_empty or not len(segs):
+        return Z
+    s = grid.spacing
+    rows, cols = Z.shape
+    x0, y0, x1, y1 = roads.bounds
+    j0, j1 = max(int(np.floor((x0 - grid.es[0]) / s)) - 2, 0), min(int(np.ceil((x1 - grid.es[0]) / s)) + 2, cols - 1)
+    i0, i1 = max(int(np.floor((y0 - grid.ns[0]) / s)) - 2, 0), min(int(np.ceil((y1 - grid.ns[0]) / s)) + 2, rows - 1)
+    if j1 <= j0 or i1 <= i0:
+        return Z
+    rc = _grid_triangles(grid, i0, i1, j0, j1)
+    tri = np.stack([grid.es[rc[..., 1]], grid.ns[rc[..., 0]]], axis=-1)
+    tree = shapely.STRtree(shapely.polygons(np.concatenate([tri, tri[:, :1]], axis=1)))
+    walk = pavements(streets)
+    held = []
+    for g in (roads, walk):
+        if g.is_empty:
+            continue
+        near = np.unique(tree.query(np.array(_polygons(g), dtype=object), predicate="intersects")[1])
+        held.append(near[shapely.is_geometry(_held(g, tri[near], s))])
+    near = np.unique(np.concatenate(held)) if held else np.empty(0, int)
+    if not len(near):
+        return Z
+    corners = np.unique(rc[near].reshape(-1, 2), axis=0)
+    pts = np.column_stack([grid.es[corners[:, 1]], grid.ns[corners[:, 0]]])
+    if world is not None:
+        inside = shapely.contains_xy(world, pts[:, 0], pts[:, 1])
+        corners, pts = corners[inside], pts[inside]
+    r, c = corners[:, 0], corners[:, 1]
+    z = Z[r, c]
+    rise = np.clip(_street_level(grid, pts, segs, ids) - z, -LEVEL_MAX_M, LEVEL_MAX_M)
+    if spare is not None:
+        rise = np.where(spare[r, c], np.minimum(rise, 0.0), rise)
+    Z[r, c] = z + rise
+    if streets.paved_near is not None and not streets.paved_near.is_empty:
+        star = _star(corners, i0, i1, j0, j1)
+        tids = np.unique(star[star >= 0])
+        paths = shapely.is_geometry(_held(_paths(streets, walk), tri[tids], s))
+        if paths.any():
+            Z = _no_steeper(Z, grid.Z, rc[tids[paths]], tids[paths] >= (i1 - i0) * (j1 - j0), s, SHAPE_PATH_SLOPE)
+    return Z
+
+
+def spared(grid, geom) -> np.ndarray:
+    """(rows, cols) of `grid`: True at each corner of a terrain triangle that holds part of polygonal `geom`."""
+    out = np.zeros(grid.Z.shape, bool)
+    if geom is None or geom.is_empty:
+        return out
+    s = grid.spacing
+    rows, cols = out.shape
+    x0, y0, x1, y1 = geom.bounds
+    j0, j1 = max(int(np.floor((x0 - grid.es[0]) / s)), 0), min(int(np.ceil((x1 - grid.es[0]) / s)), cols - 1)
+    i0, i1 = max(int(np.floor((y0 - grid.ns[0]) / s)), 0), min(int(np.ceil((y1 - grid.ns[0]) / s)), rows - 1)
+    if j1 <= j0 or i1 <= i0:
+        return out
+    rc = _grid_triangles(grid, i0, i1, j0, j1)
+    tri = np.stack([grid.es[rc[..., 1]], grid.ns[rc[..., 0]]], axis=-1)
+    near = np.unique(shapely.STRtree(shapely.polygons(np.concatenate([tri, tri[:, :1]], axis=1))).query(
+        np.array(_polygons(geom), dtype=object), predicate="intersects")[1])
+    near = near[shapely.is_geometry(_held(geom, tri[near], s))]
+    out[rc[near][..., 0].ravel(), rc[near][..., 1].ravel()] = True
+    return out
+
+
+def shape(grid, streets: Streets, world=None, spare=None) -> tuple[np.ndarray, np.ndarray]:
+    """(each street levelled across, and the ground as drawn) on `grid` (the region's grid carried on past its edge,
+    as it was): `levelled`; then `graded` (D58, D61), the pavements' kerbs reading the levelled ground; then `banked`.
+    spare: `spared`, the vertices that may not be raised."""
+    level = levelled(grid, streets, world, spare)
+    kerb = copy.copy(grid)
+    kerb.Z = level
+    return level, banked(graded(kerb, streets, kerb, world), grid, streets, world, spare)
+
+
+def banked(Z: np.ndarray, grid, streets: Streets, world=None, spare=None) -> np.ndarray:
+    """Heights Z of `grid` (levelled and graded from grid.Z: `levelled`, `graded`) with the open ground round what they
+    moved following it, BANK_ROUNDS cells out: no mesh edge from a moved vertex is steeper than BANK_SLOPE, or than it
+    was, as far as two neighbours that pull apart allow (then halfway between). Levelling a street on a slope cuts its
+    high side and fills its low one by up to LEVEL_MAX_M, and grading cuts up to GRADE_MAX_M more behind a pavement;
+    within one 2 m cell that drew 4,400 m^2 of new terrain steeper than 45 deg in the eight regions (D58 and D61 alone:
+    886 m^2). A vertex moves at most as far as the neighbour it follows. No corner of a terrain triangle that holds
+    carriageway or a pavement beside it moves, nor a vertex not inside `world`, and none in `spare` (`spared`) rises:
+    the street keeps its level, the world's edge its height, a house front and the water theirs. A path follows too,
+    but no triangle that holds one ends up steeper than SHAPE_PATH_SLOPE or than it was before (_no_steeper, as D61):
+    kept still, the corners of a paved patch behind a pavement left a crease where the bank behind it met it
+    (nursery-lane 547548, 119631)."""
+    Z0 = grid.Z
+    s = grid.spacing
+    rows, cols = Z.shape
+    keep = np.zeros(Z.shape, bool)
+    moved = np.argwhere(np.abs(Z - Z0) > 1e-9)
+    if not len(moved):
+        return Z
+    pad = BANK_ROUNDS + 2
+    i0, j0 = max(int(moved[:, 0].min()) - pad, 0), max(int(moved[:, 1].min()) - pad, 0)
+    i1, j1 = min(int(moved[:, 0].max()) + pad, rows - 1), min(int(moved[:, 1].max()) + pad, cols - 1)
+    rc = _grid_triangles(grid, i0, i1, j0, j1)
+    tri = np.stack([grid.es[rc[..., 1]], grid.ns[rc[..., 0]]], axis=-1)
+    tree = shapely.STRtree(shapely.polygons(np.concatenate([tri, tri[:, :1]], axis=1)))
+    walk = pavements(streets)
+    paths = np.empty(0, int)
+    for g, kept in ((streets.roads_near, True), (walk, True), (_paths(streets, walk), False)):
+        if g is None or g.is_empty:
+            continue
+        near = np.unique(tree.query(np.array(_polygons(g), dtype=object), predicate="intersects")[1])
+        near = near[shapely.is_geometry(_held(g, tri[near], s))]
+        if kept:
+            keep[rc[near][..., 0].ravel(), rc[near][..., 1].ravel()] = True
+        else:
+            paths = near
+    if world is not None:
+        E, N = np.meshgrid(grid.es, grid.ns)
+        keep |= ~shapely.contains_xy(world, E, N)
+    Z1, Z = Z, Z.copy()
+    for _ in range(BANK_ROUNDS):
+        moved = np.abs(Z - Z0) > 1e-9
+        lo, hi = np.full(Z.shape, -np.inf), np.full(Z.shape, np.inf)
+        # each vertex v and its neighbour u = v + (di, dj) along the mesh's edges (cells split SW-NE)
+        for di, dj in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, -1)):
+            vs = (slice(max(-di, 0), rows - max(di, 0)), slice(max(-dj, 0), cols - max(dj, 0)))
+            us = (slice(max(di, 0), rows - max(-di, 0)), slice(max(dj, 0), cols - max(-dj, 0)))
+            rise = np.maximum(BANK_SLOPE * s * np.hypot(di, dj), np.abs(Z0[vs] - Z0[us]))
+            m = moved[us]
+            lo[vs] = np.where(m, np.maximum(lo[vs], Z[us] - rise), lo[vs])
+            hi[vs] = np.where(m, np.minimum(hi[vs], Z[us] + rise), hi[vs])
+        torn = lo > hi  # two neighbours pull apart: halfway between
+        new = np.clip(Z, lo, hi)
+        new[torn] = (lo[torn] + hi[torn]) / 2
+        if spare is not None:
+            new = np.where(spare, np.minimum(new, Z1), new)
+        Z = np.where(keep, Z, new)
+    if len(paths):  # a path follows too, no steeper than SHAPE_PATH_SLOPE or than it was (D61)
+        Z = _no_steeper(Z, Z1, rc[paths], paths >= (i1 - i0) * (j1 - j0), s, SHAPE_PATH_SLOPE)
+    return Z
+
+
+def _paths(streets: Streets, walk):
+    """The paving that is not beside a kerb: paths, and paving further than KERB_REACH_M from a carriageway."""
+    if streets.paved_near is None or streets.paved_near.is_empty:
+        return shapely.GeometryCollection()
+    return streets.paved_near.difference(walk)
 
 
 def graded(grid, streets: Streets, kerb_ground, world=None) -> np.ndarray:
