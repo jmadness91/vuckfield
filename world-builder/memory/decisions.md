@@ -1197,17 +1197,21 @@ boxes. Rejected:
   drew (ringles-cross 462613686 lost a hip and kept its ledge);
 - a cost for ledges (D50: the rim is left unsampled on purpose).
 The review (FAIL) of the first version also found its depth read on the 0.25 m grid and rounded up, letting in walls
-2.6-3.0 m deep that D50 refused (253 in town-centre); the depth is now read exactly and never rounded up.
+2.6-3.0 m deep that D50 refused (253 wall detections on 65 town-centre buildings); the depth is now read exactly
+and never rounded up (a wall 2.99 m deep reads 2.95 m and is refused).
 Consequences (roof_report, eight regions, against D62's code):
 - ledged roofs 124 -> 105. Each region's count, and its ledged roofs one by one, equal those without wall boxes:
   harlands 14, hempstead 8, new-town 8, nursery-lane 3, ridgewood 1, ringles-cross 17, town-centre 46, west-park 8;
 - 37 roofs move (town-centre 15, harlands 7, new-town 6, ringles-cross 4, hempstead 3, nursery-lane 1, west-park 1),
   34 of them to their fit without wall boxes. 32 had a ledge; those mostly fit worse by rms, as the wall box fitted
   the higher roof up to the step (ringles-cross 874824086 0.25 -> 0.40, three ledges -> none; harlands 442957842
-  0.16 -> 0.27). The 5 with no ledge move by at most 0.03 m (hempstead 465473558 0.331 -> 0.363), each to its fit
-  without wall boxes: a wall the depth rule now refuses;
+  0.16 -> 0.27). 13 of the 32 still have a ledge, each as without wall boxes (town-centre 618073229: 0.417 -> 0.528,
+  its ledge 1.01 -> 2.01 m). The 5 with no ledge move by at most 0.032 m (hempstead 465473558 0.331 -> 0.363), each
+  to its fit without wall boxes: a wall the depth rule now refuses. #55's "moves nothing else" holds but for these 5;
 - `ledges` reads five rays along an end and counts it if three are open: a wing end open on two rays only (part of
-  its width; town-centre 456843007 in the first version) is not a ledge by this measure;
+  its width; town-centre 456843007 in the first version) is not a ledge by this measure: two wall-box wings so open
+  remain on the four regions scanned (The Highlands' front gable, 2.7 m, likely its real single-storey front;
+  new-town 449581757's hip, 0.88 m), both as before;
 - roofs hiding a higher wing 43 -> 45 (ringles-cross 874824086 and town-centre 532556909, as without wall boxes);
 - The Highlands keeps its two front gables (rms 0.457).
 

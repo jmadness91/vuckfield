@@ -625,6 +625,8 @@ def ledges(ws, poly: Polygon) -> list[tuple[int, float]]:
 def _wall_ledge(boxes: list[_Box], frame: roofs.Frame, poly: Polygon) -> bool:
     """#55: whether a wing from a wall inside the footprint (`wall`, _wall_boxes) draws a ledge (D50, `ledges`). A
     ledge another wing draws is not the wall box's, so does not count against it."""
+    if not any(w.wall for w in boxes):
+        return False
     parts = [p for w in boxes for p in _split(w)]
     pitched = [p for p in parts if p.shape != "flat"]  # `ledges` numbers the pitched wings in this order
     return any(pitched[i].wall for i, _ in ledges([_to_wing(frame, p) for p in parts], poly))
