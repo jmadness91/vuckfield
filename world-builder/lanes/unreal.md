@@ -7,7 +7,7 @@ lighting, the player, `Scripts/build_headless.ps1`, `Scripts/check_plan.py`, `Sc
 only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- Main is verified in Unreal up to b5f391e (STATE.md, "Unreal check"); no editor left running.
+- Main is verified in Unreal up to 5956fe6 (c16837d's roofs; STATE.md, "Unreal check"); no editor left running.
 - How to run and record a check: `unreal\Scripts\build_headless.ps1 -Changed` after rebasing. Launched from Claude
   Code as a background command, give it a timeout over the run's length (6000000 ms), not the 10-minute default.
   - Copy the last run's `screenshots\` to `before-<sha>\` first (a copy, never a move: D57 carries world shots).
@@ -16,17 +16,29 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   - Owner pairs: `compare_shots.py` into `unreal\Saved\Vuckfield\pairs\<name>\` with a `captions.txt`.
   - Close views: `experiment.ps1 -Level world -Camera "id=x,y,z,pitch,yaw"` (world cm: x = (E - 547400) * 100,
     y = (120750 - N) * 100, z = AOD m * 100; yaw 0 east, 90 south). Shoot any "before" on the old level BEFORE the
-    check that rebuilds it.
+    check that rebuilds it; shoot its "after" with `-CamerasFrom <before>\spec.json` (the same cameras, exactly).
+  - Pick cameras with `python -I unreal\Scripts\pick_cameras.py <id>=way:<osm id>[+<id>] | <id>=bng:<E>,<N>`: clear
+    sight lines past crowns and buildings (roofs from above; road spots along and across). Hand-placed street cameras
+    missed twice (a gable wall; the shop in front).
 - Don't run the full pytest during a check (it slowed one from ~34 to 46 min). Run it before, or after the pipeline
   step only the tests the change touches.
 - "Before" shots for town's #19 step (b) (the ground under and beside every carriageway levelled), on the fa9beba
   level: `experiments\before-19-61-fa9beba\` (cameras in its `spec.json`): belmont, eastbourne-s, eastbourne-n, rocks,
   bird-in-eye, each `-across` (eye height, looking across the road) and `-along`. Shoot the same cameras after the
   check that brings #19 (they are the first 10 of that spec), then pair them into `pairs\roads-19-<sha>\`.
-- Camera tools (scratchpad, not committed; rebuild them if lost): a line-of-sight picker (crowns, buildings) and an
-  eye-height road picker. Street-level cameras placed by hand missed twice (a gable wall; the shop in front).
+- "Before" shots for buildings' next batch, on the c16837d level: `experiments\before-71-70-69-c16837d\` (32 views:
+  #71 `r71-*` tagged-across gables, 7 places; #70 `r70-nt52-close-*`, 52 New Town; #69 `r69-*`, the 14 touching pairs
+  split by a seam). After the check that brings them: `-CamerasFrom` that spec, pairs per issue.
 
-## Done this session (5)
+## Done this session (6)
+- `before-55-52-53-b5f391e` on b5f391e's level (17 views: #55's four wall-box roofs, #52's four offset outlines, Holy
+  Cross's tower), then the check of 5956fe6 (c16837d): PASS, 7 re-checked, ridgewood carried, 38.7 min. Afters by
+  `-CamerasFrom` (cameras identical). Pairs `roofs-55-52-53-c16837d\` (18, captions).
+- `unreal/Scripts/pick_cameras.py` (session 5's scratchpad picker, cleaned) and `experiment.ps1 -CamerasFrom`.
+  Reviewer: FAIL (crowns started too high for conifers), then PASS-WITH-NITS; all fixed.
+- Befores for #71/#70/#69 on c16837d's level (coordinator's ask; #69's pairs found from OSM: 14).
+
+## Done session (5)
 - #29 follow-up (experiment `smudge29`): the smudge is distance-field AO alone; buildings back in distance fields
   with DFAO off render exactly as base, so they add nothing visible. D36 stays; numbers on #29.
 - `before-*` shots for #63 and #65 (Now). Camera picker with a line-of-sight test against crowns and buildings:

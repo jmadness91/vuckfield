@@ -28,20 +28,19 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-08 16:20-16:41 on b5f391e (buildings' #61 D62: 3 roofs in new-town and harlands; `-Changed`):
-  **AUTOMATION PASS**. D57's first partial run:
-  - Re-checked harlands and new-town; carried the other six (as verified on bf47b2e). World: 21 of 24 viewpoints
-    re-shot and 3 carried; 6 of 11 walks re-walked (all PASS) and 5 carried. 2 imported, 127 reused.
-  - Time: 20.6 min (pipeline 6.5, all 8 rebuilt as the pipeline code changed; Unreal 14.1) against 35-42 min for the
-    all-region checks before it.
-  - D57 in Unreal: `_shoot` kept the 3 carried world PNGs (byte-identical; recorded on bf47b2e). Still unverified:
-    the world spawn check when no walk is due.
-  - Pairs: `pairs\roofs-61-b5f391e\`.
-- bf47b2e (town's fa9beba #65 D61: grading spares roads, paths, the world's edge): **PASS**, all eight re-checked,
-  41.8 min. Pairs `grading-d61-fa9beba\` (new for town: grass through the Mill Lane island's paving; a crease in the
-  bank by the nursery-lane patch).
-- c9b74c2 (buildings' #63 D60: one roof material per semi or terrace): **PASS**, all eight, 35.0 min. Pairs
-  `semis-63-c9b74c2\` (Framfield Road's odd terrace is slate at its east end, 113-117: asked of buildings).
+- Last run: 2026-12-08 17:12-17:51 on 5956fe6 (buildings' c16837d: #55 D63 wall boxes, #52 D64 offset outlines, #53
+  D65 Holy Cross's spire; roofs in 7 regions; `-Changed`): **AUTOMATION PASS**.
+  - Re-checked harlands, hempstead, new-town, nursery-lane, ringles-cross, town-centre, west-park; carried ridgewood
+    (as verified on bf47b2e). World: all 24 viewpoints and 11 walks re-done (changes in 7 regions reach every one,
+    so D57 carried none), walks as on 1b8bfac. 8 imported, 186 reused.
+  - Time: 38.7 min (pipeline 9.6, all 8 rebuilt, town-centre 570 s; Unreal 29.1).
+  - Pairs `pairs\roofs-55-52-53-c16837d\` (18). Befores on this level for buildings' next batch (#71, #70, #69):
+    `experiments\before-71-70-69-c16837d\`.
+- b5f391e (#61 D62): **PASS**, D57's first partial run: 2 regions re-checked, 6 carried; world 21 of 24 viewpoints, 6
+  of 11 walks; 20.6 min. Carried world PNGs kept byte-identical. Still unverified: the world spawn check when no walk
+  is due. Pairs `roofs-61-b5f391e\`.
+- bf47b2e (town's fa9beba #65 D61): **PASS**, all eight, 41.8 min. Pairs `grading-d61-fa9beba\`. c9b74c2 (buildings'
+  #63 D60): **PASS**, all eight, 35.0 min. Pairs `semis-63-c9b74c2\`.
 - 1b8bfac (town's D58 grading; buildings' D59): **PASS**, all eight, 40.5 min. Pairs `pavements-d58-1b8bfac\`,
   `outlines-41-1b8bfac\`. World walks (m reached of route; the same on every check since):
   - nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands 1499/1507;
@@ -57,8 +56,8 @@ re-checked in Unreal and which it carried over, and from which commit.
   2db228e, a8ffb03, 4bc4d60 (ridgewood joined), f427253 (D50), 7a8b4ef (hempstead joined), 33479c1, 29615e0,
   316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9; 0434a77's first attempt spawned a DefaultPawn (#33).
   - Unchecked, because no viewpoint shows them: Buckswood Grange and town-centre way 424171404 (#18).
-- **Main is verified up to b5f391e** (a82b7bd after it is docs only). Anything pushed after it that changes outputs
-  is UNVERIFIED in Unreal until the next check.
+- **Main is verified up to 5956fe6** (c16837d's outputs). Anything pushed after it that changes outputs is UNVERIFIED
+  in Unreal until the next check.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -77,6 +76,7 @@ re-checked in Unreal and which it carried over, and from which commit.
   (offset outlines' roofs), #53 (Holy Cross's spire): c16837d, awaiting their Unreal check.
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+  - `roofs-55-52-53-c16837d\` (#55 ledges gone, #52 offset roofs, #53 Holy Cross's spire; 01: the garages' tall slope?);
   - `roofs-61-b5f391e\` (#61) and `grading-d61-fa9beba\` (#65: 01 is the footway to judge 1:1 against 1:2 by);
   - `semis-63-c9b74c2\` (#63): semis and terraces one roof material (Trefoil Way, Framfield Road); shops unchanged.
   - `pavements-d58-1b8bfac\` (#40 Rocks Road, Snatts Road, flat streets) and `outlines-41-1b8bfac\` (the Swindells

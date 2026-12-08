@@ -5,6 +5,7 @@
   unreal\Scripts\experiment.ps1 -Name smudge -Level new-town -Viewpoints roundabout `
     -Variants base, "hide:crown_", "noshadow:crown_", "cvar:r.Lumen.ScreenProbeGather.ScreenTraces=0", base
   unreal\Scripts\experiment.ps1 -Name close -Level world -Camera "eaves=12000,-3400,5200,-5,130" -Variants base,"hide:crown_"
+  unreal\Scripts\experiment.ps1 -Name after-x -Level world -CamerasFrom unreal\Saved\Vuckfield\experiments\before-x\spec.json -Variants base
 .NOTES
   Variant syntax (ops joined by '+'): base | hide:<mesh path text> | noshadow:<text> | nodf:<text> | df:<text> | cvar:<name>=<value>
   | prop:<actor label>.<property>=<value> (Sun, SkyLight, SkyAtmosphere, HeightFog; .z=<cm> moves the actor);
@@ -13,6 +14,10 @@
   yet changed nothing measurable on 2026-12-07): say so rather than count it as evidence.
   Uses the levels the last build_headless.ps1 run built and saves nothing; never run it while that runs.
   Outputs unreal\Saved\Vuckfield\experiments\<Name>\<view>--<i>-<variant>.png and summary.json.
+  -CamerasFrom <spec.json> shoots an earlier experiment's viewpoints and cameras again, first, in its order (the
+  "after" of a "before" shot on the old level); pick new cameras with unreal\Scripts\pick_cameras.py. Its cameras
+  are fixed; its viewpoints are looked up again in the new manifest, and a street viewpoint follows the ground, so
+  after a change to the ground it is not quite the same camera (use -Camera for that).
   Measure and pair the shots with unreal\Scripts\compare_shots.py.
 #>
 param(
@@ -20,6 +25,7 @@ param(
   [Parameter(Mandatory)][string]$Level,          # a region id, or "world"
   [string[]]$Viewpoints = @(),                   # viewpoint ids from that level's manifest
   [string[]]$Camera = @(),                       # "id=x,y,z,pitch,yaw" (cm, degrees) for a closer look
+  [string]$CamerasFrom = "",                     # an earlier experiment's spec.json: its views again, then these
   [Parameter(Mandatory)][string[]]$Variants,
   [double]$SettleSeconds = 8,
   [string]$Engine = "",
@@ -37,14 +43,32 @@ $exe = Join-Path $Engine "Engine\Binaries\Win64\UnrealEditor.exe"
 if (-not (Test-Path $exe)) { throw "UnrealEditor.exe not found; pass -Engine 'C:\path\to\UE_5.x'" }
 
 $out = Join-Path (Resolve-Path (Join-Path $PSScriptRoot "..")).Path "Saved\Vuckfield\experiments\$Name"
-if (Test-Path $out) { Remove-Item -Recurse -Force $out }
-New-Item -ItemType Directory -Force $out | Out-Null
-$cams = foreach ($c in $Camera) {
-  $id, $nums = $c -split "=", 2
-  $v = [double[]]($nums -split ",")
-  if ($v.Count -ne 5) { throw "-Camera '$c': want id=x,y,z,pitch,yaw" }
-  [ordered]@{ id = $id; location_cm = @($v[0], $v[1], $v[2]); pitch = $v[3]; yaw = $v[4] }
+$old = $null
+if ($CamerasFrom) {
+  $from = (Resolve-Path $CamerasFrom).Path
+  if ((Split-Path $from -Parent).TrimEnd('\') -eq $out.TrimEnd('\')) {
+    throw "-CamerasFrom is in experiments\$Name itself, which this run would clear: name the new run differently"
+  }
+  $old = Get-Content $from -Raw | ConvertFrom-Json
+  if ($old.level -ne $Level) { throw "-CamerasFrom is a spec for level '$($old.level)', not '$Level'" }
 }
+$cams = @(
+  if ($old) {
+    foreach ($c in $old.cameras) { [ordered]@{ id = $c.id; location_cm = @($c.location_cm); pitch = $c.pitch; yaw = $c.yaw } }
+  }
+  foreach ($c in $Camera) {
+    $id, $nums = $c -split "=", 2
+    $v = [double[]]($nums -split ",")
+    if ($v.Count -ne 5) { throw "-Camera '$c': want id=x,y,z,pitch,yaw" }
+    [ordered]@{ id = $id; location_cm = @($v[0], $v[1], $v[2]); pitch = $v[3]; yaw = $v[4] }
+  }
+)
+if ($old) { $Viewpoints = @($old.viewpoints | Where-Object { $_ }) + @($Viewpoints) }
+$ids = @($Viewpoints) + @($cams | ForEach-Object { $_.id })
+$dup = $ids | Group-Object | Where-Object Count -gt 1 | ForEach-Object Name
+if ($dup) { throw "views named twice (their shots would overwrite each other): $($dup -join ', ')" }
+if (Test-Path $out) { Remove-Item -Recurse -Force $out }  # only once everything above has been accepted
+New-Item -ItemType Directory -Force $out | Out-Null
 $spec = [ordered]@{ name = $Name; level = $Level; viewpoints = @($Viewpoints); cameras = @($cams);
                     variants = @($Variants); settle_s = $SettleSeconds; out_dir = $out }
 $specPath = Join-Path $out "spec.json"
