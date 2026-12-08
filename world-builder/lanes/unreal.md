@@ -49,25 +49,10 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   `new-barn-lane-join-bfc138a\` (6 before/after from befores on f13abb8's level, 6 after-only new viewpoints).
 - Textures lane's ask: the map check, reviewed twice, parked on `wip/unreal-normals` (Next 2).
 
-## Done session (6)
-- Checks PASS: 5956fe6 (c16837d, 7 re-checked, 38.7 min; pairs `roofs-55-52-53-c16837d\`), ba08aa9 (town's b95fe0b,
-  #19 step (b) D66; all 8, 42.4 min; pairs `roads-19-b95fe0b\`, with #73's three worse spots).
-- `unreal/Scripts/pick_cameras.py` (session 5's scratchpad picker, cleaned) and `experiment.ps1 -CamerasFrom`.
-  Reviewer: FAIL (crowns started too high for conifers), then PASS-WITH-NITS; all fixed.
-- Befores for #71/#70/#69 on c16837d's level, then again on b95fe0b's (`before-71-69-b95fe0b\`).
-
-## Done session (5)
-- #29 follow-up (experiment `smudge29`): the smudge is distance-field AO alone; buildings back in distance fields
-  with DFAO off render exactly as base, so they add nothing visible. D36 stays; numbers on #29.
-- Checks PASS: c9b74c2 (#63, 35.0 min), bf47b2e (#65, 41.8 min), b5f391e (#61, D57's first partial run, 20.6 min:
-  2 regions re-checked, 6 carried; `_shoot` kept the carried world PNGs byte-identical). A first launch stopped 1 min
-  in (a 10-min tool timeout on a 35-min run). Camera picker with a line-of-sight test (side cameras at crown height
-  had landed inside trees twice).
-
-## Done session (4)
-- Checks PASS: 20cd5dd (full), 2db228e, c40c3b4 (full), 1b8bfac; pairs listed in STATE's Owner asks. Fixed: #16
-  (landmark red linear), #38 (no fog, D55), #33 (DefaultPawn on a fresh folder), experiment `prop:` undo, D57 (cd47e9c).
-  Opened #62. Slip: pytest in a fresh worktree built and downloaded everything (lessons.md, `VUCKFIELD_TEST_BUILD=0`).
+## Done earlier (sessions 4-6; detail in this file at 1207d0c)
+- Checks PASS from 20cd5dd to ba08aa9 (STATE). Built `pick_cameras.py` (line-of-sight camera picker) and
+  `experiment.ps1 -CamerasFrom`; fixed #16, #38 (D55), #33, D57's partial checks; #29: the smudge is distance-field AO
+  alone (D36 stays).
 
 ## Next
 1. Keep main verified: the next check (Now) with its afters and pairs (walls, crossing/station). The next check
