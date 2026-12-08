@@ -107,3 +107,8 @@ Append-only. Things that cost time once and must not cost it twice.
   changed. Hang walls from the drawn top's own outline edges, measure clearances against what is drawn (the near
   rail, the paving), sample a surface densely before comparing it to a 1 m raster, and render the view the owner
   complained about (a numpy z-buffer of the region's glbs takes seconds) before handing it to Unreal.
+- **2026-12-08 (town): `git stash` is shared by every worktree of the repo.** A bare `git stash pop` in the town
+  worktree popped the buildings lane's "#41 groups WIP" (stash@{0}) instead of the town's own draft: it was applied
+  here and dropped from the list. Recovered exactly (`git fsck --unreachable`, then `git stash store` with its
+  message). In a lane, keep work aside as a patch file or a WIP commit on your own branch; if you must stash,
+  check `git log -1 --format=%s stash@{n}` and pop only that ref.
