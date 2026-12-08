@@ -18,8 +18,19 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
     check that rebuilds it.
 - Don't run the full pytest during a check (it slowed one from ~34 to 46 min). Run it before, or after the pipeline
   step only the tests the change touches.
+- "Before" shots for the next owner pairs, on the world level as built at 1b8bfac (cameras in each `spec.json`):
+  `experiments\before-65-63-1b8bfac\` (#63: trefoil-sw, trefoil-s, estate-e, estate-top; #65's first guesses),
+  `before-65b-1b8bfac\` and `before-65c-1b8bfac\` (town's #65/D60 spots: tc-split = footway 547024/121239,
+  tc-sag2 = service road off Mill Lane 547311/120889, tc-keep 547513/121791 and nl-paving 547541/119631, what D60
+  keeps). Shoot the same cameras after the check that brings #63 or D60, then pair them.
 
-## Done this session (4)
+## Done this session (5)
+- #29 follow-up (experiment `smudge29`): the smudge is distance-field AO alone; buildings back in distance fields
+  with DFAO off render exactly as base, so they add nothing visible. D36 stays; numbers on #29.
+- `before-*` shots for #63 and #65 (Now). Camera picker with a line-of-sight test against crowns and buildings:
+  side cameras at crown height landed inside trees twice.
+
+## Done session (4)
 - Checks of main, all AUTOMATION PASS (detail in STATE.md):
   - 20cd5dd (town's D52/D53 batch, buildings' D54, D55 no fog): full, 52.4 min.
   - 2db228e (town's D56 rails, my #16): all 8 re-checked, 35.2 min.
@@ -41,15 +52,13 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   (lessons.md: `VUCKFIELD_TEST_BUILD=0` there). Nothing reached the lane's `build/`.
 
 ## Next
-1. Keep main verified: a `-Changed` check whenever town or buildings push output-changing commits (town: #32's
-   next region, #64/#65; buildings: #61/#55 roofs).
+1. Keep main verified: a `-Changed` check whenever town or buildings push output-changing commits (town: #65/D60,
+   then #32's next region; buildings: #63, then #61 roofs). (#66 closed as a duplicate of #63.)
    - D57's first partial run (a change to one or two regions): record in STATE how many world walks and viewpoints
      it re-did and carried, and its time against ~35-40 min. That is D57's measurement; watch `_shoot` keeping the
      carried PNGs and the world spawn check with no walk due (both UNVERIFIED in Unreal until then).
-2. #29 follow-up (optional; #29 is closed): `experiment.ps1 -Name smudge29 -Level new-town -Viewpoints roundabout
-   -Variants base, "df:/buildings/", "df:/buildings/+cvar:r.DistanceFieldAO=0",
-   "df:/buildings/+cvar:r.Lumen.TraceMeshSDFs=0", base`: can buildings get distance fields back without the smudge?
-3. #66 (buildings' lane, opened here): a semi-detached pair can be half slate, half clay; the owner decides.
+2. Owner pairs after the check that brings each: #63 (buildings: semi roofs matched; Trefoil Way 59/61 and the big
+   pair) and #65/D60 (town: footways and carriageway edges D58 tilted), from the `before-*` shots in Now.
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.
