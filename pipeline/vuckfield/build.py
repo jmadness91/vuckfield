@@ -249,6 +249,10 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     no_rise = streets.spared(beyond.grid, water_and_decks) | streets.under(beyond.grid, house_area)
     against_walls = streets.spared(beyond.grid, house_area) & ~no_rise
     level, shaped = streets.shape(beyond.grid, street_plan, world_area, no_rise, against_walls)
+    # By a platform the ground goes down to the track's (#64); at a level crossing the road up to the rails (#51).
+    # The kerbs below read `level`, as it was before that: a crossing road with pavements would need them raised too
+    # (Hempstead Lane, the only one, has none).
+    shaped = rail.shape_ground(ways, region, beyond, shaped, dsm, no_rise)
     _, kerb_ground = meshes.regraded(region, beyond, level)  # the pavements' kerb heights: the street levelled
     surface, beyond = meshes.regraded(region, beyond, shaped)
     # Ground past the world's edge under this region's buildings that hang over it (#20); at a seam the neighbour's.

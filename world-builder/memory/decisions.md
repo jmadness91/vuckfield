@@ -1663,3 +1663,66 @@ Consequences (nine regions, from inputs captured on main at bfc138a, whose pipel
   levelling it fully needs more than LEVEL_MAX_M or a retaining edge (a later step, if a shot shows it).
 Revisit if a shot shows a door standing visibly over its ground (a step mesh, or the floor capped over the door's
 point), or the pavements at the three spots still read wrong.
+
+## D75: The railway shapes its own ground: down to the track's by a platform, up to the rails at a level crossing
+2026-12-08. #64 and #51, the owner's calls (level the ground under the station track; raise Hempstead Lane to the
+rails). Refines D56, which rejected grading the terrain under the bed. `rail.shape_ground`, in build.py right after
+`streets.shape`, on the shaped heights; nothing in `no_rise` moves (under a building, in a triangle holding water or
+a road's deck):
+- **By a platform (#64).** The ground under it and between it and its track (`platform_outline`, unclipped, and the
+  band between them) within `LEVEL_HALF_M` plus `PLATFORM_CELLS` (2) cell diagonals of the track's centre, where the
+  track's level reads it, goes down to the track's own ground where it was higher: the DTM along the centreline,
+  median over `TRACK_SMOOTH_M`, read off the line's decks (under a deck it is the river's bed) and interpolated
+  across them. Paving near the platform keeps its ground (`paving`: any highway within 20 m, so a footway reaching
+  its end), and so does a vertex whose triangles also hold open ground past the platform's back edge or ends.
+- **At a level crossing (#51).** Every corner of the terrain triangles that hold the road within `LEVEL_HALF_M` of
+  the track's centre goes up to the highest road across that width at its chainage, so the road under both rails
+  is at least that level between the grid's vertices too; past them the ground rises by the raise at their nearest
+  point, running out over `CROSSING_TAPER_M` (6 m). Never down: a corner on the high side keeps its ground, so the
+  rails may still twist, by less than `MAX_TWIST_M`.
+- `TrackLevel` sinks a rail fully at chainages within `CHAIN_STEP_M` of a crossing's road, so a rail on the road's
+  edge lies between two that do (it stood up to 5 mm more proud there); `RAIL_FLUSH_M` 1 cm -> 8 mm, so heads whose
+  vertices are 0.5 m apart stay within 1 cm of a road that bends between them (sampled densely: up to 1.13 cm).
+Why: the 2 m grid smeared Uckfield's platform edge into the track, and the track's level (the highest ground across
+it, D56) rode a 0.5 m hump at E 547504 and another at E 547424, the platform's top with it (#64, #35); Hempstead
+Lane fell 7 cm across the track, so its lower rail stood 3-5 cm proud with the twist capped (D56).
+Rejected (prototypes on main's captured inputs: x51proto.py, proto3.py, p64b.py in the town lane's scratch):
+- the track's ground from the DTM including under the decks (session 8's prototype): next to the Uck bridges the
+  median took the river's bed;
+- every vertex inside the platform's outline lowered (the first version, review FAIL): the platform is 3.5 m wide,
+  so its back edge's vertices went down too and their triangles pulled the open ground behind it into a ditch, up
+  to 0.94 m deep at E 547303 (by the station building's west wall, 22 m in front of the `station` viewpoint) and
+  0.84 m at E 547502: 110 m^2 of open ground lowered, 15 m^2 by more than 0.15 m;
+- a longer median for the track's own ground (10, 15 m): E 547302's rise and fall 0.071 -> 0.069 / 0.067 m;
+- sparing a margin round the decks: 3 m kept the E 547424 hump at 0.24 m, 5 m at 0.20 m; with none, no deck's end
+  or height moved;
+- at the crossing, only the vertices within 1.2 m of the centre level, tapering outside (the lane's first plan): on
+  the 2 m grid a rail then lies in triangles with tapered corners, and the rails twisted 3.9 cm on a
+  5 % cross-slope, the lower one up to 1.5 cm proud at the road's edge;
+- every corner set exactly to the level (down too): flush with no twist, but it cuts the lane's high side;
+- tapers of 4 and 8 m: the lane's steepest grade over 1 m 0.190 / 0.169, its sharpest change of grade 0.175 /
+  0.155 per m (6 m: 0.176 / 0.161; as built 0.168 / 0.088).
+Consequences (hempstead and town-centre rebuilt on 01a4fd5's code; no other region's glbs changed; measured on the
+built meshes against 01a4fd5's build):
+- Hempstead Lane: rail heads over the road under them, left (the low side) +0.029..+0.054 -> +0.007..+0.009 m,
+  right +0.008..+0.012 -> +0.006..+0.009; 35 vertices raised, up to 0.33 m. The lane rises to a strip level over the
+  track and falls 17 % from its edge: steepest grade over 1 m 0.171 -> 0.176, sharpest change of grade 0.088 ->
+  0.161 per m, at one grid line (a crest, not a step: no height change over 0.1 m larger than before). Judge it in
+  Unreal (#51's pair);
+- the station: 64 vertices lowered, up to 0.97 m (under the platform, where the grid held its top); no open ground
+  behind the platform moves. The rails' worst rise-and-fall over any 10 m by the platform (from the chord): 0.239 m
+  at E 547504 -> 0.075 at E 547302. Places over 0.05 m: seven (also E 547423 0.164, 547514, 547494, 547438) -> two:
+  E 547334, the east end of the bridge deck w403865117 (River Uck), 0.072 as before; and E 547302, on w3590857 west
+  of that bridge, 0.044 -> 0.075: the centreline DTM's own dip (19.876 at E 547297, 19.807 at E 547301, 19.898 at
+  E 547307), which the smear had masked, deepened where the buffer-stop end, held by open ground, keeps the higher
+  ground across the track. #64's done-when (0.05 m) is not met there; #64 stays open. Untried: lowering to the
+  DTM's highest ground across the track, smoothed as TrackLevel does, not its centreline (0.045 there on the
+  captured DTM);
+- the east 4 m of the other bridge deck, w798097484 (River Uck), no longer climb onto the old hump: heads at E 547419 20.70 -> 20.59 m,
+  the bed 20.50 -> 20.43; the decks themselves (ends, heights) as before;
+- the platform's track edge over the nearest head 0.868-0.906 -> 0.885-0.896 m (UK 0.865-0.915); its top's median
+  over the DSM by E (captured inputs): 547345-547430 +0.10 -> +0.04, 547430-547500 +0.22 -> +0.17, 547500-547548
+  +0.46 -> +0.33 m (#35 asks for the last); both platform ramps as they were; trees there follow the ground;
+- latent: the kerbs read the street's level from before `shape_ground`, so a crossing road with pavements would
+  leave its kerbs low (Hempstead Lane has none).
+UNVERIFIED in Unreal.
