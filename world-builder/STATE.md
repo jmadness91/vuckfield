@@ -60,8 +60,8 @@ re-checked in Unreal and which it carried over, and from which commit.
 - Town: new regions, all Unreal PASS: `harlands` (Eastbourne Road to the hospital), `ringles-cross` (London Road to
   the Ringles Cross pub, Manor Park), `hempstead` (Downsview Crescent to the water tower; the railway over the Uck),
   `ridgewood` (The Highlands down Lewes Road to Hereford Way; New Road to the village hall). Do they read as Uckfield?
-- Town, after the next Unreal check (main since 7b314bf is UNVERIFIED): #10 the station platform; Rocks Road's
-  pavement against the bank (#40); level rails, steel sides (#49); the Hempstead Lane crossing (#51); the pub view (#46).
+- Town (D52/D53 batch, Unreal PASS on 2db228e; pairs `...\pairs\town-checklist-20cd5dd\`): #10 the station
+  platform; the Hempstead Lane crossing (#51); the pub view (#46). Rocks Road's bank still covers the pavement (#40, open).
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?

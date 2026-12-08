@@ -26,7 +26,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import shapely
+import shapely.ops
 import trimesh
+from scipy import ndimage
 from shapely.geometry import LineString, box
 from shapely.geometry.polygon import orient
 
@@ -62,8 +64,11 @@ RAMP_JOIN_M = 2.0         # a footway (any highway) this close to a platform lin
 RAMP_LIP_M = 0.02         # an access ramp starts this far above the paving it meets; a platform stands this far
                           # above any paving under it
 RAMP_MAX_RISE_M = 1.5     # an end higher than this above its ground (over a drop) keeps its wall, no ramp
-LEVEL_HALF_M = RAIL_OFFSET_M + RAIL_WIDTH_M / 2  # the track is level across out to its rails' outer edges (#49)
-LEVEL_SAMPLES = 17        # ground samples across that width: every 0.1 m
+LEVEL_HALF_M = 0.95       # the track is level across this far either side of its centre: the rails and their feet
+LEVEL_SAMPLES = 21        # ground samples across that width (the centre among them): every 0.095 m
+RAIL_STEP_M = 0.5         # a rail has a vertex at least this often, so it follows the track's level closely
+MAX_TWIST_M = 0.04        # in a level crossing the rails differ in height by at most this (#49: within 0.05 m)
+TRACK_SMOOTH_M = 5.0      # the level is the highest ground over this length along the track, averaged over it again
 CHAIN_STEP_M = 0.25       # the track's level is read this often along the whole way, from its start (seams agree)
 CROSSING_RAMP_M = 8.0     # the rails sink to flush with a level crossing's road over this far either side (#51)
 RAIL_SINK_M = BED_LIFT_M + RAIL_HEIGHT_M - meshes.LIFT_ROAD_M - RAIL_FLUSH_M  # how far they sink there
@@ -98,9 +103,12 @@ def _frame(line: LineString, c: np.ndarray):
 
 class TrackLevel:
     """The running level of one line, by chainage along the whole way (#49): the highest ground across the track
-    out to its rails' outer edges (LEVEL_HALF_M), so the bed is level across and nothing between the rails pokes
-    through it, and neither rail is buried. Read every CHAIN_STEP_M from the way's start, so both sides of a seam read
-    the same level at the same place. Before, each rail was draped on the DTM where it lay, and a track twisted
+    out past its rails (LEVEL_HALF_M), so the bed is level across and nothing between the rails pokes
+    through it, and neither rail is buried. Read about every CHAIN_STEP_M, a whole number of steps along the way, so
+    both sides of a seam read the same level at the same place, and smoothed along the track over TRACK_SMOOTH_M (the highest over it, then the
+    mean of that), so it never dips under the ground and has no kink a rail could ride over between the bed's
+    vertices: the 2 m grid smears a platform's edge into the track, and the level jumped 0.2 m within 2 m by
+    Uckfield's platform (review of D56). Before, each rail was draped on the DTM where it lay, and a track twisted
     across its bed by up to 0.59 m (hempstead); then the level was the higher of the ground under the two rails
     (D53), and the ground between them showed through by up to 9 cm.
 
@@ -108,28 +116,39 @@ class TrackLevel:
     the road slants) each rail sinks into the bed until its head is RAIL_FLUSH_M over the road surface where it lies
     (`road_ground`), and the sink runs out along a straight ramp CROSSING_RAMP_M long either side. Before, a rail
     dropped 0.14 m within one 2 m step at the road's edge, and a slanting road took one rail before the other (#51).
-    So within a crossing a track is as twisted as the road across it (Hempstead Lane: 7 cm), and level elsewhere."""
+    So within a crossing a track is as twisted as the road across it, at most MAX_TWIST_M: where the road falls
+    across the track more (Hempstead Lane: 7 cm), the rail on its lower side stands proud of it by the rest."""
 
-    def __init__(self, whole: LineString, ground, crossing=None, road_ground=None):
+    def __init__(self, whole: LineString, ground, crossing=None, road_ground=None, path=None, offset: float = 0.0):
+        """`path`: the line the track runs on, `whole` with the lines joined to its ends (_paths), along which the
+        level is read and smoothed, so two ways meet at the same level; `whole` starts `offset` along it."""
         self.whole, self.ground = whole, ground
+        self.path, self.offset = (whole, 0.0) if path is None else (path, offset)
         self.road_ground = ground if road_ground is None else road_ground
         self.crossing = None if crossing is None or crossing.is_empty else crossing
+        # the chainage grid: a whole number of steps along the way, so it lands on both its ends, where a way joined
+        # to it has a grid point too (the two then read the same level at the joint)
+        self.step = whole.length / max(int(round(whole.length / CHAIN_STEP_M)), 1)
         self.c = None  # the chainages read so far; the level and each rail's sink (left, right) there
 
     def _read(self, c_min: float, c_max: float) -> None:
-        if self.c is not None and self.c[0] <= c_min and c_max <= self.c[-1]:
+        if self.c is not None and self.lo <= c_min and c_max <= self.hi:
             return
         if self.c is not None:
-            c_min, c_max = min(c_min, self.c[0]), max(c_max, self.c[-1])
-        pad = CROSSING_RAMP_M + CHAIN_STEP_M  # a crossing this far past the range still ramps the rails in it
-        last = int(np.ceil(self.whole.length / CHAIN_STEP_M))
-        k = np.arange(max(int(np.floor((c_min - pad) / CHAIN_STEP_M)), 0),
-                      min(int(np.ceil((c_max + pad) / CHAIN_STEP_M)), last) + 1)
-        c = np.minimum(k * CHAIN_STEP_M, self.whole.length)
-        qx, qy, nx, ny = _frame(self.whole, c)
+            c_min, c_max = min(c_min, self.lo), max(c_max, self.hi)
+        # a crossing this far past the range still ramps the rails in it; ground this far past it smooths the level
+        pad = CROSSING_RAMP_M + 2 * TRACK_SMOOTH_M + CHAIN_STEP_M
+        first = int(np.ceil(-self.offset / self.step - 1e-9))  # the path's own ends bound it
+        last = int(np.floor((self.path.length - self.offset) / self.step + 1e-9))
+        k = np.arange(max(int(np.floor((c_min - pad) / self.step)), first),
+                      min(int(np.ceil((c_max + pad) / self.step)), last) + 1)
+        c = k * self.step
+        qx, qy, nx, ny = _frame(self.path, np.clip(c + self.offset, 0.0, self.path.length))
         off = np.linspace(-LEVEL_HALF_M, LEVEL_HALF_M, LEVEL_SAMPLES)
         e, n = qx[:, None] + off * nx[:, None], qy[:, None] + off * ny[:, None]
         z = np.asarray(self.ground.sample(e.ravel(), n.ravel()), dtype=float).reshape(e.shape).max(axis=1)
+        size = 2 * int(round(TRACK_SMOOTH_M / CHAIN_STEP_M / 2)) + 1  # over it, then smoothed: never under it
+        z = ndimage.uniform_filter1d(ndimage.maximum_filter1d(z, size, mode="nearest"), size, mode="nearest")
         sink = np.zeros((2, len(c)))
         if self.crossing is not None:
             on = shapely.contains_xy(self.crossing, e.ravel(), n.ravel()).reshape(e.shape).any(axis=1)
@@ -139,12 +158,14 @@ class TrackLevel:
                 j = np.minimum(i + 1, len(x) - 1)
                 near = np.where(np.abs(c - c[x[i]]) <= np.abs(c - c[x[j]]), x[i], x[j])  # the nearest chainage on it
                 w = np.clip(1 - np.abs(c - c[near]) / CROSSING_RAMP_M, 0.0, 1.0)
+                flush = np.zeros((2, len(c)))
                 for s, side in enumerate((RAIL_OFFSET_M, -RAIL_OFFSET_M)):
                     road = np.asarray(self.road_ground.sample(qx[x] + side * nx[x], qy[x] + side * ny[x]), dtype=float)
-                    flush = np.zeros(len(c))
-                    flush[x] = np.maximum(z[x] - (road - RAIL_SINK_M), 0.0)
-                    sink[s] = w * flush[near]
-        self.c, self.z, self.s = c, z, sink
+                    flush[s, x] = np.maximum(z[x] - (road - RAIL_SINK_M), 0.0)
+                # the rail on the lower side of a road falling across the track stays within MAX_TWIST_M of the other
+                flush = np.minimum(flush, flush[::-1] + MAX_TWIST_M)
+                sink = w * flush[:, near]
+        self.c, self.z, self.s, self.lo, self.hi = c, z, sink, c_min, c_max
 
     def _at(self, e, n):
         e, n = np.asarray(e, dtype=float), np.asarray(n, dtype=float)
@@ -246,6 +267,57 @@ def _cut(piece: tuple[trimesh.Trimesh, np.ndarray], region: Region) -> tuple[tri
     return trimesh.Trimesh(m.vertices[used], remap[m.faces], process=False), np.asarray(uv)[used]
 
 
+PATH_REACH_M = 2 * TRACK_SMOOTH_M + CROSSING_RAMP_M + 1.0  # a way's level reads this far along the lines joined to it
+
+
+def _paths(lines: list[Way]) -> dict:
+    """way id -> (path, offset): the way's line with up to PATH_REACH_M of the line joined to each of its ends
+    (another way's end at the same point; of several, the straightest on), and how far along the path the way starts.
+    Two ways joined end to end then read the same level where they meet."""
+    at = {}
+    for w in lines:
+        for end in (0, -1):
+            at.setdefault(tuple(np.round(w.coords[end], 3)), []).append((w, end))
+
+    def beyond(w, end):
+        """The joined line running on from w's end (0: its start, -1: its end), as coords leading away from it."""
+        here = np.asarray(w.coords[end], dtype=float)
+        inward = np.asarray(w.coords[1 if end == 0 else -2], dtype=float) - here
+        best, score = None, -np.inf
+        for o, o_end in at.get(tuple(np.round(w.coords[end], 3)), []):
+            if o.id == w.id:
+                continue
+            c = np.asarray(o.coords, dtype=float)
+            c = c if o_end == 0 else c[::-1]  # leading away from the joint
+            out = c[1] - c[0]
+            cos = -np.dot(inward, out) / max(np.linalg.norm(inward) * np.linalg.norm(out), 1e-12)
+            if cos > score:
+                best, score = c, cos
+        if best is None:
+            return np.zeros((0, 2))
+        line = LineString(best)
+        return np.asarray(shapely.ops.substring(line, 0.0, min(PATH_REACH_M, line.length)).coords)[1:]
+
+    out = {}
+    for w in lines:
+        before, after = beyond(w, 0)[::-1], beyond(w, -1)
+        coords = np.vstack([before, np.asarray(w.coords, dtype=float), after])
+        offset = float(LineString(np.vstack([before, w.coords[0]])).length) if len(before) else 0.0
+        out[w.id] = (LineString(coords), offset)
+    return out
+
+
+def _conformed(parts, region: Region) -> tuple[np.ndarray, np.ndarray]:
+    """streets.conform of each geometry in `parts`, as one (verts, faces)."""
+    vs, fs, k = [], [], 0
+    for part in parts:
+        v, f = streets.conform(part, region) if not part.is_empty else (np.zeros((0, 2)), np.zeros((0, 3), int))
+        vs.append(np.asarray(v, dtype=float).reshape(-1, 2))
+        fs.append(np.asarray(f, dtype=int).reshape(-1, 3) + k)
+        k += len(vs[-1])
+    return np.vstack(vs), np.vstack(fs)
+
+
 def _on_decks(decks):
     """(e, n) -> where they lie on one of a way's decks."""
     def on(e, n):
@@ -257,12 +329,16 @@ def _on_decks(decks):
     return on
 
 
-def _shoulders(c: np.ndarray, seg: np.ndarray, line, along, region: Region, top_at, ground, footprints=None):
+def _shoulders(c: np.ndarray, seg: np.ndarray, line, along, region: Region, top_at, ground, footprints=None,
+               ends=()):
     """Ballast shoulders under the ring segments `seg` (indices into the BNG ring `c`): from the bed's edge out
     (square to `line`) and down at SHOULDER_SLOPE to FOOT_M under the ground (`ground`, read past the region's edge
     too), or SHOULDER_MAX_M out and then down to that. A level bed over ground falling away across it had a vertical
     ballast wall up to 1.14 m tall (#49). (mesh, uv) z-up local, uv in metres: u along `along`, v down the slope;
-    each segment's footprint (BNG) is added to `footprints`."""
+    each segment's footprint (BNG) is added to `footprints`. `ends`: (vertex, -1 where the shoulders start there, +1
+    where they stop, a key) at a deck's slab or a line's end, where a shoulder's flank stood open over a drop (a fin
+    5 m long at hempstead's Uck bridge): each is closed by a triangle from the top down to FOOT_M under the ground and
+    out to the foot, returned as {key: (mesh, uv)} after the shoulders' own (mesh, uv)."""
     near = shapely.line_interpolate_point(line, shapely.line_locate_point(line, shapely.points(c)))
     out = c - np.column_stack([shapely.get_x(near), shapely.get_y(near)])
     out /= np.maximum(np.linalg.norm(out, axis=1), 1e-9)[:, None]
@@ -293,7 +369,22 @@ def _shoulders(c: np.ndarray, seg: np.ndarray, line, along, region: Region, top_
     if footprints is not None:
         quads = shapely.polygons(np.stack([c[a], c[b], foot[b, :2], foot[a, :2], c[a]], axis=1))
         footprints += list(quads[shapely.is_valid(quads) & (shapely.area(quads) > 1e-6)])
-    return mesh, uv
+    caps = {}
+    for k, sign, key in ends:
+        k = k % (len(c) - 1)
+        under = np.array([*c[k], float(ground.sample(c[k, 0], c[k, 1])) - FOOT_M])
+        tri = np.vstack([top[k], foot[k], under])
+        if under[2] >= top[k, 2] - 1e-6:
+            continue
+        lx, ly = region.to_local(tri[:, 0], tri[:, 1])
+        cap = trimesh.Trimesh(np.column_stack([lx, ly, tri[:, 2]]), [[0, 1, 2]], process=False)
+        along_ring = c[k + 1] - c[k] if sign < 0 else c[k] - c[(k - 1) % (len(c) - 1)]  # out of the shoulders' end
+        if np.dot(cap.face_normals[0][:2], -along_ring if sign < 0 else along_ring) < 0:
+            cap.faces = cap.faces[:, ::-1]
+        caps.setdefault(key, []).append(
+            (cap, np.column_stack([np.linalg.norm(tri[:, :2] - c[k], axis=1), top[k, 2] - tri[:, 2]])))
+    return mesh, uv, {key: (trimesh.util.concatenate([m for m, _ in pieces]), np.vstack([t for _, t in pieces]))
+                      for key, pieces in caps.items()}
 
 
 def _on_grid(c: np.ndarray, region: Region) -> np.ndarray:
@@ -337,7 +428,7 @@ def _walls(c: np.ndarray, seg: np.ndarray, region: Region, top_at, bottom_at):
 
 
 def _bed(line, region: Region, ground, surface, along=None, on_deck=None, footprints=None,
-         joints=None) -> tuple[tuple, list]:
+         joints=None) -> tuple[tuple, list, list]:
     """The ballast top of one line, cut on the region's edge and conformed to the terrain triangles, with UVs across
     (u) and along (v) the line (`along`: the whole way, so a seam's two sides keep the sleepers in step); and its
     sides, drawn round the whole piece (`line` runs REACH_M past the region's edge) and cut on the edge, so both sides
@@ -345,12 +436,15 @@ def _bed(line, region: Region, ground, surface, along=None, on_deck=None, footpr
     drop; off a deck, a ballast shoulder down each side (_shoulders) and a wall into the ground at the line's ends,
     but not where another line carries on (`joints`, BNG points). The slab was decided per way, so the bed of any
     way with a bridge on it hung 0.05-0.34 m over the grass off the deck (#49). `surface`: the ground, past the
-    region's edge too."""
+    region's edge too. Returns the top, its sides, and the wing walls closing the shoulders at a deck's ends."""
     piece = orient(line.buffer(BED_WIDTH_M / 2, cap_style="flat"), 1.0)
     poly = piece.intersection(box(region.min_e, region.min_n, region.max_e, region.max_n))
-    verts, faces = streets.conform(poly, region)
+    # Conformed in three strips, split LEVEL_HALF_M either side of the line: the middle one is level across, and no
+    # triangle reaches from a shoulder the ground lifts into it, which drew ballast up over a rail (review of D56).
+    core = line.buffer(LEVEL_HALF_M, cap_style="flat")
+    verts, faces = _conformed([poly.intersection(core), poly.difference(core)], region)
     if not len(faces):
-        return None, []
+        return None, [], []
     along = line if along is None else along
     pts = shapely.points(verts)
     a = shapely.line_locate_point(along, pts)
@@ -373,7 +467,7 @@ def _bed(line, region: Region, ground, surface, along=None, on_deck=None, footpr
     z = top_at(verts[:, 0], verts[:, 1])
     lx, ly = region.to_local(verts[:, 0], verts[:, 1])
     top = (trimesh.Trimesh(np.column_stack([lx, ly, z]), faces, process=False), np.column_stack([u, a]))
-    sides = []
+    sides, abutments = [], []
     for ring in [piece.exterior, *piece.interiors]:
         c = _on_grid(np.asarray(ring.coords)[:, :2], region)  # through the bed's own edge vertices
         if len(c) < 2:
@@ -383,23 +477,35 @@ def _bed(line, region: Region, ground, surface, along=None, on_deck=None, footpr
         side = np.abs(shapely.distance(line, shapely.points(mid)) - BED_WIDTH_M / 2) < 0.05  # not an end
         inner = ~side & (shapely.distance(joints, shapely.points(mid)) < BED_WIDTH_M / 2 + 0.01
                          if joints is not None and not joints.is_empty else False)  # an end where a line carries on
-        for seg, made in ((np.flatnonzero(deck & ~inner), lambda s: _walls(c, s, region, top_at, slab_at)),
-                          (np.flatnonzero(~deck & ~side & ~inner), lambda s: _walls(c, s, region, top_at, foot_at)),
-                          (np.flatnonzero(~deck & side),
-                           lambda s: _shoulders(c, s, line, along, region, top_at, surface, footprints))):
-            piece_mesh = made(seg) if len(seg) else None
-            cut = _cut(piece_mesh, region) if piece_mesh is not None else None
-            if cut is not None:
-                sides.append(cut)
+        shoulder = ~deck & side
+        walled = ~shoulder & ~inner  # a deck's slab or a line's end: a shoulder ending against one is closed
+        kind = np.where(deck, "abutment", "end")
+        ends = [(i, -1, kind[i - 1]) for i in np.flatnonzero(shoulder & np.roll(walled, 1))]
+        ends += [(i + 1, 1, kind[(i + 1) % len(mid)]) for i in np.flatnonzero(shoulder & np.roll(walled, -1))]
+        for seg, bottom in ((np.flatnonzero(deck & ~inner), slab_at),
+                            (np.flatnonzero(~deck & ~side & ~inner), foot_at)):
+            if len(seg):
+                _add(_walls(c, seg, region, top_at, bottom), region, sides)
+        seg = np.flatnonzero(shoulder)
+        if len(seg):
+            mesh, uv, caps = _shoulders(c, seg, line, along, region, top_at, surface, footprints, ends)
+            _add((mesh, uv), region, sides)
+            _add(caps.get("end"), region, sides)
+            _add(caps.get("abutment"), region, abutments)  # a deck's end: concrete, as the abutment's wing wall
     if on_deck is not None:
         spans = on_deck(verts[:, 0], verts[:, 1])[faces].any(axis=1)
         if spans.any():
             m = trimesh.Trimesh(np.column_stack([lx, ly, slab_at(verts[:, 0], verts[:, 1], z)]),
                                 faces[spans][:, ::-1].copy(), process=False)
-            cut = _cut((m, np.column_stack([lx, ly])), region)  # and drops the vertices off the deck
-            if cut is not None:
-                sides.append(cut)
-    return top, sides
+            _add((m, np.column_stack([lx, ly])), region, sides)  # cut: drops the vertices off the deck
+    return top, sides, abutments
+
+
+def _add(piece, region: Region, into: list) -> None:
+    """A (mesh, uv) piece cut on the region's edge, added to `into` unless nothing is left."""
+    cut = _cut(piece, region) if piece is not None else None
+    if cut is not None:
+        into.append(cut)
 
 
 def track_meshes(lines: list[Way], region: Region, surface, decks, beyond=None, crossing=None,
@@ -413,25 +519,27 @@ def track_meshes(lines: list[Way], region: Region, surface, decks, beyond=None, 
     added to `footprints`."""
     bed, heads, rails, sides = [], [], [], {"ballast": [], "render": []}
     road_ground = beyond if beyond is not None else surface
+    paths = _paths(lines)
     ends = [tuple(np.round(p, 3)) for w in lines for p in (w.coords[0], w.coords[-1])]
     joints = shapely.multipoints([p for p in set(ends) if ends.count(p) > 1]) if len(ends) > len(set(ends)) else None
     for way in lines:
         mine = bridges.decks_for(way, decks)
         past = _ground(way, road_ground, decks)
         whole = way.line()
-        track = TrackLevel(whole, past, crossing, road_ground)
+        track = TrackLevel(whole, past, crossing, road_ground, *paths[way.id])
         bed_ground = _BedGround(track, past, crossing, road_ground,
                                 meshes.LIFT_ROAD_M - 0.01 - BED_LIFT_M)  # 1 cm under the road (D46)
         rail_ground = _RailGround(track)
         for line in _reach(way, region):
-            top, walls = _bed(line, region, bed_ground, road_ground, whole, _on_decks(mine) if mine else None,
-                              footprints, joints)
+            top, walls, abutments = _bed(line, region, bed_ground, road_ground, whole,
+                                         _on_decks(mine) if mine else None, footprints, joints)
             if top is None:
                 continue
             bed.append(top)
             sides["render" if bridges.is_bridge(way) else "ballast"] += walls
+            sides["render"] += abutments
             for side in (RAIL_OFFSET_M, -RAIL_OFFSET_M):
-                off = line.offset_curve(side)
+                off = line.offset_curve(side).segmentize(RAIL_STEP_M)
                 for part in getattr(off, "geoms", [off]):
                     rr = meshes._ribbon(part, RAIL_WIDTH_M, BED_LIFT_M + RAIL_HEIGHT_M, region, rail_ground)
                     if rr is None or len(rr[0].vertices) < 4:
@@ -575,13 +683,15 @@ def platform_top(lines: list[Way], surface, decks, e: np.ndarray, n: np.ndarray,
     best_d = np.full(len(e), np.inf)
     ground = np.asarray(surface.sample(e, n), dtype=float)
     z = ground + PLATFORM_ABOVE_TRACK_M
+    paths = _paths(lines)
     for way in lines:
         line = way.line()
         d = shapely.distance(line, pts)
         closer = (d < best_d) & (d <= NEAR_TRACK_M)
         if not closer.any():
             continue
-        rail = TrackLevel(line, _ground(way, surface, decks)).level(e[closer], n[closer])  # as drawn (#49)
+        rail = TrackLevel(line, _ground(way, surface, decks), path=paths[way.id][0],
+                          offset=paths[way.id][1]).level(e[closer], n[closer])  # as drawn (#49)
         z[closer] = rail + BED_LIFT_M + RAIL_HEIGHT_M + PLATFORM_ABOVE_RAIL_M
         best_d[closer] = d[closer]
     for ramp in ramps:

@@ -831,23 +831,28 @@ Consequences:
 - Revisit fog only if a far view needs depth (a low density with `start_distance` of a few km).
 - #27 moves from waiting on the owner to the town lane's queue; #16 to the unreal lane's.
 
-## D56: A track is level at the highest ground between its rails' outer edges; off a deck its bed stands on ballast shoulders; at a level crossing each rail sinks to the road along a ramp
+## D56: A track is level at the highest ground across its rails, smoothed along it; off a deck its bed stands on ballast shoulders; at a level crossing each rail sinks to the road along a ramp
 2026-12-08. #49, #51; refines D53. Three changes in `rail.py`:
 - **Level.** `TrackLevel` reads the track's level by chainage along the whole way, every `CHAIN_STEP_M` (0.25 m)
-  from its start, so both sides of a seam read the same: the highest ground across the track out to the rails'
-  outer edges (`LEVEL_HALF_M`, 17 samples). The bed is that level plus `BED_LIFT_M`, or the ground plus it where
-  the ground is higher (beyond the rails, up a cutting's side), so the ground shows through it nowhere. The
+  from its start, so both sides of a seam read the same: the highest ground across the track within
+  `LEVEL_HALF_M` (0.95 m) of its centre, 21 samples, then the highest over `TRACK_SMOOTH_M` (5 m) along it and the
+  mean of that, so it never dips under the ground and bends gently. A way reads it along the lines joined to its
+  ends too (`_paths`), on a grid of a whole number of steps along the way, so two ways meet at one level. The bed is conformed in three strips split
+  `LEVEL_HALF_M` either side of the line: in the middle one it is that level plus `BED_LIFT_M`; outside it, that or
+  the ground plus it where the ground is higher (up a cutting's side), so the ground shows through it nowhere and
+  no triangle carries a shoulder's ballast over a rail. The rails have a vertex every `RAIL_STEP_M` (0.5 m). The
   platform's near-rail reference (D46) reads the same level.
 - **Shoulders.** Off a deck the bed's long sides are ballast shoulders falling `SHOULDER_SLOPE` (1:1.5) square to
   the line, out to `FOOT_M` under the ground, or `SHOULDER_MAX_M` (4 m) out and then down into it. A line's end
   has a wall into the ground, except where another drawn line carries on. Whether the bed spans (a slab
-  `BED_DEPTH_M` deep, closed underneath) is decided per point on the way's decks, not per way. The sides are drawn
-  round the whole piece (`REACH_M` past the edge), split where the ring crosses the terrain grid's lines and
-  diagonals (the bed's own edge vertices; the grid is the world's, so a neighbour splits alike), and cut on the edge.
+  `BED_DEPTH_M` deep, closed underneath) is decided per point on the way's decks, not per way. Where shoulders end
+  against a deck's slab, a concrete triangle (an abutment's wing wall) closes them. The sides are drawn round the
+  whole piece (`REACH_M` past the edge), split where the ring crosses the terrain grid's lines and diagonals (the
+  bed's own edge vertices; the grid is the world's, so a neighbour splits alike), and cut on the edge.
 - **Crossings.** At every chainage where a crossing road covers any of the track's width, each rail sinks until its
-  head is `RAIL_FLUSH_M` over the road where it lies, and the sink runs out along a straight ramp
-  `CROSSING_RAMP_M` (8 m) either side. Near a crossing the bed keeps `RAIL_SHOW_M` (2 cm) under the lower rail's
-  head where the ground lets it. In the road the track is as twisted as the road across it.
+  head is `RAIL_FLUSH_M` over the road where it lies, the two at most `MAX_TWIST_M` (4 cm) apart, and the sink
+  runs out along a straight ramp `CROSSING_RAMP_M` (8 m) either side. Near a crossing the bed keeps `RAIL_SHOW_M`
+  (2 cm) under the lower rail's head where the ground lets it.
 Why (reviewer of 7b314bf):
 - the ground showed through the bed, 20 m^2 within 0.95 m of the centreline in hempstead (up to 5.5 cm) and
   5 m^2 in town-centre (up to 9 cm), 181/126 m^2 on the shoulders (up to 0.35 m);
@@ -857,6 +862,13 @@ Why (reviewer of 7b314bf):
   low edge hung 0.05-0.34 m over the grass (E 547886-547918);
 - at Hempstead Lane each rail dropped 0.08-0.11 m then climbed 0.15-0.21 m within one 2 m ribbon step at the
   road's edge, and the slanting road took one rail flush before the other (a 0.205 m twist).
+Review of the first version (2db228e): FAIL, then fixed here:
+- between its vertices the bed's triangles ran from a shoulder the ground lifted over the rails: ballast up to 8 cm
+  over a head by the platform (town-centre E 547424), over the rail foot by more than 5 cm along 45 m (town-centre)
+  and 33 m (hempstead); the level also jumped 0.2 m within 2 m there (the grid smears the platform's edge into the
+  track), so the rails' close vertices stood up to 7 cm off the bed's sparse ones;
+- the crossing twisted 0.064 m (Hempstead Lane falls 7 cm across the track): now 4 cm, the low rail proud by the rest;
+- shoulders ending at a deck stood as open fins over the drop (5.4 m long at hempstead's Uck bridge).
 Rejected:
 - grading the terrain under the bed (as D52, D53): moves the ground other things stand on, and every seam's
   shared vertices;
@@ -866,16 +878,21 @@ Rejected:
 Consequences (rebuilt town-centre, hempstead; measured on the built meshes):
 - the ground over the bed top: hempstead 20 m^2 within 0.95 m of the centreline and 181 m^2 on the shoulders,
   town-centre 5 and 126 m^2 -> none;
-- vertical ballast sides over 0.5 m tall: 137 m (hempstead) and 58 m (town-centre) of bed outline -> 16 m and 10 m,
-  all of them slab sides on the Uck bridges' decks; no wall into the ground stands over 0.5 m;
-- off a deck no side's foot is over the ground; shoulders: 3,444 m^2 (hempstead), 1,293 m^2 (town-centre);
-- the shoulders meet the bed's edge within 2.2 cm (were up to 3.7 cm on 1 m chords before the grid split), and the
-  rail meshes share every vertex on the E 547900 seam (`test_a_track_meets_itself_across_every_seam`);
-- heads level across away from tarmac: hempstead max 0.003 -> 0.037 m, as the crossing's twist ramps out 3-8 m from
-  the road; town-centre 0.003 unchanged;
-- Hempstead Lane: both heads +0.009 to +0.012 m over the tarmac (one was 0.205 m off the other); heads stand at least
-  2 mm over the ballast (1.8 cm under it before `RAIL_SHOW_M`);
-- the platform's track edge moved -1 to +21 mm (median +1); over the nearest head still median 0.890 m.
+- the bed under every rail head (sampled densely): RAIL_HEIGHT_M under it within 2.5 cm away from the crossing
+  (town-centre 0.145-0.177 m everywhere); no ballast over a rail's foot by 5 cm more than 13 m from the crossing
+  (were 45 m and 33 m of rail); at Hempstead Lane the heads sink into the ballast by design, at least 1 cm over it;
+- vertical ballast sides over 0.5 m tall: 137 m (hempstead) and 58 m (town-centre) of bed outline -> 17 m and 10 m,
+  all of them slab sides on the Uck bridges' decks; no wall into the ground stands over 0.5 m; shoulders
+  3,580 m^2 (hempstead), 1,357 m^2 (town-centre); off a deck no side's foot is over the ground;
+- the shoulders meet the bed's edge within 0.8 cm, and the rail meshes share every vertex on the E 547900 seam
+  (`test_a_track_meets_itself_across_every_seam`);
+- heads level across: twist at most 0.031 m anywhere, the crossing included (was 0.205 m there);
+- Hempstead Lane: both heads +0.009 to +0.012 m over the tarmac;
+- the platform's track edge stands 0.876-0.906 m over the nearest head away from its ramps (UK 0.865-0.915; before,
+  15 points over and 15 under). Its top moved median +21 mm, but up to +0.34 m by E 547505 and +0.24 m by E 547424:
+  there the 2 m DTM holds a hump up to 0.5 m high and 6 m long at the track's platform side (the platform's edge,
+  smeared), which the rails already rode (D53); the smoothing widens it by 2.5 m each way. Grading the terrain
+  there would remove it (#10, #35).
 UNVERIFIED in Unreal.
 
 ## D57: In a `-Changed` check the world level re-walks and re-shoots only what is near a change; the rest is carried over

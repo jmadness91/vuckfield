@@ -8,7 +8,7 @@ rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `g
 ## Now
 - M5 "the whole town": 8 regions joined (ridgewood added, Unreal PASS on 4bc4d60). Next per D33: the strip west of
   nursery-lane (#32).
-- Since 7b314bf main is **UNVERIFIED in Unreal**: the unreal lane did not check the D52/D53 batch this session.
+- The D52/D53 batch passed the Unreal check of 2db228e (2026-12-08). #49's follow-up (D56) is UNVERIFIED in Unreal.
 
 ## Done this session (fourth town session, 2026-12-07/08)
 - **#32: region 8 `ridgewood`**, E 547000-548600 x N 118900-119500.
