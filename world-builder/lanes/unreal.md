@@ -7,63 +7,52 @@ lighting, the player, `Scripts/build_headless.ps1`, `Scripts/check_plan.py`, `Sc
 only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- Paused by the owner, 2026-12-08 ~01:10. Main is UNVERIFIED from town's batch 9d80b91..7b314bf onwards; its
-  check was stopped (no editor left running).
+- Main is verified in Unreal up to 1b8bfac (STATE.md, "Unreal check"); no editor left running.
 - How to run and record a check: `unreal\Scripts\build_headless.ps1 -Changed` after rebasing.
   - Copy the last run's `screenshots\` to `before-<sha>\` first (a copy, never a move: D57 carries world shots).
-  - Record the verdict in STATE's "Unreal check".
-  - Make owner pairs with `compare_shots.py` into `unreal\Saved\Vuckfield\pairs\<name>\` with a `captions.txt`.
+  - Record in STATE's "Unreal check": regions re-checked/carried and (D57) world walks and viewpoints re-done/carried.
+    A check is full when the last full one is over 24 h old (last full: c40c3b4, 2026-12-08 12:43).
+  - Owner pairs: `compare_shots.py` into `unreal\Saved\Vuckfield\pairs\<name>\` with a `captions.txt`.
+  - Close views: `experiment.ps1 -Level world -Camera "id=x,y,z,pitch,yaw"` (world cm: x = (E - 547400) * 100,
+    y = (120750 - N) * 100, z = AOD m * 100; yaw 0 east, 90 south). Shoot any "before" on the old level BEFORE the
+    check that rebuilds it.
+- Don't run the full pytest during a check (it slowed one from ~34 to 46 min). Run it before, or after the pipeline
+  step only the tests the change touches.
 
-## Done this session (3)
-- Five `-Changed` checks of main; four PASS. Detail in STATE.md, "Unreal check".
-  - 7a8b4ef: hempstead joined, #45 trunks; all 7 re-checked; 26.4 min.
-  - f427253: D50; ridgewood alone; all 8 re-checked; 33.8 min.
-  - 4bc4d60: ridgewood joined. The first partial run: 3 re-checked, 5 carried over; 28.3 min.
-  - a8ffb03: #44 water (D51); 7 re-checked; 32.0 min.
-  - e040a33 (town's D52/D53): stopped after its pipeline step, for the pause.
-- What the timings show: the world level costs ~17 min of every run, whatever is carried over (24 shots, 11 walks).
-- Owner pairs in `unreal\Saved\Vuckfield\pairs\` (looks UNVERIFIED):
-  - `hempstead-join-7a8b4ef\` (12);
-  - `buildings-d50-f427253\` (5 pairs and 3 contact sheets of buildings' D48-D50 way ids);
-  - `ridgewood-join-4bc4d60\` (5, including #59's 8-storey house);
-  - `water-d51-ca3f304\` (5).
-- `experiment.ps1` gained:
-  - `prop:<actor>.<property>=<value>` (sky atmosphere, fog, sun, sky light; `.z` moves the actor) (3b05977);
-  - `df:<text>` (distance fields back on, for #29) (f427253);
-  - a variant whose op fails is skipped, not the run.
-- #38 diagnosed, not fixed: the band is the height fog's default colour, not the planet. The evidence is in the
-  #38 comment of 2026-12-08.
-- Issues opened: #54 (the surround is one flat grass colour), #58 (trunk in a stream; closed as a duplicate of #57).
-- My slip: 413c019 pushed STATE.md at 130 lines past a piped gate (CI red until 237834b). Lesson in lessons.md.
+## Done this session (4)
+- Checks of main, all AUTOMATION PASS (detail in STATE.md):
+  - 20cd5dd (town's D52/D53 batch, buildings' D54, D55 no fog): full, 52.4 min.
+  - 2db228e (town's D56 rails, my #16): all 8 re-checked, 35.2 min.
+  - c40c3b4 (town's 0c1cec9 D56 revised, #33, D57): full, 50.6 min.
+  - 1b8bfac (town's 51babc8 #40 D58, buildings' 8cfb1da #41 D59): all 8 re-checked, 40.5 min.
+- Owner pairs (looks UNVERIFIED) in `unreal\Saved\Vuckfield\pairs\`:
+  - `fog-off-d55-20cd5dd\` (#38), `buildings-d54-20cd5dd\`, `town-checklist-20cd5dd\`;
+  - `landmark-red-16-2db228e\`, `rail-d56-0c1cec9\`, `pavements-d58-1b8bfac\`, `outlines-41-1b8bfac\`.
+- Fixed and pushed:
+  - #16 landmark red written linear (8922d35). The owner says the red is fine: keep it (#16 closed by the owner).
+  - #38 closed: no height fog (D55), measured on all six world aerials (band depth 25-48 -> 0.2-3.6 luma).
+  - #33 (c40c3b4): a fresh folder's first run spawned DefaultPawn. Blueprint instances copy only the defaults that
+    differed when their class compiled; ensure_player now recompiles after setting them. Verified in a fresh worktree.
+  - experiment.py's `prop:` undo copies a struct (b042089); verified in Unreal (red fog, then density only: no red).
+  - D57, the shorter world check (cd47e9c): world walks and viewpoints far from any change are carried over.
+    Reviewer PASS after two rounds. Its partial path has not run yet (both checks since were all-region).
+- Issues: opened #62 (region levels show black past their edge since D55; left as it is); closed #38, #33.
+- Slip: pytest in a fresh WIP worktree built every region and downloaded source data before I stopped it
+  (lessons.md: `VUCKFIELD_TEST_BUILD=0` there). Nothing reached the lane's `build/`.
 
 ## Next
-1. The `-Changed` check of main: town's D52/D53 batch and whatever follows. It re-checks all eight regions and the
-   world (verified.json is empty).
-   - Town's checklist: west-park `seam-east-rocks-road` (#40, no paving teeth), hempstead `railway` (level rails,
-     sleepers, ballast shoulder) and `level-crossing` (rails flush), town-centre `station` (pair against
-     29615e0), ringles-cross `ringles-cross` (#46, the pub's front), hempstead `hempstead-lane-east` (#57),
-     the water seams town-centre|hempstead and town-centre|west-park (#50), no doubled crowns on seams (#48).
-   - Owner pairs of those.
-2. #38 is set in code (D55, owner 2026-12-08: no fog): `_spawn_environment` sets the HeightFog's density to 0.
-   - It is UNVERIFIED in Unreal; check 1 covers it, being full anyway.
-   - Then make an owner pair of the world aerials (rows 350-418 of `world/new-town--aerial.png`: no band) and one
-     street view. Close #38 on a PASS.
-   - Still worth doing: make experiment.py's `prop:` undo copy a struct (its LinearColor undo failed).
-3. A shorter world check (the coordinator's idea; needs a decision record and a review). In `-Changed`:
-   - re-shoot only world viewpoints near a changed region;
-   - re-walk only world walks with a leg in one;
-   - carry the rest in verified.json;
-   - anything touching the surround, world.json or `unreal/` stays full.
-   Then measure it on a one-region change.
-- Then #29 and #33:
-  - #29: `experiment.ps1 -Name smudge29 -Level new-town -Viewpoints roundabout -Variants base, "df:/buildings/",
-    "df:/buildings/+cvar:r.DistanceFieldAO=0", "df:/buildings/+cvar:r.Lumen.TraceMeshSDFs=0", base`.
-  - #33: a detached worktree under `unreal\Saved\` (short path) with `data\cache` and `pipeline\.venv` junctioned,
-    `world.json` deleted and only `build\regions\nursery-lane` copied in; run `build_headless.ps1 -Regions
-    nursery-lane -NoScreenshots`. Remove the junctions with `rmdir` before `git worktree remove`.
-- #16 (D55: the owner keeps the highlights): make the landmark red read as red, not salmon.
+1. Keep main verified: a `-Changed` check whenever town or buildings push output-changing commits (town: #32's
+   next region, #64/#65; buildings: #61/#55 roofs).
+   - D57's first partial run (a change to one or two regions): record in STATE how many world walks and viewpoints
+     it re-did and carried, and its time against ~35-40 min. That is D57's measurement; watch `_shoot` keeping the
+     carried PNGs and the world spawn check with no walk due (both UNVERIFIED in Unreal until then).
+2. #29 follow-up (optional; #29 is closed): `experiment.ps1 -Name smudge29 -Level new-town -Viewpoints roundabout
+   -Variants base, "df:/buildings/", "df:/buildings/+cvar:r.DistanceFieldAO=0",
+   "df:/buildings/+cvar:r.Lumen.TraceMeshSDFs=0", base`: can buildings get distance fields back without the smudge?
+3. #66 (buildings' lane, opened here): a semi-detached pair can be half slate, half clay; the owner decides.
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.
 - How the town LOOKS is unverified until the owner has seen the pairs (STATE.md, Owner asks) or walked the world.
 - #54: woods and fields past the edge from LIDAR, OSM landuse, or Sentinel-2 imagery (a new source)?
+- #62: does the black past a region level's edge matter (check levels only)?

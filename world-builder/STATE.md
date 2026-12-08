@@ -28,19 +28,23 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-08 11:35-12:10 on 2db228e (town's #49/#51 rail fix D56; #16 landmark red 8922d35;
+- Last run: 2026-12-08 13:31-14:11 on 1b8bfac (town's 51babc8 #40 D58 grading; buildings' 8cfb1da #41 D59;
   `-Changed`): **AUTOMATION PASS**.
-  - Re-checked all eight regions (#16 changes every landmark) and the world. 25 imported, 182 reused.
+  - Re-checked all eight regions (D58 changes every one) and the world: 24 of 24 world viewpoints, 11 of 11 walks
+    (nothing carried; D57's partial path has not run yet). 32 imported, 175 reused.
   - All 11 world walks PASS (m reached of route):
     - nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands 1499/1507;
     - high-street-to-west-park 946/949, -to-ringles-cross 656/660, -to-hempstead 1026/1031;
     - ringles-cross-to-hempstead 1141/1153, hospital-to-bird-in-eye 1095/1103;
     - highlands-to-hereford-way 1077/1081, nursery-lane-to-village-hall 1366/1377, -to-health-boutique 1348/1359.
   - Region levels: nursery-lane-to-highlands 509/513 and high-street 1013/1016 PASS. Surround: 143,950 triangles.
-  - Time: 35.2 min (pipeline 6.5, Unreal 28.7).
-  - From the shots (looks unverified): the landmark red is now red (sunlit sRGB 241/107/77, was 245/184/154).
-    Town's review FAILed 2db228e (#49); its rail views were not paired.
-  - Pairs: `pairs\landmark-red-16-2db228e\`.
+  - Time: 40.5 min (pipeline 5.1, Unreal 35.4).
+  - From the shots (looks unverified): Rocks Road's pavement full width with a clean edge (#40's Done-when view);
+    no trench on flat streets; the #41 row's back is one straight wall.
+  - Pairs: `pairs\pavements-d58-1b8bfac\`, `pairs\outlines-41-1b8bfac\`.
+- c40c3b4 (town's 0c1cec9 D56 revised; #33; D57; full, the last full check): **PASS**, 36 walks; 50.6 min.
+  Pairs: `pairs\rail-d56-0c1cec9\` (ballast shoulders, the crossing, the platform's east part, the deck ends).
+- 2db228e (town's D56; #16 landmark red): **PASS**, 35.2 min. Pairs: `pairs\landmark-red-16-2db228e\`.
 - 20cd5dd (town's D52/D53 batch, buildings' D54, D55 no fog; full because D55 changed `unreal/`): **PASS**, all
   eight regions, 11 world walks; 52.4 min (Unreal 46.2, slowed by a pytest beside it).
   - #38 closed: no band below the horizon (depth 38.6 -> 0.5 luma). Region levels now show black past their edge
@@ -52,7 +56,7 @@ re-checked in Unreal and which it carried over, and from which commit.
   4bc4d60 (ridgewood joined), f427253 (D50), 7a8b4ef (hempstead joined), 33479c1, 29615e0, 316b726, c309a4b,
   27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9; 0434a77's first attempt spawned a DefaultPawn (#33).
   - Unchecked, because no viewpoint shows them: Buckswood Grange and town-centre way 424171404 (#18).
-- **Main is verified up to 2db228e.** Anything pushed after it is UNVERIFIED in Unreal until the next check.
+- **Main is verified up to 1b8bfac.** Anything pushed after it is UNVERIFIED in Unreal until the next check.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -68,9 +72,10 @@ re-checked in Unreal and which it carried over, and from which commit.
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
-  - `landmark-red-16-2db228e\`: does the landmark red read as red now (#16)?
+  - `pavements-d58-1b8bfac\` (#40 Rocks Road, Snatts Road, flat streets) and `outlines-41-1b8bfac\` (the Swindells
+    row): do they read right? `rail-d56-0c1cec9\`: the shoulders, the crossing, the platform's east end (raised).
   - `fog-off-d55-20cd5dd\`: no fog (#38); is region levels' black past the edge (08, #62) fine as it is?
-  - `buildings-d54-20cd5dd\`: the Hereford Way tower gone; Trefoil Way; a semi can be half slate, half clay (fix?).
+  - `buildings-d54-20cd5dd\`: the Hereford Way tower gone; Trefoil Way; a semi can be half slate, half clay (#66: fix?).
   - `town-checklist-20cd5dd\`: Rocks Road (#40), the rails (#49), the crossing, the pub's front (#46), the Uck seams.
 - Unreal (2026-12-07): `...\pairs\hempstead-join-7a8b4ef\` (seams; trunks off pavements; the flat green past the
   edge, #54: woods, fields or aerial imagery?); `ridgewood-join-4bc4d60\`; `buildings-d50-f427253\`;
