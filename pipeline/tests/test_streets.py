@@ -575,7 +575,9 @@ def test_levelling_raises_the_ground_against_a_house_front_but_never_under_it():
     """#73 (owner, 2026-12-08): where a house front stood within a cell of the pavement, the corners of the triangles
     holding its wall were spared, so the pavement fell to the house (harlands 547890/120506: 0.81 m under the road).
     Now only the vertices inside a footprint (`under`) are spared: the fill rises against the wall, the pavement stays
-    level with the road, and nothing under the house rises."""
+    level with the road, and nothing under the house rises. Against the wall (the corners of the triangles holding it,
+    outside it: `walls`) the ground rises by at most WALL_RISE_M: raised 0.95 m against new-town w454072647, its
+    floor (at the ground across its door) came too close to the eaves for a storey, and its door went."""
     r = region()
     lane = road(1, [(-50, 99.3), (250, 104.1)])
     edge = 99.3 + 2.4 - 2.75 - streets.PAVEMENT_M  # the south pavement's back edge, near e = 100
@@ -585,10 +587,17 @@ def test_levelling_raises_the_ground_against_a_house_front_but_never_under_it():
     grid = meshes.TerrainSurface(r, _Hillside(0.3), margin_m=20.0)
     inside, held = streets.under(grid, house.polygon()), streets.spared(grid, house.polygon())
     assert 0 < inside.sum() < held.sum()  # the wall's outer corners are no longer spared
-    old, new = streets.shape(grid, plan, spare=held)[1], streets.shape(grid, plan, spare=inside)[1]
-    assert (new[inside] <= grid.Z[inside] + 1e-12).all()  # nothing under the house rises
     front = held & ~inside
+    old = streets.shape(grid, plan, spare=held)[1]
+    level, new = streets.shape(grid, plan, spare=inside, walls=front)
+    assert (new[inside] <= grid.Z[inside] + 1e-12).all()  # nothing under the house rises
     assert (new[front] > old[front] + 0.1).any()  # the ground against the wall does
+    # ...by at most WALL_RISE_M, in levelling and in the banks; without the cap it rose further here.
+    assert (level[front] <= grid.Z[front] + streets.WALL_RISE_M + 1e-9).all()
+    assert (new[front] <= grid.Z[front] + streets.WALL_RISE_M + 1e-9).all()
+    assert (new[front] > grid.Z[front] + streets.WALL_RISE_M - 1e-6).any()  # the cap is reached
+    uncapped = streets.shape(grid, plan, spare=inside)[1]
+    assert (uncapped[front] > grid.Z[front] + streets.WALL_RISE_M + 0.1).any()
     # The south pavement in front of the house: no lower than the road beside it (it fell to the house before).
     pave = streets.pavements(plan).intersection(shapely.box(92, edge - 0.5, 108, edge + 3))
     pts = np.asarray(shapely.segmentize(pave.exterior if pave.geom_type == "Polygon" else pave.convex_hull.exterior,
