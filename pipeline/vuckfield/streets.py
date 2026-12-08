@@ -377,6 +377,9 @@ BANK_ROUNDS = 3                 # ...this many cells out
 # PATH_SLOPE_MAX (1:1, the owner's call). At 1:1, 371 m^2 of paths ramped past 1:2 to meet a levelled street, at 1:2
 # 98 (D61 alone: 76), for 43 m^2 more paving under the ground.
 SHAPE_PATH_SLOPE = 0.5
+# The ground against a building's wall rises at most this much (#73, D74): uncapped (LEVEL_MAX_M), a new-town house
+# lost its front door; at 0.5 m every door stays, and the pavements keep most of what rising against the wall gains.
+WALL_RISE_M = 0.5
 
 
 def _segments(lines) -> tuple[np.ndarray, np.ndarray]:
@@ -430,7 +433,7 @@ def _street_level(grid, pts: np.ndarray, segs: np.ndarray, ids: np.ndarray) -> n
     return num / den
 
 
-def levelled(grid, streets: Streets, world=None, spare=None) -> np.ndarray:
+def levelled(grid, streets: Streets, world=None, spare=None, walls=None) -> np.ndarray:
     """The heights of `grid` (meshes.TerrainSurface: the region's grid carried on past its edge) with every street
     level across (#19). Each corner of a terrain triangle that holds carriageway, or pavement beside it (`pavements`),
     goes to the street's level there (_street_level: the ground at the nearest point of its centreline,
@@ -440,9 +443,12 @@ def levelled(grid, streets: Streets, world=None, spare=None) -> np.ndarray:
     OSM draws the road off the LIDAR's flat strip, or wider than it is: 7,420 m^2 of carriageway was steeper than
     15 deg, up to 51 deg (Belmont Road, Eastbourne Road, Rocks Road), 92 % of it across the road.
     With `world` (the world's regions, a polygon), a vertex not inside it stays where it is (as in `graded`); with
-    `spare` (`spared`: the corners of the triangles that hold a building or water), a vertex is not raised: a fill
-    against a house front buried its walls and front doors, and one beside a stream raised its water. Both regions at
-    a seam level its vertices alike: from the same centrelines, ground, buildings and water."""
+    `spare` (build.py: `under` a building, and `spared` by water or a deck), a vertex is not raised: a fill under a
+    house buried it, one beside a stream raised its water. With `walls` (build.py: the other corners of the triangles
+    that hold a building), a vertex rises by at most WALL_RISE_M: the ground may rise against a house's wall, so the
+    pavement in front of it stays level with the road (#73), but not so far that the house loses its front door,
+    whose sill stands on the highest ground across it (meshes.door_ground). Both regions at a seam level its vertices
+    alike: from the same centrelines, ground, buildings and water."""
     Z = np.array(grid.Z, dtype=float, copy=True)
     roads, (segs, ids) = streets.roads_near, _segments(streets.centrelines)
     if roads is None or roads.is_empty or not len(segs):
@@ -475,6 +481,8 @@ def levelled(grid, streets: Streets, world=None, spare=None) -> np.ndarray:
     r, c = corners[:, 0], corners[:, 1]
     z = Z[r, c]
     rise = np.clip(_street_level(grid, pts, segs, ids) - z, -LEVEL_MAX_M, LEVEL_MAX_M)
+    if walls is not None:
+        rise = np.where(walls[r, c], np.minimum(rise, WALL_RISE_M), rise)
     if spare is not None:
         rise = np.where(spare[r, c], np.minimum(rise, 0.0), rise)
     Z[r, c] = z + rise
@@ -508,25 +516,41 @@ def spared(grid, geom) -> np.ndarray:
     return out
 
 
-def shape(grid, streets: Streets, world=None, spare=None) -> tuple[np.ndarray, np.ndarray]:
+def under(grid, geom) -> np.ndarray:
+    """(rows, cols) of `grid`: True at each vertex inside polygonal `geom` (a building's footprint). Unlike `spared`,
+    the corners of a triangle that only holds part of it are left out: the ground may rise against a building's wall,
+    never under it (#73). A street levelled against a house front, its corners held, fell to the house: harlands
+    547890/120506's pavement lay 0.81 m under the road (D66)."""
+    out = np.zeros(grid.Z.shape, bool)
+    if geom is None or geom.is_empty:
+        return out
+    E, N = np.meshgrid(grid.es, grid.ns)
+    x0, y0, x1, y1 = geom.bounds
+    box_ = (E >= x0) & (E <= x1) & (N >= y0) & (N <= y1)
+    out[box_] = shapely.contains_xy(geom, E[box_], N[box_])
+    return out
+
+
+def shape(grid, streets: Streets, world=None, spare=None, walls=None) -> tuple[np.ndarray, np.ndarray]:
     """(each street levelled across, and the ground as drawn) on `grid` (the region's grid carried on past its edge,
     as it was): `levelled`; then `graded` (D58, D61), the pavements' kerbs reading the levelled ground; then `banked`.
-    spare: `spared`, the vertices that may not be raised."""
-    level = levelled(grid, streets, world, spare)
+    spare: the vertices that may not be raised; walls: those that may rise by at most WALL_RISE_M (`levelled`)."""
+    level = levelled(grid, streets, world, spare, walls)
     kerb = copy.copy(grid)
     kerb.Z = level
-    return level, banked(graded(kerb, streets, kerb, world), grid, streets, world, spare)
+    return level, banked(graded(kerb, streets, kerb, world), grid, streets, world, spare, walls)
 
 
-def banked(Z: np.ndarray, grid, streets: Streets, world=None, spare=None) -> np.ndarray:
+def banked(Z: np.ndarray, grid, streets: Streets, world=None, spare=None, walls=None) -> np.ndarray:
     """Heights Z of `grid` (levelled and graded from grid.Z: `levelled`, `graded`) with the open ground round what they
     moved following it, BANK_ROUNDS cells out: no mesh edge from a moved vertex is steeper than BANK_SLOPE, or than it
     was, as far as two neighbours that pull apart allow (then halfway between). Levelling a street on a slope cuts its
     high side and fills its low one by up to LEVEL_MAX_M, and grading cuts up to GRADE_MAX_M more behind a pavement;
     within one 2 m cell that drew 4,400 m^2 of new terrain steeper than 45 deg in the eight regions (D58 and D61 alone:
     886 m^2). A vertex moves at most as far as the neighbour it follows. No corner of a terrain triangle that holds
-    carriageway or a pavement beside it moves, nor a vertex not inside `world`, and none in `spare` (`spared`) rises:
-    the street keeps its level, the world's edge its height, a house front and the water theirs. A path follows too,
+    carriageway or a pavement beside it moves, nor a vertex not inside `world`; none in `spare` rises, and none in
+    `walls` more than WALL_RISE_M over the ground as it was (`levelled`): the street keeps its level, the world's edge
+    its height, a house's footprint and the water theirs. A path follows too,
     but no triangle that holds one ends up steeper than SHAPE_PATH_SLOPE or than it was before (_no_steeper, as D61):
     kept still, the corners of a paved patch behind a pavement left a crease where the bank behind it met it
     (nursery-lane 547548, 119631)."""
@@ -572,6 +596,8 @@ def banked(Z: np.ndarray, grid, streets: Streets, world=None, spare=None) -> np.
         torn = lo > hi  # two neighbours pull apart: halfway between
         new = np.clip(Z, lo, hi)
         new[torn] = (lo[torn] + hi[torn]) / 2
+        if walls is not None:
+            new = np.where(walls, np.minimum(new, np.maximum(Z1, Z0 + WALL_RISE_M)), new)
         if spare is not None:
             new = np.where(spare, np.minimum(new, Z1), new)
         Z = np.where(keep, Z, new)
