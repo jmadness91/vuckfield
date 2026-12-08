@@ -12,7 +12,7 @@ file. The backlog is GitHub Issues (D32): `gh issue list --label lane:<lane>`; i
 - World: `nursery-lane` (Ridgewood), `new-town`, `town-centre`, `harlands` (Ridgewood east), `west-park`,
   `ringles-cross` (north of the centre, 581a186), `hempstead` (east of the centre, c33a44d; Unreal PASS on 7a8b4ef),
   `ridgewood` (Ridgewood south of N 119500; Unreal PASS on 4bc4d60), `new-barn-lane` (Ridgewood west of Lewes Road,
-  bfc138a; UNVERIFIED in Unreal) joined in `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
+  bfc138a; Unreal PASS on bfc138a) joined in `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
 - History before the lanes (2026-12-07): git log and decisions D1-D30.
 
 ## Lanes
