@@ -6,44 +6,48 @@ seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, street
 rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `gh issue list --label lane:town`.
 
 ## Now
-- M5 "the whole town": 8 regions joined. #32 (the strip west of nursery-lane) is next.
-- Main verified in Unreal up to 5956fe6 (fa9beba's #65 D61 PASS). **UNVERIFIED in Unreal:** b95fe0b, #19 step (b)
-  (D66): every region's terrain under and near streets, and what stands on it.
+- M5 "the whole town": 9 regions joined; `new-barn-lane` (#32's strip) pushed as cab9b80 + bfc138a.
+- **UNVERIFIED in Unreal:** the new-barn-lane join (new-barn-lane, nursery-lane, ridgewood, new-town). Main is
+  verified up to ba08aa9 (#19 D66: PASS, pairs `roads-19-b95fe0b\`).
+- **build/ is stale:** a stopped build left WIP-#73 outputs for harlands, hempstead, new-barn-lane, new-town,
+  nursery-lane and ridgewood. Run `python -m vuckfield build all` before trusting real-data tests.
 
-## Done this session (seventh town session, 2026-12-08)
-- **#65 closed** on the unreal lane's check of fa9beba (pairs `grading-d61-fa9beba\`). Its two new spots, measured
-  under D66: the Mill Lane island's hidden paving 3.5 -> 2.1 m^2 (0.20 -> 0.06 m deep, its west tip clear); the
-  nursery-lane bank's steepest face 52 -> 43 deg, but its crease 28 -> 40 deg (547539/119639; an issue if D66's
-  shot shows it).
-- **#19 step (b)** as D66 (b95fe0b). `streets.shape`:
-  - `levelled`: each street level across, kerb to kerb and to the back of its pavements, at most 1 m up or down;
-  - D61's grading on that;
-  - `banked`: the open ground round it follows;
-  - nothing rises under a building, water or a deck; levelling and banks hold paths to 1:2.
-- #19 measured on the eight regions (main -> D66, `tools/street_ground.py`):
-  - carriageway over 15 / 25 deg 6,445 / 1,638 -> 1,265 / 275 m^2 (as built 1,273 / 278); clusters 122 -> 32;
-  - hidden paving 484 -> 290 m^2; kerbs off by > 0.1 m 8.7 -> 1.6 km; new >45 deg terrain 886 -> 170 m^2;
-  - paths newly over 1:2 76 -> 98 m^2; pavements by a house front the fill stops at 74 -> 214 m^2;
-  - seams |dz| = 0; manifests' counts (front doors) as main's.
-- Review FAIL (the fill buried 166 house fronts, 3 doors), fixed; re-review PASS-WITH-UNVERIFIED: two spot
-  figures corrected, two test gaps closed; still unpinned by tests: banked's spare clamp and its path rule's
-  reference, "or than it was", and the torn case.
-- New: `pipeline/tools/street_ground.py` (capture, measure, summary, seams), and two lessons.
+## Done this session (eighth town session, 2026-12-08)
+- **#32: region 9 `new-barn-lane`**, E 547000-547400 x N 119500-120150. CI seed first (99.0 MB, nine regions),
+  then the definition (50dda9d), then the join (cab9b80) and review fixes (bfc138a).
+  - 138 buildings, 30 Red Clover Road at last; 53 road ways, 634 trees. Landmarks New Barn Lane and Wheatsheaf
+    Avenue (roads: no building in the strip has a name).
+  - Seams at |dz| = 0.000 on all 628 shared vertices (E 547400: 326, N 119500: 201, N 120150: 101).
+  - World walks highlands-to-farm-drive 760 m, hereford-way-to-pasture-place 816 m, shepherds-way-to-new-barn-lane
+    239 m, legs at 0.0 m. Six seam viewpoints added to world.json.
+  - Neighbours: aprons on these seams gone, doors and trees unchanged; the D22 blend moves outlines up to 0.29 m;
+    3 roofs gain a D50 ledge (new-town w424502950, w445243000; nursery-lane w430027303).
+  - Review: PASS-WITH-UNVERIFIED (condition: rebase on f13abb8 and rebuild all nine; done, 684 tests pass).
+- **#19 / #73 judged** on the unreal lane's pairs `roads-19-b95fe0b\`; comments on both. Zigzag kerbs are not step
+  (a): logged as **#75**.
+- **#73 started** on the owner's call (raise the ground against a house front): `wip/town-73` (67a7945, NOT on main).
+  - `streets.under`: only vertices inside a footprint are spared (water and decks as before);
+    `meshes.door_ground`: a door's floor at the highest ground across its own span.
+  - Measured on nine regions (`wip-town-scripts/exp73.py`): kerb below road 473 -> 163 m; carriageway over 15 deg
+    1,346 -> 1,202 m^2; nothing raised in a footprint or by water/decks; buried sills (>5 cm, door span) -> 0.
+  - Not done: new-town w454072647 loses its door (ground +0.95 m against its wall).
 
 ## Next
-1. **#19** (and #73, D66's leftovers): after the unreal lane's check of b95fe0b, judge the pairs:
-   - Belmont Road 547033/121237, Eastbourne Road 548406/119532 and 547968/119821, Rocks Road 546636/121727;
-   - where a house front stops the fill: harlands 547890/120506 (a road edge 15 -> 44 deg, the pavement 0.81 m below
-     the road), new-town 547778/120435; and the nursery-lane crease 547539/119639 (28 -> 40 deg).
-   - Step (a), snapping a road to the LIDAR, only where a shot shows one still beside its real one. Still steep:
-     Rocks Road 546637/121727, Eastbourne Road 548410/119528, Bird in Eye Hill 548674/120974 (the 1 m limit).
-2. **#32**: the strip E 547000-547400 x N 119500-120150. It has 138 buildings, 14 of them hanging off nursery-lane's
-   edge, and 30 Red Clover Road, which no region draws. Seed CI first (add-region 1a).
-3. Then #68, #42, #43, #60, #35, #36, #27, #67.
+1. **#73**: on `wip/town-73`, cap how far the ground may rise against a wall (in `levelled` and `banked`), so no
+   door is lost and steps stay small; re-run exp73 on all nine (captures: `wip-town-scripts/hcap.py`); record D71
+   (check the highest D on main first); reviewer; push; ask the unreal lane for harlands 547890/120506 (before
+   cameras in `roads-19-b95fe0b\` 18-20), new-town 547778/120435, ridgewood 547292/119447.
+2. **#64** (owner: level the ground under the station track): prototype `wip-town-scripts/p64.py` lowers grid
+   vertices under the platform and between it and the track to the DTM centreline's median: the 0.51 m swing ->
+   0.15 m (the rest is gradient). Fix before use: next to the decks (w403865117, w798097484) the median takes the
+   river bed and lowered vertices up to 1.25 m; take G from off-deck samples, spare the deck ends, check the deck
+   heights, the platform over the rail head, D56's rail measures.
+3. **#51** (owner: raise Hempstead Lane to the rails): measured (`xing.py`, `x51a.py`): L rail 3.3-4.4 cm proud,
+   R 1.0 cm; the lane falls 7-19 cm across the track, and crossing corners span 30.30-30.86 m. Raise only a strip
+   about +-1.2 m of the centre to the higher rail's road level, ramp outside it; measure the bed beside the crossing.
+4. Then: #19 step (a) (DTM cross-sections at Rocks Road, Eastbourne Road S, Bird in Eye Hill first), #75, #68,
+   #42, #43, #60, #35, #36, #27, #67.
 
 ## Blocked / waiting on user
 - The owner's walks in STATE.md (Owner asks). #10 and #35 wait on the owner.
-- Owner: Hempstead Lane's low rail is 3-4 cm proud of the road. Keep it, or shape the road to the rails (#51, D56)?
-- Owner: #64, grade the terrain under the station's track (as D58 does under pavements)?
-- Owner: should D61 grade paths to at most 1:1 (as now), or 1:2, which buries 88 m^2 more pavement? The deciding
-  shot is `grading-d61-fa9beba\01` (town-centre 547024/121239). D66's own levelling holds paths to 1:2 already.
+- Does new-barn-lane read as Uckfield (after its Unreal check)?

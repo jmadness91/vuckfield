@@ -8,10 +8,11 @@ file. The backlog is GitHub Issues (D32): `gh issue list --label lane:<lane>`; i
 
 ## Now
 - Milestones: **M1** "looks like Ridgewood" (built; exit test #13 is the owner's) and **M5** "the whole town" (#32;
-  8 regions, the rest in the order D33 sets, edges off buildings, D40; a region's CI seed goes out before it).
+  9 regions, the rest in the order D33 sets, edges off buildings, D40; a region's CI seed goes out before it).
 - World: `nursery-lane` (Ridgewood), `new-town`, `town-centre`, `harlands` (Ridgewood east), `west-park`,
   `ringles-cross` (north of the centre, 581a186), `hempstead` (east of the centre, c33a44d; Unreal PASS on 7a8b4ef),
-  `ridgewood` (Ridgewood south of N 119500; Unreal PASS on 4bc4d60) joined in `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
+  `ridgewood` (Ridgewood south of N 119500; Unreal PASS on 4bc4d60), `new-barn-lane` (Ridgewood west of Lewes Road,
+  bfc138a; UNVERIFIED in Unreal) joined in `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
 - History before the lanes (2026-12-07): git log and decisions D1-D30.
 
 ## Lanes
@@ -66,11 +67,11 @@ re-checked in Unreal and which it carried over, and from which commit.
 - Town: new regions, all Unreal PASS: `harlands` (Eastbourne Road to the hospital), `ringles-cross` (London Road to
   the Ringles Cross pub, Manor Park), `hempstead` (Downsview Crescent to the water tower; the railway over the Uck),
   `ridgewood` (The Highlands down Lewes Road to Hereford Way; New Road to the village hall). Do they read as Uckfield?
+  New, UNVERIFIED in Unreal: `new-barn-lane` (New Barn Lane, Sand Ridge, the farm drive, Wheatsheaf Avenue).
 - Town (D52/D53 batch, Unreal PASS on 2db228e; pairs `...\pairs\town-checklist-20cd5dd\`): #10 the station
-  platform; the pub view (#46). Hempstead Lane's low rail 3-4 cm proud of the road, or shape the road to the rails
-  (#51, D56)? #64: grade the terrain under the station's track (a 0.54 m hump)? #65 (D61, Unreal PASS): paths graded
-  to at most 1:1 (`grading-d61-fa9beba\01`), or 1:2, which buries 88 m^2 more pavement? #19 (D66, b95fe0b):
-  streets level across, house fronts spared; its pairs follow its Unreal check.
+  platform; the pub view (#46). Answered 2026-12-08, now in the town lane's queue: paths stay at 1:1 (#65);
+  raise Hempstead Lane to the rails (#51); level the station track's ground (#64); raise the ground against a
+  house front (#73). #19 (D66): Unreal PASS on ba08aa9, pairs `roads-19-b95fe0b\` (judged on #19, #73).
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - Buildings (Unreal PASS, looks yours): #41 the Swindells row; #63 semis one colour; #61 52 New Town's hip; #55 fewer
