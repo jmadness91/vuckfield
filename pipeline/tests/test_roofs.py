@@ -191,7 +191,8 @@ def test_an_offset_outline_is_sampled_at_its_recorded_shift():
     assert roof.shape == "gabled"
     assert roof.eave == pytest.approx(5.0, abs=0.2) and roof.rise == pytest.approx(3.0, abs=0.3)
     near = roofs.fit_roof(osm_way, dtm, dsm)  # without it: within 1 m, half over the garden, the ridge read off-centre
-    assert max(near.eave, *(w.eave for w in near.wings)) - min(near.eave, *(w.eave for w in near.wings)) > 1.0
+    eaves = [near.eave, *(w.eave for w in near.wings)]
+    assert max(eaves) - min(eaves) > 1.0
 
 
 REGION_CACHE = Path(__file__).resolve().parents[2] / "data" / "cache" / "nursery-lane"

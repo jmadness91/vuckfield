@@ -35,7 +35,7 @@ from __future__ import annotations
 import math
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -175,7 +175,8 @@ class Check:
     removed: float = 0.0  # old outline not in the new one
     added: float = 0.0    # new outline not in the old one
     why: str = ""         # what a rejected redraw failed
-    shift: tuple[float, float] | None = None  # offset: the shift (BNG east, north) that would put it right
+    shift: tuple[float, float] | None = None  # offset (or ok in a group left offset): the shift (BNG east, north)
+    # that would put it right
 
     @property
     def bad(self) -> bool:
@@ -595,9 +596,10 @@ def _group(members: list[tuple[Way, Polygon, Check]], others: list[Polygon], pc:
     union = Way(max(w.id for w, _, _ in members), {"building": "yes"}, list(u.exterior.coords))
     evidence = min(max(EVIDENCE_M2, EVIDENCE_SHARE * k.area) for k in wrong)
     k = check(union, others, pc, avoid, neighbours, evidence=evidence, touch=False)
-    if k.verdict == "offset":  # the group is offset with its neighbours: all of it left in line with them
+    if k.verdict == "offset":  # the group is offset with its neighbours: all of it left in line with them; its ok
+        # members (not shown wrong alone) stay ok, but carry the group's shift: where their roofs are sampled (#52)
         return {m.way_id: (Check(m.way_id, m.area, m.seen, m.open_deep, "offset", shift=k.shift)
-                           if m.verdict == "shared-walls" else m) for _, _, m in members}
+                           if m.verdict == "shared-walls" else replace(m, shift=k.shift)) for _, _, m in members}
     if k.verdict != "redrawn":
         return left(k.why or ("not shown wrong as one" if k.verdict == "ok" else k.verdict))
     # What changed, less what is narrower than EDGE_M: the members' sides seldom line up, and a side squared between
@@ -741,8 +743,9 @@ def check_all(ways: list[Way], pc: PointClasses | None, width=None) -> dict[int,
 
 
 def offset_shifts(checks: dict[int, Check]) -> dict[int, tuple[float, float]]:
-    """The recorded shift of each outline left offset with its street (D49/D50): where its roof is sampled (#52)."""
-    return {wid: k.shift for wid, k in checks.items() if k.verdict == "offset" and k.shift is not None}
+    """The recorded shift of each outline left offset with its street (D49/D50), and of each ok member of a group left
+    offset (so the two halves of a semi are sampled alike): where its roof is sampled (#52)."""
+    return {wid: k.shift for wid, k in checks.items() if k.verdict in ("offset", "ok") and k.shift is not None}
 
 
 def apply(ways: list[Way], checks: dict[int, Check]) -> list[Way]:

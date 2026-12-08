@@ -261,6 +261,21 @@ def test_a_semi_drawn_off_its_building_moves_with_its_street():
     assert all(abs(k.shift[0]) <= 0.6 and k.shift[1] == pytest.approx(-3.0, abs=0.6) for k in checks.values())
 
 
+def test_both_halves_of_a_semi_left_offset_are_sampled_at_its_shift():
+    """Review of #52: in a street of semis drawn 2.5 m off their buildings, each wide half is shown wrong and the
+    narrow half (under the evidence) is not; the semi is judged as one and left offset. The narrow half stays ok but
+    carries the semi's shift, so the two halves' roofs are sampled alike (outlines.offset_shifts)."""
+    semis = [box(16 + 22 * i, 40, 32 + 22 * i, 49) for i in range(3)]
+    halves = [h for s in semis for h in (box(s.bounds[0], 42.5, s.bounds[0] + 10, 51.5),
+                                         box(s.bounds[0] + 10, 42.5, s.bounds[2], 51.5))]
+    checks = outlines.check_all([_way(h, i + 1) for i, h in enumerate(halves)], _classes(buildings=semis))
+    assert [checks[i].verdict for i in range(1, 7)] == ["offset", "ok"] * 3
+    shifts = outlines.offset_shifts(checks)
+    assert sorted(shifts) == list(range(1, 7)) and len(set(shifts.values())) == 1
+    assert shifts[2] == pytest.approx((0.0, -2.5), abs=0.3)
+    assert outlines.offset_shifts({7: outlines.Check(7, 50.0, 1.0, 0.0, "ok")}) == {}  # an ok outline alone: none
+
+
 def test_a_street_drawn_off_its_houses_stays_in_line():
     """Review of D44 (ringles-cross): houses in a row drawn 2-3 m off their building class were redrawn one by one,
     those with enough open ground inside, and stood out of line with their neighbours. A shift puts each right and
