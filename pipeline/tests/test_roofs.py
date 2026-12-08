@@ -11,6 +11,8 @@ from vuckfield import roofs
 from vuckfield.osm import Way
 from vuckfield.terrain import Terrain
 
+import regions  # tests/regions.py: real-data tests need locally built regions (D17)
+
 GROUND = 40.0
 
 
@@ -62,6 +64,36 @@ def test_default_roof_uses_levels_and_pitch():
     assert r.shape == "gabled" and r.eave == pytest.approx(8.4) and r.source == "tags"
     assert r.rise == pytest.approx(3.5 * math.tan(math.radians(35)))
     assert roofs.default_roof(house_way(tags={"building": "garage"}), GROUND).shape == "flat"
+
+
+def test_a_house_tagged_taller_than_any_house_takes_the_default():
+    """#59: a house the LIDAR cannot check, tagged 8 levels on a two-storey estate, stood 25 m tall. A house is
+    believed up to 3 storeys from a tag alone; a block of flats keeps its tag."""
+    r = roofs.default_roof(house_way(tags={"building": "yes", "building:levels": "8"}), GROUND)
+    assert r.eave == pytest.approx(roofs.FALLBACK_EAVE_M) and r.source == "default"
+    for tags in ({"height": "30"}, {"building:levels": "3", "height": "40"}):  # a roof 22-32 m high on 3 storeys
+        r = roofs.default_roof(house_way(tags={"building": "house", **tags}), GROUND)
+        assert r.eave + r.rise <= 13.4 and r.source == "default", tags
+    r = roofs.default_roof(house_way(tags={"building": "house", "building:levels": "3", "height": "12"}), GROUND)
+    assert r.source == "tags" and r.eave + r.rise == pytest.approx(12.0)
+    flats = Way(2, {"building": "apartments", "building:levels": "5"}, [(0, 0), (30, 0), (30, 12), (0, 12), (0, 0)])
+    assert roofs.default_roof(flats, GROUND).eave == pytest.approx(13.8)
+    block = Way(3, {"building": "residential", "building:levels": "4"}, [(0, 0), (40, 0), (40, 25), (0, 25), (0, 0)])
+    assert roofs.default_roof(block, GROUND).eave == pytest.approx(11.1)  # residential, but no house's footprint
+
+
+def test_a_house_the_point_cloud_does_not_see_flat_at_two_storeys_is_a_shell():
+    """#59: walls up and no roof in 2020 (ridgewood's new estate): the LIDAR fit drew flat boxes 4.5-5 m high among
+    pitched roofs. Where the point cloud sees no building there, such a house takes the default roof; a low flat
+    roof it does not see (a carport, a shed) stays."""
+    way = house_way()
+    dtm, dsm = lidar_for(way, "flat", 4.6, 0.0)
+    assert roofs.fit_roof(way, dtm, dsm).shape == "flat"
+    assert roofs.fit_roof(way, dtm, dsm, seen=False) is None
+    dtm, dsm = lidar_for(way, "flat", 2.4, 0.0)
+    assert roofs.fit_roof(way, dtm, dsm, seen=False).shape == "flat"
+    dtm, dsm = lidar_for(way, "gabled", 5.0, 3.0)
+    assert roofs.fit_roof(way, dtm, dsm, seen=False).shape == "gabled"
 
 
 FOOTPRINTS = {
@@ -174,3 +206,37 @@ def _spread(way, dtm, dsm):
     h = dsm.sample(p[:, 0] + dx, p[:, 1] + dy) - dtm.sample(p[:, 0] + dx, p[:, 1] + dy)
     h = h[h > roofs.ROOF_SAMPLE_MIN_M]
     return np.percentile(h, 95) - np.percentile(h, 5) if len(h) >= 6 else 0.0
+
+
+def _roof_report():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools" / "roof_report.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@regions.needs("ridgewood")
+def test_no_house_the_lidar_cannot_see_stands_over_three_storeys_on_a_tag_alone():
+    """#59: in every built region, a house drawn from its tags (the LIDAR does not see it, or saw a shell) is at most
+    three storeys; ridgewood's w1495918020, tagged 8 levels, stands at a house's default height, and its three 2020
+    shells (59 and 61 Trefoil Way, 24 Red Clover Road) take the default pitched roof."""
+    every = sorted(p.stem for p in (Path(__file__).resolve().parents[2] / "regions").glob("*.json"))
+    rr = _roof_report()
+    checked = 0
+    for rid in [rid for rid in every if regions.built(rid)]:
+        _, dtm, dsm, ways = rr.region_buildings(rid)
+        for w in ways:
+            if not roofs._is_house(w) or not ({"building:levels", "height", "building:height"} & set(w.tags)):
+                continue
+            if roofs.fit_roof(w, dtm, dsm, w.id not in rr.UNSEEN[rid]) is None:
+                checked += 1
+                r = roofs.default_roof(w, 0.0)
+                assert r.eave + r.rise <= roofs.MAX_HOUSE_STOREYS * 2.7 + 0.3 + 5.0 + 1e-6, (rid, w.id)
+        if rid == "ridgewood":
+            by_id = {w.id: w for w in ways}
+            assert roofs.fit_roof(by_id[1495918020], dtm, dsm, 1495918020 not in rr.UNSEEN[rid]) is None
+            assert roofs.default_roof(by_id[1495918020], 0.0).eave == pytest.approx(roofs.FALLBACK_EAVE_M)
+            for shell in (1160659300, 1082551501, 1082551505):
+                assert shell in rr.UNSEEN[rid] and roofs.fit_roof(by_id[shell], dtm, dsm, False) is None, shell
+    assert checked >= 1

@@ -88,6 +88,31 @@ def test_photo_removes_the_haze_and_reads_each_footprint():
     assert aerial.roof_seen(None, box(5, 5, 15, 13)) is None     # no photo for the region
 
 
+EARTH = np.array([88.0, 66.0, 50.0])   # a ploughed field in January, haze removed: as warm as clay tiles
+
+
+def test_a_clay_reading_the_colour_of_the_bare_ground_round_it_is_no_roof():
+    """#59: ridgewood's estate was a field in 2009; each outline there read as clay, the colour of the earth. With
+    the outlines round it known, a clay reading like the ground round it gets no answer; a roof among lawns, paving
+    or other clay roofs (left out of the ground) keeps it."""
+    field = _photo({(0, 0, 40, 40): EARTH})
+    plot = box(15, 15, 25, 23)
+    assert aerial.roof_seen(field, plot).material == "roof_clay"           # not checked against the ground
+    assert aerial.roof_seen(field, plot, [plot]) is None
+    terrace = [box(5, 15, 15, 23), box(15, 15, 25, 23), box(25, 15, 35, 23)]
+    photo = _photo({b.bounds: CLAY for b in terrace})
+    assert aerial.roof_seen(photo, terrace[1], terrace).material == "roof_clay"   # grass round it
+    paved = _photo({(0, 0, 40, 40): (70.0, 70.0, 72.0), terrace[1].bounds: CLAY})
+    assert aerial.roof_seen(paved, terrace[1], [terrace[1]]).material == "roof_clay"
+    other = box(8, 26, 16, 33)
+    seen = aerial.roofs_seen(field, {1: plot, 2: other}, [plot, other])
+    assert seen == {}
+    edge = _photo({(0, 0, 40, 40): EARTH}, cover_east_of=27.0)  # the flight's edge cuts the ground round it
+    assert aerial.roof_seen(edge, plot, [plot]) is None
+    shed = _photo({plot.bounds: CLAY, (26, 15, 28, 23): CLAY})  # a lawn round it, and an unmapped clay shed
+    assert aerial.roof_seen(shed, plot, [plot]).material == "roof_clay"
+
+
 def test_photo_without_cover_gives_no_answer():
     photo = _photo({(5, 5, 15, 13): CLAY}, cover_east_of=10.0)
     assert aerial.roof_seen(photo, box(5, 5, 15, 13)) is None    # half outside the flight
@@ -176,21 +201,30 @@ def test_roofs_seen_agree_with_the_eye():
     slate, the photo's answer agrees on at least 85 % in each sample (2026-12-07: 37/39 tuning, 40/42 held out);
     outlines that were lawn in 2009 get no answer."""
     region_buildings = _tool("roof_report").region_buildings
-    ways = {}
+    seen = {}
     for rid in ("nursery-lane", "new-town", "town-centre"):
         _need_crop(rid)
         region, _, _, ws = region_buildings(rid)
-        photo = aerial.load(region.cache_dir)
-        ways.update({f"{rid}/{w.id}": (w, photo) for w in ws})
+        polys = {w.id: w.polygon() for w in ws}  # as the build reads them, the ground round each checked (#59)
+        got = aerial.roofs_seen(aerial.load(region.cache_dir), polys, list(polys.values()))
+        seen.update({f"{rid}/{k}": s for k, s in got.items()})
     for sample in ("tuning", "held_out"):
         clear = {k: v for k, v in EYE[sample].items() if v in ("clay", "slate")}
-        answered = {k: s.material[len("roof_"):] for k in clear
-                    if (s := aerial.roof_seen(ways[k][1], ways[k][0].polygon())) is not None}
+        answered = {k: seen[k].material[len("roof_"):] for k in clear if k in seen}
         agree = sum(answered[k] == clear[k] for k in answered)
         assert len(answered) >= 0.9 * len(clear) and agree >= 0.85 * len(answered), (sample, agree, len(answered))
     # Outlines over a lawn in 2009 (garden buildings mapped since, or under an evergreen): no answer, the default
     for k in EYE["no_roof"]:
-        assert aerial.roof_seen(ways[k][1], ways[k][0].polygon()) is None, k
+        assert k not in seen, k
+
+
+@regions.needs("ridgewood")
+def test_ridgewoods_new_estate_takes_no_colour_from_the_2009_field():
+    """#59: the Lewes Road estate was a field in the 2009 photo; 44 of ridgewood's 46 photo colours were clay read
+    from its earth. Few photo colours remain, and the estate's houses take the default mix."""
+    _need_crop("ridgewood")
+    counts = regions.manifest("ridgewood")["counts"]
+    assert counts["roof_material_sources"].get("photo", 0) <= 3  # two old buildings; one estate house (Trefoil Way 5)
 
 
 @regions.needs("new-town")

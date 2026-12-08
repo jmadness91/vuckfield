@@ -772,3 +772,42 @@ Rejected:
 Consequences: where a road crosses at a slant, one rail drops flush before the other, so the level test skips
 heads within 3 m of tarmac. Measured over every region: heads level within 0.05 m elsewhere (were 0.67 m in
 town-centre and 0.59 m in hempstead).
+
+## D54: Buildings newer than the survey: a house tag is believed up to 3 storeys, a 2020 shell gets the default roof, a clay reading the colour of the open ground round it is no roof
+2026-12-08. #59. Ridgewood's Lewes Road estate was built from about 2019. The 2009 photo shows a field there (olive
+winter grass), and the 2020 point cloud catches the estate half built. Three rules:
+- **A house's height from a tag.** A house the LIDAR does not see is drawn from its tags. A house here means a house
+  kind with a footprint under 200 m^2. When its tags say more than 3 storeys (an eave over 8.4 m, or eave and roof
+  over 13.4 m), they are not believed, and it takes its kind's default (`roofs.MAX_HOUSE_STOREYS`). Blocks of flats
+  and bigger buildings keep their tags. w1495918020 (66 m^2, `building:levels=8`) stood 24.8 m tall on a
+  two-storey estate; it is now 5.0 m to the eave, pitched.
+- **2020 shells.** A house the point cloud does not see (outlines verdict `not-seen`) that the LIDAR shows flat at
+  4 m or more is a shell: walls up, no roof yet. `fit_roof(..., seen=False)` returns None, so it takes the default
+  roof. Low flat roofs the point cloud does not see (a carport at 2 m, a shed) keep their fit. This changes 59 and
+  61 Trefoil Way and 24 Red Clover Road; the rule matches nothing else in eight regions.
+- **Photo colours.** A clay reading (D35) is dropped when the open ground round the outline matches it: the ground
+  1.5-6 m out, every outline left out, read where the flight covers it. That ground must be at least 15 % neither
+  vegetation nor shade, its sunlit colour at least as warm as earth ((R-B)/(R+G+B) >= 0.03), and within 0.15 of the
+  reading (distance over brightness). There is no answer then, and the D39 mix decides. `aerial.roofs_seen` reads
+  the ground with every building outline known; `roof_seen` without outlines does not check.
+Why: each rule trusted a source older than the building it described.
+Rejected:
+- red over green as the clay test (the estate reads olive): 54 of new-town's 206 clay readings have R <= G as well;
+- comparing photo colours alone, for slate too: 5 % of real roofs are as grey as the paving round them;
+- trusting no photo colour where the point cloud does not see the building: 21 of the estate's 44 stood in 2020 and
+  were still a field in 2009;
+- default roofs for every house the point cloud does not see: 40 of them are pitched in the LIDAR and fit well.
+Consequences (eight regions, rebuilt; manifest counts, flat roofs not counted):
+- photo colours: ridgewood 41 -> 3 (two older buildings, and Trefoil Way 5, a miss at distance 0.18);
+- photo colours: new-town 411 -> 407 and nursery-lane 8 -> 6; other regions unchanged;
+- ridgewood: clay roofs 125 -> 104, flat roofs 10 -> 7, heights from the LIDAR 127 -> 124, from tags 8 -> 7;
+- roof_report on ridgewood: 127 -> 124 roofs fitted (the three shells take default roofs), rms 0.300 -> 0.300,
+  none better or worse by > 0.1 m; defects 0 on 66 roofs of several wings.
+Review (FAIL, then fixed):
+- the flight's edge cut the ground round 3 estate houses, which then went unchecked;
+- a height tag could still draw a house 25-40 m tall through its roof.
+Known and left:
+- new-town's 4 lost colours are real 2009 roofs beside warm gravel or dug gardens (424502955, 445242959, which the eye
+  called clay, 454072569, 454072588). They take the D39 mix now.
+- Shells the point cloud does see stay flat: Trefoil Way 53 and 55 at 4.5 m, and 18, 20 and 23-33 at 2.8 m. They stand
+  in a row with 59 and 61, which are now pitched (#59).

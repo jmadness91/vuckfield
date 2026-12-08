@@ -8,7 +8,9 @@ where a building stood only after 2009) and shade dropped, then the sunlit half'
 orange, brown) is clay tile, anything else slate (grey slate, grey concrete tiles; also dark roofs, which in this
 photo are dark grey tiles or roofs in a shadow, and pale ones: membranes, glass). Felt stays the flat roofs' (by
 shape, meshes.roof_material). Where the photo does not cover the footprint, or too little roof is visible, there is
-no answer and the building keeps its OSM tag or default material.
+no answer and the building keeps its OSM tag or default material. Nor is there one where a warm (clay) reading is the
+colour of the open ground round the outline (#59): a building put up since 2009 on a field (ridgewood's Lewes Road
+estate: olive winter grass the vegetation test lets through) reads warm, like clay.
 """
 from __future__ import annotations
 
@@ -35,6 +37,11 @@ WARM = 0.008            # (R - B) / (R + G + B) of the sunlit half: clay at or a
                         # grey, +0.025 brown; roofs at -0.01..0.005 look grey at 10 cm)
 PALE_V = 140.0          # a sunlit half brighter than this is no tile, however warm: white membranes, glass
 TRIM = 0.2              # the colour of the sunlit half: each band's mean without its top and bottom 20 %
+RING_M = (1.5, 6.0)     # the ground round a footprint: this far out, every outline (and 0.5 m round it) left out
+MIN_GROUND_PX = 40      # 2.5 m^2 of it, not vegetation, not shade, and this share of what the photo covers there
+GROUND_SHARE = 0.15     # (round a lawn, a shed's roof or a path is not the ground)
+GROUND_WARM = 0.03      # a clay reading is no roof where that ground is as warm as bare earth ...
+SAME_AS_GROUND = 0.15   # ... and the two sunlit colours this close (distance over the reading's brightness)
 
 
 @dataclass(frozen=True)
@@ -87,36 +94,90 @@ class Photo:
             return None
         return np.maximum(self.rgb[:, rr, cc].T.astype(float) - self.haze, 1.0)
 
+    def covered_pixels(self, poly) -> np.ndarray | None:
+        """As pixels(), but only those the photo covers, however few (the ground round a footprint by the flight's
+        edge); None if none."""
+        x0, y0, x1, y1 = poly.bounds
+        rows, cols = self.covered.shape
+        c0, c1 = max(int(np.floor((x0 - self.west) / self.res)), 0), min(int(np.ceil((x1 - self.west) / self.res)), cols)
+        r0, r1 = max(int(np.floor((self.north - y1) / self.res)), 0), min(int(np.ceil((self.north - y0) / self.res)), rows)
+        if c0 >= c1 or r0 >= r1:
+            return None
+        cc, rr = np.meshgrid(np.arange(c0, c1), np.arange(r0, r1))
+        keep = shapely.contains_xy(poly, self.west + (cc + 0.5) * self.res, self.north - (rr + 0.5) * self.res)
+        keep &= self.covered[rr, cc]
+        if not keep.any():
+            return None
+        return np.maximum(self.rgb[:, rr[keep], cc[keep]].T.astype(float) - self.haze, 1.0)
+
 
 def haze_of(rgb: np.ndarray, covered: np.ndarray) -> np.ndarray:
     """Dark-object haze: each band's darkest HAZE_PCT % over the covered pixels (how HAZE_2009 was measured)."""
     return np.percentile(rgb[:, covered], HAZE_PCT, axis=1)
 
 
-def classify(px: np.ndarray) -> Seen | None:
-    """A roof's material from its haze-removed pixel colours (n, 3), or None if too little of it is visible."""
+def _sunlit(px: np.ndarray, min_px: int, min_share: float) -> tuple[np.ndarray, float] | None:
+    """The colour (R, G, B) of the sunlit half of the pixels (n, 3) that are neither vegetation nor in shade, and
+    their share; None if fewer than `min_px` or `min_share` of them."""
     r, g, b = px[:, 0], px[:, 1], px[:, 2]
     veg = (g >= VEG_G_R * r) & (g >= VEG_G_B * b)
     v = px.mean(axis=1)
     visible = ~veg & (v >= SHADE_V)
-    if visible.sum() < MIN_VISIBLE_PX or visible.mean() < MIN_VISIBLE:
+    if visible.sum() < min_px or visible.mean() < min_share:
         return None
     lit = visible & (v >= np.median(v[visible]))  # the sunlit half: a roof's colour, not its shade
-    mr, mg, mb = (float(trim_mean(c[lit], TRIM)) for c in (r, g, b))  # pixel medians are too coarse (integers)
+    return np.array([trim_mean(c[lit], TRIM) for c in (r, g, b)]), float(visible.mean())  # medians: too coarse
+
+
+def classify(px: np.ndarray) -> Seen | None:
+    """A roof's material from its haze-removed pixel colours (n, 3), or None if too little of it is visible."""
+    got = _sunlit(px, MIN_VISIBLE_PX, MIN_VISIBLE)
+    if got is None:
+        return None
+    (mr, mg, mb), visible = (float(c) for c in got[0]), got[1]
     warmth, brightness = (mr - mb) / (mr + mg + mb), (mr + mg + mb) / 3
     material = "roof_clay" if warmth >= WARM and brightness <= PALE_V else "roof_slate"
-    return Seen(material, warmth, brightness, float(visible.mean()))
+    return Seen(material, warmth, brightness, visible)
 
 
-def roof_seen(photo: Photo | None, poly) -> Seen | None:
-    """What the photo shows of the roof over footprint `poly` (BNG), or None (no photo, not covered, unseen)."""
+def roof_seen(photo: Photo | None, poly, outlines=None) -> Seen | None:
+    """What the photo shows of the roof over footprint `poly` (BNG), or None (no photo, not covered, unseen).
+    `outlines`: the building outlines round it (itself too), left out of the ground round it; without them a clay
+    reading is not checked against the ground (#59)."""
     if photo is None:
         return None
     inner = poly.buffer(-INSET_M)
     if inner.is_empty:
         return None
     px = photo.pixels(inner)
-    return None if px is None else classify(px)
+    seen = None if px is None else classify(px)
+    if seen is None or seen.material != "roof_clay" or outlines is None:
+        return seen
+    ground = poly.buffer(RING_M[1]).difference(poly.buffer(RING_M[0]))
+    ground = ground.difference(shapely.union_all([o.buffer(0.5) for o in outlines]))
+    gp = None if ground.is_empty else photo.covered_pixels(ground)  # by the flight's edge, what it covers
+    got = None if gp is None else _sunlit(gp, MIN_GROUND_PX, GROUND_SHARE)
+    if got is None:
+        return seen
+    roof, earth = _sunlit(px, MIN_VISIBLE_PX, MIN_VISIBLE)[0], got[0]
+    if (earth[0] - earth[2]) / earth.sum() >= GROUND_WARM and \
+            np.linalg.norm(roof - earth) / (roof.sum() / 3) <= SAME_AS_GROUND:
+        return None  # the colour of the bare ground round it: a field in 2009, not a roof
+    return seen
+
+
+def roofs_seen(photo: Photo | None, footprints: dict, outlines: list) -> dict:
+    """roof_seen for each footprint {way id: polygon}, the ground round each read with `outlines` (every building
+    outline, owned or not) left out."""
+    if photo is None:
+        return {}
+    tree = shapely.STRtree(outlines)
+    out = {}
+    for wid, poly in footprints.items():
+        near = [outlines[j] for j in tree.query(poly.buffer(RING_M[1] + 1.0))]
+        if (s := roof_seen(photo, poly, near)) is not None:
+            out[wid] = s
+    return out
 
 
 def load(cache_dir: Path, bbox: tuple[float, float, float, float] | None = None) -> Photo | None:

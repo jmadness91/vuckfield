@@ -71,6 +71,9 @@ DEFAULT_EAVE_M = {"house": 5.2, "detached": 5.2, "semidetached_house": 5.2, "ter
                   "garages": 2.4, "shed": 2.2, "roof": 2.6}
 FLAT_BY_DEFAULT = {"garage", "garages", "shed", "commercial", "retail", "industrial", "warehouse", "roof"}
 FALLBACK_EAVE_M = 5.0
+MAX_HOUSE_STOREYS = 3      # a house the LIDAR does not see, tagged taller (or over a 5 m roof on them), is drawn at
+                           # its kind's default (#59)
+SHELL_EAVE_M = 4.0         # a house the point cloud does not see, flat in the LIDAR this high: walls without a roof
 
 
 @dataclass(frozen=True)
@@ -292,9 +295,11 @@ def _trimmed_fit(f: np.ndarray, h: np.ndarray) -> tuple[float, float, float]:
     return rms, eave, rise
 
 
-def fit_roof(way: Way, dtm: Terrain, dsm: Terrain) -> Roof | None:
+def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True) -> Roof | None:
     """Least-squares eave/rise for each shape against LIDAR heights; None if the LIDAR doesn't
-    show this building (e.g. built after the survey)."""
+    show this building (e.g. built after the survey). `seen`: whether the 2020 point cloud sees a building in the
+    outline (outlines.py); a house it does not see that the LIDAR shows flat at two storeys' height is a shell,
+    walls built and no roof yet (#59: three on ridgewood's new estate), so None: the default roof."""
     dx, dy = _local_offset(way, dtm, dsm)
     pts = footprint_samples(way, inset=FIT_INSET_M)
     if len(pts) < 6:
@@ -373,6 +378,8 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain) -> Roof | None:
         _, eave, rise = fits[tag_shape if tag_shape in fits else "gabled"]
     if pitched == "flat":
         ridge = None
+        if not seen and _is_house(way) and eave >= SHELL_EAVE_M:
+            return None
     eave = float(np.clip(eave, *EAVE_RANGE_M))
     rise = float(np.clip(rise, *RISE_RANGE_M)) if pitched != "flat" else 0.0
     drawn = (Wing(wing_frame, pitched, eave, rise),) if pitched in ("shed", "shed_x") else ()
@@ -417,6 +424,7 @@ def default_roof(way: Way, ground: float) -> Roof:
     shape = OSM_ROOF_SHAPES.get(t.get("roof:shape", ""), "flat" if kind in FLAT_BY_DEFAULT else "gabled")
     hw = Frame.of(way.polygon()).hw
     rise = 0.0 if shape == "flat" else min(hw * math.tan(math.radians(DEFAULT_PITCH_DEG)), 5.0)
+    default_rise = rise
     try:
         total = float(t.get("height", t.get("building:height", "")).split()[0])
         if shape == "flat":
@@ -427,6 +435,11 @@ def default_roof(way: Way, ground: float) -> Roof:
         source = "tags"
     except (ValueError, IndexError):
         pass
+    if (source == "tags" and _is_house(way) and way.polygon().area < SMALL_UNTYPED_M2
+            and (eave > MAX_HOUSE_STOREYS * 2.7 + 0.3 or eave + rise > MAX_HOUSE_STOREYS * 2.7 + 0.3 + 5.0)):
+        # a tag nothing can check (the LIDAR does not see this house) and no house here has: a mapping slip
+        # (#59: a 66 m^2 house on a two-storey estate tagged 8 levels stood 25 m tall). A block of flats keeps it.
+        eave, rise, source = DEFAULT_EAVE_M.get(kind, FALLBACK_EAVE_M), default_rise, "default"
     return Roof(shape, ground, eave, rise, source)
 
 

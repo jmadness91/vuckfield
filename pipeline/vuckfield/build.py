@@ -165,10 +165,12 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     sdx, sdy = field.at(raw_shops[:, 0], raw_shops[:, 1])
     shop_points = list(zip((raw_shops[:, 0] + sdx).tolist(), (raw_shops[:, 1] + sdy).tolist()))
     shops = _buildings_containing(buildings, shop_points)
-    fitted = {w.id: r for w in buildings if (r := roofs.fit_roof(w, terrain, dsm)) is not None}
-    # roof colours from the 2009 aerial photo where it reaches (D35)
+    unseen = {wid for wid, k in outline_checks.items() if k.verdict == "not-seen"}  # by the 2020 point cloud (#59)
+    fitted = {w.id: r for w in buildings if (r := roofs.fit_roof(w, terrain, dsm, w.id not in unseen)) is not None}
+    # roof colours from the 2009 aerial photo where it reaches (D35), not where it shows the bare ground (#59)
     photo = aerial.load(region.cache_dir, (region.min_e, region.min_n, region.max_e, region.max_n))
-    seen = {w.id: s for w in buildings if (s := aerial.roof_seen(photo, w.polygon())) is not None}
+    seen = aerial.roofs_seen(photo, {w.id: w.polygon() for w in buildings},
+                             [shapely.make_valid(w.polygon()) for w in ways if "building" in w.tags and w.closed])
 
     # First, so a heightmap that would run past the LIDAR fails before any glb is overwritten.
     landscape = heightmap.export(region, terrain, out)

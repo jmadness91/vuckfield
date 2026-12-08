@@ -27,9 +27,14 @@ from vuckfield.region import REGIONS_DIR, Region
 from vuckfield.terrain import Terrain
 
 
+UNSEEN: dict[str, set[int]] = {}  # per region: the outlines the 2020 point cloud does not see (region_buildings)
+
+
 def region_buildings(region_id: str, redraw: bool = True):
     """The region's buildings as the build sees them (OSM warped onto the LIDAR, outlines the point cloud shows are
-    wrong redrawn from it unless `redraw` is false), with its DTM and DSM."""
+    wrong redrawn from it unless `redraw` is false), with its DTM and DSM. With `redraw`, UNSEEN[region_id] then holds
+    the outlines the point cloud does not see, for roofs.fit_roof's `seen` (as the build passes it); without, it is
+    left as a call with `redraw` set it (fit --osm alone: none, so 2020 shells are fitted flat)."""
     region = Region.load(region_id)
     dtm = Terrain.from_geotiff(sources.fetch_dtm(region))
     dsm = Terrain.from_geotiff(sources.fetch_dsm(region))
@@ -39,7 +44,9 @@ def region_buildings(region_id: str, redraw: bool = True):
     ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags)
     if redraw:  # outlines redrawn from the point cloud, as the build does (D44), refusing stale point classes as it does
         pc = outlines.load(region.cache_dir, (region.min_e, region.min_n, region.max_e, region.max_n))
-        ways = outlines.apply(ways, outlines.check_all(ways, pc, meshes.road_width))
+        checks = outlines.check_all(ways, pc, meshes.road_width)
+        ways = outlines.apply(ways, checks)
+        UNSEEN[region_id] = {wid for wid, k in checks.items() if k.verdict == "not-seen"}
     return region, dtm, dsm, [w for w in ways if w.id in owned]
 
 
@@ -75,7 +82,7 @@ def fit(out_path: str, region_ids: list[str], redraw: bool = True) -> None:
         _, dtm, dsm, ways = region_buildings(rid, redraw)
         t0 = time.time()
         for w in ways:
-            r = roofs.fit_roof(w, dtm, dsm)
+            r = roofs.fit_roof(w, dtm, dsm, w.id not in UNSEEN.get(rid, ()))
             rms = r and roof_rms(w, r, dtm, dsm)
             if rms:
                 out[f"{rid}/{w.id}"] = dict(shape=r.shape, wings=len(r.wings), rms=rms[0], n=rms[1], cover=rms[2],
@@ -132,7 +139,7 @@ def defects(region_ids: list[str]) -> None:
         n = dup_total = crack_total = 0
         bad = []
         for w in ways:
-            r = roofs.fit_roof(w, dtm, dsm)
+            r = roofs.fit_roof(w, dtm, dsm, w.id not in UNSEEN.get(rid, ()))
             if r is None or len(r.wings) < 2:  # complex roofs, and gables drawn as two lean-tos (#31)
                 continue
             n += 1
