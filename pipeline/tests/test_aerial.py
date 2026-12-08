@@ -256,6 +256,29 @@ def test_a_row_of_shops_is_not_one_roof():
     assert len(meshes.roof_pairs(ways, roof_of)) == 1
 
 
+def test_a_row_across_a_seam_is_found_and_matched_from_both_sides():
+    """#69: a terrace of four across a seam at x = 52, two houses drawn by each region (D21). Each region finds the
+    other's houses in the row (seam_neighbours), as far as its data reach, and, choosing over the whole row, both
+    choose one material; alone each half drew its own. A shop, or a house beyond the reach, is not followed."""
+    ids = _ids_picking("roof_clay", "roof_slate", "roof_slate", "roof_clay")
+    row = [Way(i, {"building": "terrace"}, [(40 + 6 * k, 40), (46 + 6 * k, 40), (46 + 6 * k, 49), (40 + 6 * k, 49),
+                                            (40 + 6 * k, 40)]) for k, i in enumerate(ids)]
+    roof = roofs.Roof("gabled", 30.0, 5.0, 3.0, "lidar")
+    roof_of = lambda w: roof  # noqa: E731
+    reach = box(0, 0, 100, 100)
+    west, east = row[:2], row[2:]
+    assert meshes.seam_neighbours(west, east, reach) == east
+    assert meshes.seam_neighbours(east, west, reach) == west
+    from_west = meshes.roof_choices(west + meshes.seam_neighbours(west, east, reach), roof_of)
+    from_east = meshes.roof_choices(east + meshes.seam_neighbours(east, west, reach), roof_of)
+    assert from_west == from_east and len({m for m, _ in from_west.values()}) == 1
+    assert len({meshes.roof_choices(west, roof_of)[w.id][0] for w in west}
+               | {meshes.roof_choices(east, roof_of)[w.id][0] for w in east}) == 2  # alone: apart
+    assert meshes.seam_neighbours(west, east, box(0, 0, 60, 100)) == east[:1]  # the last one lies beyond
+    east[0].tags["shop"] = "bakery"
+    assert meshes.seam_neighbours(west, east, reach) == []  # the row is not followed through a shop
+
+
 def test_a_reading_is_as_clear_as_it_is_far_towards_its_sides_mode():
     """Review of #63: raw distance from the clay line favoured slate (the modes lie 0.063 below it and 0.017 above):
     a reading at the brown mode lost to a weak grey one. A pale roof is no tile (D35): the least clear."""

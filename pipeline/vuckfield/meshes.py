@@ -507,13 +507,40 @@ PAIR_HEIGHT_M = 1.0  # ... and, pitched with ridges (or eaves) within this of ea
 COMMERCIAL = ("shop", "amenity", "office", "craft", "tourism")  # tags of a frontage, not a house, whatever its kind
 
 
-def _house_row_member(way: Way, roof: roofs.Roof, shops: frozenset[int]) -> bool:
-    """A house with a pitched roof that can share it with its neighbour: not a shop (is_shop: tagged, or a shop
-    point inside it, as for its shopfronts), not tagged as a business, not a named building=yes (a pub, a bank: the
-    High Street's frontages are building=yes under 200 m^2, which roofs._is_house counts as houses)."""
+def _house_kind(way: Way, shops: frozenset[int] = frozenset()) -> bool:
+    """A house by its tags (and the shop points inside it): not a shop (is_shop: tagged, or a shop point inside it, as
+    for its shopfronts), not tagged as a business, not a named building=yes (a pub, a bank: the High Street's
+    frontages are building=yes under 200 m^2, which roofs._is_house counts as houses)."""
     t = way.tags
-    return (roofs._is_house(way) and roof.shape != "flat" and not is_shop(way, shops)
-            and not any(k in t for k in COMMERCIAL) and not (t.get("building") == "yes" and "name" in t))
+    return (roofs._is_house(way) and not is_shop(way, shops) and not any(k in t for k in COMMERCIAL)
+            and not (t.get("building") == "yes" and "name" in t))
+
+
+def _house_row_member(way: Way, roof: roofs.Roof, shops: frozenset[int]) -> bool:
+    """A house (_house_kind) with a pitched roof, which it can share with its neighbour."""
+    return roof.shape != "flat" and _house_kind(way, shops)
+
+
+def seam_neighbours(owned: list[Way], others: list[Way], reach) -> list[Way]:
+    """#69: the houses among `others` (buildings another region draws, D21) that touch one of `owned`, directly or
+    through a row of such houses (_house_kind: a semi split by a seam, a terrace running across it), as far as
+    `reach` (a polygon: where this region's data cover them) holds them whole."""
+    houses = [w for w in others if _house_kind(w) and reach.contains(w.polygon())]
+    if not houses:
+        return []
+    polys = [shapely.make_valid(w.polygon()) for w in houses]
+    tree = shapely.STRtree(polys)
+    frontier = [shapely.make_valid(w.polygon()) for w in owned if _house_kind(w)]
+    found: set[int] = set()
+    while frontier:
+        nxt = []
+        for p in frontier:
+            for j in tree.query(p.buffer(PAIR_TOUCH_M)):
+                if int(j) not in found and p.distance(polys[int(j)]) < PAIR_TOUCH_M:
+                    found.add(int(j))
+                    nxt.append(polys[int(j)])
+        frontier = nxt
+    return [houses[j] for j in sorted(found)]
 
 
 def _touching_houses(ways: list[Way], roof_of, shops: frozenset[int]) -> tuple[list[Way], list[tuple[int, int]]]:

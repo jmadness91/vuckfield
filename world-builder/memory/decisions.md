@@ -1410,3 +1410,26 @@ Rejected:
   what the LIDAR shows (a cross wing, a dormer, a flat-roofed block against a pitched one).
 Consequences: no roof changes. `steps` counts 227 roofs with a face over 0.3 m in the eight regions (34 of them a
 lean-to's): a measure for later work, not a defect count.
+
+## D68: A house touching one another region draws is matched with it there and here, from the same inputs
+2026-12-08. #69. Each region also fits and reads (LIDAR roof, 2009 photo, shop points) the houses another region
+draws (D21) that touch one of its own, directly or through a row of such houses (`meshes.seam_neighbours`), as far
+as `build.SEAM_REACH_M` (40 m) past its edge, and chooses roof materials (D60) over its own houses and those
+together. It draws only its own; the others' choices are used for nothing else. The manifest lists each pair across
+the seam (`roof_seam_pairs`: this house, that one, both materials as chosen here, one roof or not) and counts
+`roof_pairs.across_seam_mismatched`; `test_world.py` checks from both sides' manifests that both regions see the same
+pairs and choose the same, and that a pair sharing a roof is drawn in one material.
+Why: a semi split by a seam was grouped by neither region, so each half chose alone. The two regions compute alike
+because every input is shared: ownership on raw OSM (D21), the world's one shift field (D22), every building's
+outline check (D44), and LIDAR, photo and OSM margins of 64, 64 and 50 m. Rejected: one region owning the other's half
+for its material (the builds are independent, so neither can read the other's output); a choice from tags and ids
+alone for such pairs (it would ignore a half's photo reading, D35).
+Consequences (all eight regions rebuilt):
+- 13 semis cross a seam (harlands|ridgewood 1, hempstead|town-centre 2, hempstead|ringles-cross 4, nursery-lane|
+  ridgewood 2, ringles-cross|town-centre 4), each listed from both sides, all one roof (D60), all drawn in one material
+  (the #63 review found 7 of them with two); the 2 nursery-lane houses touching houses outside the world (Sand Ridge)
+  are matched with them too;
+- `across_seam` stays 28; no region's own counts change; no row runs further than 40 m past an edge today (a longer
+  one would be cut there, and the two sides could then choose apart: the test would say so);
+- the build fits about 30 more roofs (the neighbours'), seconds;
+- UNVERIFIED in Unreal: seam semis that were half clay, half slate now draw one material.

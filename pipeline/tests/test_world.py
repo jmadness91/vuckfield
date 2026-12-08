@@ -196,6 +196,25 @@ def test_no_building_is_drawn_twice_or_dropped_at_a_seam(a, b, axis, value):
     assert not dropped, f"cross the {a}|{b} seam inside the world but neither region draws them: {dropped}"
 
 
+@pytest.mark.parametrize("a, b, axis, value", SEAMS, ids=[f"{a}|{b}" for a, b, _, _ in SEAMS])
+def test_houses_sharing_a_roof_across_a_seam_take_one_material(a, b, axis, value):
+    """#69: a semi split by a seam is drawn half by each region (D21). Each region matches its half with the other
+    (manifest roof_seam_pairs: [this house, that one, both materials as chosen here, one roof?]); both must see the
+    same pairs and choose the same materials, and a pair sharing a roof (D60) must be drawn in one material."""
+    if not (regions.built(a) and regions.built(b)):
+        pytest.skip(f"{a} and {b} must be built")
+    A, B = regions.manifest(a), regions.manifest(b)
+    if "roof_seam_pairs" not in A or "roof_seam_pairs" not in B:
+        pytest.skip("built before #69: rebuild")
+    pa = {(p[0], p[1]): p for p in A["roof_seam_pairs"] if p[1] in set(B["building_ids"])}
+    pb = {(p[1], p[0]): p for p in B["roof_seam_pairs"] if p[1] in set(A["building_ids"])}
+    assert set(pa) == set(pb), f"pairs one region sees and the other does not: {sorted(set(pa) ^ set(pb))}"
+    apart = [k for k in pa if (pa[k][2], pa[k][3], pa[k][4]) != (pb[k][3], pb[k][2], pb[k][4])]
+    assert not apart, f"{a} and {b} choose apart: {[(pa[k], pb[k]) for k in apart]}"
+    split = [p for p in pa.values() if p[4] and p[2] != p[3]]
+    assert not split, f"sharing one roof across the {a}|{b} seam, drawn in two materials: {split}"
+
+
 def _road_triangles(region_id, axis, value, band=8.0):
     """Every road, footway and landmark-road triangle a built region draws within `band` m of the line
     axis=value, in BNG: (k, 3, 3) of (e, n, z)."""
