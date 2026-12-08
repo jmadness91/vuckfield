@@ -1220,3 +1220,22 @@ Consequences (roof_report, eight regions, against D63's code): only the 19 owned
 - 5 worse, one by > 0.1 m: ringles-cross 461011502, 0.35 -> 0.56. At the shift its outline takes in the house and
   its 2.8 m rear part, which the old window (cover 0.84) left out as garden, and fits them less well; no ledge now
   (one before).
+
+## D65: A place of worship's tower may carry a spire: a steep hip on a tower at most 8 m wide
+2026-12-08. #53. On a building tagged `building=church|chapel|cathedral` or `amenity=place_of_worship`, the wings fit
+also offers a spire on every box at most `SPIRE_MAX_M` (8 m) wide and about square (sides within 1.3x): a hip
+(a pyramid on a square box) allowed up to `SPIRE_RISE_M` (25 m) and 80 degrees, where every other wing stops at 8 m
+and 60 degrees. It is drawn as a hipped wing (the tower's walls up to its eave, the spire above), chosen by least
+squares like any other wing, and never slid along its ridge (it stays on its tower). Nothing else is offered it.
+Why: Holy Cross (town-centre 420045085) has a tower and spire at its west end (LIDAR: the tower top 12-13 m, the peak
+25.5 m); no wing shape fitted a spire, so it was drawn as a gable at the 60-degree limit, eave 12.1 m, ridge 18.4 m:
+a wedge that read as a spike. Rejected: spires up to 10 m wide: Holy Cross then took a 9.5 m pyramid from 8.3 m, its
+foot buried in the nave roof (a spire, not a tower and a spire); steeper or taller wings for every building: a house
+never has one, and the limits keep the fit from chasing trees and chimneys.
+Consequences:
+- Holy Cross: the tower 7.2 x 7.5 m to 12.0 m, its spire to 21.4 m (the 1 m LIDAR blurs the point: 25.5 m measured),
+  rms 0.415 -> 0.390, no ledges, nothing hidden;
+- roof_report on new-town, town-centre and ringles-cross (the regions with a place of worship in OSM): no other roof
+  moves; fitting is no slower;
+- left: the base at 6.4 m (the roof samples' 10th percentile) still fills the east porch, which the LIDAR shows at
+  2.6 m; it is under a wing wide (3 m), so no wing can draw it. UNVERIFIED in Unreal (the `holy-cross` view).

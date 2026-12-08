@@ -62,6 +62,11 @@ WALL_EAVE_M = 1.0        # ... by this much: the wall runs across the wing's who
 LEDGE_M = (0.3, 2.9)     # a pitched wing end this far short of the outline is a ledge (D50; a wing is 3 m)
 HIDE_M = 0.3             # a wing standing this far above a higher one's roof ...
 HIDE_SHARE = 0.1         # ... over this share of it hides it (#61)
+SPIRE_MAX_M = 8.0        # a spire (#53): a pyramid on a tower at most this wide ...
+SPIRE_ASPECT = 1.3       # ... and about square ...
+SPIRE_RISE_M = 25.0      # ... rising at most this ...
+SPIRE_PITCH = math.tan(math.radians(80))  # ... at most this steep; offered on places of worship only
+WORSHIP = {"church", "chapel", "cathedral"}  # building=* (or amenity=place_of_worship) that may carry a spire
 
 
 @dataclass(frozen=True)
@@ -72,7 +77,7 @@ class _Box:
     b0: float
     b1: float
     along: str | None   # "a" | "b" | None (flat)
-    shape: str          # flat | gabled | hipped | shed
+    shape: str          # flat | gabled | hipped | shed | spire (a hip on a tower, steeper and taller: #53)
     high: float         # shed: the coordinate (across) of its high edge
     eave: float
     rise: float
@@ -94,7 +99,7 @@ class _Box:
             y1 = y0 + w
         hw = (y1 - y0) / 2
         side = 1 - np.abs(y - (y0 + y1) / 2) / hw
-        if self.shape == "hipped":
+        if self.shape in ("hipped", "spire"):
             side = np.minimum(side, (x1 - x0) / 2 / hw - np.abs(x - (x0 + x1) / 2) / hw)
         return np.clip(side, 0, 1)
 
@@ -110,7 +115,7 @@ class _Box:
         across = (self.b1 - self.b0) if self.along == "a" else (self.a1 - self.a0)
         if self.shape == "shed":
             return across
-        if self.shape == "hipped":
+        if self.shape in ("hipped", "spire"):
             return min(self.a1 - self.a0, self.b1 - self.b0) / 2
         return across / 2 / self.n
 
@@ -121,7 +126,16 @@ class _Box:
             return True
         if self.shape == "shed":  # a lean-to is an extension's roof, not a second storey
             return roofs.MIN_PITCHED_RISE_M <= self.rise <= SHED_MAX_RISE_M and self.rise <= self.run
+        if self.shape == "spire":
+            return _spire_box(self.a0, self.a1, self.b0, self.b1) and (
+                roofs.MIN_PITCHED_RISE_M <= self.rise <= SPIRE_RISE_M and self.rise <= SPIRE_PITCH * self.run)
         return roofs.MIN_PITCHED_RISE_M <= self.rise <= roofs.RISE_RANGE_M[1] and self.rise <= MAX_PITCH * self.run
+
+
+def _spire_box(a0: float, a1: float, b0: float, b1: float) -> bool:
+    """A box a spire may stand on (#53): a tower, at most SPIRE_MAX_M wide and about square."""
+    lo, hi = sorted((a1 - a0, b1 - b0))
+    return hi <= SPIRE_MAX_M + 1e-6 and hi <= SPIRE_ASPECT * lo
 
 
 def _cost(z, h) -> float:
@@ -346,7 +360,8 @@ def _masks_and_heights(hyps: list[_Box], a, b) -> tuple[np.ndarray, np.ndarray]:
     along_a = np.array([w.along == "a" for w in hyps])
     n = np.array([w.n for w in hyps])
     for rows in (np.flatnonzero(shape == "shed"), np.flatnonzero((shape == "gabled") & (n == 1)),
-                 np.flatnonzero((shape == "gabled") & (n > 1)), np.flatnonzero(shape == "hipped")):
+                 np.flatnonzero((shape == "gabled") & (n > 1)), np.flatnonzero(shape == "hipped"),
+                 np.flatnonzero(shape == "spire")):
         if not len(rows):
             continue
         kind = shape[rows[0]]
@@ -365,7 +380,7 @@ def _masks_and_heights(hyps: list[_Box], a, b) -> tuple[np.ndarray, np.ndarray]:
             y1 = y0 + w
         hw = (y1 - y0) / 2
         side = 1 - np.abs(y - (y0 + y1) / 2) / hw
-        if kind == "hipped":
+        if kind in ("hipped", "spire"):
             side = np.minimum(side, (x1 - x0) / 2 / hw - np.abs(x - (x0 + x1) / 2) / hw)
         F[rows] = np.clip(side, 0, 1)
     return M, F
@@ -456,7 +471,7 @@ def _to_wing(F: roofs.Frame, w: _Box) -> roofs.Wing:
         return roofs.Wing(frame, "flat", w.eave, 0.0)
     if w.shape == "gabled":
         return roofs.Wing(frame, "gabled" if w.along == "a" else "gabled_x", w.eave, w.rise)
-    if w.shape == "hipped":  # roofs keeps hipped frames long along a
+    if w.shape in ("hipped", "spire"):  # roofs keeps hipped frames long along a; a spire is drawn as a steep hip
         return roofs.Wing(frame if w.along == "a" else frame.turned(), "hipped", w.eave, w.rise)
     if w.along == "a":  # lean-to high along an a edge: "shed" is high at +b
         return roofs.Wing(frame if w.high == w.b1 else frame.flipped(), "shed", w.eave, w.rise)
@@ -485,7 +500,7 @@ def _compatible(p: _Box, q: _Box) -> bool:
     other half of an off-centre gable, which the LIDAR fit only half-explains. Two lean-tos back to back (high edges
     on one line) must meet at their ridge: apart, they draw a step along it."""
     for shed, other in ((p, q), (q, p)):
-        if shed.shape == "shed" and other.shape in ("gabled", "hipped"):
+        if shed.shape == "shed" and other.shape in ("gabled", "hipped", "spire"):
             area = (shed.a1 - shed.a0) * (shed.b1 - shed.b0)
             if _overlap(shed, other) > 0.1 * area and shed.eave > other.eave + 0.3:
                 return False
@@ -634,8 +649,8 @@ def _refine(boxes: list[_Box], a, b, h, whole, frame, poly, total) -> list[_Box]
     for _ in range(2):
         for i in range(1, len(boxes)):
             w = boxes[i]
-            if w.along is None:
-                continue
+            if w.along is None or w.shape == "spire":
+                continue  # a flat roof has no ridge; a spire stays on its tower
             keys, lims = (("a0", "a1"), (A0, A1)) if w.along == "a" else (("b0", "b1"), (B0, B1))
             for end in (0, 1):
                 v0, other = getattr(w, keys[end]), getattr(w, keys[1 - end])
@@ -722,6 +737,10 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
     full, projecting, narrow = _boxes(ring_ab, whole, frame.to_ab(corners[:, 0], corners[:, 1]))
     candidates = [w for bx in full for w in _shapes(*bx)]
     candidates += [w for bx, across, stop in projecting for w in _projecting_shapes(*bx, across, stop)]
+    if way.tags.get("building") in WORSHIP or way.tags.get("amenity") == "place_of_worship":  # a tower's spire
+        towers = {bx for bx in [*full, *(bx for bx, _, _ in projecting)] if _spire_box(*bx)}
+        candidates += [_Box(*bx, "a" if bx[1] - bx[0] >= bx[3] - bx[2] else "b", "spire", 0.0, 0.0, 1.0)
+                       for bx in sorted(towers)]
 
     # the LIDAR above the ground (read where the samples are: the building's own offset), and the footprint, on a grid
     # WALL_STEP_M apart in the building's frame, read at the nearest point: the ridge lines are read thousands of times

@@ -305,6 +305,22 @@ def test_the_highlands_gets_its_two_front_gables():
     assert min(w.ridge for w in front) > main.ridge  # their ridges stand above the main one, as the LIDAR shows
 
 
+def test_a_church_tower_carries_its_spire():
+    # #53: Holy Cross's spire was fitted as a gable at the 60-degree limit, a wedge that read as a spike. A place of
+    # worship may carry a spire: a pyramid on a tower at most SPIRE_MAX_M wide, up to 80 degrees and SPIRE_RISE_M.
+    poly = Polygon([(40, 40), (70, 40), (70, 56), (40, 56), (40, 51.5), (33, 51.5), (33, 44.5), (40, 44.5)])
+    truth = [box_wing(40, 70, 40, 56, "gabled", 7.0, 5.0), box_wing(33, 40, 44.5, 51.5, "hipped", 12.5, 11.0)]
+    dtm, dsm = lidar_for(poly, truth)
+    church = roofs.fit_roof(way_of(poly, tags={"building": "church", "amenity": "place_of_worship"}), dtm, dsm)
+    spire = max(church.wings, key=lambda w: w.ridge)
+    assert spire.shape == "hipped" and spire.ridge == pytest.approx(23.5, abs=1.0)
+    assert spire.eave == pytest.approx(12.5, abs=1.0) and max(spire.frame.hl, spire.frame.hw) <= 4.0
+    assert model_rms(church, poly, truth) < 0.3
+    for tags in ({"building": "yes"}, {"building": "house"}):  # no spire elsewhere: at most 60 degrees, 8 m
+        roof = roofs.fit_roof(way_of(poly, tags=tags), dtm, dsm)
+        assert all(w.rise <= roofs.RISE_RANGE_M[1] + 1e-6 for w in (roof.wings or [roof]))
+
+
 def test_a_set_two_wings_from_the_beams_is_found_by_swapping_a_wing():
     # #61: the beam keeps a few sets per size and no near copies, so it can miss a set two wings from its own. A
     # block 8 m high beside one 5 m high: the beam's set is one roof over both at 6.5 m; one swap and one addition
@@ -503,3 +519,25 @@ def test_free_ridge_gables_stay_plausible():
         assert abs(pitch[0] - pitch[1]) <= roofs.RIDGE_MAX_PITCH_DIFF_DEG + 1e-6
         assert min(w.eave for w in roof.wings) >= roofs.RIDGE_MIN_EAVE_M - 1e-6
         assert abs(roof.wings[0].eave - roof.wings[1].eave) <= roofs.RIDGE_MAX_EAVE_DIFF_M + 1e-6
+
+
+@pytest.mark.skipif(not (REGION_CACHE.parent / "town-centre" / "dsm_lz_1m.tif").exists(),
+                    reason="needs town-centre LIDAR")
+def test_holy_cross_has_a_tower_and_a_spire():
+    # #53: its west tower (LIDAR: the top 12-13 m, the spire's point 25.5 m) was a gable at the 60-degree limit, eave
+    # 12.1 m, ridge 18.4 m. Now the tower stands to its top and the spire rises from it.
+    import importlib.util
+    from test_outlines import _need_classes
+    _need_classes("town-centre")
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    _, dtm, dsm, ways = roof_report.region_buildings("town-centre")
+    church = next(w for w in ways if w.id == 420045085)
+    roof = roofs.fit_roof(church, dtm, dsm, church.id not in roof_report.UNSEEN["town-centre"])
+    spire = max(roof.wings, key=lambda w: w.ridge)
+    assert spire.shape == "hipped" and max(spire.frame.hl, spire.frame.hw) <= wings.SPIRE_MAX_M / 2 + 1e-6
+    assert spire.eave > 11.0 and spire.ridge > 20.0
+    assert spire.rise > roofs.RISE_RANGE_M[1]  # steeper and taller than any other wing may be
+    assert not roof_report.ledges(roof, church.polygon()) and roof_report.hidden(roof) == 0.0
