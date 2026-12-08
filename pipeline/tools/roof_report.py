@@ -35,6 +35,8 @@ from vuckfield.terrain import Terrain
 UNSEEN: dict[str, set[int]] = {}  # per region: the outlines the 2020 point cloud does not see (region_buildings)
 SHIFTS: dict[str, dict] = {}       # per region: offset outlines' recorded shifts, where their roofs are sampled (#52)
 HIDDEN_SHARE = 0.1    # a roof hides a higher wing (hidden()) over more than this share of it
+STEP_IN_M = 0.3       # a wing's end this far inside a higher wing's box stands on its roof (steps())
+STEP_M = 0.3          # a face on a higher roof this tall is a step (compare)
 
 
 def ledges(roof, poly) -> list[tuple[int, float]]:
@@ -64,6 +66,43 @@ def hidden(roof) -> float:
                 continue  # the lower wing's box does not hold the higher one's: a cross wing, valleys
             worst = max(worst, float((roofs._wing_z(lo, roof.ground, p[:, 0], p[:, 1]) > zh + 0.3).mean()))
     return round(worst, 3)
+
+
+def steps(roof, poly) -> tuple[float, str]:
+    """#70: the highest face a wing's end draws standing on a higher pitched wing's roof. Where a wing's end lies more
+    than STEP_IN_M inside the box of a pitched wing whose ridge is 0.3 m higher or more, inside the outline: how far
+    the wing stands there above the roof drawn just past its end (the other wings' envelope). A cross gable run on to
+    the main ridge draws none (valleys); a wing stopped at the other's eave line is not inside its box; a lean-to
+    stopped part-way up a hip's end slope draws one (new-town 424502977 under D62: 1.4 m). (metres, the wing's shape);
+    (0, "") for none."""
+    ws = roof.wings
+    worst, kind = 0.0, ""
+    for lo in ws:
+        f = lo.frame
+        u, v, c = np.array([f.ux, f.uy]), np.array([-f.uy, f.ux]), np.array([f.cx, f.cy])
+        his = [k for k in ws if k is not lo and k.shape != "flat" and k.ridge >= lo.ridge + 0.3]
+        if not his:
+            continue
+        for d, half, along_half in ((u, f.hl, f.hw), (-u, f.hl, f.hw), (v, f.hw, f.hl), (-v, f.hw, f.hl)):
+            perp = v if abs(d @ u) > 0.5 else u
+            p = c + d * half + np.outer(np.linspace(-0.95, 0.95, 39) * along_half, perp)
+            p_in, p_out = p - d * 0.02, p + d * 0.02
+            on = shapely.contains_xy(poly, p_out[:, 0], p_out[:, 1])
+            on &= np.any([(np.abs(a) <= k.frame.hl - STEP_IN_M) & (np.abs(b) <= k.frame.hw - STEP_IN_M)
+                          for k in his for a, b in [k.frame.to_ab(p_out[:, 0], p_out[:, 1])]], axis=0)
+            if not on.any():
+                continue
+            env = np.full(len(p), -np.inf)
+            for k in ws:
+                if k is lo:
+                    continue
+                a, b = k.frame.to_ab(p_out[:, 0], p_out[:, 1])
+                m = (np.abs(a) <= k.frame.hl + 1e-6) & (np.abs(b) <= k.frame.hw + 1e-6)
+                env[m] = np.maximum(env[m], roofs._wing_z(k, roof.ground, p_out[m, 0], p_out[m, 1]))
+            z = roofs._wing_z(lo, roof.ground, p_in[:, 0], p_in[:, 1])
+            if float((z - env)[on].max()) > worst:
+                worst, kind = float((z - env)[on].max()), lo.shape
+    return round(worst, 3), kind
 
 
 def region_buildings(region_id: str, redraw: bool = True):
@@ -129,7 +168,7 @@ def fit(out_path: str, region_ids: list[str], redraw: bool = True) -> None:
                                             kinds=[k.shape for k in r.wings], eaves=[k.eave for k in r.wings],
                                             ridges=[k.ridge for k in r.wings],
                                             ledges=ledges(r, w.polygon()) if r.wings else [],
-                                            hidden=hidden(r))
+                                            hidden=hidden(r), **dict(zip(("steps", "step_wing"), steps(r, w.polygon()))))
         print(f"{rid}: {sum(k.startswith(rid + '/') for k in out)} buildings fitted in {time.time() - t0:.0f} s")
     with open(out_path, "w") as f:
         json.dump(out, f)
@@ -169,6 +208,12 @@ def compare(a_path: str, b_path: str) -> None:
             new = [k.split("/")[1] for k in hid[1] if k not in hid[0]]
             print(f"   roofs hiding a higher wing (#61, over > {HIDDEN_SHARE:.0%} of it): {len(hid[0])} -> {len(hid[1])}; "
                   f"new: {len(new)} {new[:8]}")
+        if all("steps" in X[k] for X in (A, B) for k in ks):
+            st = [[k for k in ks if X[k]["steps"] > STEP_M] for X in (A, B)]
+            new = [k.split("/")[1] for k in st[1] if k not in st[0]]
+            sheds = [sum(X[k].get("step_wing", "").startswith("shed") for k in s) for X, s in zip((A, B), st)]
+            print(f"   roofs with a wing's end standing more than {STEP_M} m on a higher roof (#70): {len(st[0])} -> "
+                  f"{len(st[1])} (a lean-to's: {sheds[0]} -> {sheds[1]}); new: {len(new)} {new[:8]}")
 
 
 def _lean_to_pairs(X: dict, ks: list[str]) -> str:

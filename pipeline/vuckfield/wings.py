@@ -63,6 +63,9 @@ WALL_DEPTH_STEP_M = 0.05  # the lower roof's depth in front of a wall is read th
 LEDGE_M = (0.3, 2.9)     # a pitched wing end this far short of the outline is a ledge (D50; a wing is 3 m)
 HIDE_M = 0.3             # a wing standing this far above a higher one's roof ...
 HIDE_SHARE = 0.1         # ... over this share of it hides it (#61)
+STEP_IN_M = 0.3          # a lean-to's end this far inside a higher pitched wing's box, standing HIDE_M above its
+                         # roof, draws a face on that roof: it ends at the other's eave line instead (#70) ...
+STEP_COST = 0.1          # ... if that adds at most this share to the wings' squared error
 SPIRE_MAX_M = 8.0        # a spire (#53): a pyramid on a tower at most this wide ...
 SPIRE_ASPECT = 1.3       # ... and about square ...
 SPIRE_RISE_M = 25.0      # ... rising at most this ...
@@ -656,6 +659,65 @@ def _hides(boxes: list[_Box]) -> bool:
     return False
 
 
+def _step_end(boxes: list[_Box]) -> tuple[int, str, float] | None:
+    """#70: a lean-to reaching into a higher pitched wing's box (a ridge HIDE_M higher) from outside it, its end
+    STEP_IN_M or more inside, standing there more than HIDE_M above the roof drawn just past the end: a face on the
+    other's roof (new-town 424502977 under D62: a lean-to run 1.2 m up a hip's end slope, 1.4 m above it at the eave).
+    (the lean-to's index, its end "a0" | "a1" | "b0" | "b1", the other's eave line facing it), the tallest face first;
+    None if there is none. Judged on the wings as drawn (_split), the envelope of all the others just past the end.
+    Lean-tos only: a gable or a flat roof stopped part-way up another roof is as often what the LIDAR shows (a cross
+    wing, a dormer, a flat-roofed block against a pitched one); ending them all moved 103 roofs, 29 of them worse."""
+    parts = [(i, p) for i, w in enumerate(boxes) for p in _split(w)]
+    worst = None
+    for i, lo in parts:
+        if i == 0 or lo.shape != "shed":
+            continue  # the base (flat under everything) ends on the outline
+        for j, hi in parts:
+            if j == i or hi.shape == "flat" or hi.eave + hi.rise < lo.eave + lo.rise + HIDE_M:
+                continue
+            for key in ("a0", "a1", "b0", "b1"):
+                ax, sgn = key[0], 1 if key[1] == "1" else -1
+                v, far = getattr(lo, key), getattr(lo, ax + ("0" if sgn == 1 else "1"))
+                h0, h1 = getattr(hi, ax + "0"), getattr(hi, ax + "1")
+                edge = h0 if sgn == 1 else h1  # the other's eave line facing the lean-to
+                if not h0 + STEP_IN_M < v < h1 - STEP_IN_M or (far - edge) * sgn > -1e-6:
+                    continue  # not well inside the other's box, or not reaching it from outside
+                o0, o1 = ("b0", "b1") if ax == "a" else ("a0", "a1")
+                s0, s1 = max(getattr(lo, o0), getattr(hi, o0) + STEP_IN_M), min(getattr(lo, o1), getattr(hi, o1) - STEP_IN_M)
+                if s1 <= s0:
+                    continue
+                t = np.linspace(s0, s1, 9)
+                at_in, at_out = np.full(9, v - sgn * 0.02), np.full(9, v + sgn * 0.02)
+                p_in, p_out = ((at_in, t), (at_out, t)) if ax == "a" else ((t, at_in), (t, at_out))
+                env = np.full(9, -np.inf)
+                for _, o in parts:
+                    if o is not lo:
+                        env = np.where(o.inside(*p_out), np.maximum(env, o.z(*p_out)), env)
+                face = float((lo.z(*p_in) - env).max())
+                if face > HIDE_M and (worst is None or face > worst[0]):
+                    worst = (face, i, key, float(edge))
+    return None if worst is None else worst[1:]
+
+
+def _off_slopes(boxes: list[_Box], a, b, h) -> list[_Box] | None:
+    """#70: each lean-to whose end stands on a higher pitched wing's roof (_step_end) ends at that wing's eave line
+    instead, and the wings are refitted; None if one would then be narrower than a wing. The lean-to beside a hip stops
+    where the hip begins: a wall from the hip's eave up to the lean-to, not a slab on the hip's end slope."""
+    for _ in range(MAX_WINGS):
+        end = _step_end(boxes)
+        if end is None:
+            return boxes
+        i, key, v = end
+        w = boxes[i]
+        nw = replace(w, **{key: v})
+        if key[0] != w.along and w.high == getattr(w, key):
+            nw = replace(nw, high=v)  # its high edge moves with the end
+        if nw.a1 - nw.a0 < MIN_WING_M - 1e-6 or nw.b1 - nw.b0 < MIN_WING_M - 1e-6:
+            return None
+        boxes = _refit(boxes[:i] + [nw] + boxes[i + 1:], a, b, h)
+    return None
+
+
 def _refine(boxes: list[_Box], a, b, h, whole, frame, poly, total) -> list[_Box]:
     """Refit, slide ridge ends along their ridges (refitting after), and drop wings the others make redundant."""
     A0, A1, B0, B1 = whole
@@ -833,4 +895,13 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
             best = consider(picked, best, hide_ok=False)
     if best is None:
         return None
-    return [_to_wing(frame, p) for w in best[1] for p in _split(w)]
+    boxes = best[1]
+    if _step_end(boxes) is not None:
+        # A lean-to's end stands on a higher wing's roof (#70): ended at that wing's eave line, if the wings still pass
+        # every test a set must and fit the LIDAR nearly as well (the set is not searched again: nothing else moves).
+        off = _off_slopes(boxes, a, b, h)
+        if (off is not None and _all_compatible(off) and _covers(frame, poly, off)
+                and _cost(_envelope(off, a, b), h) <= min(ACCEPT * single, (1 + STEP_COST) * _cost(_envelope(boxes, a, b), h))
+                and not _wall_ledge(off, frame, poly) and not _hides(off)):
+            boxes = off
+    return [_to_wing(frame, p) for w in boxes for p in _split(w)]

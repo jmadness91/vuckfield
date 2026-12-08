@@ -1390,3 +1390,28 @@ Consequences (roof_report on eight regions, against 5956fe6):
   3 a plain gable beside free-ridge neighbours);
 - the review (PASS-WITH-UNVERIFIED) found the #72 lift and asked for a real-data test (`test_tagged_gables_on_real_roofs`);
 - UNVERIFIED in Unreal: those 73 ridges turn 90 degrees.
+
+## D67: A lean-to whose end stands on a higher wing's roof ends at that wing's eave line, if the LIDAR allows
+2026-12-08. #70. When the wings chosen for a roof include a lean-to that reaches into a higher pitched wing's box (a
+ridge 0.3 m higher) from outside it, its end `STEP_IN_M` (0.3 m) or more inside, standing there more than `HIDE_M`
+(0.3 m) above the roof drawn just past its end (`wings._step_end`: a face on the other's roof), the lean-to is ended
+at that wing's eave line and the wings refitted (`_off_slopes`). The result replaces the chosen set only if it still
+passes every test a set must (compatible, clearly better than one roof, no wall-box ledge, nothing hidden) and adds
+at most `STEP_COST` (10 %) to its squared error. It is done after the search, on the chosen set only, so nothing else
+moves. roof_report gains `steps`: the tallest face any wing's end draws on a higher wing's roof.
+Why: at new-town 424502977 (52 New Town) D62's lean-to ran 1.2 m into the hip's box and stood up to 1.4 m above the
+hip's end slope: a slab on the slope (the unreal lane's roofs-61 pair, 07). Ended at the hip's eave line, the step is a
+wall from the hip's eave up to the lean-to, where the LIDAR shows the lean-to section higher than the hip's eave
+(6.5-7.4 m against 5.7-5.9 m). Rejected:
+- ending every wing whose end stands on a higher roof, inside the search: 103 roofs moved, 29 worse by > 0.05 m rms,
+  16 lost their wings, and faces fell only 227 -> 150. A gable or flat roof stopped part-way up another roof is as
+  often what the LIDAR shows (a cross wing, a dormer, a flat-roofed block against a pitched one);
+- closing #70 as the LIDAR's: the face sits on the hip's slope, not on an eave line; the LIDAR's drop lies within
+  about a metre either way, and the rms barely tells them apart.
+Consequences (roof_report on eight regions, against D66's code):
+- 1 of 5,983 roofs moves: 52 New Town, rms 0.362 -> 0.372 (+0.010), its face 1.02 -> 0 m (the metric reads it 0.3 m
+  inside the hip's sides; 1.4 m at the eave corner); the lean-to's end meets the hip's box exactly;
+- town-wide, `steps` counts 227 roofs with a face over 0.3 m (34 of them a lean-to's) before and 226 (33) after. Of the
+  33 lean-tos left: ended, 8 would be narrower than a wing and 12 fit the LIDAR 1.6-48 times worse; 13 are faces
+  `_step_end` does not count (the lean-to lies inside the higher wing's box, or meets it otherwise);
+- UNVERIFIED in Unreal (the roofs-61 view of 52 New Town).
