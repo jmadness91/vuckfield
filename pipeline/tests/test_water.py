@@ -7,6 +7,7 @@ import shapely
 from shapely.geometry import LineString
 
 from vuckfield import water
+from vuckfield.meshes import TerrainSurface
 from vuckfield.osm import Way
 from vuckfield.region import Region
 
@@ -43,7 +44,7 @@ POND = Way(2, {"natural": "water"}, [(20.0, 75.0), (40.0, 75.0), (40.0, 90.0), (
 def built():
     r, surf = region(), Valley()
     pieces, profiles, flats = water.build(r, [RIVER, POND], surf)
-    return r, surf, pieces, profiles, flats, water.water_mesh(r, pieces, profiles, flats, surf, 2.0)
+    return r, surf, pieces, profiles, flats, water.water_mesh(r, pieces, profiles, flats, surf)
 
 
 def test_non_increasing_fit_is_monotone_and_least_squares():
@@ -127,3 +128,105 @@ def test_a_river_level_is_fitted_on_the_lidar_past_the_edge_not_the_clamped_surf
     _, (p,), _ = water.build(region, [river], Clamped(), GroundBeyond(region, Clamped(), Channel()))
     assert p.line.bounds[0] >= -60.0 - 1e-6 and p.line.bounds[2] <= 160.0 + 1e-6
     assert float(p.at([100.0], [50.0])[0]) == pytest.approx(14.0, abs=0.1)
+
+
+class Dip:
+    """A stream along n = 50 flowing west on a 2 m bed at 18 m between banks at 19 m, except for e 60..80, where
+    the drawn ground dips to 17 m across the whole valley: the 2 m grid does not resolve a narrow channel, so the
+    ground along it undulates and the never-rising level runs over the dips (#44)."""
+
+    def sample(self, e, n):
+        e, n = np.asarray(e, float), np.asarray(n, float)
+        z = np.where(np.abs(n - 50) < 1.5, 18.0, 19.0)
+        z = np.where((e > 60) & (e < 80), 17.0, z)
+        return z if z.ndim else float(z)
+
+
+def test_water_is_held_down_to_its_banks_where_the_level_runs_over_a_dip():
+    """#44: no water stands more than LIFT_M + BANK_TOL_M above the drawn ground at its outline, along every
+    edge; away from the dip (BANK_REACH_M and more) the level is untouched."""
+    r = region()
+    surf = TerrainSurface(r, Dip())  # the drawn TIN: water and ground are planar in each terrain triangle
+    stream = Way(7, {"waterway": "stream"}, [(200.0, 50.0), (0.0, 50.0)])
+    pieces, profiles, flats = water.build(r, [stream], surf)
+    m = water.water_mesh(r, pieces, profiles, flats, surf)
+    v = m.vertices
+    e, n, z = v[:, 0] + r.origin_e, -v[:, 2] + r.origin_n, v[:, 1]
+    level = water.level(e, n, profiles, flats, surf)
+    dip = (e > 60) & (e < 80)
+    assert (level[dip] > 17.5).all()  # the fit runs over the dip, as on the real streams
+    bound = water.LIFT_M + water.BANK_TOL_M + 1e-9
+    cut = shapely.box(r.min_e, r.min_n, r.max_e, r.max_n).exterior.buffer(1e-6)  # the region's edge is no bank
+    outline = shapely.difference(shapely.unary_union(pieces).boundary, cut)
+    on = shapely.distance(outline, shapely.points(e, n)) < 1e-6
+    assert (z[on] - surf.sample(e[on], n[on]) <= bound).all()
+    a, b = m.edges[:, 0], m.edges[:, 1]  # and between them: water and ground are both planar in a terrain triangle
+    me, mn, mz = (e[a] + e[b]) / 2, (n[a] + n[b]) / 2, (z[a] + z[b]) / 2
+    rim = on[a] & on[b] & (shapely.distance(outline, shapely.points(me, mn)) < 1e-6)
+    assert rim.sum() > 100 and (mz[rim] - surf.sample(me[rim], mn[rim]) <= bound).all()
+    far = (np.abs(e - 70) > 10 + water.BANK_REACH_M) & (e > 2) & (e < 198)
+    assert z[far] == pytest.approx(level[far] + water.LIFT_M)
+
+
+def test_banks_are_the_outline_vertices_and_its_lattice_crossings():
+    """Every outline vertex of the conformed water mesh is a bank point (so it is held to its own ground), and a
+    stretch cut on the reach box is not a bank."""
+    r = region()
+    surf = TerrainSurface(r, Dip())  # the drawn TIN: water and ground are planar in each terrain triangle
+    stream = Way(7, {"waterway": "stream"}, [(230.0, 50.3), (-30.0, 51.1)])
+    pieces, profiles, flats = water.build(r, [stream], surf)
+    bank = water.banks(r, [stream], surf)
+    m = water.water_mesh(r, pieces, profiles, flats, surf, bank)
+    e, n = m.vertices[:, 0] + r.origin_e, -m.vertices[:, 2] + r.origin_n
+    inside = (e > r.min_e + 1e-6) & (e < r.max_e - 1e-6)
+    on = (shapely.distance(shapely.unary_union(pieces).boundary, shapely.points(e, n)) < 1e-6) & inside
+    from scipy.spatial import cKDTree
+    d, _ = cKDTree(bank[:, :2]).query(np.column_stack([e[on], n[on]]))
+    assert on.sum() > 100 and d.max() < 1e-6
+    assert bank[:, 0].min() >= r.min_e - water.BANK_REACH_M - 1e-6 and bank[:, 0].max() <= r.max_e + water.BANK_REACH_M + 1e-6
+    across = np.abs(bank[:, 0] - (r.max_e + water.BANK_REACH_M)) < 1e-6
+    assert across.sum() == 2  # where the two banks meet the reach box, not the water between them
+
+
+WORLD = json.loads((ROOT / "world.json").read_text())["regions"]
+
+
+@pytest.mark.parametrize("region_id", WORLD)
+def test_no_water_stands_above_its_bank(region_id):
+    """#44: water outline vertices stood up to 2.13 m above the drawn ground (harlands; 13 % of the outline over
+    0.3 m in harlands and hempstead), the never-rising level running over dips the 2 m grid makes along narrow
+    streams. Now no point of the outline (the edge of the water's triangles, less the region's own edge and the
+    pinholes and millimetre cracks of the cut) stands more than 0.3 m above the ground terrain.glb draws there."""
+    import trimesh
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    m = regions.manifest(region_id)
+    if "water" not in m["files"]:
+        return
+    r = Region.load(region_id)
+    o = m["coordinates"]["origin_bng"]
+    w = trimesh.load(regions.path(region_id) / m["files"]["water"]["file"], force="mesh")
+    e, n, z = w.vertices[:, 0] + o["e"], -w.vertices[:, 2] + o["n"], w.vertices[:, 1]
+    t = trimesh.load(regions.path(region_id) / m["files"]["terrain"]["file"], force="mesh").vertices
+    te, tn = t[:, 0] + o["e"], -t[:, 2] + o["n"]
+    s = r.mesh_spacing_m
+    ground = TerrainSurface.__new__(TerrainSurface)  # its grid, read back from the drawn mesh
+    ground.es, ground.ns, ground.spacing = np.arange(r.min_e, r.max_e + s / 2, s), np.arange(r.min_n, r.max_n + s / 2, s), s
+    ground.Z = np.full((len(ground.ns), len(ground.es)), np.nan)
+    j, i = np.round((te - r.min_e) / s), np.round((tn - r.min_n) / s)
+    grid = (np.abs(te - (r.min_e + j * s)) < 1e-3) & (np.abs(tn - (r.min_n + i * s)) < 1e-3) & \
+           (j >= 0) & (j < len(ground.es)) & (i >= 0) & (i < len(ground.ns))
+    ground.Z[i[grid].astype(int), j[grid].astype(int)] = t[grid, 1]  # skirts share no grid point inside
+    assert not np.isnan(ground.Z).any()
+    tri = np.stack([e[w.faces], n[w.faces]], axis=2)
+    water_area = shapely.union_all(shapely.polygons(np.concatenate([tri, tri[:, :1]], axis=1)))
+    water_area = water_area.buffer(0.01, join_style="mitre").buffer(-0.01, join_style="mitre")  # mm cracks
+    rings = [g for p in getattr(water_area, "geoms", [water_area]) for g in [p.exterior, *p.interiors]
+             if shapely.Polygon(g).area > 0.05]  # the pinholes where sliver_free dropped a triangle are not banks
+    cut = shapely.box(r.min_e, r.min_n, r.max_e, r.max_n).exterior.buffer(1e-3)
+    outline = shapely.difference(shapely.MultiLineString(rings), cut)
+    on = shapely.distance(outline, shapely.points(e, n)) < 2e-3
+    above = z[on] - ground.sample(e[on], n[on])
+    worst = np.argmax(above)
+    assert above[worst] <= 0.3, (f"{(above > 0.3).sum()} water outline vertices stand over 0.3 m above the ground, "
+                                 f"{above[worst]:.2f} m at {e[on][worst]:.1f}, {n[on][worst]:.1f}")

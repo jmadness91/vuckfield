@@ -716,3 +716,26 @@ Known and left:
   at 17.5-20 m, and the estate holds at 15-20 m;
 - a redraw beside an offset neighbour can still step: town-centre 623918442 beside 623918441, west-park 454735516
   beside 454735518.
+
+## D51: Water is held down to its banks, on the terrain's own triangles
+2026-12-08. #44. The water surface is triangulated on the terrain's triangles (`streets.conform`), and at every
+vertex it stands at most `BANK_TOL_M` (0.1 m) + `LIFT_M` over the lowest bank within `BANK_REACH_M` (8 m), plus
+`BANK_SLOPE` (0.25) per metre from that bank. Banks are the outline's vertices and its crossings of the terrain's
+lattice (the 2 m grid lines and SW-NE diagonals), which are exactly the mesh's outline vertices. They are read on
+the unclipped outline up to 8 m past the region, on `GroundBeyond`, so both sides of a seam hold their water down
+alike. Within a terrain triangle water and ground are both planar, so the bound holds along every edge.
+Why: measured, 13 % of the water outline in harlands and hempstead stood more than 0.3 m above the drawn ground,
+up to 2.13 m. #44 blamed culverts and road crossings, but the profiles show the cause is the stream itself: a
+stream narrower than the 2 m grid is not resolved, the drawn ground along it undulates 0.5-1 m, and the
+never-rising level runs through the middle of that, proud in every dip.
+Rejected:
+- capping each vertex by its own ground: a deep reading mid-river, which is not a bank, would dimple the surface;
+- capping each station's level by its cross-section: only fits widened lines, not mapped water areas;
+- fitting the level better: under trees the DTM has no water surface along a 2 m stream to fit.
+Consequences:
+- A stream's surface is no longer never-rising. It follows its banks down into dips and lies under the ground
+  over the humps, so a small stream shows in stretches.
+- Outline over ground, every region: max 0.25 m (it was 0.5-2.13 m).
+- Water triangles: harlands 9,215 -> 12,040, hempstead 12,638 -> 14,844, west-park 11,977 -> 14,509, town-centre
+  7,554 -> 9,241, ringles-cross 3,818 -> 5,066, ridgewood 6,532 -> 9,008.
+- D43's pins still set the level; held down, both sides of a seam stay equal, because they see the same banks.

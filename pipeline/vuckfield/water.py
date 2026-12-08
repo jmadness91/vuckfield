@@ -19,18 +19,28 @@ whatever the ground reads (a culvert, a road over a stream: #37's review). D43.
 
 The outline is the OSM water areas (natural=water, waterway=riverbank, reservoirs and basins) plus each
 waterway line widened to its width (tag, or a default by kind), so streams without a mapped area still
-show. The surface is meshed on the terrain's grid so it can follow the river's fall, sits LIFT_M above the
-level (the drawn ground at the waterline is the level itself) and has no collision in Unreal.
+show. The surface is meshed on the terrain's own triangles (streets.conform) so it can follow the river's fall,
+sits LIFT_M above the level (the drawn ground at the waterline is the level itself) and has no collision in Unreal.
+
+The water never stands above its bank (#44): a stream narrower than the 2 m grid is not resolved by the drawn
+ground, which then undulates 0.5-1 m along it, and the never-rising level runs through the middle of that, up to
+2 m proud in every trough. So the surface is held down to its banks: at any vertex it stands at most BANK_TOL_M
+above the lowest bank within BANK_REACH_M, plus BANK_SLOPE per metre from that bank (the river's middle may stand
+over a low spot on one bank; a deep reading in the middle, which is not a bank, holds nothing down). Banks are
+the outline's vertices and its crossings of the terrain's lattice (grid lines and diagonals), which are exactly
+the mesh's outline vertices, read on the unclipped outline up to BANK_REACH_M past the region, so both sides of a
+seam hold their water down alike. Within a terrain triangle water and ground are both planar, so the bound holds
+along every edge, not only at vertices.
 """
 from __future__ import annotations
 
-import math
 
 import numpy as np
 import shapely
 import trimesh
 from shapely.geometry import LineString, Polygon, box
 from scipy import ndimage
+from scipy.spatial import cKDTree
 from shapely.ops import unary_union
 
 from . import meshes
@@ -44,6 +54,9 @@ MEDIAN_STATIONS = 5      # a one-off deep hole (a pool, a LIDAR void) must not s
 REVERSE_M = 0.3          # a line whose end is this much higher than its start is drawn against the flow
 PIN_STATIONS = 10        # a seam's level: the median of the readings this many stations either side (#37)
 SEARCH_M = 30.0  # outline pieces take the level of the nearest waterway within this distance
+BANK_TOL_M = 0.1         # the surface stands at most LIFT_M + this above the drawn ground at its bank (#44)
+BANK_SLOPE = 0.25        # and rises at most this much per metre away from a bank
+BANK_REACH_M = 8.0       # banks further away hold nothing down
 WIDTH_M = {"river": 6.0, "canal": 6.0, "stream": 2.0, "ditch": 1.0, "drain": 1.0}
 AREA_TAGS = (("natural", "water"), ("waterway", "riverbank"), ("landuse", "reservoir"), ("landuse", "basin"))
 
@@ -152,9 +165,7 @@ def build(region: Region, ways: list[Way], surface, beyond=None,
     1.4 m at the seam. seams: the region's edges shared with world neighbours (world.seams), where levels are
     pinned so both sides meet (#37)."""
     bbox = box(region.min_e, region.min_n, region.max_e, region.max_n)
-    lines = [w for w in ways if width(w) is not None and "waterway" in w.tags and not w.closed
-             and w.line().intersects(bbox)]
-    areas = [w for w in ways if is_area(w) and w.polygon().is_valid and w.polygon().intersects(bbox)]
+    lines, areas = _sources(ways, bbox)
     profiles = []
     for w in lines:
         line = w.line() if beyond is None else w.line().intersection(beyond.extent())
@@ -169,9 +180,80 @@ def build(region: Region, ways: list[Way], surface, beyond=None,
             inside = _grid_points(poly.intersection(bbox), 1.0)
             if len(inside):
                 flats.append((poly, float(np.percentile(surface.sample(inside[:, 0], inside[:, 1]), 10))))
-    outline = unary_union([a.polygon() for a in areas] + [w.line().buffer(width(w) / 2) for w in lines])
-    pieces = [g for g in _polygons(outline.intersection(bbox)) if g.area > 0.5]
+    pieces = [g for g in _polygons(outline(ways, bbox)) if g.area > 0.5]
     return pieces, profiles, flats
+
+
+def _sources(ways: list[Way], area) -> tuple[list[Way], list[Way]]:
+    """(waterway lines, water areas) that reach into `area`."""
+    lines = [w for w in ways if width(w) is not None and "waterway" in w.tags and not w.closed
+             and w.line().intersects(area)]
+    areas = [w for w in ways if is_area(w) and w.polygon().is_valid and w.polygon().intersects(area)]
+    return lines, areas
+
+
+def outline(ways: list[Way], area):
+    """The water's outline within `area`: OSM water areas and each waterway line widened to its width."""
+    lines, areas = _sources(ways, area)
+    return unary_union([a.polygon() for a in areas] + [w.line().buffer(width(w) / 2) for w in lines]).intersection(area)
+
+
+def banks(region: Region, ways: list[Way], ground) -> np.ndarray:
+    """(k, 3) east, north, drawn ground: the water's banks up to BANK_REACH_M past the region, at the outline's
+    vertices and where it crosses the terrain's lattice (meshes.terrain_mesh: grid lines every mesh_spacing_m and
+    the SW-NE diagonals). Those are the outline vertices of the conformed water mesh, and the same points in every
+    region on the grid, so neighbours hold their water down alike at a seam. ground: meshes.GroundBeyond (past the
+    edge, the ground the neighbour draws), or the drawn surface."""
+    r = BANK_REACH_M
+    reach = box(region.min_e - r, region.min_n - r, region.max_e + r, region.max_n + r)
+    return _bank_points(outline(ways, reach), reach, region, ground)
+
+
+def _bank_points(geom, cut, region: Region, ground) -> np.ndarray:
+    """banks() of an outline `geom` that was cut on the box `cut` (a stretch along it is not a bank)."""
+    edge = cut.exterior.buffer(1e-6)
+    s, ox, oy = region.mesh_spacing_m, region.min_e, region.min_n
+    pts = []
+    for poly in _polygons(geom):
+        for ring in [poly.exterior, *poly.interiors]:
+            c = np.asarray(ring.coords)
+            p, q = c[:-1], c[1:]
+            along = [shapely.intersects(edge, shapely.points(x)) for x in (p, q, (p + q) / 2)]
+            p, q = p[~(along[0] & along[1] & along[2])], q[~(along[0] & along[1] & along[2])]  # along the box: cut
+            pts += [p, q]
+            for f in (lambda v: (v[:, 0] - ox) / s, lambda v: (v[:, 1] - oy) / s,
+                      lambda v: ((v[:, 0] - v[:, 1]) - (ox - oy)) / s):
+                a, b = f(p), f(q)
+                k0, k1 = np.floor(np.minimum(a, b)) + 1, np.ceil(np.maximum(a, b)) - 1  # lines strictly between
+                n = np.maximum(k1 - k0 + 1, 0).astype(int)
+                if not n.sum():
+                    continue
+                seg = np.repeat(np.arange(len(p)), n)
+                k = k0[seg] + (np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n))
+                t = ((k - a[seg]) / (b[seg] - a[seg]))[:, None]
+                pts.append(p[seg] + t * (q[seg] - p[seg]))
+    if not pts:
+        return np.empty((0, 3))
+    xy = np.vstack(pts)
+    return np.column_stack([xy, np.asarray(ground.sample(xy[:, 0], xy[:, 1]), float)])
+
+
+def held_down(e: np.ndarray, n: np.ndarray, z: np.ndarray, bank: np.ndarray) -> np.ndarray:
+    """Water levels z at (e, n), held to at most BANK_TOL_M over the lowest bank within BANK_REACH_M, plus
+    BANK_SLOPE per metre from it (#44)."""
+    if not len(bank) or not len(z):
+        return z
+    tree = cKDTree(bank[:, :2])
+    near = tree.query_ball_point(np.column_stack([e, n]), BANK_REACH_M)
+    counts = np.array([len(x) for x in near])
+    if not counts.sum():
+        return z
+    vi = np.repeat(np.arange(len(z)), counts)
+    bi = np.concatenate([np.asarray(x, int) for x in near if x])
+    cap = bank[bi, 2] + BANK_SLOPE * np.hypot(bank[bi, 0] - e[vi], bank[bi, 1] - n[vi]) + BANK_TOL_M
+    lowest = np.full(len(z), np.inf)
+    np.minimum.at(lowest, vi, cap)
+    return np.minimum(z, lowest)
 
 
 def level(e: np.ndarray, n: np.ndarray, profiles: list[Profile], flats: list, surface) -> np.ndarray:
@@ -191,31 +273,26 @@ def level(e: np.ndarray, n: np.ndarray, profiles: list[Profile], flats: list, su
 
 
 def water_mesh(region: Region, pieces: list[Polygon], profiles: list[Profile], flats: list, surface,
-               spacing: float) -> trimesh.Trimesh | None:
-    """Triangulate the outline cut into grid cells, so the surface can bend with the river's fall."""
-    verts, faces, off = [], [], 0
-    for piece in pieces:
-        minx, miny, maxx, maxy = piece.bounds
-        x0 = math.floor((minx - region.min_e) / spacing) * spacing + region.min_e
-        y0 = math.floor((miny - region.min_n) / spacing) * spacing + region.min_n
-        for gx in np.arange(x0, maxx, spacing):
-            for gy in np.arange(y0, maxy, spacing):
-                for cell in _polygons(piece.intersection(box(gx, gy, gx + spacing, gy + spacing))):
-                    v2, f = trimesh.creation.triangulate_polygon(cell, engine="earcut")
-                    v2 = np.asarray(v2, float)
-                    verts.append(v2)
-                    faces.append(np.asarray(f, int) + off)
-                    off += len(v2)
-    if not verts:
+               bank: np.ndarray | None = None) -> trimesh.Trimesh | None:
+    """Triangulate the outline on the terrain's own triangles, so the surface can bend with the river's fall and
+    be held down to its banks along every edge (#44). bank: banks(); by default the pieces' own outline (no reach
+    past the region, so only for a region alone)."""
+    from .streets import conform, sliver_free  # streets imports bridges, which must not import water
+
+    v2, f = conform(unary_union(pieces), region) if pieces else (np.empty((0, 2)), np.empty((0, 3), int))
+    if not len(f):
         return None
-    v2 = np.vstack(verts)
-    z = level(v2[:, 0], v2[:, 1], profiles, flats, surface) + LIFT_M
+    if bank is None:
+        bank = _bank_points(unary_union(pieces), box(region.min_e, region.min_n, region.max_e, region.max_n), region,
+                            surface)
+    z = held_down(v2[:, 0], v2[:, 1], level(v2[:, 0], v2[:, 1], profiles, flats, surface), bank) + LIFT_M
     x, y = region.to_local(v2[:, 0], v2[:, 1])
-    f = np.vstack(faces)
     v3 = np.column_stack([x, y, z])
     n = np.cross(v3[f[:, 1]] - v3[f[:, 0]], v3[f[:, 2]] - v3[f[:, 0]])
     f[n[:, 2] < 0] = f[n[:, 2] < 0][:, ::-1]  # face up
-    return meshes._finish(trimesh.Trimesh(v3, f, process=False), "water", uv_m=np.column_stack([x, y]))
+    m = trimesh.Trimesh(v3, f, process=False)
+    m = trimesh.Trimesh(m.vertices, m.faces[sliver_free(m.triangles, m.area_faces)], process=False)
+    return meshes._finish(m, "water", uv_m=np.column_stack([x, y]))
 
 
 def _grid_points(poly, step: float) -> np.ndarray:

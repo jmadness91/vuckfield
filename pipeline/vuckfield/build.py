@@ -185,7 +185,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     files["terrain"] = _export([meshes.terrain_mesh(region, surface, (beyond.grid, apron))], out / "terrain.glb",
                                "Terrain")
     pieces, profiles, flats = water.build(region, ways, surface, beyond, seams=world.seams(region))
-    water_mesh = water.water_mesh(region, pieces, profiles, flats, surface, region.mesh_spacing_m)
+    water_mesh = water.water_mesh(region, pieces, profiles, flats, surface, water.banks(region, ways, beyond))
     if water_mesh is not None:
         # Flat-coloured (no texture) and no collision: the walker wades on the bed, not the surface.
         files["water"] = {**_export([water_mesh], out / "water.glb", "Water"), "untextured": True, "collision": False}
