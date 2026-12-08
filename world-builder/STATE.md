@@ -70,6 +70,8 @@ re-checked in Unreal and which it carried over, and from which commit.
   terrain under the station's track, where the rails and platform ride a 0.54 m hump?
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
+- Buildings: #41 (D59, Unreal PASS on 1b8bfac): does the Swindells/Topps Tiles row read right trimmed off its yard
+  (`...\pairs\outlines-41-1b8bfac\`)? #63 (D60, after its Unreal check): semis and terraces now one roof colour.
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
   - `pavements-d58-1b8bfac\` (#40 Rocks Road, Snatts Road, flat streets) and `outlines-41-1b8bfac\` (the Swindells

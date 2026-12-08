@@ -137,3 +137,12 @@ Append-only. Things that cost time once and must not cost it twice.
   the bed under the rail heads' faces and found ballast 8 cm over a head between vertices, where a triangle ran from
   a shoulder the ground lifted. A level smoothed per way also stepped 0.16 m where two ways joined: smooth along the
   joined track, on a grid that lands on both ends of each way.
+- **2026-12-08 (buildings, #63): measure a rule with a count that does not depend on it.** The first version of
+  D60 reported "933 mismatched semis -> 0", counted only over the pairs its own rule had grouped; semis it missed (a
+  flat rear extension lowered one half's eave below the 1 m test) could never show as mismatched. The reviewer
+  counted every touching pair: 104 still mismatched. Count the defect over everything that could have it, then
+  the rule's share of it.
+- **2026-12-08 (buildings): in a lane worktree, `python` on PATH is another checkout's.** It is
+  `c:\source\vuckfield`'s venv, whose editable install is that checkout's pipeline (0434a77, long stale), so
+  `python tools/roof_report.py` there imports old code. Use the lane's own `pipeline\.venv\Scripts\python -I`;
+  roof_report and outline_sheet now put their own checkout's pipeline first.
