@@ -5,6 +5,7 @@ prove the Unreal API calls are right - only running in the editor does that.
 """
 import importlib
 import json
+import struct
 import sys
 import types
 from pathlib import Path
@@ -197,7 +198,8 @@ def fake_unreal(saved_dir, fail_import=None):
     return u
 
 
-def run(tmp_path, unreal_module=None, **kw):
+def run(tmp_path, unreal_module=None, build_dir=None, **kw):
+    """build_dir: a build/regions stand-in holding nursery-lane's glbs (default: the repo's build/)."""
     u = unreal_module or fake_unreal(tmp_path, **kw)
     with mock.patch.dict(sys.modules, {"unreal": u}):
         sys.path.insert(0, str(UE_PY))
@@ -208,6 +210,8 @@ def run(tmp_path, unreal_module=None, **kw):
             # player.py needs the real editor (Blueprint graph APIs); it is verified by the UE runs.
             ue.player.ensure_player = lambda: {"rebuilt": False, "recipe": "fake", "errors": []}
             ue._load_manifest = lambda region_id: MANIFEST  # the fixture, not build/ (local, D17)
+            if build_dir:
+                ue._regions_build_dir = lambda: str(build_dir)
             n = MANIFEST.get("trees", {}).get("count", 0)  # instancing needs the real editor (verified in UE)
             ue._place_trees = lambda trees, *a: {"expected": n, "trunk": n, "crown_0": n}
             verdict = ue.build_level("nursery-lane")
@@ -259,6 +263,74 @@ def test_lost_texture_fails_the_build(tmp_path):
     verdict, report, _ = run(tmp_path, unreal_module=u)
     assert verdict == "FAIL"
     assert any(c["name"].startswith("materials imported") and not c["ok"] for c in report["checks"])
+
+
+def _glb(path, doc):
+    body = json.dumps(doc).encode()
+    body += b" " * (-len(body) % 4)
+    path.write_bytes(struct.pack("<4sII", b"glTF", 2, 20 + len(body)) + struct.pack("<II", len(body), 0x4E4F534A) + body)
+    return str(path)
+
+
+def test_a_slot_that_does_not_use_its_glb_materials_normal_map_is_unmapped(tmp_path):
+    """Textures lane (D70): the glb says which materials carry a normal map; Unreal's material must use it."""
+    path = _glb(tmp_path / "buildings.glb", {
+        "asset": {"version": "2.0"},
+        "materials": [{"name": "M_brick", "normalTexture": {"index": 1},
+                       "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+                      {"name": "M_render", "pbrMetallicRoughness": {"baseColorTexture": {"index": 2}}},
+                      {"name": "M_tile", "normalTexture": {"index": 3}},
+                      {"normalTexture": {"index": 1}}],  # unnamed: no Unreal material can be matched to it
+        "textures": [{"source": 0}, {"source": 1}, {"source": 2}, {"source": 3}],
+        "images": [{"name": "T_brick"}, {"name": "T_brick_N"}, {"name": "T_render"}, {}]})
+    u = fake_unreal(tmp_path)
+    used = {"M_brick": ["T_brick"], "M_render": ["T_render"], "M_tile": ["T_tile"]}
+    u.MaterialEditingLibrary.get_material_used_textures = lambda mi: [
+        types.SimpleNamespace(get_path_name=lambda n=n: f"/Game/Vuckfield/Regions/x/{n}", get_name=lambda n=n: n)
+        for n in used[mi.get_name()]]
+    mis = [types.SimpleNamespace(get_path_name=lambda n=n: f"/Game/Vuckfield/Regions/x/{n}", get_name=lambda n=n: n)
+           for n in used]
+    mesh = types.SimpleNamespace(get_editor_property=lambda name: [
+        types.SimpleNamespace(get_editor_property=lambda n, mi=mi: mi) for mi in mis])
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+                del sys.modules[m]
+            ue = importlib.import_module("vuckfield_ue")
+        finally:
+            sys.path.remove(str(UE_PY))
+    maps = ue._glb_normal_maps(path)
+    assert maps == {"M_brick": "T_brick_N", "M_tile": "", "#3": "T_brick_N"}  # unnamed: can never be confirmed
+    assert ue._glb_normal_maps(str(tmp_path / "missing.glb")) == {}
+    got = ue._measure_materials([mesh], maps)
+    assert (got["slots"], got["textured"], got["mismatched"], got["unmapped"]) == (3, 3, 0, 3)
+    used["M_brick"].append("T_brick_N")
+    assert ue._measure_materials([mesh], maps)["unmapped"] == 2  # M_tile's unnamed image, the unnamed material
+    assert ue._measure_materials([mesh], {"M_brick": "T_brick_N"})["unmapped"] == 0
+    # a material Interchange renamed (it truncates long names) is not followed, so it is not vouched for
+    assert ue._measure_materials([mesh], {"M_brick_and_more": "T_brick_N"})["unmapped"] == 1
+    assert ue._measure_materials([mesh])["unmapped"] == 0  # no normal maps in the glb: nothing to miss
+
+
+@pytest.mark.parametrize("normal_map", [False, True])
+def test_the_build_reads_each_glb_for_the_normal_maps_its_materials_must_use(tmp_path, normal_map):
+    """The call site: each file's glb, from the region's build folder, says which normal maps to look for (the
+    fake imports every file with material MI_0 showing T_brick only). Needs no build/: the glbs are made here."""
+    build = tmp_path / "build"
+    for key, info in MANIFEST["files"].items():
+        doc = {"asset": {"version": "2.0"}, "materials": [{"name": "MI_0"}]}
+        if normal_map and key == "buildings":
+            doc["materials"][0]["normalTexture"] = {"index": 0}
+            doc.update(textures=[{"source": 0}], images=[{"name": "T_brick_N"}])
+        (build / "nursery-lane" / info["file"]).parent.mkdir(parents=True, exist_ok=True)
+        _glb(build / "nursery-lane" / info["file"], doc)
+    for info in MANIFEST.get("trees", {}).get("prototypes", {}).values():  # read only to name their import folders
+        _glb(build / "nursery-lane" / info["file"], {"asset": {"version": "2.0"}})
+    verdict, report, _ = run(tmp_path, build_dir=build)
+    assert report["materials"]["buildings"]["unmapped"] == int(normal_map)
+    assert verdict == ("FAIL" if normal_map else "PASS"), report
+    assert any(c["name"].startswith("materials imported") and c["ok"] is not normal_map for c in report["checks"])
 
 
 def test_save_failure_is_reported(tmp_path):
