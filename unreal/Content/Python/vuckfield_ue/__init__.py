@@ -344,7 +344,7 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
             continue
         imported[key] = [m.get_path_name() for m in meshes]
         materials[key] = report.step(f"{prefix}materials {key}", lambda: _measure_materials(
-            meshes, _glb_normal_maps(os.path.join(src, info["file"]))))
+            meshes, _glb_maps(os.path.join(src, info["file"]))))
         report.step(f"{prefix}{key} full detail and collision", lambda: [_prepare_mesh(m) for m in meshes])
         triangles[key] = report.step(f"{prefix}count {key} triangles", lambda: sum(m.get_num_triangles(0) for m in meshes))
         folder = prefix + ("Landmarks" if key.startswith("landmark_") else key.capitalize())
@@ -632,10 +632,18 @@ def _on_foliage(mesh):
     return parent is not None and parent.get_path_name().split(".")[0] == FOLIAGE_MATERIAL
 
 
-def _glb_normal_maps(path):
-    """{material name: the image name of its normal map} for each of a glb's materials that has one. They fail
-    the check rather than pass unseen when the name cannot be followed: an unnamed image maps to "" (Interchange
-    names those by position) and an unnamed material to "#<index>" (no Unreal material is called that)."""
+# A glb material's texture slots, by the material instance parameter Interchange's glTF import sets for each
+# (UE 5.8 InterchangeGLTFMaterial.cpp; M_Default has "<parameter>_TilingMethod" for each too).
+GLTF_MAPS = {"baseColorTexture": "BaseColorTexture", "metallicRoughnessTexture": "MetallicRoughnessTexture",
+             "normalTexture": "NormalTexture", "occlusionTexture": "OcclusionTexture"}
+# glTF sampler wrap -> Interchange's TilingMethod (0 repeat, 1 clamp, 2 mirror); glTF's default is REPEAT.
+GLTF_WRAP = {10497: 0, 33071: 1, 33648: 2}
+
+
+def _glb_maps(path):
+    """{material name: {parameter: (image name, (u, v) tiling)}} for each of a glb's materials with a texture.
+    A name that cannot be followed fails the check rather than passing unseen: an unnamed image is "" (Interchange
+    names those by position) and an unnamed material "#<index>" (no Unreal material is called that)."""
     if not os.path.exists(path):
         return {}
     with open(path, "rb") as f:
@@ -645,24 +653,36 @@ def _glb_normal_maps(path):
         doc = json.loads(f.read(json_len))
     out = {}
     for i, mat in enumerate(doc.get("materials", [])):
-        tex = mat.get("normalTexture")
-        if tex is not None:
-            source = doc["textures"][tex["index"]].get("source")
-            out[mat.get("name") or f"#{i}"] = (doc["images"][source].get("name") or "") if source is not None else ""
+        refs = {**mat, **mat.get("pbrMetallicRoughness", {})}
+        maps = {}
+        for key, param in GLTF_MAPS.items():
+            if refs.get(key) is None:
+                continue
+            tex = doc["textures"][refs[key]["index"]]
+            source = tex.get("source")
+            image = (doc["images"][source].get("name") or "") if source is not None else ""
+            sampler = doc["samplers"][tex["sampler"]] if "sampler" in tex else {}
+            maps[param] = (image, tuple(GLTF_WRAP.get(sampler.get(w, 10497), 0) for w in ("wrapS", "wrapT")))
+        if maps:
+            out[mat.get("name") or f"#{i}"] = maps
     return out
 
 
-def _measure_materials(meshes, normal_maps=None):
+def _measure_materials(meshes, maps=None):
     """Material slots of one file's meshes: how many show a texture imported with it, how many fell
     back to an engine material (a glb material Interchange did not bring in), how many textured
-    materials M_x do not show their own texture T_x (the pipeline names images after materials), and how
-    many glb materials with a normal map ("unmapped") have an Unreal material that does not use it, or none
-    of that name (renamed or truncated on import: not followed, so not vouched for). normal_maps:
-    _glb_normal_maps's. trimesh writes only the materials some mesh uses, so each should have a slot."""
+    materials M_x do not show their own texture T_x (the pipeline names images after materials), and, from the
+    glb's own materials (`maps`, _glb_maps's):
+    - "unmapped": a normal, metallic-roughness or occlusion map (the textures lane's T_x_N, T_x_ORM) that the
+      Unreal material does not use, or a glb material with one that no slot is named after (renamed or
+      truncated on import: not followed, so not vouched for);
+    - "untiled": a map whose Interchange TilingMethod is not its glb sampler's wrap (a mirrored facade, D70,
+      would seam every repeat).
+    trimesh writes only the materials some mesh uses, so each should have a slot. "problems" names the first few."""
     mel = unreal.MaterialEditingLibrary
-    normal_maps = normal_maps or {}
-    slots = textured = default = mismatched = unmapped = 0
-    seen = set()
+    maps = maps or {}
+    slots = textured = default = mismatched = unmapped = untiled = 0
+    seen, problems = set(), []
     for mesh in meshes:
         for slot in mesh.get_editor_property("static_materials"):
             mi = slot.get_editor_property("material_interface")
@@ -677,10 +697,27 @@ def _measure_materials(meshes, normal_maps=None):
                 textured += 1
                 if name.startswith("M_") and "T_" + name[2:] not in ours:
                     mismatched += 1
-            if name in normal_maps and normal_maps[name] not in ours:
+            lost = sorted({image for p, (image, _) in maps.get(name, {}).items()
+                           if p != "BaseColorTexture" and image not in ours})
+            if lost:
                 unmapped += 1
-    unmapped += len(set(normal_maps) - seen)
-    return {"slots": slots, "textured": textured, "default": default, "mismatched": mismatched, "unmapped": unmapped}
+                problems.append(f"{name} does not use {', '.join(i or '(unnamed image)' for i in lost)}")
+            for p, (_, want) in maps.get(name, {}).items():
+                c = mel.get_material_instance_vector_parameter_value(mi, f"{p}_TilingMethod")
+                got = (round(c.r), round(c.g))
+                if got != want:
+                    untiled += 1
+                    problems.append(f"{name} {p} tiling {got}, glb {want}")
+                    break
+    for name in sorted(set(maps) - seen):
+        if set(maps[name]) - {"BaseColorTexture"}:
+            unmapped += 1
+            problems.append(f"{name}: no material of that name")
+        if any(want != (0, 0) for _, want in maps[name].values()):
+            untiled += 1
+            problems.append(f"{name}: no material of that name to tile")
+    return {"slots": slots, "textured": textured, "default": default, "mismatched": mismatched, "unmapped": unmapped,
+            "untiled": untiled, "problems": problems[:8]}
 
 
 def _ground_checks(manifest, offset=(0.0, 0.0, 0.0)):

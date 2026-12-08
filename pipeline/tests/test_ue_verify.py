@@ -183,12 +183,12 @@ def test_material_showing_another_materials_texture_fails():
     assert r["verdict"] == "FAIL" and not _check(r, "materials")
 
 
-@pytest.mark.parametrize("unmapped, ok", [(0, True), (1, False)])
-def test_a_material_that_drops_its_glb_normal_map_fails(unmapped, ok):
-    """Textures lane (D70): a wall whose glb material carries T_x_N but whose Unreal material does not use it
-    shows its base colour flat, with nothing else to say so."""
+@pytest.mark.parametrize("unmapped, untiled, ok", [(0, 0, True), (1, 0, False), (0, 1, False)])
+def test_a_material_that_drops_a_glb_map_or_its_tiling_fails(unmapped, untiled, ok):
+    """Textures lane (D70): a wall whose glb material carries T_x_N or T_x_ORM that its Unreal material does not
+    use shows flat, and a two-storey facade that repeats where the glb mirrors shows a seam: nothing else says so."""
     materials = {**GOOD_MATERIALS, "buildings": {"slots": 8, "textured": 8, "default": 0, "mismatched": 0,
-                                                 "unmapped": unmapped}}
+                                                 "unmapped": unmapped, "untiled": untiled, "problems": []}}
     r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), materials=materials)
     assert _check(r, "materials") is ok
 
