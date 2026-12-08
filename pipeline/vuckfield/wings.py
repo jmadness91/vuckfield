@@ -490,9 +490,11 @@ def _overlap(p: _Box, q: _Box) -> float:
 
 
 def _alike(p: _Box, q: _Box) -> bool:
-    """The same shape over nearly the same box (intersection over union above SAME_IOU)."""
+    """The same shape over nearly the same box (intersection over union above SAME_IOU). A spire is a hip (#53): below
+    the hip's limits the two are the same roof."""
     side = lambda w: w.shape == "shed" and w.high == (w.b1 if w.along == "a" else w.a1)  # a lean-to's high side
-    if (p.shape, p.along, p.n, side(p)) != (q.shape, q.along, q.n, side(q)):
+    kind = lambda w: "hipped" if w.shape == "spire" else w.shape  # noqa: E731
+    if (kind(p), p.along, p.n, side(p)) != (kind(q), q.along, q.n, side(q)):
         return False
     o = _overlap(p, q)
     return o / ((p.a1 - p.a0) * (p.b1 - p.b0) + (q.a1 - q.a0) * (q.b1 - q.b0) - o) > SAME_IOU
@@ -780,8 +782,8 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
         if ends:
             extra = np.r_[extra, np.ones(len(ends), bool)]
             hyps, Z = hyps + ends, np.vstack([Z, Z_ends]) if len(Z) else Z_ends
-    singles = [_refit_one(w, a, b, h, np.ones(len(h), bool)) for w in hyps
-               if (w.a0, w.a1, w.b0, w.b1) == tuple(round(x, 4) for x in whole) and w.n == 1]
+    singles = [_refit_one(w, a, b, h, np.ones(len(h), bool)) for w in hyps  # one roof as fit_roof can draw it
+               if (w.a0, w.a1, w.b0, w.b1) == tuple(round(x, 4) for x in whole) and w.n == 1 and w.shape != "spire"]
     if not singles:
         return None
     single = min(_cost(w.z(a, b), h) for w in singles)

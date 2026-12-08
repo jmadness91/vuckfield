@@ -333,6 +333,8 @@ def test_a_church_tower_carries_its_spire():
     assert spire.shape == "hipped" and spire.ridge == pytest.approx(23.5, abs=1.0)
     assert spire.eave == pytest.approx(12.5, abs=1.0) and max(spire.frame.hl, spire.frame.hw) <= 4.0
     assert model_rms(church, poly, truth) < 0.3
+    hip, spire_box = (wings._Box(0, 7, 0, 7, "a", shape, 0.0, 12.0, 4.0) for shape in ("hipped", "spire"))
+    assert wings._alike(hip, spire_box)  # review of #53: near copies to the beam, which keeps them apart
     for tags in ({"building": "yes"}, {"building": "house"}):  # no spire elsewhere: at most 60 degrees, 8 m
         roof = roofs.fit_roof(way_of(poly, tags=tags), dtm, dsm)
         assert all(w.rise <= roofs.RISE_RANGE_M[1] + 1e-6 for w in (roof.wings or [roof]))
