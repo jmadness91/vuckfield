@@ -35,7 +35,7 @@ from vuckfield.terrain import Terrain
 UNSEEN: dict[str, set[int]] = {}  # per region: the outlines the 2020 point cloud does not see (region_buildings)
 SHIFTS: dict[str, dict] = {}       # per region: offset outlines' recorded shifts, where their roofs are sampled (#52)
 HIDDEN_SHARE = 0.1    # a roof hides a higher wing (hidden()) over more than this share of it
-STEP_IN_M = 0.3       # a wing's end this far inside a higher wing's box stands on its roof (steps())
+STEP_IN_M = 0.3       # a wing's end this far (or more) inside a higher wing's box stands on its roof (steps())
 STEP_M = 0.3          # a face on a higher roof this tall is a step (compare)
 
 
@@ -69,8 +69,8 @@ def hidden(roof) -> float:
 
 
 def steps(roof, poly) -> tuple[float, str]:
-    """#70: the highest face a wing's end draws standing on a higher pitched wing's roof. Where a wing's end lies more
-    than STEP_IN_M inside the box of a pitched wing whose ridge is 0.3 m higher or more, inside the outline: how far
+    """#70: the highest face a wing's end draws standing on a higher pitched wing's roof. Where a wing's end lies
+    STEP_IN_M or more inside the box of a pitched wing whose ridge is 0.3 m higher or more, inside the outline: how far
     the wing stands there above the roof drawn just past its end (the other wings' envelope). A cross gable run on to
     the main ridge draws none (valleys); a wing stopped at the other's eave line is not inside its box; a lean-to
     stopped part-way up a hip's end slope draws one (new-town 424502977 under D62: 1.4 m). (metres, the wing's shape);
@@ -88,8 +88,8 @@ def steps(roof, poly) -> tuple[float, str]:
             p = c + d * half + np.outer(np.linspace(-0.95, 0.95, 39) * along_half, perp)
             p_in, p_out = p - d * 0.02, p + d * 0.02
             on = shapely.contains_xy(poly, p_out[:, 0], p_out[:, 1])
-            on &= np.any([(np.abs(a) <= k.frame.hl - STEP_IN_M) & (np.abs(b) <= k.frame.hw - STEP_IN_M)
-                          for k in his for a, b in [k.frame.to_ab(p_out[:, 0], p_out[:, 1])]], axis=0)
+            on &= np.any([(np.abs(a) <= k.frame.hl - STEP_IN_M + 1e-6) & (np.abs(b) <= k.frame.hw - STEP_IN_M + 1e-6)
+                          for k in his for a, b in [k.frame.to_ab(p[:, 0], p[:, 1])]], axis=0)  # the end itself
             if not on.any():
                 continue
             env = np.full(len(p), -np.inf)

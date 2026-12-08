@@ -1,5 +1,4 @@
 """Complex roofs (#0008): footprints fitted as several wings, and the geometry of their upper envelope."""
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -369,50 +368,26 @@ def test_a_lean_to_run_on_under_a_hip_hides_it_and_a_cross_wing_does_not():
     assert not wings._hides([base, main, cross])
 
 
-def test_a_lean_to_end_standing_on_a_higher_roof_is_found_at_its_limits():
-    # #70: a lean-to run into a hip's box (new-town 424502977: 1.2 m up the hip's end slope, a 1.4 m face at the
-    # eave) draws a face on the hip. Probed each side of STEP_IN_M (how far inside) and HIDE_M (how tall).
-    base = wings._Box(-5, 9, -4.5, 4.5, None, "flat", 0.0, 3.3, 0.0)
-    hip = wings._Box(0, 9, -4.5, 4.5, "a", "hipped", 0.0, 5.7, 3.0)
+def test_roof_report_steps_counts_a_face_on_a_higher_roof_from_0_3_m_inside():
+    # #70: roof_report's `steps`, the face a wing's end draws on a higher wing's roof (52 New Town's lean-to, 1.2 m
+    # into its hip's box), probed each side of STEP_IN_M; a lean-to ending on the hip's eave line draws none.
+    import importlib.util
+    from shapely.geometry import box
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    hip = roofs.Wing(U(4.5, 0, 1, 0, 4.5, 4.5), "hipped", 5.7, 3.0)
+    base = roofs.Wing(U(2, 0, 1, 0, 7, 4.5), "flat", 3.3, 0.0)
 
-    def lean_to(end, eave=5.3, rise=1.8):  # high along b = -4.5 (the outline): 5.3 m at b = 4.5, 7.1 m at b = -4.5
-        return wings._Box(-5, end, -4.5, 4.5, "a", "shed", -4.5, eave, rise)
+    def face(end):  # a lean-to from x = -5 to `end`, high (7.1 m) along y = -4.5
+        lean_to = roofs.Wing(U((end - 5) / 2, 0, -1, 0, (end + 5) / 2, 4.5), "shed", 5.3, 1.8)
+        return roof_report.steps(roofs.Roof("complex", 0.0, 3.3, 5.4, "lidar", (base, lean_to, hip)),
+                                 box(-5, -4.5, 9, 4.5))
 
-    assert wings._step_end([base, lean_to(1.2), hip]) == (1, "a1", 0.0)  # ends on the hip's eave line instead
-    assert wings._step_end([base, lean_to(0.35), hip]) == (1, "a1", 0.0)  # 0.35 m inside
-    assert wings._step_end([base, lean_to(0.25), hip]) is None             # 0.25 m: on its eave line, near enough
-    assert wings._step_end([base, lean_to(0.0), hip]) is None
-    # 1.2 m inside, 0.3 m in from the hip's sides (where its side slopes are lowest) the hip stands at 5.9 m and a
-    # lean-to rising 1 m to b = -4.5 at 5.233 + 0.967 m: a face of HIDE_M (0.3 m) at an eave of 5.233 m.
-    assert wings._step_end([base, lean_to(1.2, 5.25, 1.0), hip]) == (1, "a1", 0.0)
-    assert wings._step_end([base, lean_to(1.2, 5.22, 1.0), hip]) is None
-    # Lean-tos only: a flat roof or a gable stopped part-way up a higher roof is as often what the LIDAR shows.
-    flat = wings._Box(-5, 1.2, -4.5, 4.5, None, "flat", 0.0, 7.0, 0.0)
-    assert wings._step_end([base, flat, hip]) is None
-    main = wings._Box(0, 20, 0, 8, "a", "gabled", 0.0, 5.0, 3.0)
-    half_way = wings._Box(8, 14, -6, 2, "b", "gabled", 0.0, 5.0, 2.5)
-    assert wings._step_end([wings._Box(0, 20, -6, 8, None, "flat", 0.0, 3.0, 0.0), main, half_way]) is None
-    # A lean-to inside the other's box (not reaching it from outside) is _hides' business, not this.
-    assert wings._step_end([base, wings._Box(1, 5, -4.5, 4.5, "a", "shed", -4.5, 6.0, 1.5), hip]) is None
-
-
-def test_a_lean_to_end_on_a_higher_roof_is_ended_at_its_eave_line():
-    # #70: _off_slopes ends the lean-to where the hip's box begins and refits it; nothing is left standing on the hip.
-    # Its high edge stays where it was (along the outline); a lean-to whose high side was the end moves it too.
-    a, b = (g.ravel() for g in np.meshgrid(np.arange(-4.75, 9, 0.5), np.arange(-4.25, 4.5, 0.5)))
-    base = wings._Box(-5, 9, -4.5, 4.5, None, "flat", 0.0, 3.3, 0.0)
-    hip = wings._Box(0, 9, -4.5, 4.5, "a", "hipped", 0.0, 5.7, 3.0)
-    lean_to = wings._Box(-5, 0, -4.5, 4.5, "a", "shed", -4.5, 5.3, 1.8)
-    h = wings._envelope([base, lean_to, hip], a, b)
-    fixed = wings._off_slopes([base, replace(lean_to, a1=1.2), hip], a, b, h)
-    assert fixed is not None and wings._step_end(fixed) is None
-    assert (fixed[1].a0, fixed[1].a1, fixed[1].high) == (-5, 0.0, -4.5)
-    assert fixed[1].eave == pytest.approx(5.3, abs=0.05) and fixed[1].rise == pytest.approx(1.8, abs=0.05)
-    across = wings._Box(-5, 1.2, -4.5, 4.5, "b", "shed", 1.2, 5.0, 2.5)  # high at its end, inside the hip
-    fixed = wings._off_slopes([base, across, hip], a, b, h)
-    assert (fixed[1].a1, fixed[1].high) == (0.0, 0.0)
-    short = wings._Box(-2, 1.2, -4.5, 4.5, "a", "shed", -4.5, 5.3, 1.8)  # ended at 0: 2 m, narrower than a wing
-    assert wings._off_slopes([base, short, hip], a, b, h) is None
+    assert face(0.0) == (0.0, "") and face(0.29) == (0.0, "")
+    assert face(0.30)[1] == "shed" and face(0.30)[0] == pytest.approx(1.1, abs=0.01)
+    assert face(1.2)[0] > 1.0
 
 
 def test_a_pair_of_gables_is_judged_gable_by_gable():
@@ -440,14 +415,10 @@ def test_new_town_424502977_shows_its_hip():
     roof = roofs.fit_roof(way, dtm, dsm, way.id not in roof_report.UNSEEN["new-town"])  # as the build fits it
     assert max(roof.wings, key=lambda w: w.ridge).shape == "hipped"
     assert roof_report.hidden(roof) == 0.0 and not roof_report.ledges(roof, way.polygon())
-    assert roof_report.roof_rms(way, roof, dtm, dsm)[0] < 0.40  # 0.433 under D50, 0.362 under D62, 0.372 now
-    # #70: under D62 its lean-to ran 1.2 m into the hip's box, a 1.0-1.4 m face on the hip's end slope; it now ends at
-    # the hip's eave line
-    lean_to = next(w for w in roof.wings if w.shape.startswith("shed"))
-    hip = max(roof.wings, key=lambda w: w.ridge)
-    assert roof_report.steps(roof, way.polygon())[0] == 0.0
-    assert lean_to.frame.hl + hip.frame.hl == pytest.approx(
-        np.hypot(lean_to.frame.cx - hip.frame.cx, lean_to.frame.cy - hip.frame.cy), abs=0.01)  # end to end
+    assert roof_report.roof_rms(way, roof, dtm, dsm)[0] < 0.40  # 0.433 under D50
+    # #70: its lean-to ends 1.2 m inside the hip's box, standing about 1 m above the hip's end slope there (roof_report's
+    # steps), where the LIDAR drops from the lean-to to the hip: the step is the building's, not the fit's
+    assert 0.8 < roof_report.steps(roof, way.polygon())[0] < 1.3
 
 
 @pytest.mark.skipif(not (REGION_CACHE / "dsm_lz_1m.tif").exists(), reason="needs cached region 1 LIDAR")
