@@ -22,6 +22,7 @@ fixed depth where the ground drops away, and an underside closes what spans a dr
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -75,6 +76,8 @@ RAIL_SINK_M = BED_LIFT_M + RAIL_HEIGHT_M - meshes.LIFT_ROAD_M - RAIL_FLUSH_M  # 
 RAIL_SHOW_M = 0.02        # near a crossing the bed keeps this far under the sinking rail heads (where it can)
 SHOULDER_SLOPE = 1 / 1.5  # off a deck the bed's sides fall this much per metre out: a ballast shoulder (#49)
 SHOULDER_MAX_M = 4.0      # a shoulder reaches at most this far out, then drops into the ground
+CROSSING_TAPER_M = 6.0    # round a level crossing raised to lie level across the track, the raise runs out over this (#51)
+PLATFORM_CELLS = 2.0      # by a platform the ground is lowered out to this many cell diagonals past LEVEL_HALF_M (#64)
 
 
 def is_line(way: Way) -> bool:
@@ -113,11 +116,14 @@ class TrackLevel:
     (D53), and the ground between them showed through by up to 9 cm.
 
     At a level crossing (`crossing`, BNG: wherever its road covers any of the track's width at a chainage, however
-    the road slants) each rail sinks into the bed until its head is RAIL_FLUSH_M over the road surface where it lies
-    (`road_ground`), and the sink runs out along a straight ramp CROSSING_RAMP_M long either side. Before, a rail
+    the road slants, or comes within CHAIN_STEP_M of it) each rail sinks into the bed until its head is RAIL_FLUSH_M
+    over the road surface where it lies (`road_ground`), and the sink runs out along a straight ramp CROSSING_RAMP_M
+    long either side. (Without that margin a rail on the road's edge lay between a chainage that sank it and one that
+    had begun to ramp out: up to 5 mm more proud of Hempstead Lane at its edge.) Before, a rail
     dropped 0.14 m within one 2 m step at the road's edge, and a slanting road took one rail before the other (#51).
     So within a crossing a track is as twisted as the road across it, at most MAX_TWIST_M: where the road falls
-    across the track more (Hempstead Lane: 7 cm), the rail on its lower side stands proud of it by the rest."""
+    across the track more, the rail on its lower side stands proud of it by the rest. Hempstead Lane fell 7 cm across
+    it; `shape_ground` now raises the road to lie level across the track (#51)."""
 
     def __init__(self, whole: LineString, ground, crossing=None, road_ground=None, path=None, offset: float = 0.0):
         """`path`: the line the track runs on, `whole` with the lines joined to its ends (_paths), along which the
@@ -125,7 +131,8 @@ class TrackLevel:
         self.whole, self.ground = whole, ground
         self.path, self.offset = (whole, 0.0) if path is None else (path, offset)
         self.road_ground = ground if road_ground is None else road_ground
-        self.crossing = None if crossing is None or crossing.is_empty else crossing
+        # chainages this close to the road sink its rails fully, so a rail on the road's edge lies between two of them
+        self.crossing = None if crossing is None or crossing.is_empty else crossing.buffer(CHAIN_STEP_M)
         # the chainage grid: a whole number of steps along the way, so it lands on both its ends, where a way joined
         # to it has a grid point too (the two then read the same level at the joint)
         self.step = whole.length / max(int(round(whole.length / CHAIN_STEP_M)), 1)
@@ -852,6 +859,135 @@ def platform_meshes(area, lines: list[Way], region: Region, surface, decks,
                                    ("platform_wall", [walls] if walls else []),
                                    ("render", [(under, np.column_stack([lx, ly]))])) if parts]
     return out
+
+
+def _vertices(grid, geom) -> np.ndarray:
+    """(rows, cols) of `grid`: True at each vertex inside polygonal `geom`."""
+    out = np.zeros(grid.Z.shape, bool)
+    if geom is None or geom.is_empty:
+        return out
+    E, N = np.meshgrid(grid.es, grid.ns)
+    x0, y0, x1, y1 = geom.bounds
+    m = (E >= x0) & (E <= x1) & (N >= y0) & (N <= y1)
+    out[m] = shapely.contains_xy(geom, E[m], N[m])
+    return out
+
+
+def _by_platforms(grid, Z: np.ndarray, ways: list[Way], terrain, decks, spare) -> np.ndarray:
+    """Z with the ground by each platform lowered to its track's own ground (`shape_ground`)."""
+    lines = [w for w in ways if is_line(w)]
+    platforms = [w for w in ways if is_platform(w)]
+    buildings = [w for w in ways if "building" in w.tags and w.closed and len(w.coords) >= 4]
+    area = platform_outline(platforms, lines, None, buildings, clip=False) if lines and platforms else None
+    if area is None:
+        return Z
+    Z = Z.copy()
+    on_deck = shapely.union_all([streets.deck_footprint(d) for d in decks]) if decks else None
+    keep = streets.spared(grid, paving(ways, area))  # a footway reaching a platform's end keeps its ground
+    if spare is not None:
+        keep |= spare
+    reach = LEVEL_HALF_M + PLATFORM_CELLS * np.sqrt(2) * grid.spacing
+    E, N = np.meshgrid(grid.es, grid.ns)
+    for w in lines:
+        if bridges.is_bridge(w):
+            continue
+        whole = w.line()
+        gap = area.buffer(PLATFORM_EDGE_M + 0.05).intersection(whole.buffer(PLATFORM_EDGE_M + 0.05))
+        m = _vertices(grid, shapely.union_all([area, gap]).intersection(whole.buffer(reach, cap_style="flat"))) & ~keep
+        if not m.any():
+            continue
+        c = np.linspace(0.0, whole.length, max(int(round(whole.length / CHAIN_STEP_M)), 1) + 1)
+        p = shapely.line_interpolate_point(whole, c)
+        x, y = shapely.get_x(p), shapely.get_y(p)
+        off = np.ones(len(c), bool) if on_deck is None else ~shapely.contains_xy(on_deck, x, y)
+        if off.sum() < 2:
+            continue
+        g = ndimage.median_filter(np.asarray(terrain.sample(x[off], y[off]), dtype=float),
+                                  size=int(round(TRACK_SMOOTH_M / (c[1] - c[0]))) | 1, mode="nearest")
+        Z[m] = np.minimum(Z[m], np.interp(shapely.line_locate_point(whole, shapely.points(E[m], N[m])), c[off], g))
+    return Z
+
+
+def _holding(grid, geom):
+    """The terrain triangles of `grid` that hold part of polygonal `geom` (streets.spared's), as one polygon."""
+    s = grid.spacing
+    x0, y0, x1, y1 = geom.bounds
+    j0, j1 = max(int(np.floor((x0 - grid.es[0]) / s)), 0), min(int(np.ceil((x1 - grid.es[0]) / s)), len(grid.es) - 1)
+    i0, i1 = max(int(np.floor((y0 - grid.ns[0]) / s)), 0), min(int(np.ceil((y1 - grid.ns[0]) / s)), len(grid.ns) - 1)
+    if j1 <= j0 or i1 <= i0:
+        return shapely.Polygon()
+    rc = streets._grid_triangles(grid, i0, i1, j0, j1)
+    tri = np.stack([grid.es[rc[..., 1]], grid.ns[rc[..., 0]]], axis=-1)
+    tri = tri[shapely.is_geometry(streets._held(geom, tri, s))]
+    return shapely.union_all(shapely.polygons(np.concatenate([tri, tri[:, :1]], axis=1)))
+
+
+def _at_crossings(grid, Z: np.ndarray, ways: list[Way], spare) -> np.ndarray:
+    """Z with the road at each level crossing raised to lie level across the track (`shape_ground`)."""
+    lines = [w for w in ways if is_line(w)]
+    crossing = level_crossings(ways, lines) if lines else None
+    if crossing is None or crossing.is_empty:
+        return Z
+    ground = copy.copy(grid)
+    ground.Z = Z.copy()  # the road as it was, which every raise reads
+    Z = Z.copy()
+    E, N = np.meshgrid(grid.es, grid.ns)
+    offs = np.linspace(-LEVEL_HALF_M, LEVEL_HALF_M, LEVEL_SAMPLES)
+    for w in lines:
+        whole = w.line()
+        for strip in streets._polygons(crossing.intersection(whole.buffer(LEVEL_HALF_M, cap_style="flat"))):
+            cs = shapely.line_locate_point(whole, shapely.points(np.asarray(strip.exterior.coords)))
+            ca, cb = float(cs.min()), float(cs.max())
+            # the strip's level by chainage: the highest road across it there
+            cc = np.linspace(ca, cb, max(int(np.ceil((cb - ca) / 0.1)), 1) + 1)
+            fx, fy, fnx, fny = _frame(whole, cc)
+            lv = np.asarray(ground.sample((fx[:, None] + offs * fnx[:, None]).ravel(),
+                                          (fy[:, None] + offs * fny[:, None]).ravel())).reshape(len(cc), -1).max(axis=1)
+            # every corner of a terrain triangle that holds the strip goes to that level, so the road lies level
+            # across the rails between the grid's vertices too; round them the raise runs out
+            flat = _holding(grid, strip)
+            near = _vertices(grid, flat.buffer(CROSSING_TAPER_M))
+            if spare is not None:
+                near &= ~spare
+            if not near.any():
+                continue
+            e, n = E[near], N[near]
+            pts = shapely.points(e, n)
+            corner = shapely.distance(flat, pts) < 1e-6
+            level = np.interp(np.clip(shapely.line_locate_point(whole, pts), ca, cb), cc, lv)
+            # past them: the raise at the nearest point of those triangles, running out over CROSSING_TAPER_M
+            q = shapely.get_coordinates(shapely.shortest_line(pts, flat))[1::2]
+            at = np.interp(np.clip(shapely.line_locate_point(whole, shapely.points(q)), ca, cb), cc, lv)
+            r = np.maximum(at - np.asarray(ground.sample(q[:, 0], q[:, 1])), 0.0)
+            taper = np.clip(1.0 - shapely.distance(flat, pts) / CROSSING_TAPER_M, 0.0, 1.0)
+            Z[near] = np.maximum(Z[near], np.where(corner, level, ground.Z[near] + r * taper))
+    return Z
+
+
+def shape_ground(ways: list[Way], region: Region, beyond, Z: np.ndarray, dsm, spare=None) -> np.ndarray:
+    """The shaped ground's heights Z on beyond.grid (streets.shape) as the railway needs them; nothing in `spare`
+    (build.py: under a building, or in a triangle holding water or a road's deck) moves:
+    - by a platform (#64, the owner's call), the ground under it and between it and the track goes down to the
+      track's own ground, where it was higher: the DTM along the centreline, median over TRACK_SMOOTH_M, read off
+      the line's decks (under one it is the river's bed); within LEVEL_HALF_M plus PLATFORM_CELLS cell diagonals of
+      the line, where the track's level reads it. The 2 m grid smeared the platform's edge into the track: the rails
+      rode a 0.5 m hump by Uckfield's platform (E 547504) and another at E 547424, and the platform's top with them.
+      A footway's paving reaching the platform keeps its ground, and no deck's end moves;
+    - at a level crossing (#51, the owner's call), the road goes up to lie level across the track: every corner of
+      the terrain triangles that hold it within LEVEL_HALF_M of the track's centre (the track's own width) goes to
+      the highest road across that width at its chainage, so between the grid's vertices too; past them the ground
+      rises by the raise at their nearest point, running out over CROSSING_TAPER_M. Hempstead Lane fell 7 cm across
+      the track, so its lower rail stood 3-5 cm proud of it (MAX_TWIST_M); now both are flush.
+    Both reach a few metres round a platform or a crossing, from the ways alone, except the decks: find_decks keeps
+    only those crossing the region, so a seam through a platform beside a deck would need both regions' decks
+    alike (none does: the station and Hempstead Lane lie well inside their regions)."""
+    if not any(is_line(w) for w in ways):
+        return Z
+    surface, ground = meshes.regraded(region, beyond, Z)
+    lines = [w for w in ways if is_line(w)]
+    decks = bridges.find_decks(lines, surface, dsm, lambda w: BED_WIDTH_M, region, ground)
+    Z = _by_platforms(beyond.grid, Z, ways, beyond.terrain, decks, spare)
+    return _at_crossings(beyond.grid, Z, ways, spare)
 
 
 def level_crossings(ways: list[Way], lines: list[Way]):

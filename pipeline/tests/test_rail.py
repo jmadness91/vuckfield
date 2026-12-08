@@ -8,7 +8,7 @@ import shapely
 import trimesh
 from shapely.geometry import LineString
 
-from vuckfield import bridges, meshes, rail
+from vuckfield import bridges, meshes, rail, streets
 from vuckfield.osm import Way
 from vuckfield.region import Region
 
@@ -730,3 +730,74 @@ def test_a_track_meets_itself_across_every_seam(seam):
                 assert len(y), f"{material}: drawn up to the seam on one side only"
                 d, _ = cKDTree(y).query(x)
                 assert d.max() < 2e-3, f"{material}: {(d >= 2e-3).sum()} vertices on the seam drawn by one side only"
+
+
+def _beyond(region, ground):
+    """The region's ground carried 20 m past its edge, as build.py shapes it (meshes.GroundBeyond)."""
+    return meshes.GroundBeyond(region, meshes.TerrainSurface(region, ground), ground, reach=20.0)
+
+
+def test_at_a_level_crossing_the_road_is_raised_to_lie_level_across_the_track():
+    """#51 (owner, 2026-12-08): Hempstead Lane fell 7 cm across the track, so with the rails twisted at most
+    MAX_TWIST_M its lower rail stood 3-5 cm proud of the road. `shape_ground` raises every corner of the terrain
+    triangles that hold the road within LEVEL_HALF_M of the track's centre to the highest road across that width,
+    and the ground round them by a raise that runs out over CROSSING_TAPER_M: both rails flush with the road, nothing
+    lowered, nothing raised far from the crossing or where spared."""
+    region = _region()
+    lane = Way(9, {"highway": "unclassified"}, [(100.0, 0.0), (100.0, 100.0)])
+    ground = _SideSlope(0.05)  # the road rises 5 cm per metre across the track (north): 7.5 cm between the rails
+    beyond = _beyond(region, ground)
+    Z0 = beyond.grid.Z.copy()
+    Z = rail.shape_ground([TRACK, lane], region, beyond, Z0, _Flat(10.0))
+    assert (Z >= Z0 - 1e-12).all() and (Z > Z0 + 0.05).any()  # only raised
+    half = meshes.road_width(lane) / 2
+    strip = shapely.box(100 - half, 50 - rail.LEVEL_HALF_M, 100 + half, 50 + rail.LEVEL_HALF_M)
+    E, N = np.meshgrid(beyond.grid.es, beyond.grid.ns)
+    far = shapely.distance(strip, shapely.points(E, N)) > 2 * np.sqrt(2) * 2.0 + rail.CROSSING_TAPER_M + 1e-6
+    assert (Z[far] == Z0[far]).all()
+    surface, b2 = meshes.regraded(region, beyond, Z)
+    # across the track's width the road is nowhere under its highest point there, between the vertices too (the
+    # corners on the high side keep their ground: the rails twist by less than MAX_TWIST_M)
+    e, n = np.meshgrid(np.linspace(100 - half + 0.05, 100 + half - 0.05, 9), np.linspace(49.05, 50.95, 9))
+    road = b2.sample(e.ravel(), n.ravel())
+    assert (road >= ground.sample(e.ravel(), 50 + rail.LEVEL_HALF_M) - 1e-9).all()
+    across = b2.sample(e[0], np.full(9, 50 + rail.RAIL_OFFSET_M)) - b2.sample(e[0], np.full(9, 50 - rail.RAIL_OFFSET_M))
+    assert np.abs(across).max() < rail.MAX_TWIST_M
+    parts, _, _ = rail.build([TRACK, lane], region, surface, _Flat(10.0), b2)
+    heads = {p.visual.material.name: _bng(p, region) for p in parts}["M_rail_head"]
+    on = np.abs(heads[:, 0] - 100) < half - 0.01
+    over = heads[on, 2] - (b2.sample(heads[on, 0], heads[on, 1]) + meshes.LIFT_ROAD_M)
+    # both rails, edge to edge (across a 7 cm head the road on the high side still climbs a little)
+    assert on.sum() >= 4 and over == pytest.approx(rail.RAIL_FLUSH_M, abs=0.05 * rail.RAIL_WIDTH_M / 2 + 1e-6)
+    # a vertex spared (under a building, by water) is not raised
+    spare = shapely.contains_xy(strip.buffer(3.0), E, N)
+    assert (rail.shape_ground([TRACK, lane], region, beyond, Z0, _Flat(10.0), spare)[spare] == Z0[spare]).all()
+
+
+def test_by_a_platform_the_ground_goes_down_to_the_tracks_own():
+    """#64 (owner, 2026-12-08): the 2 m grid smeared Uckfield's platform edge into the track, so the rails rode a
+    0.5 m hump at E 547504 (the track's level is the highest ground across it) and the platform's top with them.
+    `shape_ground` lowers the ground under the platform and between it and the track to the track's own ground (the
+    DTM along its centreline), within reach of the track's level; nothing else moves, and nothing rises."""
+    region = _region()
+    beyond = _beyond(region, _SideSlope(0.0))  # level at 10 m (not _Flat: its `h` reads as a raster)
+    Z0 = beyond.grid.Z.copy()
+    E, N = np.meshgrid(beyond.grid.es, beyond.grid.ns)
+    # the smear: the grid holds the platform's top (1 m up) under it (N 45.05-48.55) and on into the track
+    smear = (E > 60) & (E < 100) & (N < 49.5) & (N > 45.0)
+    Z0[smear] += 1.0
+    Z = rail.shape_ground([TRACK, PLATFORM], region, beyond, Z0, _Flat(10.0))
+    assert (Z <= Z0 + 1e-12).all()
+    assert (Z[smear] == pytest.approx(10.0))  # down to the track's own ground
+    assert (Z[~smear] == Z0[~smear]).all()
+    surface, b2 = meshes.regraded(region, beyond, Z)
+    level = rail.TrackLevel(TRACK.line(), b2)
+    e = np.arange(40.0, 120.0, 0.5)
+    assert np.abs(level.level(e, np.full(len(e), 50.0)) - 10.0).max() < 1e-9  # no hump
+    before = rail.TrackLevel(TRACK.line(), meshes.regraded(region, beyond, Z0)[1])
+    assert before.level(e, np.full(len(e), 50.0)).max() > 10.4  # there was one
+    # a footway reaching the platform's end keeps its ground; so does anything spared
+    path = Way(5, {"highway": "footway"}, [(80.0, 0.0), (80.0, 46.0)])
+    kept = rail.shape_ground([TRACK, PLATFORM, path], region, beyond, Z0, _Flat(10.0))
+    held = streets.spared(beyond.grid, rail.paving([path], rail.platform_outline([PLATFORM], [TRACK], region)))
+    assert (held & smear).any() and (kept[held] == Z0[held]).all()
