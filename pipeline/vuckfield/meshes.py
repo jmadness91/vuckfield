@@ -39,7 +39,7 @@ WALL_STEP_M = 1.0  # a building's base is the lowest ground along its walls, sam
 
 # Untextured materials. Landmarks stay a flat, unmistakable red (region acceptance criterion).
 COLOURS = {
-    "landmark": (0.75, 0.18, 0.12, 1.0),
+    "landmark": (0.5225, 0.0272, 0.0134, 1.0),  # brick red, sRGB (0.75, 0.18, 0.12); glTF's factor is linear (#16)
     "water": (0.03, 0.07, 0.08, 1.0),  # dark: water shows the sky it reflects, not its own colour
 }
 ROUGHNESS = {"water": 0.03}

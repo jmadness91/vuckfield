@@ -24,3 +24,12 @@ def test_images_are_named_after_their_materials_and_the_glb_still_loads(tmp_path
     assert struct.unpack("<I", named[8:12])[0] == len(named) and len(named) % 4 == 0
     (tmp_path / "x.glb").write_bytes(named)
     assert len(trimesh.load(tmp_path / "x.glb", force="scene").geometry) == 3
+
+
+def test_the_landmark_colour_is_written_linear_so_it_shows_brick_red():
+    """#16: glTF's baseColorFactor is linear. The sRGB red written as it was rendered salmon in Unreal."""
+    doc = _doc(trimesh.Scene([meshes._finish(trimesh.creation.box(), "landmark")]).export(file_type="glb"))
+    (m,) = doc["materials"]
+    linear = m["pbrMetallicRoughness"]["baseColorFactor"][:3]
+    srgb = [12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055 for c in linear]
+    assert np.allclose(srgb, (0.75, 0.18, 0.12), atol=0.02), srgb
