@@ -146,3 +146,9 @@ Append-only. Things that cost time once and must not cost it twice.
   `c:\source\vuckfield`'s venv, whose editable install is that checkout's pipeline (0434a77, long stale), so
   `python tools/roof_report.py` there imports old code. Use the lane's own `pipeline\.venv\Scripts\python -I`;
   roof_report and outline_sheet now put their own checkout's pipeline first.
+- **2026-12-08 (town, #65): when changing a surface others are drawn on, measure all of them before and after.**
+  D58 graded the ground under pavements and measured only hidden paving (8,757 -> 413 m^2). Its review found what
+  else the same ground carries: paths tilted to 59 deg, road edges sagging 0.84 m, cliffs, and the world's edge
+  lowered under the surround. D61 measured every variant on all of them at once (hidden paving, paving and tarmac
+  slopes, vertex drops, steep terrain, the world's edge) from the build's inputs captured once (`streets.graded`
+  is cheap; the build up to it is not), and picked the trade-off from the table.

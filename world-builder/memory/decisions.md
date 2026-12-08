@@ -985,6 +985,7 @@ Consequences:
   one cell wide behind them; UNVERIFIED in Unreal (west-park `seam-east-rocks-road`);
 - every region's terrain changes near pavements, and with it what stands on it: manifests' counts are unchanged;
 - the heightmap (D12, imported by hand) is still the raw DTM.
+Superseded in part by D61 (which corners are lowered, and how far behind the back edge).
 
 ## D59: Touching outlines are judged together, as one; their shared walls stay where OSM draws them
 2026-12-08. #41. Revises D44's "it touches no other building". Outlines that touch (nearer than 0.3 m: terraces,
@@ -1090,3 +1091,64 @@ Consequences (eight regions, rebuilt):
 Known and left: a pair split by a region seam (`across_seam`) is grouped in neither region, so it can still
 mismatch (the first review found 13 such semis, 7 mismatched); a tagged half keeps its tag even if its neighbour's
 tag differs.
+
+## D61: Grading spares what else stands on the ground: no road below its lowest point, no path steeper than 1:1 or than it was, the world's edge as it was
+2026-12-08. #65. Revises D58's rule of "every vertex of a terrain cell a pavement overlaps". `streets.graded` now
+works on the terrain's triangles, not its cells. It lowers only the corners of the triangles that hold a pavement
+beside a kerb (`streets.pavements`), and:
+- a corner of a triangle that holds carriageway goes no lower than that carriageway's lowest point in the triangle
+  was. A road edge that the bank tilted up is levelled; none sags below its own level. D58 lowered the grass
+  between two streets on two levels toward the lower street's pavement, and the upper street's edge sank 0.84 m;
+- behind a pavement's back edge, a corner goes down toward D58's verge (0.10 m over the pavement's ground) only by
+  the share its triangles' pavement needs to show `SHOW_M` (0.05 m) under its top (`_just_enough`);
+- no triangle that holds other paving (a path, or paving further than `KERB_REACH_M` from a carriageway) ends up
+  steeper than `PATH_SLOPE_MAX` (1:1) or than it was. A triangle that is too steep takes back the same share of
+  each corner's lowering (`_no_steeper`), for at most `PATH_ROUNDS` (8) rounds. A vertex then depends only on
+  triangles within 23 m, which both regions at a seam see (`REACH_M`, 30 m), so seams grade alike by construction;
+- a vertex that is not strictly inside the world's regions stays as it was. `build.py` now computes the world's
+  area before grading. The surround meets the world's edge at the ungraded heights (D41).
+Why: D58 graded whole cells all the way to the verge. It tilted paths that share a cell with a pavement (up to
+59 deg, but only in slivers; the largest tilted patches were 35-40 deg over 5-10 m^2) and sagged carriageway edges
+(the worst patch was a service road off Mill Lane, 17 m^2 tilted to 21-24 deg). It also cut new cliffs and lowered
+602 vertices on or past the world's edge, where the surround stands at the ungraded height. Most of the gain comes
+from working on triangles and `_just_enough`. The 1:1 limit acts on only 11 triangles; it removes the last
+12 m^2 of paving newly steeper than 1:1 and costs no hidden paving.
+Rejected. Each option was measured on the eight regions from the same inputs, and the reviewer measured them again:
+- #65's Done-when, "no carriageway vertex lower than it was", i.e. leaving every corner of a carriageway's
+  triangle where it is: 5,616 m^2 of paving under the ground, 53 m^2 of it more than 1 m under;
+- #65's Done-when, "no paving steeper than it was", applied to paths only: 962 m^2 under the ground. Leaving
+  every corner of a path's triangle where it is: 980 m^2;
+- the same limit on all paving, pavements beside a kerb included: 6,266 m^2 under the ground. A 1:3 limit on all
+  paving: 2,141 m^2; 1:2: 997 m^2;
+- a 1:2 limit on paths: 571 m^2 under the ground, to bring paving newly steeper than 1:2 from 150 to 75 m^2. The
+  owner should judge this trade from the Unreal shot of town-centre 547024, 121239 (the path #65 names: 8 deg
+  before D58, 33 deg under D58, 25 deg now);
+- kerb heights read from the graded ground, iterated: the pavement beside a levelled kerb then lies flat, but
+  1,066 m^2 of paving lies under the ground.
+Consequences (eight regions at 1b8bfac, D58 -> D61; faces sampled densely, not at vertices):
+- paving under the ground: 415 -> 484 m^2; more than 0.3 m under: 78 -> 85 m^2; more than 1 m under: 5.0 -> 5.3 m^2.
+  - Most of the deepest is Snatts Road (1.76 m) and Castle Rise (1.39 m): untagged default pavements under banks
+    more than 2 m high, which D58's 1 m limit leaves.
+  - The deepest new spots lie on the world's edge, which is no longer graded: hempstead E 548750, 1.22 m;
+    ringles-cross N 123000, 0.75 m;
+- paving newly steeper than 1:3 / 1:2 / 1:1: 661 / 247 / 12.4 -> 488 / 150 / 0 m^2.
+  - About 375 / 75 m^2 of that is pavement beside a kerb, as under D58 (396 / 81): the pavement follows the graded
+    ground up from its kerb to D52's cap.
+  - The rest is paths between 1:2 and 1:1;
+- visible waves stay at town-centre 547513, 121791 (the High Street below Regency Terrace). They are mostly the
+  ungraded 2 m ground:
+  - the carriageway has 47 m^2 over 20 deg, up to 48 deg, before any grading (42 m^2 now). Roads lying on a bank
+    are #19;
+  - the steps and footway up to the terrace have 26 m^2 over 20 deg before grading, 36 m^2 under D58 and D61;
+- tarmac newly steeper than 1:10 / 1:5 / 1:3: 51.6 / 58.7 / 24.9 -> 9.9 / 3.6 / 0 m^2.
+  - No tarmac vertex is lower than D58 drew it.
+  - Against D52, 887 are lower by more than 0.2 m, the most 0.61 m (Castle Rise). All of it is levelling.
+  - Walk heights are within 0.05 m of D52's (0.30 m under D58);
+- terrain newly steeper than 45 deg: 1,200 -> 886 m^2. Newly steeper than 60 deg: 0 -> 8 m^2, on Snatts Road's
+  bank (546776-546780, 121654), whose cells were already 55-60 deg;
+- lowered vertices: 28,437 -> 16,488; on or past the world's edge: 602 -> 0. All 12 seams still meet with |dz| = 0;
+- `test_world.py::test_hardly_any_paving_lies_under_the_ground_drawn` bounds hidden paving on the built world:
+  - under the ground, at most 0.2 % of the paving drawn (now 0.17 %) and 0.7 % in any one region (the most now is
+    harlands, 0.47 %);
+  - more than GRADE_MAX_M under, at most 0.003 % (now 0.002 %);
+- UNVERIFIED in Unreal. Revisit if the owner sees a path or a kerb ramp that looks wrong: the limit is one constant.

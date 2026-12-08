@@ -693,3 +693,78 @@ def test_a_tree_on_a_seam_is_drawn_once(a, b, axis, value):
     close = d < 2.0
     assert not close.any(), (f"{close.sum()} trees drawn by both {a} and {b}, e.g. at "
                               f"{pa[close][:3].round(1).tolist()} and {pb[i[close]][:3].round(1).tolist()}")
+
+
+HIDDEN_SHARE = 0.002     # of the paving the world draws, at most this much lies under the ground drawn (D58, D61)...
+HIDDEN_REGION_SHARE = 0.007  # ...and in any one region this much
+DEEP_SHARE = 3e-5        # ...and this much more than GRADE_MAX_M under
+
+
+def _drawn_grid(region):
+    """A built region's terrain grid read back from terrain.glb (the grid's vertices first, row-major south to north,
+    then any apron's, #20): the exact surface drawn, sampled as meshes.TerrainSurface."""
+    from vuckfield import meshes
+    m = regions.manifest(region.id)
+    o = m["coordinates"]["origin_bng"]
+    v = trimesh.load(regions.path(region.id) / m["files"]["terrain"]["file"], force="mesh", process=False).vertices
+    s = region.mesh_spacing_m
+    cols, rows = int(round((region.max_e - region.min_e) / s)) + 1, int(round((region.max_n - region.min_n) / s)) + 1
+    g = meshes.TerrainSurface.__new__(meshes.TerrainSurface)
+    g.spacing, g.es, g.ns = s, region.min_e + s * np.arange(cols), region.min_n + s * np.arange(rows)
+    g.Z = v[:rows * cols, 1].reshape(rows, cols)
+    E, N = np.meshgrid(g.es, g.ns)
+    assert np.abs(v[:rows * cols, 0] + o["e"] - E.ravel()).max() < 1e-3  # the grid's vertices, in order
+    assert np.abs(o["n"] - v[:rows * cols, 2] - N.ravel()).max() < 1e-3
+    return g
+
+
+def _paving_under_the_ground(region):
+    """(paving drawn m^2, m^2 of it under the ground drawn, m^2 more than GRADE_MAX_M under, the deepest point
+    (depth, e, n)) in a built region: its top faces sampled on 10 points each, not only at their vertices."""
+    from vuckfield import streets
+    o = regions.manifest(region.id)["coordinates"]["origin_bng"]
+    grid = _drawn_grid(region)
+    scene = trimesh.load(regions.path(region.id) / "roads.glb", force="scene")
+    tops = []
+    for g in scene.geometry.values():
+        if getattr(g.visual.material, "name", "") != "M_paving":
+            continue
+        up = g.face_normals[:, 1] > 0.5  # glTF y-up: the surface, not its skirts
+        t = g.vertices[g.faces[up]]
+        tops.append(np.stack([t[..., 0] + o["e"], o["n"] - t[..., 2], t[..., 1]], axis=-1))
+    t = np.concatenate(tops)
+    area = 0.5 * np.abs((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1])
+                        - (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1]))
+    bary = np.array([(a, b, 3 - a - b) for a in range(4) for b in range(4 - a)], float) / 3  # 10 points
+    bary = (bary + 1 / 3) / 2  # pulled half way to the centroid, so no point sits on an edge
+    p = np.einsum("sk,tkd->tsd", bary, t)
+    depth = grid.sample(p[..., 0], p[..., 1]) - p[..., 2]
+    w = np.broadcast_to(area[:, None] / len(bary), depth.shape)
+    k = np.unravel_index(np.argmax(depth), depth.shape)
+    return (float(area.sum()), float(w[depth > 0].sum()), float(w[depth > streets.GRADE_MAX_M].sum()),
+            (float(depth[k]), float(p[k][0]), float(p[k][1])))
+
+
+def test_hardly_any_paving_lies_under_the_ground_drawn():
+    """#40, #65 on the built world. D52 let the 2 m grid's banks cover 8,757 m^2 of paving (3.1 %), up to 2.75 m deep;
+    D58 grades the ground under and behind pavements down to them, and D61 spares what else stands on it. Under the
+    ground now, at most:
+    - HIDDEN_SHARE of the paving drawn (measured 2026-12: 484 m^2 of 280,000, 0.17 %);
+    - HIDDEN_REGION_SHARE in any one region (harlands 0.47 %);
+    - DEEP_SHARE more than GRADE_MAX_M under (0.002 %). That is where a bank stood over 2 m above an untagged
+      default pavement, more than grading may cut (Snatts Road, Castle Rise), and on the world's edge, which is
+      not graded (hempstead E 548750)."""
+    from vuckfield.region import Region
+    d = json.loads((ROOT / "world.json").read_text())
+    if not all(regions.built(r) for r in d["regions"]):
+        pytest.skip("every world region must be built")
+    total = hidden = deep = 0.0
+    for rid in d["regions"]:
+        paved, under, very, worst = _paving_under_the_ground(Region.load(rid))
+        assert under <= HIDDEN_REGION_SHARE * paved, (
+            f"{rid}: {under:.0f} m^2 of {paved:.0f} m^2 of paving under the ground, deepest {worst[0]:.2f} m at "
+            f"({worst[1]:.1f}, {worst[2]:.1f})")
+        total, hidden, deep = total + paved, hidden + under, deep + very
+    assert total > 100_000
+    assert hidden <= HIDDEN_SHARE * total, f"{hidden:.0f} m^2 of {total:.0f} m^2 of paving under the ground"
+    assert deep <= DEEP_SHARE * total, f"{deep:.1f} m^2 of paving more than its grading limit under the ground"

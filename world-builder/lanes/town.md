@@ -8,32 +8,30 @@ rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `g
 ## Now
 - M5 "the whole town": 8 regions joined (ridgewood added, Unreal PASS on 4bc4d60). Next per D33: the strip west of
   nursery-lane (#32), not started.
-- The D52/D53 batch passed the Unreal check of 2db228e. **UNVERIFIED in Unreal:** 0c1cec9 (#49 review fixes, D56;
-  rail.glb in town-centre and hempstead) and the #40 grading push (D58; every region's terrain and what stands on it).
+- Main verified in Unreal up to 1b8bfac (#49 rails D56 and #40 grading D58 PASS; #40 closed). **UNVERIFIED in
+  Unreal:** the #65 fix (D61; every region's terrain near pavements, and what stands on it).
 
-## Done this session (fifth town session, 2026-12-08)
-- **#49 closed** (D56): 2db228e, review FAIL, fixes 0c1cec9, re-review PASS-WITH-UNVERIFIED.
-  - Track level = highest ground within 0.95 m of the centre, smoothed along the track over 5 m and across joints.
-    The bed is conformed in three strips (level in the middle); the ground shows through it nowhere (was 332 m^2).
-  - Off a deck, 1:1.5 ballast shoulders replace walls up to 1.14 m; the slab is per point; wing walls at deck ends.
-  - Hempstead Lane: rails sink to the road along 8 m ramps, twist capped at 4 cm; the low rail stands 3-4 cm proud.
-  - Rails every 0.5 m. Seams share every rail vertex (new real-data seam test).
-- **#40** (D58), 51babc8: the ground under and behind pavements beside a kerb is graded down to them, at most 1 m.
-  Hidden paving 8,757 -> 413 m^2 (over 0.3 m: 2,288 -> 78); Rocks Road's back edge renders clean. Review
-  PASS-WITH-UNVERIFIED (seams, kerbs, water, rail, trees, buildings unharmed). Left open until the Unreal shot.
-- **Issues opened**: #64 (the station track and platform ride a 0.54 m hump in the 2 m terrain, E 547504), #65
-  (D58's side effects: split paths up to 59 deg, carriageway edges sagging up to 0.84 m, new cliffs, world-edge
-  vertices, no built-data test of hidden paving, a collapsed line in streets.pavements).
-- **Went wrong**: D56's first version buried rails between the bed's vertices (review FAIL); my measure sampled
-  only vertices. Lesson: sample a surface densely, not at its vertices, when two meshes must meet.
+## Done this session (sixth town session, 2026-12-08)
+- **#40 closed** on the unreal lane's check of 1b8bfac (pair `pavements-d58-1b8bfac\00`: Rocks Road clean).
+- **#65** (D61): grading works on triangles; no road below its triangle's lowest point, paths no steeper than 1:1
+  or than they were, the ground behind a pavement lowered only as far as it needs, the world's edge untouched.
+  Hidden paving 415 -> 484 m^2; paving newly over 1:2 / 1:1: 247 / 12 -> 150 / 0 m^2; tarmac newly over 1:5:
+  59 -> 4 m^2, none lower than D58; new >45 deg terrain 1,200 -> 886 m^2; world edge 602 -> 0 vertices. New
+  built-data test bounds hidden paving. Variants measured with `s6/evalgrade.py` from captured build inputs.
+  Review PASS-WITH-UNVERIFIED; its fixes are in (D60 -> D61, no needless lowering, bounded path rounds, tighter
+  test). Waves stay at town-centre 547513/121791 (High Street below Regency Terrace), mostly the ungraded ground.
+- Rocks Road's carriageway on the bank (69 m^2 over 20 deg, up to 51 deg): pre-D58, added to #19 (now p2).
 
 ## Next
-1. **#65**: grading must not tilt paths or lower carriageway vertices (grade only vertices whose cells hold no
-   carriageway and whose paving lies wholly within the kerb reach); a built-data test bounding hidden paving.
-   Then close #40 once the unreal lane's shot of west-park `seam-east-rocks-road` shows a clean edge.
-2. **#32**: the strip E 547000-547400 x N 119500-120150 (138 buildings, 14 hanging off nursery-lane's edge, and
+1. **#65**: pushed; close once the unreal lane's check shows the spots (befores shot on 1b8bfac:
+   town-centre 547311/120889 road, 547024/121239 path; kept 547513/121791, nursery-lane 547541/119631).
+2. **#19** (p2, ahead of #32 per the coordinator): roads on the LIDAR's carriageway, not the bank (Rocks Road: 69 m^2
+   over 20 deg, up to 51 deg). Measure first (carriageway over 15 / 25 deg in the ungraded ground, all regions, worst
+   clusters), message main, then choose a per-road shift or snapping to LIDAR road edges and record it.
+3. **#32**: the strip E 547000-547400 x N 119500-120150 (138 buildings, 14 hanging off nursery-lane's edge, and
    30 Red Clover Road drawn by none). Seed CI first (add-region 1a).
-3. Then #64, #42, #43, #60, #35, #36; #27 (D55: a landmark road highlighted on both sides of every seam).
+4. Then #42, #43, #60, #35, #36; #27 (D55: a landmark road highlighted on both sides of every seam); #64 waits on
+   the owner.
 
 ## Blocked / waiting on user
 - The owner's walks in STATE.md (Owner asks). #10 and #35 wait on the owner.

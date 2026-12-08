@@ -317,25 +317,71 @@ def _kerb_cap(verts: np.ndarray, kerb, ground) -> np.ndarray:
 
 GRADE_MAX_M = 1.0               # the ground under and behind a pavement is lowered at most this much (#40, D58)
 VERGE_M = LIFT_PAVED_M - 0.05   # ...behind its back edge, to this far over the pavement's ground: grass to its top
+SHOW_M = 0.05                   # ...or only as far as keeps the ground this far under the pavement's top (D61)
+PATH_SLOPE_MAX = 1.0            # grading leaves no path steeper than this (rise over run) or than it was (#65, D61)
+PATH_ROUNDS = 8                 # ...in at most this many rounds: 8 triangles reach 23 m, inside REACH_M
+MIN_HOLD_M2 = 1e-4              # a terrain triangle holds a surface if they share more than this (not just an edge)
 
 
 def pavements(streets: Streets):
     """The paving beside a kerb, as far past the region's edge as a neighbour sees it: within KERB_REACH_M of a
     carriageway, where a pavement rises from its kerb no faster than PAVEMENT_CROSSFALL (D52)."""
-    if streets.paved_near is None or streets.paved_near.is_empty or streets.roads_near is None             or streets.roads_near.is_empty:
+    if (streets.paved_near is None or streets.paved_near.is_empty or streets.roads_near is None
+            or streets.roads_near.is_empty):
         return shapely.GeometryCollection()
     return streets.paved_near.intersection(streets.roads_near.buffer(KERB_REACH_M - 0.01, quad_segs=4))
 
 
-def graded(grid, streets: Streets, kerb_ground) -> np.ndarray:
+def _grid_triangles(grid, i0: int, i1: int, j0: int, j1: int) -> np.ndarray:
+    """The terrain triangles of `grid`'s cells [i0, i1) north x [j0, j1) east, split on the SW-NE diagonal as
+    meshes.TerrainSurface.sample: their corners as (row, column), (k, 3, 2); cell (i, j)'s south-east triangle is
+    number (i - i0) * (j1 - j0) + j - j0, its north-west one that plus the number of cells."""
+    jj, ii = np.meshgrid(np.arange(j0, j1), np.arange(i0, i1))
+    a = np.column_stack([ii.ravel(), jj.ravel()])
+    b, c, d = a + [0, 1], a + [1, 0], a + [1, 1]
+    return np.concatenate([np.stack([a, b, d], axis=1), np.stack([a, d, c], axis=1)])
+
+
+def _held(geom, tri: np.ndarray, s: float) -> np.ndarray:
+    """Each triangle's (k, 3, 2 BNG) part of polygonal `geom` (None where it holds none), cut tile by tile as
+    `conform` cuts a surface, so no triangle is cut against the whole of a town's streets."""
+    out = np.full(len(tri), None, dtype=object)
+    if geom is None or geom.is_empty or not len(tri):
+        return out
+    keys, inverse = np.unique(np.floor(tri.min(axis=1) / (TILE_CELLS * s)).astype(np.int64), axis=0,
+                              return_inverse=True)
+    inverse = inverse.ravel()
+    order = np.argsort(inverse, kind="stable")
+    bounds = np.searchsorted(inverse[order], np.arange(len(keys) + 1))
+    polys = shapely.polygons(np.concatenate([tri, tri[:, :1]], axis=1))
+    for k in range(len(keys)):
+        idx = order[bounds[k]:bounds[k + 1]]
+        (x0, y0), (x1, y1) = tri[idx].min(axis=(0, 1)), tri[idx].max(axis=(0, 1))
+        part = _polygons(geom.intersection(box(x0, y0, x1, y1)))
+        if not part:
+            continue
+        cut = shapely.intersection(polys[idx], shapely.MultiPolygon(part))
+        keep = shapely.area(cut) > MIN_HOLD_M2
+        out[idx[keep]] = cut[keep]
+    return out
+
+
+def graded(grid, streets: Streets, kerb_ground, world=None) -> np.ndarray:
     """The heights of `grid` (meshes.TerrainSurface: the region's grid carried on past its edge) with the ground under
     and just behind every pavement beside a kerb (`pavements`) lowered, by at most GRADE_MAX_M, so that no bank the 2 m
-    grid draws covers it (#40, D58). Each vertex of a terrain cell the pavement overlaps, except one in a
-    carriageway, goes down to the pavement's ground there (_kerb_cap, from the ungraded `kerb_ground`), or, behind
-    its back edge, to VERGE_M over that ground at the nearest point of the pavement. D52 let the bank cover the
-    pavement instead: its edge then zigzagged across the paving along the terrain's triangles (Rocks Road), and
-    8,760 m^2 of paving lay under the ground, up to 2.75 m (Snatts Road). Both regions at a seam grade its vertices
-    alike: from the same streets and the same ungraded ground."""
+    grid draws covers it (#40, D58). D52 let the bank cover the pavement instead: its edge then zigzagged across the
+    paving along the terrain's triangles (Rocks Road), and 8,760 m^2 of paving lay under the ground, up to 2.75 m
+    (Snatts Road). Each corner of a terrain triangle that holds such a pavement goes down to the pavement's ground
+    there (_kerb_cap, from the ungraded `kerb_ground`), or, behind its back edge, towards VERGE_M over that ground at
+    the nearest point of the pavement, only as far as the pavement in its triangles needs (_just_enough). What else
+    is drawn on these triangles keeps its shape (#65, D61):
+    - a corner in a carriageway stays where it is, and one of a triangle that holds carriageway goes no lower than
+      that carriageway's lowest point in it was: a road's edge the bank tilted up is levelled, none sags below it;
+    - no triangle that holds other paving (a path, or paving further than KERB_REACH_M from a carriageway) ends up
+      steeper than PATH_SLOPE_MAX or than it was (_no_steeper);
+    - with `world` (the world's regions, a polygon), a vertex not inside it stays where it is: the world's outer edge
+      and the ground past it, which the surround (D41) meets at the ungraded heights.
+    Both regions at a seam grade its vertices alike: from the same streets and the same ungraded ground."""
     Z = np.array(grid.Z, dtype=float, copy=True)
     walk = pavements(streets)
     if walk.is_empty:
@@ -343,38 +389,128 @@ def graded(grid, streets: Streets, kerb_ground) -> np.ndarray:
     s = grid.spacing
     rows, cols = Z.shape
     x0, y0, x1, y1 = walk.bounds
-    j0, j1 = max(int(np.floor((x0 - grid.es[0]) / s)), 0), min(int(np.ceil((x1 - grid.es[0]) / s)), cols - 1)
-    i0, i1 = max(int(np.floor((y0 - grid.ns[0]) / s)), 0), min(int(np.ceil((y1 - grid.ns[0]) / s)), rows - 1)
+    # one cell more all round, so every triangle round a corner of one that holds the pavement is in the window
+    j0, j1 = max(int(np.floor((x0 - grid.es[0]) / s)) - 1, 0), min(int(np.ceil((x1 - grid.es[0]) / s)) + 1, cols - 1)
+    i0, i1 = max(int(np.floor((y0 - grid.ns[0]) / s)) - 1, 0), min(int(np.ceil((y1 - grid.ns[0]) / s)) + 1, rows - 1)
     if j1 <= j0 or i1 <= i0:
         return Z
-    jj, ii = np.meshgrid(np.arange(j0, j1), np.arange(i0, i1))
-    jj, ii = jj.ravel(), ii.ravel()
-    cells = shapely.box(grid.es[jj], grid.ns[ii], grid.es[jj] + s, grid.ns[ii] + s)
-    hit = np.unique(shapely.STRtree(cells).query(np.array(_polygons(walk), dtype=object), predicate="intersects")[1])
-    if not len(hit):
+    rc = _grid_triangles(grid, i0, i1, j0, j1)
+    tri = np.stack([grid.es[rc[..., 1]], grid.ns[rc[..., 0]]], axis=-1)
+    near = np.unique(shapely.STRtree(shapely.polygons(np.concatenate([tri, tri[:, :1]], axis=1))).query(
+        np.array(_polygons(walk), dtype=object), predicate="intersects")[1])
+    pieces = _held(walk, tri[near], s)
+    near, pieces = near[shapely.is_geometry(pieces)], pieces[shapely.is_geometry(pieces)]
+    if not len(near):
         return Z
-    corners = np.unique(np.concatenate([np.column_stack([ii[hit] + di, jj[hit] + dj])
-                                        for di in (0, 1) for dj in (0, 1)]), axis=0)
+    corners = np.unique(rc[near].reshape(-1, 2), axis=0)
     e, n = grid.es[corners[:, 1]], grid.ns[corners[:, 0]]
     free = ~shapely.contains_xy(streets.roads_near, e, n)  # a carriageway's own ground stays as it is
-    corners, pts = corners[free], np.column_stack([e[free], n[free]])
-    target = np.full(len(pts), np.inf)
-    inside = shapely.contains_xy(walk, pts[:, 0], pts[:, 1])
-    if inside.any():
-        target[inside] = _kerb_cap(pts[inside], streets.roads_near, kerb_ground)
-    out = np.flatnonzero(~inside)
-    if len(out):
+    if world is not None:
+        free &= shapely.contains_xy(world, e, n)
+    corners = corners[free]
+    # The six triangles round each corner (i, j): cell (i, j)'s two, (i, j - 1)'s south-east one, (i - 1, j)'s
+    # north-west one and (i - 1, j - 1)'s two; -1 where that cell is outside the window.
+    w, cells = j1 - j0, (i1 - i0) * (j1 - j0)
+    ci = corners[:, :1] - i0 + np.array([0, 0, 0, -1, -1, -1])
+    cj = corners[:, 1:] - j0 + np.array([0, 0, -1, 0, -1, -1])
+    star = np.where((ci < 0) | (ci >= i1 - i0) | (cj < 0) | (cj >= w), -1,
+                    ci * w + cj + np.array([0, cells, 0, cells, 0, cells]))
+    ids = np.unique(star[star >= 0])
+    road = _held(streets.roads_near, tri[ids], s)
+    floor = np.full(len(ids), -np.inf)
+    holds = np.flatnonzero(shapely.is_geometry(road))
+    if len(holds):
+        xy, which = shapely.get_coordinates(road[holds], return_index=True)
+        low = np.full(len(holds), np.inf)
+        np.minimum.at(low, which, grid.sample(xy[:, 0], xy[:, 1]))  # linear in the triangle: lowest at a vertex
+        floor[holds] = low  # the carriageway's lowest point in the triangle, as it was
+    least = np.where(star >= 0, floor[np.searchsorted(ids, np.maximum(star, 0))], -np.inf).max(axis=1)
+    pts = np.column_stack([grid.es[corners[:, 1]], grid.ns[corners[:, 0]]])
+    # Where each corner reads the pavement's ground: at itself, or behind the back edge at the nearest point of it.
+    at, over = pts.copy(), np.zeros(len(pts))
+    behind = np.flatnonzero(~shapely.contains_xy(walk, pts[:, 0], pts[:, 1]))
+    if len(behind):
         rings = [r for p in _polygons(walk) for r in [p.exterior, *p.interiors]]
         segs = np.concatenate([np.stack([np.asarray(r.coords)[:-1], np.asarray(r.coords)[1:]], axis=1) for r in rings])
-        (vi, si) = shapely.STRtree(shapely.linestrings(segs)).query_nearest(shapely.points(pts[out]),
+        (vi, si) = shapely.STRtree(shapely.linestrings(segs)).query_nearest(shapely.points(pts[behind]),
                                                                            all_matches=False)
         a, b = segs[si, 0], segs[si, 1]
         ab = b - a
-        t = np.clip(np.einsum("ij,ij->i", pts[out][vi] - a, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12),
+        t = np.clip(np.einsum("ij,ij->i", pts[behind][vi] - a, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12),
                     0, 1)
-        target[out[vi]] = _kerb_cap(a + t[:, None] * ab, streets.roads_near, kerb_ground) + VERGE_M
+        at[behind[vi]], over[behind[vi]] = a + t[:, None] * ab, VERGE_M
     z = Z[corners[:, 0], corners[:, 1]]
-    Z[corners[:, 0], corners[:, 1]] = np.maximum(np.minimum(z, target), z - GRADE_MAX_M)
+    target = _kerb_cap(at, streets.roads_near, kerb_ground) + over
+    Z[corners[:, 0], corners[:, 1]] = np.minimum(z, np.maximum.reduce([target, z - GRADE_MAX_M, least]))
+    if len(behind):
+        Z = _just_enough(Z, grid.Z, corners[behind], rc[near], tri[near], pieces, streets.roads_near, kerb_ground)
+    paths = shapely.is_geometry(_held(streets.paved_near.difference(walk), tri[ids], s))
+    if paths.any():
+        Z = _no_steeper(Z, grid.Z, rc[ids[paths]], ids[paths] >= cells, s, PATH_SLOPE_MAX)
+    return Z
+
+
+def _just_enough(Z, Z0, behind, rc, tri, pieces, roads, kerb_ground):
+    """Z with the corners `behind` the pavement's back edge ((k, 2) rows and columns, lowered fully in Z from Z0)
+    lowered only as far as the pavement in their triangles needs: in each triangle (corners rc (t, 3, 2), BNG tri,
+    the pavement's part of it `pieces`), they are lowered by one share of their full lowering, the least that keeps
+    the ground SHOW_M under the pavement's top at every vertex of that part (where it lies under its kerb's cap;
+    elsewhere the pavement lies on the ground). A corner takes the largest share any of its triangles needs. The
+    ground is linear in a triangle and so is the pavement between its vertices, so this holds all over it."""
+    var = np.zeros(Z.shape, bool)
+    var[behind[:, 0], behind[:, 1]] = True
+    xy, which = shapely.get_coordinates(pieces, return_index=True)
+    a, b, c = tri[which, 0], tri[which, 1], tri[which, 2]
+    det = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])
+    w1 = ((xy[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (xy[:, 1] - a[:, 1])) / det
+    w2 = ((b[:, 0] - a[:, 0]) * (xy[:, 1] - a[:, 1]) - (xy[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])) / det
+    wts = np.clip(np.column_stack([1 - w1 - w2, w1, w2]), 0, 1)
+    r, k = rc[which][..., 0], rc[which][..., 1]
+    v = var[r, k]
+    start = (wts * np.where(v, Z0[r, k], Z[r, k])).sum(axis=1)  # the ground with none of their lowering
+    span = (wts * np.where(v, Z0[r, k] - Z[r, k], 0.0)).sum(axis=1)  # ...less this with all of it
+    room = _kerb_cap(xy, roads, kerb_ground) + LIFT_PAVED_M - SHOW_M  # inf past the kerb's reach: no need
+    need = np.where(span > 1e-9, (start - room) / np.maximum(span, 1e-9), 0.0)  # no weight there: no help either
+    share = np.zeros(len(tri))
+    np.maximum.at(share, which, np.clip(np.nan_to_num(need, nan=0.0, posinf=1.0, neginf=0.0), 0, 1))
+    take = np.zeros(Z.shape)
+    np.maximum.at(take, (rc[..., 0].ravel(), rc[..., 1].ravel()), np.repeat(share, 3))
+    return np.where(var, Z0 - take * (Z0 - Z), Z)
+
+
+def _gradients(Z: np.ndarray, rc: np.ndarray, upper: np.ndarray, s: float) -> np.ndarray:
+    """(k, 2) east and north gradients of the terrain triangles with corners rc (k, 3, 2 as _grid_triangles)."""
+    z = Z[rc[..., 0], rc[..., 1]]
+    gx = np.where(upper, z[:, 1] - z[:, 2], z[:, 1] - z[:, 0]) / s
+    gy = np.where(upper, z[:, 2] - z[:, 0], z[:, 2] - z[:, 1]) / s
+    return np.column_stack([gx, gy])
+
+
+def _no_steeper(Z, Z0, rc, upper, s, limit, rounds: int = PATH_ROUNDS):
+    """Z with the corners of the triangles rc lowered less, so that none is steeper than it was at Z0 or than `limit`
+    (a slope, rise over run). Each round, every triangle still too steep takes back the same share of its corners'
+    lowering, the least that brings it within; in the last two rounds, all of it. A corner changes only if it is a
+    corner of a triangle that changed the round before, so after at most `rounds` rounds each vertex depends only on
+    triangles within that many of it: both regions at a seam see them (PATH_ROUNDS) and grade it alike."""
+    Z = Z.copy()
+    g0 = _gradients(Z0, rc, upper, s)
+    lim2 = np.maximum((g0 ** 2).sum(axis=1), limit ** 2) * (1 + 1e-9)
+    for round_ in range(rounds):
+        g = _gradients(Z, rc, upper, s)
+        bad = (g ** 2).sum(axis=1) > lim2 + 1e-12
+        if not bad.any():
+            break
+        r, k = rc[bad][..., 0].ravel(), rc[bad][..., 1].ravel()
+        if round_ >= rounds - 2:
+            Z[r, k] = Z0[r, k]
+            continue
+        # |g0 + share * (g - g0)| is the limit at the largest share of the lowering that keeps the triangle within it
+        d = g[bad] - g0[bad]
+        qa, qb, qc = (d ** 2).sum(axis=1), 2 * (g0[bad] * d).sum(axis=1), (g0[bad] ** 2).sum(axis=1) - lim2[bad]
+        share = np.clip((-qb + np.sqrt(np.maximum(qb ** 2 - 4 * qa * qc, 0))) / np.maximum(2 * qa, 1e-18), 0, 1)
+        scale = np.ones(Z.shape)
+        np.minimum.at(scale, (r, k), np.repeat(share * 0.999, 3))
+        Z = Z0 - (Z0 - Z) * scale
     return Z
 
 

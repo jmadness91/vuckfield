@@ -220,12 +220,12 @@ class _Bank(_Cutting):
         return 10.0 + np.clip(np.asarray(n, float) - 103.5, 0, None) / 3 + 0 * np.asarray(e, float)
 
 
-def _graded(r, ground, roads):
+def _graded(r, ground, roads, world=None):
     """(plan, the ungraded and the graded surface, and their grids carried 20 m past the edge) over `ground`."""
     plan = streets.plan(roads, [], [], r)
     surface = meshes.TerrainSurface(r, ground)
     grid = meshes.TerrainSurface(r, ground, margin_m=20.0)
-    Z = streets.graded(grid, plan, surface)
+    Z = streets.graded(grid, plan, surface, world)
     graded = meshes.TerrainSurface(r, ground)
     i0, j0 = int(round((r.min_n - grid.ns[0]) / 2)), int(round((r.min_e - grid.es[0]) / 2))
     graded.Z = Z[i0:i0 + surface.Z.shape[0], j0:j0 + surface.Z.shape[1]]
@@ -252,7 +252,88 @@ def test_the_ground_is_graded_down_to_a_pavement_so_no_bank_covers_it():
     pts = np.vstack([tri.mean(axis=1), tri.reshape(-1, 3)])
     e, n = _bng(r, pts)
     inside = (e > 1) & (e < 199)
-    assert (pts[inside, 1] - graded.sample(e[inside], n[inside]) >= streets.LIFT_PAVED_M - 0.06).all()
+    assert (pts[inside, 1] - graded.sample(e[inside], n[inside]) >= streets.SHOW_M - 0.01).all()
+    # Behind its back edge the ground goes only as far down as the pavement needs (D61), not all the way to VERGE_M
+    # over the pavement's ground at its nearest point.
+    walk = streets.pavements(plan)
+    behind = ~shapely.contains_xy(walk, E, N) & (Z < Z0 - 1e-3) & (E > 0) & (E < 200)
+    edge = shapely.get_coordinates(shapely.get_point(shapely.shortest_line(walk, shapely.points(E[behind],
+                                                                                                N[behind])), 0))
+    verge = streets._kerb_cap(edge, plan.roads_near, surface) + streets.VERGE_M
+    assert behind.sum() > 50 and (Z[behind] > verge + 0.1).sum() > 50
+
+
+class _Terrace:
+    """Two streets on two levels (#65): the upper at 12 m up to n = 103, a grass bank down to 10 m at n = 104.5, the
+    lower street and its pavement beyond."""
+
+    def sample(self, e, n):
+        return 12.0 - 2.0 * np.clip((np.asarray(n, float) - 103.0) / 1.5, 0, 1) + 0 * np.asarray(e, float)
+
+
+def test_grading_lowers_no_road_below_where_it_was():
+    """#65 (D61): D58 lowered the grass between two streets on two levels towards the lower one's pavement, and the
+    upper street's edge sagged with it (0.84 m in the town centre). A corner of a terrain triangle that holds a
+    carriageway now goes no lower than that carriageway's lowest point in the triangle was."""
+    r = region()
+    upper = road(1, [(-50, 100), (250, 100)], sidewalk="no")
+    lower = road(2, [(-50, 109.5), (250, 109.5)], sidewalk="right")  # its pavement faces the upper street
+    plan, surface, graded, Z0, Z = _graded(r, _Terrace(), [upper, lower])
+    # The corners at n = 104 stand behind the lower street's pavement (back edge n = 104.75, ground 10 m) more than
+    # GRADE_MAX_M / 2 over it, in triangles that hold the upper street's carriageway (to n = 102.75): D58 lowered
+    # them, and that edge with them.
+    row = np.arange(-20, 221, 2.0) == 104
+    assert (Z0[row] > 10.5).all() and (Z[row] == Z0[row]).all()
+    v, _ = streets.conform(plan.carriageway, r)
+    assert (graded.sample(v[:, 0], v[:, 1]) >= surface.sample(v[:, 0], v[:, 1]) - 1e-9).all()
+
+
+def test_grading_leaves_no_path_steeper_than_it_was_or_than_the_limit():
+    """#65 (D61): D58 lowered a corner a path shares with a graded pavement by up to GRADE_MAX_M and left the next one
+    as it was, tilting paths by up to 59 deg. Now no terrain triangle that holds a path (paving further than
+    KERB_REACH_M from a carriageway) is graded steeper than PATH_SLOPE_MAX or than it was."""
+    r = region()
+    lane = road(1, [(-50, 99.3), (250, 100.9)])
+    path = Way(2, {"highway": "footway"}, [(101.0, 103.0), (99.0, 140.0)])  # off the pavement, up the 1:1 bank
+    plan, surface, graded, Z0, Z = _graded(r, _Cutting(), [lane, path])
+    beyond = plan.paved.difference(plan.roads_near.buffer(streets.KERB_REACH_M))
+    v, f = streets.conform(beyond, r)
+    assert len(f) > 20
+
+    def slope(ground):
+        t = np.dstack([v[f], ground.sample(v[:, 0], v[:, 1])[f]])
+        nrm = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        return np.hypot(nrm[:, 0], nrm[:, 1]) / np.abs(nrm[:, 2])
+
+    assert (slope(graded) <= np.maximum(slope(surface), streets.PATH_SLOPE_MAX) + 1e-6).all()
+    assert (Z0 - Z).max() > 0.5  # the pavement beside it is still graded
+
+
+def test_both_sides_of_a_seam_grade_a_path_climbing_across_it_alike(monkeypatch):
+    """D61: a path's slope limit works round by round (_no_steeper), at most PATH_ROUNDS triangles from where it
+    starts, so where a path climbs the bank across a seam both regions still grade the seam's vertices alike."""
+    west, east = region(), Region(id="e", name="e", min_e=200, min_n=0, max_e=400, max_n=200, origin_e=300,
+                                  origin_n=100, mesh_spacing_m=2.0)
+    roads = [road(1, [(-50, 99.3), (450, 102.9)]), Way(2, {"highway": "footway"}, [(199.0, 104.0), (201.0, 140.0)])]
+    _, _, gw, _, _ = _graded(west, _Cutting(), roads)
+    _, _, ge, _, _ = _graded(east, _Cutting(), roads)
+    assert np.abs(gw.Z[:, -1] - ge.Z[:, 0]).max() < 1e-9
+    monkeypatch.setattr(streets, "PATH_SLOPE_MAX", 10.0)
+    _, _, loose, _, _ = _graded(west, _Cutting(), roads)
+    assert np.abs(loose.Z[:, -1] - gw.Z[:, -1]).max() > 0.5  # the limit holds the seam's own vertices
+
+
+def test_grading_leaves_the_worlds_edge_and_the_ground_past_it_as_they_were():
+    """#65 (D61): the surround meets the world's outer edge at the ungraded heights (D41), so grading stops inside it."""
+    r = region()
+    lane = [road(1, [(-50, 99.3), (250, 100.9)])]
+    world = shapely.box(0, 0, 200, 200)  # this region alone
+    _, _, _, Z0, Z = _graded(r, _Cutting(), lane, world)
+    _, _, _, _, Zall = _graded(r, _Cutting(), lane)
+    E, N = np.meshgrid(np.arange(-20, 221, 2.0), np.arange(-20, 221, 2.0))
+    inside = shapely.contains_xy(world, E, N)
+    assert (Z[~inside] == Z0[~inside]).all() and (Zall[~inside] < Z0[~inside] - 0.1).any()
+    assert (Z[inside] == Zall[inside]).all()
 
 
 def test_both_sides_of_a_seam_grade_its_ground_alike():

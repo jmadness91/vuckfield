@@ -204,12 +204,15 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     shop_like = _buildings_containing(every_building, shop_points)  # every building, so neighbours agree (D22)
     frontages = [w for w in every_building if meshes.has_windows(w) and meshes.is_shop(w, shop_like)]
     street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks, frontages=frontages)
-    # The ground under and behind pavements is graded down to them (#40, D58); everything after stands on it.
-    kerb_ground = beyond  # the ungraded ground: the pavements' kerb heights
-    surface, beyond = meshes.regraded(region, beyond, streets.graded(beyond.grid, street_plan, kerb_ground))
-    # Ground past the world's edge under this region's buildings that hang over it (#20); at a seam the neighbour's.
+    # The world's regions as far as this region's ground reaches past its edge (meshes.REACH_BEYOND_M).
     world_area = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n)
                                     for r in [region, *world.nearby_regions(region, meshes.REACH_BEYOND_M)]])
+    # The ground under and behind pavements is graded down to them (#40, D58), inside the world and keeping roads and
+    # paths as they were (#65, D61); everything after stands on it.
+    kerb_ground = beyond  # the ungraded ground: the pavements' kerb heights
+    surface, beyond = meshes.regraded(region, beyond,
+                                      streets.graded(beyond.grid, street_plan, kerb_ground, world_area))
+    # Ground past the world's edge under this region's buildings that hang over it (#20); at a seam the neighbour's.
     footprints = {w.id: shapely.make_valid(w.polygon()) for w in buildings}
     apron = meshes.apron_cells(beyond.grid, list(footprints.values()), world_area, limit=beyond.extent())
     files["terrain"] = _export([meshes.terrain_mesh(region, surface, (beyond.grid, apron))], out / "terrain.glb",

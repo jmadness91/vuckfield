@@ -173,9 +173,10 @@ def test_region_1_roads_never_below_terrain():
         inside = (e > region.min_e) & (e < region.max_e) & (n > region.min_n) & (n < region.max_n)
         gap = v[inside, 1] - surface.sample(e[inside], n[inside])
         low = gap < meshes.LIFT_ROAD_M - 1e-3
-        if mat == "M_paving":  # a pavement beside its kerb may go under a bank the 2 m grid draws in its band (#40)
-            d_kerb, _ = kerbs.query(np.column_stack([e[inside], n[inside]]))
-            low &= d_kerb > streets.KERB_REACH_M + 1.5  # carriageway vertices lie up to a cell's diagonal apart
+        if mat == "M_paving":  # a pavement beside its kerb may go under a bank the 2 m grid draws in its band (#40),
+            d_kerb, _ = kerbs.query(np.column_stack([e[inside], n[inside]]))  # graded down within GRADE_MAX_M (D58)
+            beside = d_kerb <= streets.KERB_REACH_M + 1.5  # carriageway vertices lie up to a cell's diagonal apart
+            low &= ~beside | (gap < -streets.GRADE_MAX_M)  # so its top not by more than that, here
         assert not low.any(), f"{f} {mat}: road vertex {gap[low].min():.3f} m relative to terrain"
 
 
