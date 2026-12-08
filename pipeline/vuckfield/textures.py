@@ -220,12 +220,12 @@ def _make(name: str) -> np.ndarray:
         u = (x + 0.5) * 3.25 / SIZE - 3.25 / 2  # metres from the track centre
         img[np.abs(u) < 0.75] *= 0.82  # ballast between the rails, stained by the trains
         sleeper = ((y % (SIZE / 5)) < SIZE * 0.25 / 3.25) & (np.abs(u) < 1.3)
-        img[sleeper] = _colour((176, 172, 164), _fbm(131), 0.2)[sleeper]
+        img[sleeper] = _colour((150, 146, 140), _fbm(131), 0.2)[sleeper]  # weathered concrete, not white
         clip = sleeper & (np.abs(np.abs(u) - 0.7525) < 0.06)  # rail seats and clips under each rail
         img[clip] = (58, 50, 46)
         return img
-    if name == "rail":
-        return _colour((96, 80, 68), _fbm(141), 0.3)
+    if name == "rail":  # the web and foot: dark steel, a little rust (#49: brown read as timber)
+        return _colour((78, 74, 72), _fbm(141), 0.25)
     if name == "rail_head":  # the running surface, polished by the wheels
         return _colour((196, 198, 204), _fbm(151, octaves=(8, 32), gains=(0.6, 0.4)), 0.12)
     if name == "platform_edge":

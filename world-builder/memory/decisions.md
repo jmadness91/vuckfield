@@ -739,3 +739,36 @@ Consequences:
 - Water triangles: harlands 9,215 -> 12,040, hempstead 12,638 -> 14,844, west-park 11,977 -> 14,509, town-centre
   7,554 -> 9,241, ringles-cross 3,818 -> 5,066, ridgewood 6,532 -> 9,008.
 - D43's pins still set the level; held down, both sides of a seam stay equal, because they see the same banks.
+
+## D52: A pavement rises from its kerb no faster than 1:25; a bank the grid draws inside it covers it
+2026-12-08. #40. Each paving vertex within `KERB_REACH_M` (3 m) of a carriageway is drawn at most `PAVEMENT_RISE_M`
+(0.03 m) plus `PAVEMENT_CROSSFALL` (0.04) per metre above the drawn ground at its kerb. That kerb is the nearest
+point of `Streets.roads_near`, on `GroundBeyond`, so seams agree. Where the drawn ground climbs faster, the
+terrain covers the pavement's back edge, and a skirt that would hang up into the bank collapses and is dropped.
+Why: on Rocks Road the 2 m grid puts the foot of a steep bank inside the 2 m pavement band. A pavement draped on
+the terrain's triangles climbed up to a metre into the bank in a sawtooth of paving the owner saw (west-park
+`seam-east-rocks-road`). A 0.1 + 0.1/m allowance still left small pale wedges in a render. 0.03 + 1:25 is a
+real pavement's crossfall with a little slack.
+Rejected: grading the terrain to the street across its width, which is better looking but moves the ground that
+buildings, trees, water and the rails stand on, and every seam's shared vertices.
+Consequences: the bank's edge on a pavement follows the terrain's triangles, a slight zigzag in plan at ground
+level; carriageways are still draped. `test_region_1_roads_never_below_terrain` allows paving under the ground
+only beside a kerb.
+
+## D53: A track is level across at the higher of its two rails; at a level crossing the rails are flush with the road
+2026-12-08. #49, #51. The bed and both rails take, at each point, the higher of the ground under the two rails at
+that chainage (`rail._level`, on `GroundBeyond`, decks included), so the track is level across and neither rail is
+buried. Off a deck, the bed's sides run down into the ground, so a level bed over falling ground shows a ballast
+shoulder. Where a carriageway crosses on the ground (`rail.level_crossings`), the bed lies 1 cm under the road
+(D46) and the rail heads stand `RAIL_FLUSH_M` (1 cm) over it. The platform's near-rail reference (D46) is the same
+level. The rails' sides are dark steel and the sleepers weathered concrete; they were brown and near white, and
+read as timber in Unreal.
+Why: each rail was draped on the DTM where it lay, so a track twisted across its bed by up to 0.59 m (hempstead),
+and the heads stood 0.15 m proud of the Hempstead Lane crossing.
+Rejected:
+- the centreline's ground, which buries the high rail on a cutting side (0.29 m under at hempstead's seam);
+- grading the terrain under the bed (as D52);
+- raising the road over the rails at a crossing (couples streets to rail heights).
+Consequences: where a road crosses at a slant, one rail drops flush before the other, so the level test skips
+heads within 3 m of tarmac. Measured over every region: heads level within 0.05 m elsewhere (were 0.67 m in
+town-centre and 0.59 m in hempstead).

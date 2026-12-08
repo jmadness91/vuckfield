@@ -348,3 +348,93 @@ def test_uckfield_station_has_its_track_and_platform_at_the_lidar_height_in_the_
 # Uckfield's platform from the High Street end (its access ramp included) over the River Uck, within 0.15 m; east of
 # E 547430 it sits 0.19 m higher than the DSM shows (#35), held there.
 WELL_SEEN = [(547288, 547320, 0.15), (547320, 547345, 0.15), (547345, 547430, 0.15), (547430, 547500, 0.25)]
+
+
+class _SideSlope:
+    """Ground rising 0.4 m per metre north across the track (n = 50): a cutting side the 2 m grid smears into the bed."""
+
+    def sample(self, e, n):
+        return 10.0 + 0.4 * (np.asarray(n, dtype=float) - 50.0) + 0 * np.asarray(e, dtype=float)
+
+
+def _heads_across(heads):
+    """(e, z north rail, z south rail) at the head vertices' common eastings (the track runs east along n = 50)."""
+    north, south = heads[heads[:, 1] > 50], heads[heads[:, 1] < 50]
+    zn = {round(e, 3): z for e, z in zip(north[:, 0], north[:, 2])}
+    zs = {round(e, 3): z for e, z in zip(south[:, 0], south[:, 2])}
+    common = sorted(set(zn) & set(zs))
+    return np.array(common), np.array([zn[k] for k in common]), np.array([zs[k] for k in common])
+
+
+def test_the_track_is_level_across_at_the_higher_rail_with_ballast_down_to_the_ground():
+    """#49: each rail was draped where it lay, so on a side slope one stood 0.6 m over the other. Both now stand at
+    the ground under the higher rail; the bed is level across at that height, the ground shows nowhere between the
+    rails, and the bed's low side has its ballast down into the ground."""
+    region, ground = _region(), _SideSlope()
+    parts, _, _ = rail.build([TRACK], region, ground, _Flat(0.0))
+    by = {p.visual.material.name: _bng(p, region) for p in parts}
+    e, zn, zs = _heads_across(by["M_rail_head"])
+    assert len(e) > 50 and np.abs(zn - zs).max() < 1e-6
+    high = ground.sample(0, 50 + rail.RAIL_OFFSET_M)
+    assert zn == pytest.approx(high + rail.BED_LIFT_M + rail.RAIL_HEIGHT_M, abs=0.02)  # 2 cm: a head is 7 cm wide
+    bed = by["M_track"]
+    assert np.ptp(bed[:, 2]) < 1e-6  # level across and along
+    between = np.abs(bed[:, 1] - 50) <= rail.RAIL_OFFSET_M
+    assert (bed[between, 2] >= ground.sample(bed[between, 0], bed[between, 1])).all()
+    low = by["M_ballast"]
+    south = low[low[:, 1] < 50 - rail.BED_WIDTH_M / 2 + 1e-6]
+    assert south[:, 2].min() <= ground.sample(0, 50 - rail.BED_WIDTH_M / 2) - rail.FOOT_M + 1e-6
+
+
+def test_at_a_level_crossing_the_road_lies_over_the_bed_and_the_rails_are_flush_with_it():
+    """#51: the rail heads stood 0.15 m proud of the road at the Hempstead Lane crossing. Where a carriageway crosses
+    on the ground, the heads stand RAIL_FLUSH_M over its surface and the bed 1 cm under it; elsewhere nothing moves."""
+    region = _region()
+    lane = Way(9, {"highway": "unclassified"}, [(100.0, 0.0), (100.0, 100.0)])
+    parts, _, _ = rail.build([TRACK, lane], region, _Flat(10.0), _Flat(10.0))
+    by = {p.visual.material.name: _bng(p, region) for p in parts}
+    heads, bed = by["M_rail_head"], by["M_track"]
+    half = meshes.road_width(lane) / 2
+    road = 10.0 + meshes.LIFT_ROAD_M
+    on = np.abs(heads[:, 0] - 100) < half - 0.01
+    assert on.sum() >= 4 and heads[on, 2] == pytest.approx(road + rail.RAIL_FLUSH_M)
+    far = np.abs(heads[:, 0] - 100) > half + 2.1  # past the ribbon step's ramp
+    assert heads[far, 2] == pytest.approx(10.0 + rail.BED_LIFT_M + rail.RAIL_HEIGHT_M)
+    under = np.abs(bed[:, 0] - 100) < half - 0.01
+    assert under.any() and (bed[under, 2] <= road - 0.01 + 1e-9).all()
+    assert rail.level_crossings([Way(10, {"highway": "unclassified", "bridge": "yes"}, lane.coords)], [TRACK]) is None
+
+
+RAILED = [r for r in json.loads((ROOT / "world.json").read_text())["regions"]]
+
+
+@pytest.mark.parametrize("region_id", RAILED)
+def test_every_track_is_level_across(region_id):
+    """#49: across hempstead the two rail heads differed by up to 0.59 m (median 0.085 m). Now every head vertex is
+    within 0.05 m of the other rail's head across the track."""
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    m = regions.manifest(region_id)
+    if "rail" not in m["files"]:
+        return
+    o = m["coordinates"]["origin_bng"]
+    scene = trimesh.load(regions.path(region_id) / m["files"]["rail"]["file"], force="scene")
+    heads = [g for g in scene.geometry.values() if g.visual.material.name == "M_rail_head"]
+    v = np.vstack([g.vertices for g in heads])
+    p = np.column_stack([v[:, 0] + o["e"], -v[:, 2] + o["n"], v[:, 1]])
+    from scipy.spatial import cKDTree
+    assert len(p)
+    roads = trimesh.load(regions.path(region_id) / m["files"]["roads"]["file"], force="scene")
+    tarmac = np.vstack([g.vertices for g in roads.geometry.values() if g.visual.material.name == "M_tarmac"])
+    near_road, _ = cKDTree(np.column_stack([tarmac[:, 0] + o["e"], -tarmac[:, 2] + o["n"]])).query(p[:, :2])
+    p = p[near_road > 3.0]  # at a level crossing a slanting road takes one rail flush before the other (#51)
+    tree = cKDTree(p[:, :2])
+    gauge = 2 * rail.RAIL_OFFSET_M
+    pairs = tree.query_ball_point(p[:, :2], gauge + rail.RAIL_WIDTH_M + 0.05)
+    worst = 0.0
+    for i, js in enumerate(pairs):
+        js = [j for j in js if gauge - rail.RAIL_WIDTH_M - 0.05 <= np.hypot(*(p[j, :2] - p[i, :2])) and
+              abs(np.dot(p[j, :2] - p[i, :2], p[j, :2] - p[i, :2]) ** 0.5 - gauge) < rail.RAIL_WIDTH_M + 0.05]
+        if js:
+            worst = max(worst, float(np.min(np.abs(p[js, 2] - p[i, 2]))))
+    assert worst < 0.05, f"rail heads differ by {worst:.3f} m across the track"

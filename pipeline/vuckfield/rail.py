@@ -38,6 +38,7 @@ BED_DEPTH_M = meshes.DECK_THICKNESS_M  # a bed spanning a drop is a deck this th
 RAIL_OFFSET_M = 0.7525    # rail centre from the track centre: half of 1435 mm gauge + half a 70 mm rail head
 RAIL_WIDTH_M = 0.07
 RAIL_HEIGHT_M = 0.16      # rail head above the ballast top (a 159 mm rail on its pad)
+RAIL_FLUSH_M = 0.01       # at a level crossing the rail heads stand this far over the road surface (#51)
 PLATFORM_WIDTH_M = 5.0    # a platform line with no track near
 PLATFORM_MIN_HALF_M = 1.0
 PLATFORM_EDGE_M = 1.45    # track centreline to platform edge (730 mm from the running edge of the rail)
@@ -71,6 +72,45 @@ def is_platform(way: Way) -> bool:
 def _ground(way: Way, surface, decks):
     mine = bridges.decks_for(way, decks)
     return bridges.DeckedSurface(surface, mine) if mine else surface
+
+
+def _level(line: LineString, ground, e, n) -> np.ndarray:
+    """The running level of the track along `line` at points (e, n) beside it: the higher of the ground under its
+    two rails at the point's chainage, so the track is level across (#49) and neither rail is buried. Before, each
+    rail was draped on the DTM where it lay, and a track twisted across its bed by up to 0.59 m (hempstead)."""
+    e, n = np.asarray(e, dtype=float), np.asarray(n, dtype=float)
+    shape = e.shape
+    pts = shapely.points(e.ravel(), n.ravel())
+    a = shapely.line_locate_point(line, pts)
+    p0 = shapely.line_interpolate_point(line, np.clip(a - 0.5, 0, line.length))
+    p1 = shapely.line_interpolate_point(line, np.clip(a + 0.5, 0, line.length))
+    tx, ty = shapely.get_x(p1) - shapely.get_x(p0), shapely.get_y(p1) - shapely.get_y(p0)
+    t = np.maximum(np.hypot(tx, ty), 1e-9)
+    nx, ny = -ty / t, tx / t
+    q = shapely.line_interpolate_point(line, a)
+    qx, qy = shapely.get_x(q), shapely.get_y(q)
+    left = np.asarray(ground.sample(qx + RAIL_OFFSET_M * nx, qy + RAIL_OFFSET_M * ny), dtype=float)
+    right = np.asarray(ground.sample(qx - RAIL_OFFSET_M * nx, qy - RAIL_OFFSET_M * ny), dtype=float)
+    return np.maximum(left, right).reshape(shape)
+
+
+class _TrackGround:
+    """What a line's bed (or its rails) is drawn on, as a surface: the level across the track (_level), except where
+    a carriageway crosses it on the ground (`crossing`), where it is `cap` above that road's own ground at most: at
+    a level crossing the road lies over the bed and the rail heads are flush with it (#51)."""
+
+    def __init__(self, line: LineString, ground, crossing=None, road_ground=None, cap: float = 0.0):
+        self.line, self.ground, self.crossing, self.road_ground, self.cap = line, ground, crossing, road_ground, cap
+
+    def sample(self, e, n):
+        z = _level(self.line, self.ground, e, n)
+        if self.crossing is not None and not self.crossing.is_empty:
+            e, n = np.asarray(e, dtype=float), np.asarray(n, dtype=float)
+            on = shapely.contains_xy(self.crossing, e, n)
+            if np.any(on):
+                road = np.asarray(self.road_ground.sample(e, n), dtype=float) + self.cap
+                z = np.where(on, np.minimum(z, road), z)
+        return z
 
 
 def _solid(poly, region: Region, top: np.ndarray, verts: np.ndarray, faces: np.ndarray, top_at, bottom_at,
@@ -139,7 +179,7 @@ def _cut(piece: tuple[trimesh.Trimesh, np.ndarray], region: Region) -> tuple[tri
     return trimesh.Trimesh(m.vertices[used], remap[m.faces], process=False), np.asarray(uv)[used]
 
 
-def _bed(line, region: Region, ground, surface, along=None) -> tuple[tuple, list]:
+def _bed(line, region: Region, ground, surface, along=None, spans: bool | None = None) -> tuple[tuple, list]:
     """The ballast top of one line, cut on the region's edge and conformed to the terrain triangles, with UVs across
     (u) and along (v) the line (`along`: the whole way, so a seam's two sides keep the sleepers in step); and its
     sides (a deck's slab and underside where it spans a drop)."""
@@ -161,13 +201,15 @@ def _bed(line, region: Region, ground, surface, along=None) -> tuple[tuple, list
     def top_at(e, n):
         return np.asarray(ground.sample(e, n), dtype=float) + BED_LIFT_M
 
-    def bottom_at(e, n, top):
-        return np.maximum(np.asarray(surface.sample(e, n), dtype=float) - FOOT_M, top - BED_DEPTH_M)
+    spans = (ground is not surface) if spans is None else spans  # on a deck: a slab, closed underneath
+
+    def bottom_at(e, n, top):  # off a deck, a level bed over falling ground has its ballast side down to the ground
+        below = np.asarray(surface.sample(e, n), dtype=float) - FOOT_M
+        return np.maximum(below, top - BED_DEPTH_M) if spans else below
 
     z = top_at(verts[:, 0], verts[:, 1])
     lx, ly = region.to_local(verts[:, 0], verts[:, 1])
     top = (trimesh.Trimesh(np.column_stack([lx, ly, z]), faces, process=False), np.column_stack([u, a]))
-    spans = ground is not surface  # on a deck: close it underneath
     sides = []
     for p in streets._polygons(poly):
         sides += _solid(orient(p, 1.0), region, z, verts, faces, top_at, bottom_at, False)
@@ -176,17 +218,25 @@ def _bed(line, region: Region, ground, surface, along=None) -> tuple[tuple, list
     return top, sides
 
 
-def track_meshes(lines: list[Way], region: Region, surface, decks, beyond=None) -> list[trimesh.Trimesh]:
+def track_meshes(lines: list[Way], region: Region, surface, decks, beyond=None, crossing=None) -> list[trimesh.Trimesh]:
     """Bed (textured "track"), its sides (ballast; concrete on a bridge) and the two rails: a bright running head
     ("rail_head", what makes a rail show from the platform or the bank) on rusty sides ("rail") down into the bed.
     Each is drawn REACH_M past the region's edge and cut exactly on it (#39); the rails past the edge stand on the
-    ground there (`beyond`, D41), so both sides of a seam cut the same rail."""
+    ground there (`beyond`, D41), so both sides of a seam cut the same rail. Bed and rails are level across the
+    track (#49); where a carriageway crosses on the ground (`crossing`, BNG), the bed lies under the road and the rail
+    heads are flush with it (#51)."""
     bed, heads, rails, sides = [], [], [], {"ballast": [], "render": []}
+    road_ground = beyond if beyond is not None else surface
     for way in lines:
-        ground = _ground(way, surface, decks)
-        past = _ground(way, beyond if beyond is not None else surface, decks)
+        on_deck = bool(bridges.decks_for(way, decks))
+        past = _ground(way, road_ground, decks)
+        whole = way.line()
+        bed_ground = _TrackGround(whole, past, crossing, road_ground,
+                                  meshes.LIFT_ROAD_M - 0.01 - BED_LIFT_M)  # 1 cm under the road (D46)
+        rail_ground = _TrackGround(whole, past, crossing, road_ground,
+                                   meshes.LIFT_ROAD_M + RAIL_FLUSH_M - BED_LIFT_M - RAIL_HEIGHT_M)
         for line in _reach(way, region):
-            top, walls = _bed(line, region, ground, surface, way.line())
+            top, walls = _bed(line, region, bed_ground, surface, whole, spans=on_deck)
             if top is None:
                 continue
             bed.append(top)
@@ -194,7 +244,7 @@ def track_meshes(lines: list[Way], region: Region, surface, decks, beyond=None) 
             for side in (RAIL_OFFSET_M, -RAIL_OFFSET_M):
                 off = line.offset_curve(side)
                 for part in getattr(off, "geoms", [off]):
-                    rr = meshes._ribbon(part, RAIL_WIDTH_M, BED_LIFT_M + RAIL_HEIGHT_M, region, past)
+                    rr = meshes._ribbon(part, RAIL_WIDTH_M, BED_LIFT_M + RAIL_HEIGHT_M, region, rail_ground)
                     if rr is None or len(rr[0].vertices) < 4:
                         continue
                     for into, piece in ((heads, rr), (rails, _rail_body(rr[0]))):
@@ -346,7 +396,9 @@ def platform_top(lines: list[Way], surface, decks, e: np.ndarray, n: np.ndarray,
         qe, qn = shapely.get_x(q), shapely.get_y(q)
         de, dn = e[closer] - qe, n[closer] - qn
         k = RAIL_OFFSET_M / np.maximum(np.hypot(de, dn), 1e-9)  # the near rail, between the track and the point
-        rail = np.asarray(_ground(way, surface, decks).sample(qe + de * k, qn + dn * k), dtype=float)
+        g = _ground(way, surface, decks)  # and the far one: the track is level across at the higher (#49)
+        rail = np.maximum(np.asarray(g.sample(qe + de * k, qn + dn * k), dtype=float),
+                          np.asarray(g.sample(qe - de * k, qn - dn * k), dtype=float))
         z[closer] = rail + BED_LIFT_M + RAIL_HEIGHT_M + PLATFORM_ABOVE_RAIL_M
         best_d[closer] = d[closer]
     for ramp in ramps:
@@ -509,6 +561,19 @@ def platform_meshes(area, lines: list[Way], region: Region, surface, decks,
     return out
 
 
+def level_crossings(ways: list[Way], lines: list[Way]):
+    """Where a carriageway on the ground (no bridge, tunnel or layer) crosses a drawn line's bed: its width over the
+    bed's (BNG), or None."""
+    beds = [w.line().buffer(BED_WIDTH_M / 2 + 1.0, cap_style="flat") for w in lines]
+    if not beds:
+        return None
+    bed = shapely.union_all(beds)
+    roads = [w.line().buffer(width / 2, cap_style="flat") for w in ways
+             if "highway" in w.tags and w.tags["highway"] not in meshes.FOOTWAY_CLASSES and _on_ground(w)
+             and (width := meshes.road_width(w)) is not None and len(w.coords) >= 2 and w.line().intersects(bed)]
+    return shapely.union_all(roads).intersection(bed) if roads else None
+
+
 def build(ways: list[Way], region: Region, surface, dsm, beyond=None):
     """ways: warped OSM ways. Returns the meshes for rail.glb, the manifest's rail counts, and the ground they
     cover (BNG; trees keep off it)."""
@@ -520,8 +585,9 @@ def build(ways: list[Way], region: Region, surface, dsm, beyond=None):
     area = platform_outline(platforms, lines, region, every_building)
     ends = ramps(platforms, lines, ways, region, surface, decks, beyond, every_building) if area is not None else []
     paved = paving(ways, area)
-    parts = track_meshes(drawn, region, surface, decks, beyond) + platform_meshes(area, lines, region, surface, decks, ends,
-                                                                          paved)
+    crossing = level_crossings(ways, drawn)
+    parts = track_meshes(drawn, region, surface, decks, beyond, crossing) + platform_meshes(area, lines, region, surface,
+                                                                                    decks, ends, paved)
     beds = [w.line().buffer(BED_WIDTH_M / 2 + 0.5, cap_style="flat") for w in drawn]
     covered = shapely.union_all(beds + ([area] if area is not None else [])) if (beds or area is not None) else None
     counts = {"rail_ways_drawn": len(drawn), "rail_bridges": len(decks),
