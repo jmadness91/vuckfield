@@ -28,7 +28,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 import shapely
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Point, Polygon
 
 from . import roofs
 from .align import footprint_samples
@@ -59,6 +59,7 @@ WALL_STEP_M = 0.25       # ridge lines are read this often
 WALL_PAIR_M = 1.0        # a pair of gables' two ridge lines must step within this of each other
 WALL_SIDE_M = 0.75       # and lines this far inside the strip's sides (its eaves) must step up there too ...
 WALL_EAVE_M = 1.0        # ... by this much: the wall runs across the wing's whole width
+LEDGE_M = (0.3, 2.9)     # a pitched wing end this far short of the outline is a ledge (D50; a wing is 3 m)
 HIDE_M = 0.3             # a wing standing this far above a higher one's roof ...
 HIDE_SHARE = 0.1         # ... over this share of it hides it (#61)
 
@@ -291,6 +292,12 @@ def _wall_boxes(narrow: list[tuple], height, inside) -> list[_Box]:
             lo, hi = ((x, ys - half), (x, ys + half)) if axis == "a" else ((ys - half, x), (ys + half, x))
             return np.where(inside(*lo) & inside(*hi), height(*hi) - height(*lo), 0.0)
 
+        def depth(x0, y, sign):  # how far the footprint runs on from y to the low side, along the line at x0 (#55)
+            s = np.arange(0.0, c1 - c0 + WALL_STEP_M, WALL_STEP_M)
+            x, yl = np.full(len(s), x0), y - sign * s
+            out = np.flatnonzero(~(inside(x, yl) if axis == "a" else inside(yl, x)))
+            return float(s[out[0]]) if len(out) else float(s[-1])
+
         sides = None
         for k in (1, 2):
             if (t1 - t0) / k < MIN_WING_M - 1e-6:
@@ -302,9 +309,12 @@ def _wall_boxes(narrow: list[tuple], height, inside) -> list[_Box]:
             if found[0] and sides is None:
                 sides = [rise_along(t0 + WALL_SIDE_M), rise_along(t1 - WALL_SIDE_M)]
             for y, sign in found[0]:
-                if (y - c0 if sign > 0 else c1 - y) < MIN_WING_M - 1e-6:
+                lines = [t0 + (i + 0.5) * (t1 - t0) / k for i in range(k)]
+                if min(depth(x0, y, sign) for x0 in lines) < MIN_WING_M - 1e-6:
                     continue  # the lower roof is no wing wide: the footprint's own edge (eave blur, an outline over
-                    # the garden), which wings from the side cover; a wing ending here draws a ledge (review of D48)
+                    # the garden), which wings from the side cover; a wing ending here draws a ledge (review of D48).
+                    # Measured along the ridge lines, not from the strip's end: the footprint can stop sooner there,
+                    # at a notch or an inner corner (#55)
                 near = np.abs(ys - y) <= half
                 if any((sign * r[near]).max(initial=0.0) < WALL_EAVE_M for r in sides):
                     continue  # no wall at the strip's sides: the wing is narrower than the strip
@@ -559,6 +569,39 @@ def _improve(picked: tuple[int, ...], hyps: list[_Box], Z: np.ndarray, h: np.nda
     return tuple(sorted(cur))
 
 
+def ledges(ws, poly: Polygon) -> list[tuple[int, float]]:
+    """A roof's ledges (D50): pitched wing ends whose median gap to the outline, over five rays along the end, is
+    within LEDGE_M, with no other pitched wing just past the end, so the flat base shows there as a step. They lie in
+    the rim the fit never samples, so its error does not see them. (pitched wing index, gap in m); `ws`: roofs.Wing."""
+    out = []
+    pitched = [k for k in ws if k.shape != "flat"]
+    for i, k in enumerate(pitched):
+        f = k.frame
+        u, v, c = np.array([f.ux, f.uy]), np.array([-f.uy, f.ux]), np.array([f.cx, f.cy])
+        for d, half, along_half in ((u, f.hl, f.hw), (-u, f.hl, f.hw), (v, f.hw, f.hl), (-v, f.hw, f.hl)):
+            perp = v if abs(d @ u) > 0.5 else u
+            gaps = []
+            for s in np.linspace(-0.8, 0.8, 5) * along_half:
+                p0 = c + d * half + perp * s
+                if not poly.contains(Point(*(p0 - d * 0.1))):
+                    continue
+                hit = LineString([p0, p0 + d * 4.0]).intersection(poly.exterior)
+                if hit.is_empty:
+                    gaps.append(4.0)
+                    continue
+                g = min(Point(*p0).distance(q) for q in getattr(hit, "geoms", [hit]))
+                q = p0 + d * min(0.2, g / 2)  # covered by another pitched wing just past the end?
+                covered = any(abs((q[0] - o.frame.cx) * o.frame.ux + (q[1] - o.frame.cy) * o.frame.uy)
+                              <= o.frame.hl + 1e-3
+                              and abs(-(q[0] - o.frame.cx) * o.frame.uy + (q[1] - o.frame.cy) * o.frame.ux)
+                              <= o.frame.hw + 1e-3 for j, o in enumerate(pitched) if j != i)
+                gaps.append(None if covered else g)
+            gs = [g for g in gaps if g is not None]
+            if len(gs) >= 3 and LEDGE_M[0] < np.median(gs) < LEDGE_M[1]:
+                out.append((i, round(float(np.median(gs)), 2)))
+    return out
+
+
 def _hides(boxes: list[_Box]) -> bool:
     """#61: a wing whose box holds a higher pitched wing's box (95 % of it, within 0.5 m) stands HIDE_M above that
     wing's roof over more than HIDE_SHARE of it: a lean-to or a flat roof run on under a hip, its walls rising past
@@ -737,6 +780,8 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
             return best  # pruned to one roof: that is the single roof's job (and it pays no penalty, so would win)
         if _cost(_envelope(boxes, a, b), h) > ACCEPT * single:
             return best  # not clearly better than one roof
+        if extra[list(picked)].any() and ledges([_to_wing(frame, p) for w in boxes for p in _split(w)], poly):
+            return best  # wings from a wall inside the footprint that draw a ledge: the set without them stands (#55)
         if not hide_ok and _hides(boxes):
             return best
         t = total(boxes)

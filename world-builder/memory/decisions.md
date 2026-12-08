@@ -1178,3 +1178,28 @@ Consequences (roof_report on eight regions against adc0b93):
 - review (FAIL, then fixed): new-town 424502977's lean-to still runs 1.2 m into the hip's box, its high corner 1.4 m
   above the hip's eave, a step on the hip's end slope that `hidden` does not count (the lean-to's box does not hold
   the hip's); the LIDAR drops ~1 m there, so the step may be real. UNVERIFIED in Unreal.
+
+## D63: A wall box measures the lower roof along its ridge lines, and a set with one must draw no ledge
+2026-12-08. #55. Refines D50.
+(1) The lower roof in front of a wall must be a wing deep (MIN_WING_M), measured along each of the wing's ridge
+lines from the wall to where the line leaves the footprint (`inside`), not from the strip's end: at a notch or an
+inner corner the footprint stops sooner.
+(2) A set of wings with a wing from a wall inside the footprint (a wall box) is not chosen if its wings draw a ledge
+(`wings.ledges`, D50's measure, moved there from roof_report); the best set without one stands. Wall boxes then add
+no ledges.
+Why: D50's review found most accepted walls in nursery-lane with ridge lines leaving the footprint within 3 m on the
+low side, and 1-3 more ledged roofs per region than without wall boxes. The depth rule alone (the issue's fix) left
+new-town at 12 ledged roofs against 8 without wall boxes: it drops some wall boxes, and the beam, not monotone, finds
+other ledged sets. Rejected: also refusing a wall box that stops on a cut line within 3 m of the far edge (the
+`_sliver` test elsewhere). It reached the counts but moved 14 roofs that had no ledge, ringles-cross 461011490 from
+three wings (rms 0.466) to one roof (0.653). Rejected too: a cost for ledges (D50: the rim is left unsampled on purpose).
+Consequences (roof_report, eight regions, against D62's code):
+- ledged roofs 124 -> 105. Each region's count, and its ledged roofs one by one, now equal those without wall boxes:
+  harlands 14, hempstead 8, new-town 8, nursery-lane 3, ridgewood 1, ringles-cross 17, town-centre 46, west-park 8;
+- 43 roofs move. 34 had a ledge; 35 now fit as they would without wall boxes. Those losing a ledge mostly fit worse
+  by rms, as the wall box fitted the higher roof up to the step (ringles-cross 874824086 0.25 -> 0.40, three ledges
+  -> none; harlands 442957842 0.16 -> 0.27). Of the 9 with no ledge, 3 fit better (new-town 424502902 0.62 -> 0.49);
+  town-centre 456843007 is worse, 0.35 -> 0.44 (a cheaper set of three wings from a wall, by the fit's own measure),
+  as is hempstead 465473558, 0.33 -> 0.36;
+- roofs hiding a higher wing 43 -> 45 (ringles-cross 874824086 and town-centre 532556909, now as without wall boxes);
+- The Highlands keeps its two front gables (rms 0.457).

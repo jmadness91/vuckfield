@@ -229,10 +229,51 @@ def test_no_wall_boxes_for_a_ramp_or_a_strip_wider_than_the_wing():
     assert wings._wall_boxes(_strip(-12.0, 1.5), *_highlands_like([pair])) == []  # its west side is over the front
 
 
+def test_no_wall_box_where_the_lower_roof_stops_short_along_the_ridge_line():
+    # #55: the lower roof must be a wing deep where the ridge line crosses it, not only at the strip's end. A notch in
+    # the front under the ridge line (b < -5.5 for -5 < a < -1) leaves 2.5 m of lower roof before the wall at b = -3;
+    # the strip's sides run on to b = -9, 6 m. A wing ending at that wall draws a ledge in the notch's corners.
+    gable = wings._Box(-6, 0, -3, 5, "b", "gabled", 0.0, 5.1, 2.0)
+    height, inside = _highlands_like([gable])
+    # boxes from the front wall up to a cut line (the others run from the gable's back end, b = 5.75, over the hip)
+    front = lambda got: [w for w in got if abs(w.b0 + 3) <= 0.25 and abs(w.b1 - 5.75) > 0.3]  # noqa: E731
+    assert front(wings._wall_boxes(_strip(-6.0, 0.0), height, inside))  # without the notch: offered
+    notched = lambda a, b: inside(a, b) & ~((np.asarray(a) > -5) & (np.asarray(a) < -1) & (np.asarray(b) < -5.5))  # noqa: E731
+    assert front(wings._wall_boxes(_strip(-6.0, 0.0), height, notched)) == []
+
+
 def test_wall_boxes_offer_a_gable_and_a_hip_alike():
     gable = wings._Box(-6, 0, -3, 5, "b", "gabled", 0.0, 5.1, 2.0)
     got = wings._wall_boxes(_strip(-6.0, 0.0), *_highlands_like([gable]))
     assert {w.shape for w in got if w.n == 1} == {"gabled", "hipped"}  # least squares chooses, not the wall
+
+
+def test_a_wing_ending_short_of_the_outline_draws_a_ledge_unless_another_covers_the_gap():
+    # D50's ledge (wings.ledges): a pitched wing end 0.3-2.9 m short of the outline, the flat base showing as a step.
+    poly = Polygon([(40, 40), (56, 40), (56, 49), (40, 49)])
+    hip = box_wing(40, 54.5, 40, 49, "hipped", 5.0, 3.0)  # stops 1.5 m short of the east wall
+    base = box_wing(40, 56, 40, 49, "flat", 3.0, 0.0)
+    assert [g for _, g in wings.ledges([base, hip], poly)] == [pytest.approx(1.5, abs=0.05)]
+    assert wings.ledges([base, box_wing(40, 56, 40, 49, "hipped", 5.0, 3.0)], poly) == []  # to the wall: none
+    lean_to = box_wing(54.5, 56, 40, 49, "shed", 3.5, 1.0, along="y")  # a pitched wing over the gap: none
+    assert wings.ledges([base, hip, lean_to], poly) == []
+
+
+@pytest.mark.skipif(not (REGION_CACHE / "dsm_lz_1m.tif").exists(), reason="needs cached region 1 LIDAR")
+def test_wings_from_a_wall_draw_no_ledge():
+    # #55: nursery-lane 452763325's wing from a wall inside the footprint stopped 0.25 m short of its outline, a ledge
+    # (D50's review). A set with a wing from a wall that draws a ledge is not chosen; The Highlands keeps its gables.
+    import importlib.util
+    from test_outlines import _need_classes
+    _need_classes("nursery-lane")
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    _, dtm, dsm, ways = roof_report.region_buildings("nursery-lane")
+    way = next(w for w in ways if w.id == 452763325)
+    roof = roofs.fit_roof(way, dtm, dsm, way.id not in roof_report.UNSEEN["nursery-lane"])
+    assert roof.shape == "complex" and not wings.ledges(roof.wings, way.polygon())
 
 
 @pytest.mark.skipif(not (REGION_CACHE / "dsm_lz_1m.tif").exists(), reason="needs cached region 1 LIDAR")

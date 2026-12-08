@@ -23,51 +23,24 @@ from pathlib import Path
 
 import numpy as np
 import shapely
-from shapely.geometry import LineString, Point
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's pipeline, not the venv's install
 
-from vuckfield import align, build, meshes, osm, outlines, roofs, sources
+from vuckfield import align, build, meshes, osm, outlines, roofs, sources, wings
 from vuckfield.align import footprint_samples
 from vuckfield.region import REGIONS_DIR, Region
 from vuckfield.terrain import Terrain
 
 
 UNSEEN: dict[str, set[int]] = {}  # per region: the outlines the 2020 point cloud does not see (region_buildings)
-LEDGE_M = (0.3, 2.9)  # a pitched wing end this far short of the outline is a ledge (D50: 0.3-2.9 m; a wing is 3 m)
+LEDGE_M = wings.LEDGE_M  # a pitched wing end this far short of the outline is a ledge (D50: 0.3-2.9 m)
 HIDDEN_SHARE = 0.1    # a roof hides a higher wing (hidden()) over more than this share of it
 
 
 def ledges(roof, poly) -> list[tuple[int, float]]:
-    """The roof's ledges (D50): pitched wing ends whose median gap to the outline, over five rays along the end, is
-    within LEDGE_M, with no other pitched wing just past the end. (pitched wing index, gap in m)."""
-    out = []
-    pitched = [k for k in roof.wings if k.shape != "flat"]
-    for i, k in enumerate(pitched):
-        f = k.frame
-        u, v, c = np.array([f.ux, f.uy]), np.array([-f.uy, f.ux]), np.array([f.cx, f.cy])
-        for d, half, along_half in ((u, f.hl, f.hw), (-u, f.hl, f.hw), (v, f.hw, f.hl), (-v, f.hw, f.hl)):
-            perp = v if abs(d @ u) > 0.5 else u
-            gaps = []
-            for s in np.linspace(-0.8, 0.8, 5) * along_half:
-                p0 = c + d * half + perp * s
-                if not poly.contains(Point(*(p0 - d * 0.1))):
-                    continue
-                hit = LineString([p0, p0 + d * 4.0]).intersection(poly.exterior)
-                if hit.is_empty:
-                    gaps.append(4.0)
-                    continue
-                g = min(Point(*p0).distance(q) for q in getattr(hit, "geoms", [hit]))
-                q = p0 + d * min(0.2, g / 2)  # covered by another pitched wing just past the end?
-                covered = any(abs((q[0] - o.frame.cx) * o.frame.ux + (q[1] - o.frame.cy) * o.frame.uy)
-                              <= o.frame.hl + 1e-3
-                              and abs(-(q[0] - o.frame.cx) * o.frame.uy + (q[1] - o.frame.cy) * o.frame.ux)
-                              <= o.frame.hw + 1e-3 for j, o in enumerate(pitched) if j != i)
-                gaps.append(None if covered else g)
-            gs = [g for g in gaps if g is not None]
-            if len(gs) >= 3 and LEDGE_M[0] < np.median(gs) < LEDGE_M[1]:
-                out.append((i, round(float(np.median(gs)), 2)))
-    return out
+    """The roof's ledges (D50, wings.ledges): pitched wing ends that stop LEDGE_M short of the outline with no pitched
+    wing over the gap. (pitched wing index, gap in m)."""
+    return wings.ledges(roof.wings, poly)
 
 
 def hidden(roof) -> float:
