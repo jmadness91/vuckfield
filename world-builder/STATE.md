@@ -69,7 +69,6 @@ re-checked in Unreal and which it carried over, and from which commit.
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
-- #27 + #16: keep the red landmark highlights (they stop at seams, render salmon), or drop them?
 - Unreal (2026-12-07, newest): `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\hempstead-join-7a8b4ef\`
   (12 jpgs and captions.txt):
   - Do hempstead's five seams and the railway read as one town (01-06, 12)?
@@ -83,7 +82,7 @@ re-checked in Unreal and which it carried over, and from which commit.
   captions.txt): do the seams to Ringles Cross and the world's edge south of it read right? And
   `...\pairs\owner-2026-12-07\`: do walls
   in tree shade read right now (#29, 09), and does the land past the world's edge read as countryside from the air
-  (#17, 05)? A thin haze band is left at the horizon (#38).
+  (#17, 05)? The haze band at the horizon (#38) goes with the fog (D55).
 - #13 Street View comparison at three viewpoints (M1 exit test); #22 what Vuckfield becomes.
 - (Push: standing permission since 2026-12-06; every lane pushes after each working step.)
 

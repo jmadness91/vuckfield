@@ -567,3 +567,29 @@ def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_wor
     assert summary["regions"]["b"]["walked_in_world"] == ["leg"]
     assert summary["plan"]["carry"] == {"a": {"commit": "c1"}} and reused == reuse
     assert summary["import_folders"] == {} and summary["imports"] == {"imported": 0, "reused": 0}
+
+
+def test_the_environment_has_no_height_fog(tmp_path):
+    """D55 (#38): the height fog's default colour drew a band below the horizon; the owner chose no fog."""
+    u = fake_unreal(tmp_path)
+    fog_props = {}
+
+    def spawn_cls(cls, loc, rot):
+        a = FakeActor(None)
+        a.light_component = mock.MagicMock()
+        root = types.SimpleNamespace(set_editor_property=fog_props.__setitem__) if cls is u.ExponentialHeightFog \
+            else mock.MagicMock()
+        a.get_editor_property = lambda name: root if name == "root_component" else mock.MagicMock()
+        a.set_editor_property = lambda name, value: None
+        return a
+
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+                del sys.modules[m]
+            ue = importlib.import_module("vuckfield_ue")
+            ue._spawn_environment(types.SimpleNamespace(spawn_actor_from_class=spawn_cls))
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert fog_props == {"fog_density": 0.0}

@@ -811,3 +811,21 @@ Known and left:
   called clay, 454072569, 454072588). They take the D39 mix now.
 - Shells the point cloud does see stay flat: Trefoil Way 53 and 55 at 4.5 m, and 18, 20 and 23-33 at 2.8 m. They stand
   in a row with 59 and 61, which are now pitched (#59).
+
+## D55: No height fog; the red landmark highlights stay
+2026-12-08. Owner's calls on #38 and #27/#16.
+- **No height fog.** `_spawn_environment` sets the HeightFog's `fog_density` to 0. The horizon is a crisp line
+  between the surround's land and the sky, with only the sky atmosphere's own haze. The actor stays, so
+  `experiment.ps1`'s `prop:HeightFog...` can still try a fog.
+- **The red landmark highlights stay.** #27: a landmark road is highlighted on both sides of every seam (e.g.
+  world-level landmarks in `world.json`). #16: the red must read as red, not salmon (`meshes.COLOURS["landmark"]`
+  is linear; convert it from sRGB or choose a new value).
+Why:
+- The dark band below the horizon (#38) is the fog's default inscattering colour (0.447, 0.638, 1.0), not the
+  planet. Density 0 removed it (#38 comment, 2026-12-08). The rejected alternative was a brighter fog colour: it also
+  removed the band, but made the town milky from the air and hazy at street level.
+- The highlights: the owner chose to keep them over dropping them (no reason given).
+Consequences:
+- Unreal-side, so the next Unreal check is full. Owner pair: the world aerials before and after.
+- Revisit fog only if a far view needs depth (a low density with `start_distance` of a few km).
+- #27 moves from waiting on the owner to the town lane's queue; #16 to the unreal lane's.

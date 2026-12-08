@@ -44,12 +44,11 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
      29615e0), ringles-cross `ringles-cross` (#46, the pub's front), hempstead `hempstead-lane-east` (#57),
      the water seams town-centre|hempstead and town-centre|west-park (#50), no doubled crowns on seams (#48).
    - Owner pairs of those.
-2. #38, the fix:
-   - First make experiment.py's `prop:` undo copy a struct (its LinearColor undo failed).
-   - Then shoot, on the world aerials plus one street view: fog off; fog colour about (1.2, 1.4, 1.6) at density
-     0.003-0.01; or `start_distance` 3-5 km.
-   - Set the winner in `vuckfield_ue._spawn_environment` (the HeightFog component), run the reviewer, then a full
-     check, with an owner pair.
+2. #38 is set in code (D55, owner 2026-12-08: no fog): `_spawn_environment` sets the HeightFog's density to 0.
+   - It is UNVERIFIED in Unreal; check 1 covers it, being full anyway.
+   - Then make an owner pair of the world aerials (rows 350-418 of `world/new-town--aerial.png`: no band) and one
+     street view. Close #38 on a PASS.
+   - Still worth doing: make experiment.py's `prop:` undo copy a struct (its LinearColor undo failed).
 3. A shorter world check (the coordinator's idea; needs a decision record and a review). In `-Changed`:
    - re-shoot only world viewpoints near a changed region;
    - re-walk only world walks with a leg in one;
@@ -62,7 +61,7 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   - #33: a detached worktree under `unreal\Saved\` (short path) with `data\cache` and `pipeline\.venv` junctioned,
     `world.json` deleted and only `build\regions\nursery-lane` copied in; run `build_headless.ps1 -Regions
     nursery-lane -NoScreenshots`. Remove the junctions with `rmdir` before `git worktree remove`.
-- Leave #16 alone (the owner's call, #27).
+- #16 (D55: the owner keeps the highlights): make the landmark red read as red, not salmon.
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.

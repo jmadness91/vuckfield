@@ -49,8 +49,9 @@ rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `g
 2. **#40**: cap how deep a bank may cover paving, or grade the terrain under streets (D52's rejected alternative).
    Compare the Unreal screenshot of west-park `seam-east-rocks-road`.
 3. **#32**: the strip E 547000-547400 x N 119500-120150 (138 buildings, 14 hanging off nursery-lane's edge, and
-   30 Red Clover Road drawn by none). Then #42, #43, #60, #35, #36.
+   30 Red Clover Road drawn by none). Then #42, #43, #60, #35, #36; #27 (D55: the owner keeps the red
+   highlights, so a landmark road is highlighted on both sides of every seam).
 
 ## Blocked / waiting on user
-- The owner's walks in STATE.md (Owner asks). #10, #27 and #35 wait on the owner.
+- The owner's walks in STATE.md (Owner asks). #10 and #35 wait on the owner.
 - Unreal check of 7b314bf: Rocks Road, rails, the crossing, the pub, the water seams, the platform (+0-29 mm).

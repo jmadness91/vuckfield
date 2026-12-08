@@ -218,7 +218,10 @@ def _spawn_environment(actors):
     # eaves, bridge undersides) gets neither sun nor sky and renders near-black (#0024).
     sky.light_component.set_editor_property("lower_hemisphere_is_black", True)
     sky.light_component.set_editor_property("lower_hemisphere_color", unreal.LinearColor(*GROUND_BOUNCE, 1.0))
-    _spawn(actors, unreal.ExponentialHeightFog, "HeightFog", "Environment")
+    # No height fog (D55, #38): its default colour drew a dark band below the horizon from the air. The sky
+    # atmosphere's own haze stays. The actor stays too, at density 0, so experiment.ps1's prop:HeightFog still works.
+    fog = _spawn(actors, unreal.ExponentialHeightFog, "HeightFog", "Environment")
+    fog.get_editor_property("root_component").set_editor_property("fog_density", 0.0)
     ppv = _spawn(actors, unreal.PostProcessVolume, "Exposure", "Environment")
     ppv.set_editor_property("unbound", True)
     settings = ppv.get_editor_property("settings")
