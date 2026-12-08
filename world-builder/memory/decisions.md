@@ -1207,7 +1207,8 @@ Consequences (roof_report, eight regions, against D62's code):
   the higher roof up to the step (ringles-cross 874824086 0.25 -> 0.40, three ledges -> none; harlands 442957842
   0.16 -> 0.27). 13 of the 32 still have a ledge, each as without wall boxes (town-centre 618073229: 0.417 -> 0.528,
   its ledge 1.01 -> 2.01 m). The 5 with no ledge move by at most 0.032 m (hempstead 465473558 0.331 -> 0.363), each
-  to its fit without wall boxes: a wall the depth rule now refuses. #55's "moves nothing else" holds but for these 5;
+  to its fit without wall boxes: a wall the depth rule now refuses. #55's "moves nothing else" holds but for these 5,
+  accepted as invisible (the coordinator's call, 2026-12-08);
 - `ledges` reads five rays along an end and counts it if three are open: a wing end open on two rays only (part of
   its width; town-centre 456843007 in the first version) is not a ledge by this measure: two wall-box wings so open
   remain on the four regions scanned (The Highlands' front gable, 2.7 m, likely its real single-storey front;

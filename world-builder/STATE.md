@@ -72,8 +72,9 @@ re-checked in Unreal and which it carried over, and from which commit.
   paths graded to at most 1:1 (town-centre 547024/121239), or 1:2, which buries 88 m^2 more pavement?
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
-- Buildings: #41 (D59, Unreal PASS on 1b8bfac): does the Swindells/Topps Tiles row read right trimmed off its yard
-  (`...\pairs\outlines-41-1b8bfac\`)? #63 (D60, after its Unreal check): semis and terraces now one roof colour.
+- Buildings (Unreal PASS, looks yours): #41 the Swindells row trimmed off its yard (`...\pairs\outlines-41-1b8bfac\`);
+  #63 semis one roof colour (`semis-63-c9b74c2\`); #61 52 New Town's hip (`roofs-61-b5f391e\`). #55 (fewer ledges), #52
+  (offset outlines' roofs), #53 (Holy Cross's spire): c16837d, awaiting their Unreal check.
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
   - `roofs-61-b5f391e\` (#61) and `grading-d61-fa9beba\` (#65: 01 is the footway to judge 1:1 against 1:2 by);

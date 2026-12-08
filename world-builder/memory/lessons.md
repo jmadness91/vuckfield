@@ -152,3 +152,13 @@ Append-only. Things that cost time once and must not cost it twice.
   lowered under the surround. D61 measured every variant on all of them at once (hidden paving, paving and tarmac
   slopes, vertex drops, steep terrain, the world's edge) from the build's inputs captured once (`streets.graded`
   is cheap; the build up to it is not), and picked the trade-off from the table.
+- **2026-12-08 (buildings, #55): a threshold read on a grid must not round towards passing.** The first D63 read
+  the lower roof's depth on the fit's 0.25 m grid and took the first sample outside as the depth: walls 2.6-3.0 m
+  deep passed a 3 m test the old exact rule refused (253 detections in town-centre), and three "better" roofs and
+  one worse came from that, not from the rule. A synthetic probe at 2.85-3.0 m would have shown it. Read a
+  threshold exactly (shapely on the polygon) and round towards refusing; test both sides of it.
+- **2026-12-08 (buildings): measure a change on the base you name, and say which copy it was.** #52's and #53's
+  first numbers came from scratch copies of an older #61 (before its review fix, without #55), while the commits
+  said "against 689be17's code". They held on the true base, but the reviewer had to prove it. Copy the tree from
+  the commit you will cite (`git archive <sha> pipeline`), and name it in the message. Also: `git reset --hard` is
+  refused in this environment; rework a reviewed commit with follow-up "Review fixes for #N" commits instead.
