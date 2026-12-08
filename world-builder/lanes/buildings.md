@@ -8,8 +8,8 @@ meshes.py). Queue: `gh issue list --label lane:buildings`.
 ## Now
 - Session 4 paused by the owner after #59 (D54). **D54 is UNVERIFIED in Unreal**: the last Unreal check (f427253)
   ran before it. It changes buildings.glb in ridgewood, new-town and nursery-lane only.
-- #41 is half built and not pushed. It is in `git stash list` as "buildings s4: #41 groups WIP" (the stash is shared
-  by every worktree: pop only that one) and copied in this session's scratchpad (`b4\wip41\`).
+- #41 is half built, not on main: branch `wip/buildings-41` on origin (09c2a36, based on 539094a; outlines.py and
+  test_outlines.py only). Rebase it on main to resume.
 
 ## Done this session (fourth buildings session, 2026-12-08)
 - **#59, D54 (ridgewood's new estate, newer than the survey):**
@@ -18,7 +18,8 @@ meshes.py). Queue: `gh issue list --label lane:buildings`.
   - Three 2020 shells (59 and 61 Trefoil Way, 24 Red Clover Road) take the default pitched roof.
   - A clay reading the colour of the open ground round the outline is dropped. Photo colours: ridgewood 41 -> 3,
     new-town 411 -> 407, nursery-lane 8 -> 6.
-  - The reviewer failed the first version (the flight's edge; total height); both are fixed and re-reviewed.
+  - The reviewer failed the first version (the flight's edge; total height); both are fixed, and the re-review is
+    PASS-WITH-UNVERIFIED (#59 stays open for the shells the point cloud sees).
   - roof_report on ridgewood: rms 0.300 -> 0.300, defects 0.
 - **D50 "flat box" in the unreal lane's new-town seam-north pair is #61:**
   - The building is new-town w424502977.
@@ -28,7 +29,7 @@ meshes.py). Queue: `gh issue list --label lane:buildings`.
   - A fix in `_compatible` was tried and reverted: it cost w449581729 its wings.
   - Measured D48 -> D50 on every region: complex roofs fell (town-centre 704 -> 559), and 248 roofs are worse by
     > 0.1 m. These are mostly D48's ledges, which made the rms look better.
-- **#41, terrace-aware redraw (not pushed):**
+- **#41, terrace-aware redraw (branch `wip/buildings-41`, not on main):**
   - Touching outlines are judged as one union (`outlines._group`), and the union is offset, redrawn or left.
   - A redrawn union is cut back into its members. Shared walls stay exactly OSM's. Parts narrower than 1 m are
     ignored, and added parts are cut along the shared wall's line.
@@ -44,7 +45,7 @@ meshes.py). Queue: `gh issue list --label lane:buildings`.
    - Trefoil Way: 59 and 61 pitched;
    - the estate's roofs in the 45/55 mix.
 2. #41:
-   - pop the stash and rebase;
+   - check out `wip/buildings-41` and rebase it on main;
    - roof_report fit/compare/defects;
    - ledges (`rv49\ledgelib.py`);
    - contact sheets (`b4\zoom2.py`);
