@@ -70,9 +70,8 @@ re-checked in Unreal and which it carried over, and from which commit.
   in Eye Hill. Does it read as east Uckfield? And the railway out of the station across the River Uck.
 - Town: #10 the station platform (after the next Unreal check): from the High Street footway, does it read as
   Uckfield's platform now (ramp at the footway, coping and tactile strip, brick face, rails showing)?
-- #8 (buildings): does The Highlands read as the pub now? Its outline comes from the point cloud (D44: north garden
-  strip gone, south-east wing added), and since D48/D50 its two front wings are gables again, side by side and stopping
-  at the main ridge. Judge after the next Unreal check of D48-D50.
+- #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
+  cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - #27 + #16: keep the red landmark highlights (they stop at seams, render salmon), or drop them?
 - Unreal (2026-12-07, newest): `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\hempstead-join-7a8b4ef\`
