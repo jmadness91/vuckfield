@@ -186,6 +186,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                                "Terrain")
     pieces, profiles, flats = water.build(region, ways, surface, beyond, seams=world.seams(region))
     water_mesh = water.water_mesh(region, pieces, profiles, flats, surface, water.banks(region, ways, beyond))
+    water_near = water.outline(ways, shapely.box(region.min_e, region.min_n, region.max_e, region.max_n).buffer(
+        trees.SEARCH_PAST_M, join_style="mitre"))  # trunks keep out of it, a seam's too (#57)
     if water_mesh is not None:
         # Flat-coloured (no texture) and no collision: the walker wades on the bed, not the surface.
         files["water"] = {**_export([water_mesh], out / "water.glb", "Water"), "untextured": True, "collision": False}
@@ -299,11 +301,12 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         "player_start": routes.player_start(region, surface, drawn_roads, decks, {lm["id"]: lm for lm in landmark_info}),
         "walks": routes.resolve(region, surface, drawn_roads, decks),
         # Not in `files`: the importer instances these prototypes at every tree instead of placing them.
-        # Trunks keep off the track and platforms and off every street surface drawn: carriageways, pavements and
-        # paths (#45), not just the carriageway's centreline width.
-        "trees": trees.export(trees.detect(region, terrain, dsm, dsm_first, buildings, drawn_roads, surface,
+        # Trunks keep off the track and platforms, off every street surface drawn (carriageways, pavements and
+        # paths, #45, not just the carriageway's centreline width) and out of the water (#57).
+        "trees": trees.export(trees.detect(region, terrain, dsm, dsm_first, every_building, drawn_roads, surface,
                                            clear=shapely.MultiPolygon(streets._polygons(shapely.union_all(
-                                               [g for g in (rail_ground, street_surfaces) if g is not None])))),
+                                               [g for g in (rail_ground, street_surfaces, water_near)
+                                                if g is not None])))),
                               region, out),
         "bridges": [d.as_dict() for d in decks],
         "files": files,

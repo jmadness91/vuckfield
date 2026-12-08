@@ -44,6 +44,8 @@ MIN_CROWN_RADIUS_M = 1.5
 PENETRATION_M = 0.5
 MIN_PENETRABLE = 0.3
 NUDGE_M = 4.0
+SEARCH_PAST_M = 30.0     # crowns are searched this far past the region; a tree is the region's whose box holds its
+                         # crown peak (half-open, as buildings, D21), so a tree on a seam is found once (#48)
 BROADLEAF_VARIANTS, CONIFER_VARIANTS = 3, 2
 CROWN_VARIANTS = BROADLEAF_VARIANTS + CONIFER_VARIANTS
 CROWN_KINDS = ["broadleaf"] * BROADLEAF_VARIANTS + ["conifer"] * CONIFER_VARIANTS
@@ -100,10 +102,15 @@ def _crown_radius(sm: np.ndarray, r: int, c: int, top: float) -> float:
 
 def detect(region: Region, dtm: Terrain, dsm_last: Terrain, dsm_first: Terrain, buildings: list[Way],
            roads: list[Way], surface, clear=None) -> list[Tree]:
-    """roads: drawn road ways (shifted); surface: the drawn terrain (trees stand on what is drawn); clear: more
-    ground kept free of trunks like a road (BNG geometry: the railway's track bed and platforms)."""
-    E, N = np.meshgrid(np.arange(region.min_e, region.max_e, 1.0) + 0.5,
-                       np.arange(region.max_n, region.min_n, -1.0) - 0.5)  # row 0 = north
+    """roads: drawn road ways (shifted); buildings: every building near (owned or not, so neighbours agree at a seam);
+    surface: the drawn terrain (trees stand on what is drawn); clear: more ground kept free of trunks like a road (BNG
+    geometry: the railway's track bed and platforms, street surfaces, water). Crowns are found on the LIDAR
+    SEARCH_PAST_M past the region, so the search sees the same crowns as a neighbour's near a seam, and only those
+    whose peak lies in the region's half-open box are kept: one tree, one region (#48; before, each region found a
+    peak in its own edge cells, so 31 trees on seams were drawn twice, 0.7-1.7 m apart)."""
+    m = SEARCH_PAST_M
+    E, N = np.meshgrid(np.arange(region.min_e - m, region.max_e + m, 1.0) + 0.5,
+                       np.arange(region.max_n + m, region.min_n - m, -1.0) - 0.5)  # row 0 = north
     ground = dtm.sample(E, N)
     chm = dsm_first.sample(E, N) - ground
     pen = dsm_first.sample(E, N) - dsm_last.sample(E, N)
@@ -139,6 +146,9 @@ def detect(region: Region, dtm: Terrain, dsm_last: Terrain, dsm_first: Terrain, 
         rs, cs = slice(max(r0, 0), min(r0 + d.shape[0], sm.shape[0])), slice(max(c0, 0), min(c0 + d.shape[1], sm.shape[1]))
         suppressed[rs, cs] |= d[rs.start - r0:rs.stop - r0, cs.start - c0:cs.stop - c0]
     rows, cols = np.array([k[0] for k in kept], int), np.array([k[1] for k in kept], int)
+    pe, pn = E[rows, cols], N[rows, cols]
+    mine = (pe >= region.min_e) & (pe < region.max_e) & (pn >= region.min_n) & (pn < region.max_n)
+    rows, cols = rows[mine], cols[mine]
 
     keep_off = [w.line().buffer(meshes.road_width(w) / 2 + 0.5) for w in roads] + ([clear] if clear is not None else [])
     road_area = unary_union(keep_off) if keep_off else None

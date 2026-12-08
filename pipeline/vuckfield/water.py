@@ -38,7 +38,7 @@ from __future__ import annotations
 import numpy as np
 import shapely
 import trimesh
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from scipy import ndimage
 from scipy.spatial import cKDTree
 from shapely.ops import unary_union
@@ -111,13 +111,22 @@ class Profile:
     """Water level along one waterway, falling (never rising) in its direction of flow. edges: lines (the region's
     seams with its world neighbours) where the level is pinned so that the neighbour across meets it (#37)."""
 
-    def __init__(self, line: LineString, half_width: float, surface, edges=None):
+    def __init__(self, line: LineString, half_width: float, surface, edges=None, way_line: LineString | None = None):
+        """way_line: the whole waterway `line` was cut from. Stations are placed every STEP_M from its start, not the
+        piece's, so neighbours, whose pieces start in different places, read the same stations and fit the same
+        level between two pins (#50: 2.3 cm apart at the Uck and Framfield Stream confluence on E 547900)."""
+        start = way_line.project(Point(line.coords[0])) if way_line is not None else 0.0
+        total = way_line.length if way_line is not None else line.length
         raw = self._raw(line, half_width, surface)
         if raw[-1] > raw[0] + REVERSE_M:  # drawn uphill: flow runs the other way
             line = LineString(list(line.coords)[::-1])
+            start = total - start - line.length
             raw = self._raw(line, half_width, surface)
         self.line = line
-        c = np.arange(0.0, line.length + STEP_M / 2, STEP_M)
+        c = np.arange((-start) % STEP_M, line.length + STEP_M / 2, STEP_M)
+        if not len(c) or c[0] > 1e-9:
+            c = np.r_[0.0, c] if len(c) else np.array([0.0])  # and one at the piece's start, as before
+        raw = self._raw(line, half_width, surface, c)
         self.pins = self._pins(line, half_width, surface, edges)
         self.c, self.z = _fit(c, ndimage.median_filter(raw, size=MEDIAN_STATIONS, mode="nearest"), self.pins)
 
@@ -172,7 +181,7 @@ def build(region: Region, ways: list[Way], surface, beyond=None,
         for part in getattr(line, "geoms", [line]):
             if isinstance(part, LineString) and part.length > 2 * STEP_M:
                 profiles.append(Profile(part, width(w) / 2, beyond if beyond is not None else surface,
-                                        edges=seams if beyond is not None else None))
+                                        edges=seams if beyond is not None else None, way_line=w.line()))
     flats = []  # (polygon, level): water areas no waterway runs through (ponds, reservoirs)
     for a in areas:
         poly = a.polygon()
@@ -180,7 +189,8 @@ def build(region: Region, ways: list[Way], surface, beyond=None,
             inside = _grid_points(poly.intersection(bbox), 1.0)
             if len(inside):
                 flats.append((poly, float(np.percentile(surface.sample(inside[:, 0], inside[:, 1]), 10))))
-    pieces = [g for g in _polygons(outline(ways, bbox)) if g.area > 0.5]
+    edge = bbox.exterior  # a sliver on the edge is kept: the neighbour's piece carries on from it (#50)
+    pieces = [g for g in _polygons(outline(ways, bbox)) if g.area > 0.5 or g.boundary.intersection(edge).length > 0.01]
     return pieces, profiles, flats
 
 

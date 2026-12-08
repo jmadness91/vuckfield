@@ -255,3 +255,27 @@ def test_no_trunk_stands_on_a_street_surface_or_under_a_roof(region_id):
         hits = tree.query(points(xy), predicate="dwithin", distance=np.maximum(reach, 0.0))
         bad = np.unique(hits[0])
         assert len(bad) == 0, f"{len(bad)} trunks on {name}, e.g. at {xy[bad[:3]].round(1).tolist()}"
+
+
+@pytest.mark.parametrize("region_id", WORLD)
+def test_no_trunk_stands_in_the_water(region_id):
+    """#57: a trunk stood in the stream by Hempstead Lane (Unreal check of 7a8b4ef): #45 kept trunks off streets, not
+    water. No trunk, its foot's radius included, now touches a water triangle."""
+    import trimesh
+    from shapely import STRtree, points, polygons
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    m = regions.manifest(region_id)
+    if "water" not in m["files"]:
+        return
+    o = m["coordinates"]["origin_bng"]
+    g = trimesh.load(regions.path(region_id) / m["files"]["water"]["file"], force="mesh")
+    v = g.vertices[g.faces]
+    tris = np.stack([v[:, :, 0] + o["e"], -v[:, :, 2] + o["n"]], axis=2)
+    water_ = STRtree(polygons(np.concatenate([tris, tris[:, :1]], axis=1)))
+    rows = json.loads((regions.path(region_id) / "trees.json").read_text())["trees"]
+    xy = np.array([[r[0] / 100 + o["e"], -r[1] / 100 + o["n"]] for r in rows])
+    foot = np.array([r[4] for r in rows]) * trees.TRUNK_RADIUS
+    hits = water_.query(points(xy), predicate="dwithin", distance=np.maximum(foot - 0.01, 0.0))
+    bad = np.unique(hits[0])
+    assert len(bad) == 0, f"{len(bad)} trunks in the water, e.g. at {xy[bad[:3]].round(1).tolist()}"

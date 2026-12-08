@@ -260,7 +260,8 @@ def test_roads_carry_on_across_every_seam_without_a_gap_or_step(a, b, axis, valu
 def test_water_carries_on_across_every_seam_at_the_same_level():
     """The River Uck crosses town-centre|west-park. Each region fitted its level on its own surface, which
     repeats its edge past the region, and the river stepped 1.4 m at the seam (GroundBeyond fixed it); then 0.15 m,
-    each fitting over its own reach (#37: the level is now pinned where the river crosses an edge)."""
+    each fitting over its own reach (#37: the level is now pinned where the river crosses an edge); then 0.023 m at the
+    Uck and Framfield Stream confluence, and a sliver drawn by one side only (#50)."""
     if not all(regions.built(r) for a, b, _, _ in SEAMS for r in (a, b)):
         pytest.skip("every world region must be built")
 
@@ -285,10 +286,16 @@ def test_water_carries_on_across_every_seam_at_the_same_level():
         za, zb = on_line(a, axis, value, lo, hi), on_line(b, axis, value, lo, hi)
         if za or zb:
             crossed.append(f"{a}|{b}")
+            ka, kb = np.array(sorted(za)), np.array(sorted(zb))
+            # #50: the same stretches from both sides (each side's seam vertices are the other's, to 2 mm)
+            for mine, other, side in ((ka, kb, a), (kb, ka, b)):
+                gap = np.abs(mine[:, None] - other[None, :]).min(axis=1) if len(other) else np.full(len(mine), np.inf)
+                assert (gap <= 2).all(), (f"water on the {a}|{b} seam at {mine[gap > 2][:3] / 1000} drawn by {side} "
+                                          f"only")
             shared = sorted(set(za) & set(zb))
             assert len(shared) >= 2, f"water on the {a}|{b} seam drawn from one side only"
             step = max(abs(za[k] - zb[k]) for k in shared)
-            assert step < 0.05, f"water steps {step:.3f} m across the {a}|{b} seam"
+            assert step < 0.005, f"water steps {step:.3f} m across the {a}|{b} seam"
     assert crossed, "no water crosses any seam: the River Uck crosses town-centre|west-park"
 
 
@@ -644,3 +651,26 @@ def test_every_walk_stays_inside_its_own_region(region_id):
         out = (e < r.min_e - 0.01) | (e > r.max_e + 0.01) | (n < r.min_n - 0.01) | (n > r.max_n + 0.01)
         assert not out.any(), (f"walk {w['id']}: {out.sum()} of {len(p)} points outside {region_id}, e.g. "
                                f"({e[out][0]:.1f}, {n[out][0]:.1f})")
+
+
+@pytest.mark.parametrize("a, b, axis, value", SEAMS, ids=[f"{a}|{b}" for a, b, _, _ in SEAMS])
+def test_a_tree_on_a_seam_is_drawn_once(a, b, axis, value):
+    """#48: each region found a crown peak in its own edge cells, so a tree on a seam was drawn twice, its trunks
+    0.7-1.7 m apart (31 pairs). Now each region searches past its edge and keeps the trees whose peak it holds: no
+    two trunks drawn by the two regions stand within 2 m of each other near the seam."""
+    from scipy.spatial import cKDTree
+    if not (regions.built(a) and regions.built(b)):
+        pytest.skip("both regions must be built")
+
+    def trunks(rid):
+        o = regions.manifest(rid)["coordinates"]["origin_bng"]
+        rows = json.loads((regions.path(rid) / "trees.json").read_text())["trees"]
+        p = np.array([[r[0] / 100 + o["e"], -r[1] / 100 + o["n"]] for r in rows]).reshape(-1, 2)
+        return p[np.abs(p[:, 0 if axis == "e" else 1] - value) < 10]
+    pa, pb = trunks(a), trunks(b)
+    if not len(pa) or not len(pb):
+        return
+    d, i = cKDTree(pb).query(pa)
+    close = d < 2.0
+    assert not close.any(), (f"{close.sum()} trees drawn by both {a} and {b}, e.g. at "
+                              f"{pa[close][:3].round(1).tolist()} and {pb[i[close]][:3].round(1).tolist()}")
