@@ -660,7 +660,8 @@ def _glb_maps(path):
                 continue
             tex = doc["textures"][refs[key]["index"]]
             source = tex.get("source")
-            image = (doc["images"][source].get("name") or "") if source is not None else ""
+            # Interchange names the texture asset after the glTF texture, else its image (GLTFAsset.cpp)
+            image = tex.get("name") or ((doc["images"][source].get("name") or "") if source is not None else "")
             sampler = doc["samplers"][tex["sampler"]] if "sampler" in tex else {}
             maps[param] = (image, tuple(GLTF_WRAP.get(sampler.get(w, 10497), 0) for w in ("wrapS", "wrapT")))
         if maps:
@@ -674,8 +675,8 @@ def _measure_materials(meshes, maps=None):
     materials M_x do not show their own texture T_x (the pipeline names images after materials), and, from the
     glb's own materials (`maps`, _glb_maps's):
     - "unmapped": a normal, metallic-roughness or occlusion map (the textures lane's T_x_N, T_x_ORM) that the
-      Unreal material does not use, or a glb material with one that no slot is named after (renamed or
-      truncated on import: not followed, so not vouched for);
+      Unreal material does not sample or does not hold in that map's parameter, or a glb material with one that
+      no slot is named after (renamed or truncated on import: not followed, so not vouched for);
     - "untiled": a map whose Interchange TilingMethod is not its glb sampler's wrap (a mirrored facade, D70,
       would seam every repeat).
     trimesh writes only the materials some mesh uses, so each should have a slot. "problems" names the first few."""
@@ -697,11 +698,15 @@ def _measure_materials(meshes, maps=None):
                 textured += 1
                 if name.startswith("M_") and "T_" + name[2:] not in ours:
                     mismatched += 1
-            lost = sorted({image for p, (image, _) in maps.get(name, {}).items()
-                           if p != "BaseColorTexture" and image not in ours})
+            lost = []  # sampled (used textures) and in its own slot (one ORM image fills two)
+            for p, (image, _) in maps.get(name, {}).items():
+                if p != "BaseColorTexture":
+                    set_to = mel.get_material_instance_texture_parameter_value(mi, p)
+                    if image not in ours or set_to is None or set_to.get_name() != image:
+                        lost.append(f"{image or '(unnamed image)'} as {p}")
             if lost:
                 unmapped += 1
-                problems.append(f"{name} does not use {', '.join(i or '(unnamed image)' for i in lost)}")
+                problems.append(f"{name} does not use {', '.join(lost)}")
             for p, (_, want) in maps.get(name, {}).items():
                 c = mel.get_material_instance_vector_parameter_value(mi, f"{p}_TilingMethod")
                 got = (round(c.r), round(c.g))
