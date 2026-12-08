@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import math
 import re
+from collections import Counter
 
 import numpy as np
 import shapely
@@ -501,6 +502,122 @@ def roof_material(way: Way, roof: roofs.Roof, seen: aerial.Seen | None = None) -
     return roof_choice(way, roof, seen)[0]
 
 
+PAIR_TOUCH_M = 0.3   # houses nearer than this share a party wall (outlines.TOUCH_M) ...
+PAIR_HEIGHT_M = 1.0  # ... and, pitched with ridges (or eaves) within this of each other, one roof
+COMMERCIAL = ("shop", "amenity", "office", "craft", "tourism")  # tags of a frontage, not a house, whatever its kind
+
+
+def _house_row_member(way: Way, roof: roofs.Roof, shops: frozenset[int]) -> bool:
+    """A house with a pitched roof that can share it with its neighbour: not a shop (is_shop: tagged, or a shop
+    point inside it, as for its shopfronts), not tagged as a business, not a named building=yes (a pub, a bank: the
+    High Street's frontages are building=yes under 200 m^2, which roofs._is_house counts as houses)."""
+    t = way.tags
+    return (roofs._is_house(way) and roof.shape != "flat" and not is_shop(way, shops)
+            and not any(k in t for k in COMMERCIAL) and not (t.get("building") == "yes" and "name" in t))
+
+
+def _touching_houses(ways: list[Way], roof_of, shops: frozenset[int]) -> tuple[list[Way], list[tuple[int, int]]]:
+    """The house-row members among `ways` (_house_row_member), and the pairs of them that touch (indices)."""
+    houses = [w for w in ways if _house_row_member(w, roof_of(w), shops)]
+    polys = [shapely.make_valid(w.polygon()) for w in houses]
+    tree = shapely.STRtree(polys)
+    pairs = [(i, int(j)) for i, p in enumerate(polys) for j in tree.query(p.buffer(PAIR_TOUCH_M))
+             if int(j) > i and p.distance(polys[int(j)]) < PAIR_TOUCH_M]
+    return houses, pairs
+
+
+def roof_pairs(ways: list[Way], roof_of, shops: frozenset[int] = frozenset()) -> list[list[Way]]:
+    """Houses that share one roof (#63): a semi-detached pair or a terrace, houses touching along a party wall
+    (_house_row_member: no shops or other frontages) with ridges or eaves within PAIR_HEIGHT_M (a bungalow against a
+    house is two roofs; the ridge too, because a complex roof's eave is its lowest wing's, often a flat extension,
+    and the fit can turn one mirrored half's gable). Chains of such pairs are one group. `roof_of(way)`: its
+    roofs.Roof. Groups of two or more, each sorted by id."""
+    houses, pairs = _touching_houses(ways, roof_of, shops)
+    parent = list(range(len(houses)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, j in pairs:
+        r, q = roof_of(houses[i]), roof_of(houses[j])
+        if (abs((r.eave + r.rise) - (q.eave + q.rise)) <= PAIR_HEIGHT_M
+                or abs(r.eave - q.eave) <= PAIR_HEIGHT_M):
+            parent[root(i)] = root(j)
+    groups: dict[int, list[Way]] = {}
+    for i, w in enumerate(houses):
+        groups.setdefault(root(i), []).append(w)
+    return [sorted(g, key=lambda w: w.id) for g in groups.values() if len(g) > 1]
+
+
+GREY_MODE, BROWN_MODE = -0.055, 0.025  # the photo's two modes of roof warmth (aerial.WARM's comment)
+
+
+def _clarity(seen: aerial.Seen) -> float:
+    """How clearly a photo reading says clay or slate: its warmth's distance from the clay line (aerial.WARM), as a
+    share of the distance from the line to that side's mode (the modes lie at -0.063 and +0.017 from it, so raw
+    distance would favour slate). A pale roof (aerial.PALE_V) is no tile at all (D35): the least clear."""
+    if seen.brightness > aerial.PALE_V:
+        return 0.0
+    d = seen.warmth - aerial.WARM
+    return d / (BROWN_MODE - aerial.WARM) if d >= 0 else -d / (aerial.WARM - GREY_MODE)
+
+
+def roof_choices(ways: list[Way], roof_of, seen: dict[int, aerial.Seen] | None = None,
+                 shops: frozenset[int] = frozenset()) -> dict[int, tuple[str, str]]:
+    """roof_choice for every way, the halves of a semi (and the houses of a terrace) matched (#63): they share one
+    roof (roof_pairs). The group's material is, in order: a member's tag that fixes the colour (roof:material slate,
+    concrete or clay: the commonest, then the lowest id's); the clearest of its members' readings in the 2009 photo
+    (D35, _clarity: halves read apart are mostly one reading just by the clay line beside a clear one); clay, if a
+    member is tagged plain tiles (D35's order for one building); else one D39 draw for the group, from its lowest
+    id. A member keeps a tag that fixes its colour; the others take the group's material, source "pair" where it
+    overrides their own evidence or the group's comes from another member's, "default" for a group's draw."""
+    seen = seen or {}
+    out = {w.id: roof_choice(w, roof_of(w), seen.get(w.id)) for w in ways}
+    for group in roof_pairs(ways, roof_of, shops):
+        fixed = [w for w in group if out[w.id][1] == "tags" and w.tags.get("roof:material") in
+                 ("slate", "concrete", "clay")]
+        read = [w for w in group if out[w.id][1] == "photo"]
+        tiles = [w for w in group if out[w.id][1] == "tags" and w not in fixed]
+        if fixed:
+            mats = [out[w.id][0] for w in fixed]
+            count = Counter(mats)
+            material = max(mats, key=lambda m: (count[m], -mats.index(m)))
+        elif read:
+            material = seen[max(read, key=lambda w: (_clarity(seen[w.id]), -w.id)).id].material
+        elif tiles:
+            material = "roof_clay"
+        else:
+            material = _pick(group[0], 7, ROOF_MIX)
+        for w in group:
+            own, source = out[w.id]
+            if w in fixed or (own == material and source in ("tags", "photo")):
+                continue
+            out[w.id] = (material, "pair" if fixed or read or tiles else "default")
+    return out
+
+
+def mismatched_pairs(ways: list[Way], roof_of, materials: dict[int, str],
+                     shops: frozenset[int] = frozenset()) -> dict[str, int]:
+    """Pairs of touching houses with pitched roofs (_house_row_member) and those with two roof materials: all of
+    them ("touching", "touching_mismatched", whatever roof_pairs makes of them) and those roof_pairs puts in one
+    group ("pairs", "mismatched"). `materials`: by way id."""
+    houses, pairs = _touching_houses(ways, roof_of, shops)
+    group = {w.id: k for k, g in enumerate(roof_pairs(ways, roof_of, shops)) for w in g}
+    out = dict.fromkeys(("touching", "touching_mismatched", "pairs", "mismatched"), 0)
+    for i, j in pairs:
+        a, b = houses[i].id, houses[j].id
+        apart = materials[a] != materials[b]
+        out["touching"] += 1
+        out["touching_mismatched"] += apart
+        if a in group and group.get(a) == group.get(b):
+            out["pairs"] += 1
+            out["mismatched"] += apart
+    return out
+
+
 NO_WINDOWS = {"garage", "garages", "shed", "industrial", "warehouse", "roof", "carport", "hut", "greenhouse",
               "service", "transformer_tower", "storage_tank", "barn", "farm_auxiliary", "stable", "bunker",
               "ruins", "container", "silo", "toilets"}
@@ -587,15 +704,17 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                     fitted: dict[int, roofs.Roof] | None = None,
                     override: str | None = None, shops: frozenset[int] = frozenset(),
                     street=None, roads=None, public=None, stats: dict | None = None,
-                    seen: dict[int, aerial.Seen] | None = None) -> list[trimesh.Trimesh]:
+                    seen: dict[int, aerial.Seen] | None = None,
+                    choices: dict[int, tuple[str, str]] | None = None) -> list[trimesh.Trimesh]:
     """One mesh per material (walls incl. floors, roofs). `fitted` holds LIDAR roofs by way id;
     buildings without one get tag/default heights. `override` forces one material for walls and
     roof (landmarks: the whole building stays highlighted). street: the street and path surfaces, roads: the
     carriageways (BNG, not cut to the region, so a road across a seam still counts): a house gets its front door
     on its front wall (front_door), a shop its shopfronts only on walls facing a street, and both count their
     storeys from the ground at the front (#0026). stats: gets "front_doors", the doors drawn. seen: roofs seen in
-    the aerial photo by way id (roof_choice)."""
-    fitted, seen = fitted or {}, seen or {}
+    the aerial photo by way id (roof_choice). choices: roof materials by way id (roof_choices: semis matched, #63);
+    a way not in it takes its own roof_choice."""
+    fitted, seen, choices = fitted or {}, seen or {}, choices or {}
     groups: dict[str, list[roofs.Part]] = {}
     if street is not None and not street.is_empty:
         shapely.prepare(street)
@@ -641,7 +760,8 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
             groups.setdefault(f"door_{wall}_{_pick(way, 17, DOOR_MIX)}", []).append(g["door"])
             if stats is not None and len(g["door"].faces):
                 stats["front_doors"] = stats.get("front_doors", 0) + 1
-        groups.setdefault(override or roof_material(way, roof, seen.get(way.id)), []).append(g["roof"])
+        material = choices[way.id][0] if way.id in choices else roof_material(way, roof, seen.get(way.id))
+        groups.setdefault(override or material, []).append(g["roof"])
         groups.setdefault(override or "roof_felt", []).append(g["roof_flat"])  # flat parts of any roof: felt
     out = []
     for material in sorted(groups):

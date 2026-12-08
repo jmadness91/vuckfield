@@ -374,6 +374,7 @@ centre only: 688 roofs decided by the photo (new-town 410 of 600 buildings, town
 changed. Paving under an outline in 2009, or an outline off its roof, still reads as a roof colour (the eye could
 not call 11 of the 96; the photo answered all of them). Revisit with newer aerial photography (the EA survey lists
 none over Uckfield, 2026-12-07), and the default mix outside the photo (the photo suggests about 40-45 % clay).
+Superseded in part by D60 (a house sharing its roof with a neighbour takes the group's clearest reading).
 
 ## D36: Region-wide meshes stay out of distance-field lighting
 2026-12-07. Every region file wider than 100 m (terrain, roads, buildings, water, rail, a landmark road) is placed
@@ -442,6 +443,7 @@ edge of the centre; nothing to set Ridgewood, harlands or west-park by); keeping
 the five regions 2,924 -> 1,995 of 4,517 buildings (65 % -> 44 %), slate 1,548 -> 2,477; felt (flat roofs) 45 as
 before; the pick is still by way id, so a building keeps its roof across rebuilds unless it crosses the new cut.
 Revisit if newer aerial photography covers the rest of the town.
+Superseded in part by D60 (houses sharing one roof take one draw, from the group's lowest id).
 
 ## D40: A region's edge stays off buildings; fits that look past an edge read the raw DTM there
 2026-12-07. Two rules from west-park's review (#32). (1) A region edge follows D33's grid unless the grid line cuts
@@ -1036,3 +1038,55 @@ Known and left: the 21 still `shared-walls` (`why` in the manifest: D44's checks
 building share 2, others 4) and the 31 rejected redraws (#41 stays open for them); clash
 resolution is one pass (a group that clashes also rejects the other redraw, though sending the group back alone
 would clear it; not seen in real data).
+
+## D60: The houses of a semi or a terrace take one roof material
+2026-12-08. #63, the owner's call ("yes, make the semi halves match"). Houses that share one roof take one roof
+material (`meshes.roof_choices`). Revises D35 and D39 for them.
+Sharing one roof (`meshes.roof_pairs`):
+- both are houses (`roofs._is_house`) with pitched roofs, touching along a party wall (within 0.3 m);
+- neither is a frontage: no shop point inside it (as for its shopfronts), no shop, amenity, office, craft or tourism
+  tag, no name on a `building=yes` (the High Street's shops are `building=yes` under 200 m^2, which `_is_house`
+  counts as houses);
+- their ridges or their eaves lie within 1 m of each other (a bungalow against a house is two roofs). The ridge too,
+  because a complex roof's eave is its lowest wing's, often a flat extension, and the fit can turn one mirrored
+  half's gable;
+- chains of such pairs (a terrace) are one group.
+The group's material is, in order:
+- a member's tag that fixes the colour (`roof:material` slate, concrete or clay: the commonest, then the lowest
+  id's). A member so tagged keeps its own;
+- else the clearest of its members' readings in the 2009 photo (D35): the furthest from the clay line
+  (`aerial.WARM`) as a share of the way to that side's mode (-0.055 grey, +0.025 brown). A pale roof (no tile) is
+  the least clear;
+- else clay, if a member is tagged plain tiles (D35's order for one building);
+- else one D39 draw for the whole group, from its lowest id.
+In the manifest, source `pair` marks a roof that took its group's material over its own evidence, or from another
+member's; a group's own draw stays `default`. `counts.roof_pairs` counts every pair of touching pitched houses
+(`touching`) and the pairs the rule groups (`pairs`), each with how many have two materials, choosing alone and as
+drawn, and `across_seam`: houses touching a building this region does not draw (D21), which nothing here can match.
+Why: each half drew its own material from its own id, so a semi could be half clay and half slate (Trefoil Way 59
+and 61 in the unreal lane's check of 20cd5dd). Across the town half the pairs did.
+Rejected:
+- one material for any touching group: rows of shops and town-centre frontages are separate buildings;
+- eaves alone within 1 m (the first version): it left 228 touching pairs apart, 171 of them near-identical halves,
+  73 still mismatched (29/31 London Road: eaves 3.18 and 5.33 m from a flat extension, ridges 10.1 and 10.9 m);
+- keeping each half's own photo reading where they differ (the first version): one half may have been re-roofed,
+  but of the 23 pairs it left apart, the odd reading lay mostly just by the clay line beside a clear one;
+- raw distance from the clay line as a reading's clarity (the first version): the modes are asymmetric, so a reading
+  at the brown mode lost to a weak grey one (new-town 454490348, harlands 454072478).
+The review (FAIL) of the first version found those, and that it matched the High Street's shop rows (51-63 High
+Street, seven shops, all slate) and counted mismatches only on its own pairs.
+Consequences (eight regions, rebuilt):
+- touching pairs of pitched houses (frontages left out): 2,044 in eight regions; with two materials, each choosing
+  alone, 1,004 (harlands 149, hempstead 105, new-town 55, nursery-lane 48, ridgewood 35, ringles-cross 259,
+  town-centre 328, west-park 25). Now 10, all in the 22 touching pairs the rule does not group (heights more than
+  1 m apart at both ridge and eave: a bungalow, an outbuilding, or a misfitted half: 4 of the 10 are near-identical
+  halves, e.g. 11/12 Arun Path, one half fitted as a lean-to at its limits). The 2,022 grouped pairs: 993 -> 0;
+- sources: 50 roofs take their group's material (`pair`), 21 of them over their own photo reading; clay share
+  0.446 -> 0.443 (2,748 -> 2,731 of 6,159 pitched roofs);
+- across_seam 28: houses touching a building this region does not draw, with no test on that building. 26 are the
+  13 semis split by a seam, each counted from both sides; 2 (Sand Ridge, nursery-lane) touch buildings outside the
+  world;
+- roof fitting does not change (roof_report compare: every region identical).
+Known and left: a pair split by a region seam (`across_seam`) is grouped in neither region, so it can still
+mismatch (the first review found 13 such semis, 7 mismatched); a tagged half keeps its tag even if its neighbour's
+tag differs.

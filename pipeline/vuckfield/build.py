@@ -73,11 +73,27 @@ def _buildings_containing(buildings: list[osm.Way], points: list[tuple[float, fl
     return frozenset(buildings[i].id for i in set(hits[1].tolist()))
 
 
-def _roof_material_counts(buildings, surface, fitted, seen) -> dict:
-    choices = [meshes.roof_choice(w, meshes.building_roof(w, surface, fitted), seen.get(w.id)) for w in buildings]
+def _roof_material_counts(buildings, surface, fitted, seen, choices, shops, others) -> dict:
+    """Roof materials and where they came from; and houses touching along a party wall (#63, meshes.mismatched_pairs)
+    with two materials, each choosing alone and as drawn. `others`: buildings this region does not draw (D21): a
+    house touching one is counted in across_seam, as the region drawing it may choose another material."""
+    roof_of = lambda w: meshes.building_roof(w, surface, fitted)  # noqa: E731
+    alone = {w.id: meshes.roof_choice(w, roof_of(w), seen.get(w.id))[0] for w in buildings}
+    before = meshes.mismatched_pairs(buildings, roof_of, alone, shops)
+    after = meshes.mismatched_pairs(buildings, roof_of, {w.id: choices[w.id][0] for w in buildings}, shops)
+    houses = [w for w in buildings if meshes._house_row_member(w, roof_of(w), shops)]
+    tree = shapely.STRtree([shapely.make_valid(w.polygon()) for w in houses]) if houses else None
+    across = 0 if tree is None else sum(
+        1 for o in others if roofs._is_house(o) and not any(k in o.tags for k in meshes.COMMERCIAL)
+        for j in tree.query(o.polygon().buffer(meshes.PAIR_TOUCH_M))
+        if houses[int(j)].polygon().distance(o.polygon()) < meshes.PAIR_TOUCH_M)
     return {
-        "roof_materials": dict(sorted(Counter(m for m, _ in choices).items())),
-        "roof_material_sources": dict(sorted(Counter(src for _, src in choices).items())),
+        "roof_materials": dict(sorted(Counter(choices[w.id][0] for w in buildings).items())),
+        "roof_material_sources": dict(sorted(Counter(choices[w.id][1] for w in buildings).items())),
+        "roof_pairs": {"touching": after["touching"], "touching_mismatched_alone": before["touching_mismatched"],
+                       "touching_mismatched": after["touching_mismatched"], "pairs": after["pairs"],
+                       "mismatched_alone": before["mismatched"], "mismatched": after["mismatched"],
+                       "across_seam": across},
     }
 
 
@@ -176,6 +192,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     landscape = heightmap.export(region, terrain, out)
     files: dict[str, dict] = {}
     surface = meshes.TerrainSurface(region, terrain)
+    # one roof material for houses sharing a roof (#63): the halves of a semi, a terrace
+    roof_choices = meshes.roof_choices(buildings, lambda w: meshes.building_roof(w, surface, fitted), seen, shops)
     drawn_roads = [w for w in roads if meshes.road_width(w) is not None]
     beyond = meshes.GroundBeyond(region, surface, terrain)  # past the edge: the grid carried on, not the clamped edge
     decks = bridges.find_decks(drawn_roads, surface, dsm, meshes.road_width, region, beyond)
@@ -244,7 +262,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         # neighbour's terrain), not on the edge repeated (#20)
         meshes.building_meshes([w for w in buildings if w.id not in claimed], region, beyond, fitted, shops=shops,
                                street=street_surfaces, roads=street_plan.roads_near,
-                               public=street_plan.public_near, stats=door_stats, seen=seen),
+                               public=street_plan.public_near, stats=door_stats, seen=seen,
+                               choices=roof_choices),
         out / "buildings.glb", "Buildings")
 
     grid = terrain.sample(*np.meshgrid(np.linspace(region.min_e, region.max_e, 50),
@@ -290,7 +309,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             # gables (counted above) whose ridge is off the middle or whose slopes differ, drawn as two lean-tos (D38)
             "roof_free_ridge_gables": sum(1 for r in fitted.values() if r.shape != "complex" and len(r.wings) == 2),
             # by building, landmarks included (they draw red): what each roof is and where that came from (D35)
-            **_roof_material_counts(buildings, surface, fitted, seen),
+            **_roof_material_counts(buildings, surface, fitted, seen, roof_choices, shops,
+                                    [w for w in every_building if w.id not in owned]),
             "roof_sources": {src: sum(1 for w in buildings
                                       if meshes.building_roof(w, surface, fitted).source == src)
                              for src in ("lidar", "lidar-percentiles", "tags", "default")},

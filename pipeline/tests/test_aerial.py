@@ -147,6 +147,155 @@ def test_building_meshes_draw_the_roof_seen():
         assert f"M_{material}" in names and {"M_roof_clay", "M_roof_slate"} - {f"M_{material}"} - names
 
 
+def _semi(west_id=1, east_id=2, west_eave=5.0, east_eave=5.0, kind="house", east_shape="gabled"):
+    """Two halves of a semi sharing a wall at x = 48, and a roof for each."""
+    west = Way(west_id, {"building": kind}, [(40, 40), (48, 40), (48, 49), (40, 49), (40, 40)])
+    east = Way(east_id, {"building": kind}, [(48, 40), (56, 40), (56, 49), (48, 49), (48, 40)])
+    roof = {west_id: roofs.Roof("gabled", 30.0, west_eave, 3.0, "lidar"),
+            east_id: roofs.Roof(east_shape, 30.0, east_eave, 3.0 if east_shape != "flat" else 0.0, "lidar")}
+    return [west, east], lambda w: roof[w.id]
+
+
+def _ids_picking(*materials):
+    """Way ids whose D39 pick is each material in turn (the halves of a semi that chose apart)."""
+    ids, i = [], 1
+    for m in materials:
+        while meshes._pick(Way(i, {}, []), 7, meshes.ROOF_MIX) != m:
+            i += 1
+        ids.append(i)
+        i += 1
+    return ids
+
+
+def test_the_halves_of_a_semi_take_one_roof():
+    """#63 (owner): each half picked its own material, so a semi could be half clay and half slate (Trefoil Way 59
+    and 61). Now one draw for the pair, from its lower id."""
+    a, b = _ids_picking("roof_clay", "roof_slate")
+    ways, roof_of = _semi(a, b)
+    alone = {w.id: meshes.roof_choice(w, roof_of(w))[0] for w in ways}
+    assert alone[a] != alone[b]
+    assert meshes.mismatched_pairs(ways, roof_of, alone) == {"touching": 1, "touching_mismatched": 1, "pairs": 1,
+                                                              "mismatched": 1}
+    got = meshes.roof_choices(ways, roof_of)
+    assert got[a] == got[b] == ("roof_clay", "default")
+    assert meshes.mismatched_pairs(ways, roof_of, {k: m for k, (m, _) in got.items()})["touching_mismatched"] == 0
+
+
+def test_a_semi_with_an_extension_on_one_half_is_still_one_roof():
+    """Review of #63: a complex roof's eave is its lowest wing's, a flat rear extension's (29/31 London Road: 3.18 m
+    against 5.33 m, ridges 10.1 and 10.9 m); the ridges say they are one roof."""
+    a, b = _ids_picking("roof_clay", "roof_slate")
+    ways, roof_of = _semi(a, b, west_eave=3.2, east_eave=5.3)
+    roof = {a: roofs.Roof("complex", 30.0, 3.2, 6.9, "lidar"), b: roofs.Roof("gabled", 30.0, 5.3, 5.6, "lidar")}
+    assert len({m for m, _ in meshes.roof_choices(ways, lambda w: roof[w.id]).values()}) == 1
+
+
+def test_a_photo_reading_on_one_half_colours_both():
+    a, b = _ids_picking("roof_clay", "roof_clay")
+    ways, roof_of = _semi(a, b)
+    got = meshes.roof_choices(ways, roof_of, {b: aerial.Seen("roof_slate", -0.06, 90, 1.0)})
+    assert got[a] == ("roof_slate", "pair") and got[b] == ("roof_slate", "photo")
+
+
+def test_a_plain_tiles_tag_follows_a_neighbours_photo_reading():
+    """D35's order for one building: a photo reading colours a plain tiles tag; for a pair as well."""
+    ways, roof_of = _semi()
+    ways[0].tags["roof:material"] = "roof_tiles"
+    got = meshes.roof_choices(ways, roof_of, {2: aerial.Seen("roof_slate", -0.04, 90, 1.0)})
+    assert got == {1: ("roof_slate", "pair"), 2: ("roof_slate", "photo")}
+    assert meshes.roof_choices(ways, roof_of) == {1: ("roof_clay", "tags"), 2: ("roof_clay", "pair")}
+
+
+def test_building_meshes_draw_the_pairs_material():
+    """The build hands building_meshes the matched choices: a way draws its choice, not its own pick."""
+    from test_pipeline import flat, make_region
+    region = make_region()
+    surface = meshes.TerrainSurface(region, flat())
+    (a,) = _ids_picking("roof_clay")
+    way = Way(a, {"building": "house"}, [(40, 40), (50, 40), (50, 48), (40, 48), (40, 40)])
+    names = {m.visual.material.name for m in
+             meshes.building_meshes([way], region, surface, choices={a: ("roof_slate", "pair")})}
+    assert "M_roof_slate" in names and "M_roof_clay" not in names
+
+
+def test_halves_the_photo_reads_apart_take_the_clearer_reading():
+    """Halves read apart are nearly all a reading by the clay line beside a clear one (new-town 454072511: 0.034
+    and 0.006): the clearer wins, and a tag beats any reading."""
+    ways, roof_of = _semi()
+    seen = {1: aerial.Seen("roof_slate", 0.002, 78, 1.0), 2: aerial.Seen("roof_clay", 0.033, 68, 1.0)}
+    got = meshes.roof_choices(ways, roof_of, seen)
+    assert got[1] == ("roof_clay", "pair") and got[2] == ("roof_clay", "photo")
+    seen = {1: aerial.Seen("roof_slate", -0.04, 90, 1.0), 2: aerial.Seen("roof_clay", 0.015, 80, 1.0)}
+    assert {m for m, _ in meshes.roof_choices(ways, roof_of, seen).values()} == {"roof_slate"}
+    ways[1].tags["roof:material"] = "clay"
+    assert meshes.roof_choices(ways, roof_of, seen) == {1: ("roof_clay", "pair"), 2: ("roof_clay", "tags")}
+
+
+def test_a_bungalow_against_a_house_or_a_flat_roofed_half_is_not_a_pair():
+    a, b = _ids_picking("roof_clay", "roof_slate")
+    for kw in ({"east_eave": 2.6}, {"east_shape": "flat"}, {"kind": "retail"}):
+        ways, roof_of = _semi(a, b, **kw)
+        assert meshes.roof_pairs(ways, roof_of) == []
+        got = meshes.roof_choices(ways, roof_of)
+        assert got == {w.id: meshes.roof_choice(w, roof_of(w)) for w in ways}
+
+
+def test_a_row_of_shops_is_not_one_roof():
+    """Review of #63: the High Street's frontages are building=yes under 200 m^2, which roofs._is_house counts as
+    houses, and were matched (51-63 High Street, seven shops, all slate). A shop point inside, a shop or amenity tag,
+    or a name on a building=yes keeps a frontage out."""
+    a, b = _ids_picking("roof_clay", "roof_slate")
+    for tags, shops in (({}, frozenset({b})), ({"shop": "bakery"}, frozenset()), ({"amenity": "bank"}, frozenset()),
+                        ({"name": "Star of Bengal"}, frozenset())):
+        ways, roof_of = _semi(a, b, kind="yes")
+        ways[1].tags.update(tags)
+        assert meshes.roof_pairs(ways, roof_of, shops) == []
+        assert meshes.roof_choices(ways, roof_of, shops=shops)[a][0] != meshes.roof_choices(ways, roof_of,
+                                                                                             shops=shops)[b][0]
+    ways, roof_of = _semi(a, b, kind="yes")  # two small unnamed building=yes: houses, as roofs._is_house says
+    assert len(meshes.roof_pairs(ways, roof_of)) == 1
+
+
+def test_a_reading_is_as_clear_as_it_is_far_towards_its_sides_mode():
+    """Review of #63: raw distance from the clay line favoured slate (the modes lie 0.063 below it and 0.017 above):
+    a reading at the brown mode lost to a weak grey one. A pale roof is no tile (D35): the least clear."""
+    reading = lambda warmth, v=80: aerial.Seen("", warmth, v, 1.0)  # noqa: E731
+    assert meshes._clarity(reading(meshes.BROWN_MODE)) == pytest.approx(1.0)
+    assert meshes._clarity(reading(meshes.GREY_MODE)) == pytest.approx(1.0)
+    assert meshes._clarity(reading(0.0254)) > meshes._clarity(reading(-0.0219))  # new-town 454490348, 453815180
+    assert meshes._clarity(reading(0.05, v=150)) == 0.0
+
+
+def test_a_terrace_takes_one_roof():
+    ids = _ids_picking("roof_clay", "roof_slate", "roof_slate", "roof_clay")
+    ways = [Way(i, {"building": "terrace"}, [(40 + 6 * k, 40), (46 + 6 * k, 40), (46 + 6 * k, 49), (40 + 6 * k, 49),
+                                             (40 + 6 * k, 40)]) for k, i in enumerate(ids)]
+    roof = roofs.Roof("gabled", 30.0, 5.0, 3.0, "lidar")
+    assert len({m for m, _ in meshes.roof_choices(ways, lambda w: roof).values()}) == 1
+
+
+@regions.needs("ridgewood")
+def test_trefoil_way_59_and_61_take_one_roof():
+    """#63: the unreal lane's check of 20cd5dd showed Trefoil Way 59 (clay) and 61 (slate) as one semi of two roofs.
+    In ridgewood every pair of houses sharing a roof now takes one material; alone, some halves chose apart."""
+    pairs = regions.manifest("ridgewood")["counts"]["roof_pairs"]
+    assert pairs["mismatched_alone"] > 0 and pairs["mismatched"] == 0
+    assert pairs["touching_mismatched"] <= 0.1 * pairs["touching_mismatched_alone"]  # not just the rule's own pairs
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    _, dtm, dsm, ways = roof_report.region_buildings("ridgewood")
+    unseen = roof_report.UNSEEN["ridgewood"]
+    pair = {1160659300, 1082551501}  # 59 and 61
+    near = [w for w in ways if any(w.polygon().distance(v.polygon()) < 30 for v in ways if v.id in pair)]
+    fitted = {w.id: roofs.fit_roof(w, dtm, dsm, w.id not in unseen) or roofs.default_roof(w, 0.0) for w in near}
+    roof_of = lambda w: fitted[w.id]  # noqa: E731
+    got = meshes.roof_choices(near, roof_of)
+    assert any(pair <= {w.id for w in g} for g in meshes.roof_pairs(near, roof_of))
+    assert got[1160659300][0] == got[1082551501][0]
+
+
 def test_os_tile_names_match_the_ea_zips():
     tool = _tool("aerial_photos")
     assert tool.os_tile(545001, 115001) == "TQ4515"   # TQ41ne
