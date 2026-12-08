@@ -28,20 +28,24 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-08 13:31-14:11 on 1b8bfac (town's 51babc8 #40 D58 grading; buildings' 8cfb1da #41 D59;
+- Last run: 2026-12-08 14:45-15:20 on c9b74c2 (buildings' #63 D60, one roof material per semi or terrace;
   `-Changed`): **AUTOMATION PASS**.
-  - Re-checked all eight regions (D58 changes every one) and the world: 24 of 24 world viewpoints, 11 of 11 walks
-    (nothing carried; D57's partial path has not run yet). 32 imported, 175 reused.
+  - Re-checked all eight regions (every region's buildings changed) and the world: 24 of 24 world viewpoints, 11 of 11
+    walks (nothing carried; D57's partial path has still not run). 8 imported, 199 reused.
+  - All 11 world walks and both region-level walks PASS, each reaching the same metres as on 1b8bfac (below).
+  - Time: 35.0 min (pipeline 5.8, Unreal 29.2; buildings' pytest ran beside its first minutes).
+  - From the shots (looks unverified): Trefoil Way 59/61, 19/21 and the big pair one material each; 51-63 High Street
+    (shops, left out) unchanged; Framfield Road's odd terrace is clay but slate at its east end (113-117; asked).
+  - Pairs: `pairs\semis-63-c9b74c2\`.
+- 1b8bfac (town's 51babc8 #40 D58 grading; buildings' 8cfb1da #41 D59): **PASS**, all eight regions, 40.5 min.
   - All 11 world walks PASS (m reached of route):
     - nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands 1499/1507;
     - high-street-to-west-park 946/949, -to-ringles-cross 656/660, -to-hempstead 1026/1031;
     - ringles-cross-to-hempstead 1141/1153, hospital-to-bird-in-eye 1095/1103;
     - highlands-to-hereford-way 1077/1081, nursery-lane-to-village-hall 1366/1377, -to-health-boutique 1348/1359.
   - Region levels: nursery-lane-to-highlands 509/513 and high-street 1013/1016 PASS. Surround: 143,950 triangles.
-  - Time: 40.5 min (pipeline 5.1, Unreal 35.4).
-  - From the shots (looks unverified): Rocks Road's pavement full width with a clean edge (#40's Done-when view);
-    no trench on flat streets; the #41 row's back is one straight wall.
-  - Pairs: `pairs\pavements-d58-1b8bfac\`, `pairs\outlines-41-1b8bfac\`.
+  - Rocks Road's pavement full width (#40); the #41 row's back one wall. Pairs: `pavements-d58-1b8bfac\`,
+    `outlines-41-1b8bfac\`.
 - c40c3b4 (town's 0c1cec9 D56 revised; #33; D57; full, the last full check): **PASS**, 36 walks; 50.6 min.
   Pairs: `pairs\rail-d56-0c1cec9\` (ballast shoulders, the crossing, the platform's east part, the deck ends).
 - 2db228e (town's D56; #16 landmark red): **PASS**, 35.2 min. Pairs: `pairs\landmark-red-16-2db228e\`.
@@ -56,7 +60,8 @@ re-checked in Unreal and which it carried over, and from which commit.
   4bc4d60 (ridgewood joined), f427253 (D50), 7a8b4ef (hempstead joined), 33479c1, 29615e0, 316b726, c309a4b,
   27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9; 0434a77's first attempt spawned a DefaultPawn (#33).
   - Unchecked, because no viewpoint shows them: Buckswood Grange and town-centre way 424171404 (#18).
-- **Main is verified up to 1b8bfac.** Anything pushed after it is UNVERIFIED in Unreal until the next check.
+- **Main is verified up to c9b74c2** (adc0b93 after it is docs only). Anything pushed after it that changes outputs
+  is UNVERIFIED in Unreal until the next check.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -74,10 +79,11 @@ re-checked in Unreal and which it carried over, and from which commit.
   (`...\pairs\outlines-41-1b8bfac\`)? #63 (D60, after its Unreal check): semis and terraces now one roof colour.
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+  - `semis-63-c9b74c2\` (#63): semis and terraces one roof material (Trefoil Way, Framfield Road); shops unchanged.
   - `pavements-d58-1b8bfac\` (#40 Rocks Road, Snatts Road, flat streets) and `outlines-41-1b8bfac\` (the Swindells
     row): do they read right? `rail-d56-0c1cec9\`: the shoulders, the crossing, the platform's east end (raised).
   - `fog-off-d55-20cd5dd\`: no fog (#38); is region levels' black past the edge (08, #62) fine as it is?
-  - `buildings-d54-20cd5dd\`: the Hereford Way tower gone; Trefoil Way; a semi can be half slate, half clay (#66: fix?).
+  - `buildings-d54-20cd5dd\`: the Hereford Way tower gone; Trefoil Way (half-slate semis: fixed, #63).
   - `town-checklist-20cd5dd\`: Rocks Road (#40), the rails (#49), the crossing, the pub's front (#46), the Uck seams.
 - Unreal (2026-12-07): `...\pairs\hempstead-join-7a8b4ef\` (seams; trunks off pavements; the flat green past the
   edge, #54: woods, fields or aerial imagery?); `ridgewood-join-4bc4d60\`; `buildings-d50-f427253\`;
