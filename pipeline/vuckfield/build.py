@@ -182,7 +182,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     shop_points = list(zip((raw_shops[:, 0] + sdx).tolist(), (raw_shops[:, 1] + sdy).tolist()))
     shops = _buildings_containing(buildings, shop_points)
     unseen = {wid for wid, k in outline_checks.items() if k.verdict == "not-seen"}  # by the 2020 point cloud (#59)
-    fitted = {w.id: r for w in buildings if (r := roofs.fit_roof(w, terrain, dsm, w.id not in unseen)) is not None}
+    shifts = outlines.offset_shifts(outline_checks)  # roofs sampled where offset outlines' buildings stand (#52)
+    fitted = {w.id: r for w in buildings
+              if (r := roofs.fit_roof(w, terrain, dsm, w.id not in unseen, shifts.get(w.id, (0.0, 0.0)))) is not None}
     # roof colours from the 2009 aerial photo where it reaches (D35), not where it shows the bare ground (#59)
     photo = aerial.load(region.cache_dir, (region.min_e, region.min_n, region.max_e, region.max_n))
     seen = aerial.roofs_seen(photo, {w.id: w.polygon() for w in buildings},

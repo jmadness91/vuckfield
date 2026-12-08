@@ -180,6 +180,20 @@ def test_pitched_roof_survives_offset_footprint_and_noise():
     assert roof.eave == pytest.approx(5.0, abs=0.6) and roof.rise == pytest.approx(3.0, abs=0.8)
 
 
+def test_an_offset_outline_is_sampled_at_its_recorded_shift():
+    # #52: an outline left offset with its street (D49/D50) stands up to 3 m off its building; sampled within 1 m of
+    # the outline, the roof took in the garden. The outline check's shift says where the building is.
+    true = house_way(x0=52.5, y0=48.5)                   # where the LIDAR sees the house: 2.5 m east, 1.5 m south
+    osm_way = house_way(x0=50.0, y0=50.0)
+    dtm, dsm = lidar_for(true, "gabled", 5.0, 3.0)
+    assert roofs._local_offset(osm_way, dtm, dsm, (2.4, -1.6)) == pytest.approx((2.5, -1.5), abs=0.15)
+    roof = roofs.fit_roof(osm_way, dtm, dsm, shift=(2.4, -1.6))
+    assert roof.shape == "gabled"
+    assert roof.eave == pytest.approx(5.0, abs=0.2) and roof.rise == pytest.approx(3.0, abs=0.3)
+    near = roofs.fit_roof(osm_way, dtm, dsm)  # without it: within 1 m, half over the garden, the ridge read off-centre
+    assert max(near.eave, *(w.eave for w in near.wings)) - min(near.eave, *(w.eave for w in near.wings)) > 1.0
+
+
 REGION_CACHE = Path(__file__).resolve().parents[2] / "data" / "cache" / "nursery-lane"
 
 
@@ -240,3 +254,20 @@ def test_no_house_the_lidar_cannot_see_stands_over_three_storeys_on_a_tag_alone(
             for shell in (1160659300, 1082551501, 1082551505):
                 assert shell in rr.UNSEEN[rid] and roofs.fit_roof(by_id[shell], dtm, dsm, False) is None, shell
     assert checked >= 1
+
+
+@regions.needs("ringles-cross")
+def test_the_ringles_cross_estates_offset_roofs_are_sampled_where_they_stand():
+    """#52: the estate's outlines are left offset with their street, ~2.5 m off the LIDAR (D49/D50); sampled within
+    1 m of the outline their roofs took in the gardens (461011506: rms 0.46, a fifth of it ground). Sampled at the
+    recorded shift, as the build fits them, they fit as their redraws did (0.17)."""
+    from test_outlines import _need_classes
+    _need_classes("ringles-cross")
+    rr = _roof_report()
+    _, dtm, dsm, ways = rr.region_buildings("ringles-cross")
+    shifts = rr.SHIFTS["ringles-cross"]
+    way = next(w for w in ways if w.id == 461011506)
+    assert math.hypot(*shifts[way.id]) > 2.0  # left offset, by more than the 1 m the fit searches
+    roof = roofs.fit_roof(way, dtm, dsm, way.id not in rr.UNSEEN["ringles-cross"], shifts[way.id])
+    rms, _, cover = rr.roof_rms(way, roof, dtm, dsm, shifts[way.id])
+    assert rms < 0.25 and cover > 0.95

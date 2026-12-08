@@ -295,12 +295,15 @@ def _trimmed_fit(f: np.ndarray, h: np.ndarray) -> tuple[float, float, float]:
     return rms, eave, rise
 
 
-def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True) -> Roof | None:
+def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
+             shift: tuple[float, float] = (0.0, 0.0)) -> Roof | None:
     """Least-squares eave/rise for each shape against LIDAR heights; None if the LIDAR doesn't
     show this building (e.g. built after the survey). `seen`: whether the 2020 point cloud sees a building in the
     outline (outlines.py); a house it does not see that the LIDAR shows flat at two storeys' height is a shell,
-    walls built and no roof yet (#59: three on ridgewood's new estate), so None: the default roof."""
-    dx, dy = _local_offset(way, dtm, dsm)
+    walls built and no roof yet (#59: three on ridgewood's new estate), so None: the default roof. `shift` (BNG
+    east, north): where the outline check found the building, offset with its street (verdict "offset", D49/D50):
+    the LIDAR is sampled within LOCAL_SHIFT_M of it, not of the outline (#52); the mesh stays on the outline."""
+    dx, dy = _local_offset(way, dtm, dsm, shift)
     pts = footprint_samples(way, inset=FIT_INSET_M)
     if len(pts) < 6:
         pts = footprint_samples(way, inset=0.5)  # small buildings: accept some edge blur
@@ -398,16 +401,17 @@ def _is_house(way: Way) -> bool:
     return kind in HOUSE_TYPES or (kind == "yes" and way.polygon().area < SMALL_UNTYPED_M2)
 
 
-def _local_offset(way: Way, dtm: Terrain, dsm: Terrain) -> tuple[float, float]:
+def _local_offset(way: Way, dtm: Terrain, dsm: Terrain,
+                  around: tuple[float, float] = (0.0, 0.0)) -> tuple[float, float]:
     """Small per-building shift that best puts the footprint over raised ground (centre of the
-    plateau of equally good shifts, as in align.estimate_offset)."""
+    plateau of equally good shifts, as in align.estimate_offset), within LOCAL_SHIFT_M of `around`."""
     pts = footprint_samples(way, inset=0.5)
     if len(pts) < 6:
-        return 0.0, 0.0
+        return float(around[0]), float(around[1])
     steps = np.arange(-LOCAL_SHIFT_M, LOCAL_SHIFT_M + 1e-9, 0.25)
     scores = [(float(((dsm.sample(pts[:, 0] + dx, pts[:, 1] + dy)
                        - dtm.sample(pts[:, 0] + dx, pts[:, 1] + dy)) > 2.0).mean()), dx, dy)
-              for dx in steps for dy in steps]
+              for dx in steps + around[0] for dy in steps + around[1]]
     top = max(sc for sc, _, _ in scores)
     plateau = np.array([(dx, dy) for sc, dx, dy in scores if sc >= top - 0.02])
     return float(plateau[:, 0].mean()), float(plateau[:, 1].mean())

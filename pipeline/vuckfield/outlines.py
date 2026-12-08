@@ -740,6 +740,11 @@ def check_all(ways: list[Way], pc: PointClasses | None, width=None) -> dict[int,
     return out
 
 
+def offset_shifts(checks: dict[int, Check]) -> dict[int, tuple[float, float]]:
+    """The recorded shift of each outline left offset with its street (D49/D50): where its roof is sampled (#52)."""
+    return {wid: k.shift for wid, k in checks.items() if k.verdict == "offset" and k.shift is not None}
+
+
 def apply(ways: list[Way], checks: dict[int, Check]) -> list[Way]:
     """The ways with each redrawn outline in place of OSM's (same id, tags)."""
     out = []

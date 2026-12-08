@@ -1203,3 +1203,20 @@ Consequences (roof_report, eight regions, against D62's code):
   as is hempstead 465473558, 0.33 -> 0.36;
 - roofs hiding a higher wing 43 -> 45 (ringles-cross 874824086 and town-centre 532556909, now as without wall boxes);
 - The Highlands keeps its two front gables (rms 0.457).
+
+## D64: An offset outline's roof is sampled where its building stands
+2026-12-08. #52. An outline the check leaves offset with its street (verdict `offset`, D49/D50) keeps OSM's place,
+but its roof is sampled from the LIDAR within LOCAL_SHIFT_M (1 m) of the shift the check recorded
+(`outlines.offset_shifts`, `roofs.fit_roof(..., shift=)`), not of the outline. The mesh stays on the outline (D10).
+roof_report samples them the same way (`SHIFTS`, `roof_rms(..., shift)`).
+Why: such outlines stand up to 3 m off their buildings, so sampled within 1 m of the outline their roofs took in the
+gardens (cover 0.92) and fit far worse than their D44 redraws had (ringles-cross 461011506: 0.46 against 0.17).
+Rejected: waiting for the alignment (#43) to move these outlines onto the LIDAR; it is not built, and the roof is
+wrong meanwhile. Their neighbours offset alike but under the evidence threshold are still sampled within 1 m.
+Consequences (roof_report, eight regions, against D63's code): only the 19 owned offset outlines move:
+- roof cover 0.92 -> 0.99; rms mean 0.504 -> 0.365 (D44 redraws: about 0.35); 10 better by > 0.1 m
+  (ringles-cross 464337301 0.73 -> 0.20, 461011506 0.46 -> 0.17, west-park 454735518 0.46 -> 0.18);
+- ledged roofs among them 3 -> 0;
+- 5 worse, one by > 0.1 m: ringles-cross 461011502, 0.35 -> 0.56. At the shift its outline takes in the house and
+  its 2.8 m rear part, which the old window (cover 0.84) left out as garden, and fits them less well; no ledge now
+  (one before).

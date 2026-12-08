@@ -33,6 +33,7 @@ from vuckfield.terrain import Terrain
 
 
 UNSEEN: dict[str, set[int]] = {}  # per region: the outlines the 2020 point cloud does not see (region_buildings)
+SHIFTS: dict[str, dict] = {}       # per region: offset outlines' recorded shifts, where their roofs are sampled (#52)
 LEDGE_M = wings.LEDGE_M  # a pitched wing end this far short of the outline is a ledge (D50: 0.3-2.9 m)
 HIDDEN_SHARE = 0.1    # a roof hides a higher wing (hidden()) over more than this share of it
 
@@ -69,8 +70,9 @@ def hidden(roof) -> float:
 def region_buildings(region_id: str, redraw: bool = True):
     """The region's buildings as the build sees them (OSM warped onto the LIDAR, outlines the point cloud shows are
     wrong redrawn from it unless `redraw` is false), with its DTM and DSM. With `redraw`, UNSEEN[region_id] then holds
-    the outlines the point cloud does not see, for roofs.fit_roof's `seen` (as the build passes it); without, it is
-    left as a call with `redraw` set it (fit --osm alone: none, so 2020 shells are fitted flat)."""
+    the outlines the point cloud does not see, for roofs.fit_roof's `seen` (as the build passes it), and SHIFTS[region_id]
+    the offset outlines' shifts, for its `shift`; without, they are left as a call with `redraw` set them (fit --osm
+    alone: none, so 2020 shells are fitted flat)."""
     region = Region.load(region_id)
     dtm = Terrain.from_geotiff(sources.fetch_dtm(region))
     dsm = Terrain.from_geotiff(sources.fetch_dsm(region))
@@ -83,12 +85,13 @@ def region_buildings(region_id: str, redraw: bool = True):
         checks = outlines.check_all(ways, pc, meshes.road_width)
         ways = outlines.apply(ways, checks)
         UNSEEN[region_id] = {wid for wid, k in checks.items() if k.verdict == "not-seen"}
+        SHIFTS[region_id] = outlines.offset_shifts(checks)
     return region, dtm, dsm, [w for w in ways if w.id in owned]
 
 
-def roof_rms(way, roof, dtm, dsm) -> tuple[float, int, float] | None:
+def roof_rms(way, roof, dtm, dsm, shift=(0.0, 0.0)) -> tuple[float, int, float] | None:
     poly = way.polygon()
-    dx, dy = roofs._local_offset(way, dtm, dsm)
+    dx, dy = roofs._local_offset(way, dtm, dsm, shift)
     pts = footprint_samples(way, inset=roofs.FIT_INSET_M)
     if len(pts) < 24:
         pts = footprint_samples(way, inset=0.5)
@@ -118,8 +121,9 @@ def fit(out_path: str, region_ids: list[str], redraw: bool = True) -> None:
         _, dtm, dsm, ways = region_buildings(rid, redraw)
         t0 = time.time()
         for w in ways:
-            r = roofs.fit_roof(w, dtm, dsm, w.id not in UNSEEN.get(rid, ()))
-            rms = r and roof_rms(w, r, dtm, dsm)
+            shift = SHIFTS.get(rid, {}).get(w.id, (0.0, 0.0))
+            r = roofs.fit_roof(w, dtm, dsm, w.id not in UNSEEN.get(rid, ()), shift)
+            rms = r and roof_rms(w, r, dtm, dsm, shift)
             if rms:
                 out[f"{rid}/{w.id}"] = dict(shape=r.shape, wings=len(r.wings), rms=rms[0], n=rms[1], cover=rms[2],
                                             area=w.polygon().area,
@@ -188,7 +192,8 @@ def defects(region_ids: list[str]) -> None:
         n = dup_total = crack_total = 0
         bad = []
         for w in ways:
-            r = roofs.fit_roof(w, dtm, dsm, w.id not in UNSEEN.get(rid, ()))
+            shift = SHIFTS.get(rid, {}).get(w.id, (0.0, 0.0))
+            r = roofs.fit_roof(w, dtm, dsm, w.id not in UNSEEN.get(rid, ()), shift)
             if r is None or len(r.wings) < 2:  # complex roofs, and gables drawn as two lean-tos (#31)
                 continue
             n += 1
