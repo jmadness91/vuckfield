@@ -201,3 +201,19 @@ Append-only. Things that cost time once and must not cost it twice.
   held by construction. The reviewer read the drawn door meshes: for a third of the doors the wall drew the door in
   the other bay (a point on a bay boundary, a split wall), and 296 sills stayed buried. Read heights from the mesh
   that is drawn (or from the code that draws it), and measure on the built glbs.
+- **2026-12-08 (textures, #76): a photograph is not a tile the UVs can use as it is.** Its period (Bricks085: 2.1 m)
+  divides no bay (3 m); scaled to fit, bricks stretch 43 %. Rebuilt course by course it works, but each course must keep
+  its place: cutting every course at the joint nearest one column lined the perpends up into a stack-bond seam up every
+  bay edge, and splitting courses mid-joint made a seam row; crossfading the columns across each bed joint hid it. And
+  give a texture as many storeys as the geometry counts: a two-storey clad texture mirrored past its top drew 1,745 m^2
+  of facade upside down. The guard first took each triangle's mean v and saw 56 of 295: a facade triangle runs foot to
+  eaves, so test each triangle's highest corner.
+- 2026-12-08 (textures, #76): tightening a grouping repeats #63's trap. Walls grouped by ridge AND highest eave split 14
+  of 337 semis fitted as mirrored gables, while "mismatched within groups" stayed 0 by construction; only the count over
+  every touching pair (`touching_mismatched`, 17 -> 50) showed it. Count over everything that could have the defect.
+- 2026-12-08 (textures): with four lanes, a D number is not yours until it is on main. #76's was renumbered four times
+  (D71 -> D72 -> D75 -> D76) across 12 files. Cite the issue in code comments while a batch is in review; write the D
+  number only in decisions.md, the lane file and the commit, and check main's highest just before pushing.
+- 2026-12-08 (textures): a Python heredoc turns Windows paths into control characters: `c:\source\vuckfield` in a
+  Python string became `c:\source` + vertical tab + `uckfield` in STATE.md (`\v`, `\t`). Use raw strings or `chr(92)`, and scan
+  edited files for control characters before committing.

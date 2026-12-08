@@ -65,6 +65,9 @@ re-checked in Unreal and which it carried over, and from which commit.
   ledges, #52, #53 Holy Cross's spire; #71 tagged ridges turned (Lion Mews' sawtooth kept?), #69 seam semis one material
   (`roofs-71-69-f13abb8\`). Awaiting their check (ecc84ce): #72 floored eaves keep the ridge (D72, Oaklea Way lower),
   #74 run-on gables (D73: the garages' west catslide, 7 Harlands Mews' cross gable; Blender pairs `previews\a74\`).
+- Textures (#76, D76, 3069c77, UNVERIFIED in Unreal; Blender pairs `c:\source\vuckfield-textures\previews\t76e-after\pairs\`):
+  photographic walls: red and buff brick, white and cream render, tile-hung and weatherboarded upper storeys on two-
+  storey houses, by a draw (no wall or age tags in OSM; EPC age bands by UPRN: worth a registered download?). #80 #83 #84.
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
   - `house-fronts-73-01a4fd5\` (#73 D74: pavements along house fronts, doors on them; 07, 08, 10: a window head half in

@@ -1,6 +1,6 @@
 # Lane: textures
 
-Last updated: 2026-12-08
+Last updated: 2026-12-08 (session 1 end)
 Folder `c:\source\vuckfield-textures`, branch `lane/textures`. Owns surface textures (D70):
 `pipeline/vuckfield/textures.py`, `photos.py` (the CC0 sets, pinned) and `tools/fetch_textures.py`, which surface gets
 which texture (walls by building kind, roofs' coverings, ground, roads, paving), the PBR maps in the glb materials
@@ -9,7 +9,8 @@ which texture (walls by building kind, roofs' coverings, ground, roads, paving),
 Queue: `gh issue list --label lane:textures`.
 
 ## Now
-- #76 batch 1, walls (D76): photographic brick, render, tile-hanging, weatherboarding. In review / push.
+- #76 batch 1, walls (D76): pushed as 3069c77; the unreal lane's full check is next (UNVERIFIED in Unreal until it
+  PASSes; how it LOOKS is the owner's, from its pairs). Then #83 + #80 + #84 as one walls batch.
 - The sets live in `data/cache/textures/` (shared). A fresh cache: `pipeline\.venv\Scripts\python -I
   pipeline/tools/fetch_textures.py`. Without them a build is procedural (CI); `VUCKFIELD_PHOTOS=0` forces that.
 
@@ -27,13 +28,14 @@ Queue: `gh issue list --label lane:textures`.
   (the unreal lane's 7 w76 cameras). Opened #80 (wall UVs at a fixed metric scale) and #83 (below-floor wall).
 
 ## Next
-1. Batch 1's Unreal check (unreal lane) and the owner's pairs; then close #76.
-2. #83 (p1) wall below a raised floor draws a window's top: cut facades at the floor; then #80 wall UVs at a fixed
-   metric scale. One batch; the buildings lane reviews the window and door moves.
-3. Batch 2, roofs: clay plain tiles (roof_3 is already fetched; Poly Haven roof_tiles, ceramic_roof_01 candidates),
-   slate (Poly Haven roof_slates_03), felt; ridge tiles. One issue, one check.
-4. Batch 3, ground (grass, verges); batch 4, roads and paving (tarmac wear, markings).
-5. Later: a black weatherboard for barns and outbuildings; flint; shopfronts photographic.
+1. #76: read the unreal lane's check of 3069c77 (normal and ORM maps used, mirrored tiling, import time) and its pairs;
+   close #76 on a PASS with the owner's look. A FAIL there comes first.
+2. One walls batch: #83 (p1, cut facades at the floor in `roofs._wall_bands`; buildings lane reviews the door notch),
+   #80 (fixed metric wall UVs, windows centred), #84 (tile-hanging courses, weatherboard paint, clad houses' short
+   walls brick below the first floor). Scripts that helped: scratchpad `clad_cams.py` (sight-tested eye-height
+   cameras on clad walls, via unreal/Scripts/pick_cameras.py's Window), `render_glb.py --pair --side`.
+3. Batch 2, roofs: clay plain tiles (roof_3 fetched; Poly Haven roof_tiles, ceramic_roof_01), slate (roof_slates_03),
+   felt; ridge tiles. Then ground (grass, verges), roads and paving (tarmac wear, markings).
 
 ## Blocked / waiting on user
 - How each batch LOOKS is the owner's call, from the unreal lane's before/after pairs.
