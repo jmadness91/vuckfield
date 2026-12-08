@@ -306,6 +306,18 @@ def _trimmed_fit(f: np.ndarray, h: np.ndarray) -> tuple[float, float, float]:
     return rms, eave, rise
 
 
+def _trimmed_rise(f: np.ndarray, h: np.ndarray, eave: float) -> float:
+    """The rise by least squares with the eave held at `eave`, then again without the worst TRIM_FRACTION of samples
+    (as _trimmed_fit)."""
+    d = h - eave
+    rise = float(f @ d / max(float(f @ f), 1e-9))
+    if len(h) >= 10:
+        r = np.abs(rise * f - d)
+        keep = r <= np.quantile(r, 1 - TRIM_FRACTION)
+        rise = float(f[keep] @ d[keep] / max(float(f[keep] @ f[keep]), 1e-9))
+    return rise
+
+
 def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
              shift: tuple[float, float] = (0.0, 0.0)) -> Roof | None:
     """Least-squares eave/rise for each shape against LIDAR heights; None if the LIDAR doesn't
@@ -401,6 +413,17 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
         ridge = None
         if not seen and _is_house(way) and eave >= SHELL_EAVE_M:
             return None
+    elif eave < EAVE_RANGE_M[0]:
+        # An eave fitted under the floor (a chalet bungalow's, 1.6 m) is raised to it, and the roof refitted with its
+        # eave there, so its ridge stays about where the LIDAR has it: keeping the fitted rise lifted the whole roof by
+        # as much (#72; Oaklea Way's ridges stood 0.5-0.7 m above the LIDAR). A free ridge's eaves are never so low
+        # (RIDGE_MIN_EAVE_M); percentiles (no fit) keep their ridge.
+        if source == "lidar":
+            fr = wing_frame if pitched in ("shed", "shed_x") else frame
+            rise = _trimmed_rise(_f(pitched, *fr.to_ab(pts[:, 0], pts[:, 1]), fr), h, EAVE_RANGE_M[0])
+        else:
+            rise = eave + rise - EAVE_RANGE_M[0]
+        eave = EAVE_RANGE_M[0]
     eave = float(np.clip(eave, *EAVE_RANGE_M))
     rise = float(np.clip(rise, *RISE_RANGE_M)) if pitched != "flat" else 0.0
     drawn = (Wing(wing_frame, pitched, eave, rise),) if pitched in ("shed", "shed_x") else ()

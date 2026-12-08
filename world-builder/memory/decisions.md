@@ -1520,3 +1520,26 @@ Consequences:
 - The look (`ENVIRONMENT`, `LOOK`) is calibrated on four f13abb8 shots. Calibrate again when `_spawn_environment`
   changes: render with the tool itself, then compare thumbnails.
 - The first run on a PC compiles EEVEE's shaders (35 s for a test scene); the driver keeps them after that.
+
+## D71: An eave fitted under the 2 m floor is raised to it and the roof refitted there, so its ridge stays near the LIDAR's
+2026-12-08. #72. `roofs.fit_roof` floors a pitched roof's eave at `EAVE_RANGE_M[0]` (2 m). A fitted eave under the
+floor is now raised to it, and the rise is refitted by trimmed least squares with the eave held there
+(`roofs._trimmed_rise`). Before, the fitted rise was kept, so the whole roof, ridge included, was lifted by as much as
+the eave. A roof from percentiles (the flat-house fallback, no fit) keeps its ridge; a free ridge's eaves are never
+under 2.5 m.
+Why: #71's review found Oaklea Way's chalet bungalows (town-centre 9-17) fitting eaves of 1.56-1.71 m. They were drawn
+with ridges of 6.12-6.33 m against LIDAR maxima of 5.58-5.70 m (6.40 at no. 9). Rejected:
+- keeping the fitted ridge and shrinking the rise (#72's first suggestion): exact on a sharp synthetic roof, but on
+  the 1 m LIDAR it stands 0.14-0.31 m over the highest sample, against the refit's 0.04-0.14 m (unfloored neighbours:
+  -0.03 to +0.16), and fits worse (no. 15: rms 0.321 against 0.292);
+- a lower floor: walls under 2 m.
+Known: on a sharp synthetic roof the refit draws the ridge 0.16-0.30 m under the true one, as the shallower slopes
+share the floor's error. The 1 m LIDAR's blurred ridges do not show it (above).
+Consequences (roof_report, nine regions, on 97465c3's inputs, before the new-barn-lane join):
+- 20 roofs move, all better (mean -0.122 m rms, the least -0.001): town-centre 14, ringles-cross 2, and one each in
+  hempstead, new-barn-lane, new-town and ridgewood. They are 8 lean-tos, 6 gables across, 4 gables along and 2 hips;
+  the most moved is ringles-cross 492629178 (0.724 -> 0.331). No shape, ledge or step changes; no complex roof moves;
+- Oaklea Way 9-17: ridges 5.70-5.79 m, rms 0.45-0.52 -> 0.29-0.39. The drawn ridges of 15-25 now spread over 0.43 m
+  (1.01 before), against the LIDAR ridge bands' 0.26 m;
+- tests `test_a_floored_eave_keeps_the_ridge` (synthetic, three shapes) and `..._on_real_roofs` (Oaklea Way);
+- UNVERIFIED in Unreal.

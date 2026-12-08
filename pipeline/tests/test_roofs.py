@@ -47,6 +47,46 @@ def test_fit_recovers_shape_and_heights(shape):
     assert roof.source == "lidar"
 
 
+@pytest.mark.parametrize("shape", ["gabled", "gabled_x", "hipped"])
+def test_a_floored_eave_keeps_the_ridge(shape):
+    """#72: a chalet bungalow, eave 1.6 m and ridge 5.6 m, fits an eave under the 2 m floor. Raised to the floor with
+    its rise kept, the whole roof stood 0.4 m too high. Refitted with the eave there, the ridge is never above the
+    LIDAR's; on this sharp synthetic roof it comes 0.16-0.30 m under it, as the shallower slopes share the floor's
+    error (on the 1 m LIDAR, whose ridges are blurred, it stands 0.04-0.14 m over the highest sample)."""
+    way = house_way(w=10, d=8)
+    dtm, dsm = lidar_for(way, shape, 1.6, 4.0)
+    roof = roofs.fit_roof(way, dtm, dsm)
+    assert roof.shape == shape and roof.eave == roofs.EAVE_RANGE_M[0]
+    assert 5.6 - 0.35 < roof.eave + roof.rise < 5.6 + 0.05
+
+
+@pytest.mark.parametrize("region_id, ids", [
+    ("town-centre", (424326302, 424326299, 424326292, 424326303, 424326307)),  # Oaklea Way 9, 11, 13, 15, 17
+])
+def test_a_floored_eave_keeps_the_ridge_on_real_roofs(region_id, ids):
+    """#72 on the LIDAR: Oaklea Way's chalet bungalows fit eaves of 1.56-1.71 m. Floored with their rise kept, four
+    ridges stood 0.46-0.72 m above the highest LIDAR sample over the house; refitted at the floor, within 0.2 m."""
+    import importlib.util
+    from test_outlines import _need_classes
+    from vuckfield.align import footprint_samples
+    cache = Path(__file__).resolve().parents[2] / "data" / "cache" / region_id
+    if not (cache / "dsm_lz_1m.tif").exists():
+        pytest.skip(f"needs {region_id} LIDAR")
+    _need_classes(region_id)
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    _, dtm, dsm, ways = roof_report.region_buildings(region_id)
+    for way in (w for w in ways if w.id in ids):
+        shift = roof_report.SHIFTS[region_id].get(way.id, (0.0, 0.0))
+        roof = roofs.fit_roof(way, dtm, dsm, way.id not in roof_report.UNSEEN[region_id], shift)
+        dx, dy = roofs._local_offset(way, dtm, dsm, shift)
+        pts = footprint_samples(way, inset=0.5)
+        top = float((dsm.sample(pts[:, 0] + dx, pts[:, 1] + dy) - dtm.sample(pts[:, 0] + dx, pts[:, 1] + dy)).max())
+        assert roof.eave == roofs.EAVE_RANGE_M[0] and roof.eave + roof.rise <= top + 0.2, (way.id, roof, top)
+
+
 def test_building_missing_from_lidar_is_not_fitted():
     way = house_way()
     dtm, _ = lidar_for(way, "flat", 5.0, 0.0)
