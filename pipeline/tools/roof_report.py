@@ -2,14 +2,16 @@
 Run it before and after any change to roof fitting (lesson 2026-12-07: one building's fix moved hundreds of others).
 
 Usage (from pipeline/):
-  python tools/roof_report.py fit out.json [--osm] [region ...]  # per building: shape, wings, rms vs LIDAR (default:
-                                                            # all regions; --osm: OSM's outlines, none redrawn, D44)
-  python tools/roof_report.py compare before.json after.json # per region: complex count, rms, better / worse
+  python tools/roof_report.py fit out.json [--osm] [region ...]  # per building: shape, wings, rms vs LIDAR, ledges
+                                                            # (default: all regions; --osm: OSM's outlines, D44)
+  python tools/roof_report.py compare before.json after.json # per region: complex count, rms, better / worse, ledges
   python tools/roof_report.py defects [region ...]           # roofs of 2+ wings: triangles drawn twice, cracks
 
 rms: the drawn roof against the LIDAR samples the fit uses (DSM - DTM inside the footprint, roof samples only),
 residuals capped at 1 m (trees, chimneys). Typical on 2026-12-07 (D30): 0.323 / 0.360 / 0.392 m, sample-weighted.
 cover: the share of the footprint's samples that stand on raised LIDAR (roof); an outline over a garden has less.
+ledges: pitched wing ends that stop LEDGE_M short of the outline with no pitched wing over the gap, so the flat base
+shows there as a step (D50). They lie in the rim the fit never samples, so rms does not see them.
 """
 from __future__ import annotations
 
@@ -17,9 +19,13 @@ import json
 import sys
 import time
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import shapely
+from shapely.geometry import LineString, Point
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's pipeline, not the venv's install
 
 from vuckfield import align, build, meshes, osm, outlines, roofs, sources
 from vuckfield.align import footprint_samples
@@ -28,6 +34,63 @@ from vuckfield.terrain import Terrain
 
 
 UNSEEN: dict[str, set[int]] = {}  # per region: the outlines the 2020 point cloud does not see (region_buildings)
+LEDGE_M = (0.3, 2.9)  # a pitched wing end this far short of the outline is a ledge (D50: 0.3-2.9 m; a wing is 3 m)
+HIDDEN_SHARE = 0.1    # a roof hides a higher wing (hidden()) over more than this share of it
+
+
+def ledges(roof, poly) -> list[tuple[int, float]]:
+    """The roof's ledges (D50): pitched wing ends whose median gap to the outline, over five rays along the end, is
+    within LEDGE_M, with no other pitched wing just past the end. (pitched wing index, gap in m)."""
+    out = []
+    pitched = [k for k in roof.wings if k.shape != "flat"]
+    for i, k in enumerate(pitched):
+        f = k.frame
+        u, v, c = np.array([f.ux, f.uy]), np.array([-f.uy, f.ux]), np.array([f.cx, f.cy])
+        for d, half, along_half in ((u, f.hl, f.hw), (-u, f.hl, f.hw), (v, f.hw, f.hl), (-v, f.hw, f.hl)):
+            perp = v if abs(d @ u) > 0.5 else u
+            gaps = []
+            for s in np.linspace(-0.8, 0.8, 5) * along_half:
+                p0 = c + d * half + perp * s
+                if not poly.contains(Point(*(p0 - d * 0.1))):
+                    continue
+                hit = LineString([p0, p0 + d * 4.0]).intersection(poly.exterior)
+                if hit.is_empty:
+                    gaps.append(4.0)
+                    continue
+                g = min(Point(*p0).distance(q) for q in getattr(hit, "geoms", [hit]))
+                q = p0 + d * min(0.2, g / 2)  # covered by another pitched wing just past the end?
+                covered = any(abs((q[0] - o.frame.cx) * o.frame.ux + (q[1] - o.frame.cy) * o.frame.uy)
+                              <= o.frame.hl + 1e-3
+                              and abs(-(q[0] - o.frame.cx) * o.frame.uy + (q[1] - o.frame.cy) * o.frame.ux)
+                              <= o.frame.hw + 1e-3 for j, o in enumerate(pitched) if j != i)
+                gaps.append(None if covered else g)
+            gs = [g for g in gaps if g is not None]
+            if len(gs) >= 3 and LEDGE_M[0] < np.median(gs) < LEDGE_M[1]:
+                out.append((i, round(float(np.median(gs)), 2)))
+    return out
+
+
+def hidden(roof) -> float:
+    """#61: the largest share of a pitched wing's box over which a lower wing (ridge 0.3 m lower or more) whose box
+    holds it (95 % of it, within 0.5 m) stands more than 0.3 m above its roof: a lean-to or a flat roof run on under a
+    hip, hiding its eaves (new-town 424502977 under D50)."""
+    worst = 0.0
+    for hi in roof.wings:
+        if hi.shape == "flat":
+            continue
+        f = hi.frame
+        u, v, c = np.array([f.ux, f.uy]), np.array([-f.uy, f.ux]), np.array([f.cx, f.cy])
+        A, B = np.meshgrid(np.linspace(-f.hl, f.hl, 25), np.linspace(-f.hw, f.hw, 25))
+        p = c + np.outer(A.ravel(), u) + np.outer(B.ravel(), v)
+        zh = roofs._wing_z(hi, roof.ground, p[:, 0], p[:, 1])
+        for lo in roof.wings:
+            if lo is hi or hi.ridge < lo.ridge + 0.3:
+                continue
+            a2, b2 = lo.frame.to_ab(p[:, 0], p[:, 1])
+            if ((np.abs(a2) <= lo.frame.hl + 0.5) & (np.abs(b2) <= lo.frame.hw + 0.5)).mean() < 0.95:
+                continue  # the lower wing's box does not hold the higher one's: a cross wing, valleys
+            worst = max(worst, float((roofs._wing_z(lo, roof.ground, p[:, 0], p[:, 1]) > zh + 0.3).mean()))
+    return round(worst, 3)
 
 
 def region_buildings(region_id: str, redraw: bool = True):
@@ -88,7 +151,9 @@ def fit(out_path: str, region_ids: list[str], redraw: bool = True) -> None:
                 out[f"{rid}/{w.id}"] = dict(shape=r.shape, wings=len(r.wings), rms=rms[0], n=rms[1], cover=rms[2],
                                             area=w.polygon().area,
                                             kinds=[k.shape for k in r.wings], eaves=[k.eave for k in r.wings],
-                                            ridges=[k.ridge for k in r.wings])
+                                            ridges=[k.ridge for k in r.wings],
+                                            ledges=ledges(r, w.polygon()) if r.wings else [],
+                                            hidden=hidden(r))
         print(f"{rid}: {sum(k.startswith(rid + '/') for k in out)} buildings fitted in {time.time() - t0:.0f} s")
     with open(out_path, "w") as f:
         json.dump(out, f)
@@ -117,6 +182,17 @@ def compare(a_path: str, b_path: str) -> None:
         if all("kinds" in X[k] for X in (A, B) for k in ks):
             print("   complex roofs that are two lean-tos (median eave difference, ridges > 0.3 m apart): "
                   + " -> ".join(_lean_to_pairs(X, ks) for X in (A, B)))
+        if not all("ledges" in X[k] and "hidden" in X[k] for X in (A, B) for k in ks):
+            print("   ledges and hidden wings: n/a (a fit from before they were recorded; refit both)")
+        if all("ledges" in X[k] for X in (A, B) for k in ks):
+            gained = [k.split("/")[1] for k in ks if len(B[k]["ledges"]) > len(A[k]["ledges"])]
+            print(f"   roofs with a ledge (D50): {sum(bool(A[k]['ledges']) for k in ks)} -> "
+                  f"{sum(bool(B[k]['ledges']) for k in ks)}; gaining one: {len(gained)} {gained[:8]}")
+        if all("hidden" in X[k] for X in (A, B) for k in ks):
+            hid = [[k for k in ks if X[k]["hidden"] > HIDDEN_SHARE] for X in (A, B)]
+            new = [k.split("/")[1] for k in hid[1] if k not in hid[0]]
+            print(f"   roofs hiding a higher wing (#61, over > {HIDDEN_SHARE:.0%} of it): {len(hid[0])} -> {len(hid[1])}; "
+                  f"new: {len(new)} {new[:8]}")
 
 
 def _lean_to_pairs(X: dict, ks: list[str]) -> str:
