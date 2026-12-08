@@ -27,7 +27,7 @@
     {"id": "lewes-road", "from": [547531.6, 119500.0], "to": [547263.6, 119158.1], "note": "World walk leg 2 of highlands-to-hereford-way: the nursery-lane seam on Lewes Road (N 119500) south over Ridgewood Stream to Hereford Way and into the estate"},
     {"id": "new-road", "from": [547873.1, 119500.0], "to": [547719.4, 119464.9], "note": "World walk leg 3 of nursery-lane-to-village-hall: the harlands seam on New Road (N 119500) west along it to Ridgewood Village Hall"},
     {"id": "eastbourne-road", "from": [548451.6, 119500.0], "to": [548488.4, 119472.7], "note": "World walk leg 3 of nursery-lane-to-health-boutique: the harlands seam on Eastbourne Road (N 119500) south-east to The Health Boutique at Cysleys Farm"},
-    {"id": "to-wheatsheaf-avenue", "from": [547263.6, 119158.1], "to": [547278.8, 119500.0], "note": "World walk leg 1 of hereford-way-to-pasture-place: from Hereford Way through the Lewes Road estate north up Wheatsheaf Avenue to the new-barn-lane seam (N 119500)"}
+    {"id": "to-wheatsheaf-avenue", "from": [547263.6, 119158.1], "to": [547278.8, 119500.0], "note": "World walk leg 1 of hereford-way-to-pasture-place: from Hereford Way by Longhorn Close and the estate's footways to Red Clover Road, then west along Trefoil Way to Wheatsheaf Avenue and its last 60 m north to the new-barn-lane seam (N 119500); the shortest route on the drawn network (571 m for 341 m straight)"}
   ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",
