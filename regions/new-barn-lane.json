@@ -1,0 +1,42 @@
+{
+  "id": "new-barn-lane",
+  "name": "New Barn Lane and Sand Ridge to Wheatsheaf Avenue: Ridgewood west of Lewes Road",
+  "description": "Region 9 (#32, D33's strip west of nursery-lane). Ridgewood west of Lewes Road, between nursery-lane and Boothland Wood: the west ends of New Barn Lane and Sand Ridge, Ridgewood Gardens' end and Shepherds Way's corner; the farm drive (w60145690) from Lewes Road west past its sheds to the farm buildings by Boothland Wood; Boothland Wood and the paths through it to the Victoria Pleasure Ground; the north of the new Lewes Road estate (Wheatsheaf Avenue, Pasture Place, Red Clover Road and Brome Grove). Abuts nursery-lane along E 547400 (N 119500-120150), ridgewood along N 119500 (E 547000-547400) and new-town along N 120150 (E 547200-547400); E 547000 and N 120150 west of E 547200 are the world's edge. Edges and D40: all four are fixed by the seams or by D33's strip; the open edges cross no building (E 547000 none from N 119500 to 120150, N 120150 none from E 547000 to 547200). The east edge crosses 14 houses (7 this region's by centroid, 7 nursery-lane's), the south edge 4 (30 Red Clover Road this region's, 3 ridgewood's) and the north edge one (3 Shepherds Way, new-town's).",
+  "crs": "EPSG:27700",
+  "bbox_bng": { "min_e": 547000, "min_n": 119500, "max_e": 547400, "max_n": 120150 },
+  "origin_bng": { "e": 547200, "n": 119820 },
+  "terrain": { "source": "ea-lidar-dtm-1m", "mesh_spacing_m": 2.0 },
+  "landmarks": [
+    { "id": "new-barn-lane", "name": "New Barn Lane", "osm": "highway=residential", "lat": 50.9614859, "lon": 0.0972549 },
+    { "id": "wheatsheaf-avenue", "name": "Wheatsheaf Avenue", "osm": "highway=residential", "lat": 50.956996, "lon": 0.0956305 }
+  ],
+  "start_view": {"from": "wheatsheaf-avenue", "look_at": "new-barn-lane"},
+  "viewpoints": [
+    {"id": "new-barn-lane", "from": [547395, 120103], "look_at": [547340, 120095], "snap_to_road": true, "note": "New Barn Lane just inside the nursery-lane seam, looking west into its cul-de-sacs"},
+    {"id": "wheatsheaf-avenue", "from": [547279, 119520], "look_at": [547281, 119650], "snap_to_road": true, "note": "Wheatsheaf Avenue looking north up the new estate past Pasture Place"},
+    {"id": "farm-drive", "from": [547300, 119760], "look_at": [547150, 119800], "snap_to_road": true, "note": "The farm drive (w60145690) looking west to the farm buildings by Boothland Wood"},
+    {"id": "seam-east-new-barn-lane", "from": [547385, 120101], "look_at": [547470, 120140], "snap_to_road": true, "note": "Looking east along New Barn Lane across the nursery-lane seam (E 547400) towards Lewes Road; judge in the world level"},
+    {"id": "seam-east-sand-ridge", "from": [547370, 119848], "look_at": [547430, 119850], "snap_to_road": true, "note": "Looking east along Sand Ridge across the nursery-lane seam (E 547400), past the houses that straddle it (7, 10, 12 and 18 Sand Ridge this region's; 11, 14 and 19 nursery-lane's); judge in the world level"},
+    {"id": "seam-east-red-clover-road", "from": [547365, 119533], "look_at": [547440, 119540], "snap_to_road": true, "note": "Looking east along Red Clover Road across the nursery-lane seam (E 547400) to 32 and 34 Red Clover Road (nursery-lane's), which straddle it; judge in the world level"},
+    {"id": "seam-south-red-clover-road", "from": [547343, 119530], "look_at": [547345, 119460], "snap_to_road": true, "note": "Looking south down Red Clover Road across the ridgewood seam (N 119500), past 30 Red Clover Road (this region's) and 28 (ridgewood's), which straddle it; judge in the world level"},
+    {"id": "seam-north-shepherds-way", "from": [547350, 120135], "look_at": [547400, 120165], "snap_to_road": true, "note": "From the end of New Barn Lane's north spur looking north-east across the new-town seam (N 120150) to 2 Shepherds Way (this region's) and 3 (new-town's), which straddles it; judge in the world level"},
+    {"id": "aerial", "from": [547020, 119520], "look_at": [547280, 119900], "eye_m": 100, "note": "Aerial from the south-west over the new estate and the farm to Boothland Wood and New Barn Lane"}
+  ],
+  "walks": [
+    {"id": "farm-drive", "from": [547400.0, 119727.4], "to": [547110, 119790], "note": "World walk leg 2 of highlands-to-farm-drive: the nursery-lane seam (E 547400) on the farm drive west to the farm buildings by Boothland Wood"},
+    {"id": "wheatsheaf-avenue", "from": [547278.8, 119500.0], "to": [547220.8, 119690.0], "note": "World walk leg 2 of hereford-way-to-pasture-place: the ridgewood seam (N 119500) on Wheatsheaf Avenue north to Pasture Place's end"},
+    {"id": "from-new-town", "from": [547304.9, 120150.0], "to": [547322.1, 120064.9], "note": "World walk leg 2 of shepherds-way-to-new-barn-lane: the new-town seam (N 120150) on the footway south to New Barn Lane and along it to its west end"}
+  ],
+  "acceptance": [
+    "Terrain mesh covers the full bbox with no holes",
+    "Terrain heights match nursery-lane along E 547400 (N 119500-120150), ridgewood along N 119500 (E 547000-547400) and new-town along N 120150 (E 547200-547400): seams without a step",
+    "New Barn Lane, Sand Ridge, Ridgewood Gardens, Shepherds Way, Wheatsheaf Avenue, Pasture Place, Red Clover Road and Brome Grove (residential), the farm drive and the estate's service roads, and the footways and paths through Boothland Wood are present as road meshes",
+    "Road meshes crossing a shared seam meet the neighbour's within 0.5 m with no gap: at E 547400 Red Clover Road, the farm drive, Sand Ridge, Ridgewood Gardens, New Barn Lane and Shepherds Way (nursery-lane); at N 119500 Red Clover Road, Wheatsheaf Avenue, Brome Grove and two footways (ridgewood); at N 120150 Shepherds Way, a footway and two paths (new-town)",
+    "New Barn Lane and Wheatsheaf Avenue are present and highlighted as landmarks",
+    "Every OSM building whose centroid is inside the bbox is extruded (138 in the 2026-12-08 OSM extract), and none crosses the west edge (E 547000) or the north edge west of E 547200",
+    "No building is extruded twice or dropped at a seam: every building crossing E 547400, N 119500 or N 120150 (E 547200-547400) is extruded by exactly one of new-barn-lane, nursery-lane, ridgewood and new-town; 30 Red Clover Road (w1355275707), drawn by no region before, is this region's",
+    "No water and no railway",
+    "In Unreal, the level opens and a camera can fly from Wheatsheaf Avenue along the farm drive to New Barn Lane",
+    "In the joined world, a walker goes from The Highlands down Lewes Road and west along the farm drive across the nursery-lane seam (E 547400), from Hereford Way north up Wheatsheaf Avenue across the ridgewood seam (N 119500), and from Shepherds Way along the footway across the new-town seam (N 120150) to New Barn Lane, with no visible step at any seam"
+  ]
+}
