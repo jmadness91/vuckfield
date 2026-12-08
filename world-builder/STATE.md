@@ -28,37 +28,34 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-08 on 4bc4d60 (ridgewood joined to the world; `-Changed`, the first partial run): **AUTOMATION
-  PASS**.
-  - Re-checked harlands, nursery-lane and ridgewood (their outputs changed) and the world. Carried over hempstead,
-    new-town, ringles-cross, town-centre and west-park, as verified on 54c825b. 11 imported, 130 reused.
-  - World: 26 viewpoints. All 11 world walks PASS (m reached of route):
+- Last run: 2026-12-08 on a8ffb03 (town's #44 water fix ca3f304, D51; the ridgewood review fix 0af848c;
+  `-Changed`): **AUTOMATION PASS**.
+  - Re-checked seven regions and the world. Carried over new-town (54c825b). 6 imported, 189 reused.
+  - All 11 world walks PASS (m reached of route):
     - nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands 1499/1507;
     - high-street-to-west-park 946/949, -to-ringles-cross 656/660, -to-hempstead 1026/1031;
     - ringles-cross-to-hempstead 1141/1153, hospital-to-bird-in-eye 1095/1103;
-    - nursery-lane-to-hereford-way 903/912, -to-village-hall 1366/1377, -to-health-boutique 1348/1359.
-  - Region level: nursery-lane-to-highlands 509/513. 11 legs were walked only in the world.
-  - Surround: v3 for all eight regions, 143,950 triangles.
-  - Time: 28.3 min (pipeline 5.6, which rebuilds all 8 when regions/ changes; Unreal 22.7). The world level is most
-    of it: 26 shots and 11 walks, about 17 min whatever is carried over.
-  - From the shots (looks unverified): ridgewood's three north seams carry on with no step visible. Pairs:
-    `pairs\ridgewood-join-4bc4d60\`.
-- f427253 (buildings' D50; ridgewood alone; recorded as 54c825b, the same tree before a rebase): **PASS**.
-  - Re-checked all eight regions; 33.8 min (pipeline 5.7, Unreal 28.1).
-  - Shots:
-    - The Highlands and Holy Cross are unchanged since 33479c1;
-    - a white building at new-town's north seam (w449581729 or w424502977) lost its hipped roof.
-  - Pairs: `pairs\buildings-d50-f427253\`.
-- 7a8b4ef (hempstead joined; trunks off streets, #45): **PASS**, all seven re-checked, 26.4 min. Pairs:
-  `pairs\hempstead-join-7a8b4ef\`.
+    - highlands-to-hereford-way 1077/1081, nursery-lane-to-village-hall 1366/1377, -to-health-boutique 1348/1359.
+  - Region levels: nursery-lane-to-highlands 509/513 and high-street 1013/1016 PASS.
+  - Surround: v3 for 8 regions, 143,950 triangles.
+  - Time: 32.0 min (pipeline 5.2, Unreal 26.8).
+  - From the shots (looks unverified):
+    - Hempstead Lane's water no longer stands above its banks;
+    - ridgewood's stream shows in stretches (D51, by design);
+    - the world views barely changed (at most 0.8 luma).
+  - Pairs: `pairs\water-d51-ca3f304\`.
+- 4bc4d60 (ridgewood joined; the first partial run): **PASS**. Re-checked 3 regions, carried over 5; 28.3 min
+  (Unreal 22.7, of which the world level is about 17). Pairs: `pairs\ridgewood-join-4bc4d60\`.
+- f427253 (buildings' D50): **PASS**, all eight re-checked, 33.8 min. Pairs: `pairs\buildings-d50-f427253\`.
+- 7a8b4ef (hempstead joined; trunks off streets, #45): **PASS**, 26.4 min. Pairs: `pairs\hempstead-join-7a8b4ef\`.
 - Earlier, all PASS (detail: this file at c404b21, and `unreal\Saved\Vuckfield\verified.json`):
   - `-Changed` runs: 33479c1 (D48/D49, all seven, 30.2 min);
   - full runs: 29615e0 (#18 outlines, the platform #10, D47; 36.9 min), 316b726 (ringles-cross joined), c309a4b,
     27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9;
   - 0434a77: that run's first attempt spawned a DefaultPawn (#33).
   - Unchecked, because no viewpoint shows them: Buckswood Grange and town-centre way 424171404 (#18).
-- Commits after 4bc4d60 that change output are unverified in Unreal until the next run: the ridgewood review
-  fix (0af848c); town's #44 water fix is due next, and one check will cover both.
+- Commits after a8ffb03 that change output are unverified in Unreal until the next run: town's batch
+  9d80b91..7b314bf (D52/D53), which changes every region.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
