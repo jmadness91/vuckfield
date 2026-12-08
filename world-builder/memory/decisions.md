@@ -1229,9 +1229,13 @@ Consequences (roof_report, eight regions, against D63's code): 24 roofs move, th
   (ringles-cross 464337301 0.73 -> 0.20, 461011506 0.46 -> 0.17, west-park 454735518 0.46 -> 0.18); ledged roofs
   among them 3 -> 0. 5 worse, one by > 0.1 m: ringles-cross 461011502, 0.35 -> 0.56; at the shift its window takes
   in the house's 2.8 m rear part, which the old one (cover 0.84) left out as garden, so the two are not like for like;
-- the halves now match their partners: town-centre 422968681 and 424198269 both gables, eaves 3.83 / 3.93 m, ridges
-  9.79 / 9.99 m (lean-tos against a gable before); 558582435 and 558582434 both gabled_x, ridges 8.25 / 8.32 m (rms
-  0.73 -> 0.52); ringles-cross 488826517/8 with 464337301;
+- three of the four semis now match: town-centre 422968681 and 424198269 both gables, eaves 3.83 / 3.93 m, ridges
+  9.79 / 9.99 m (lean-tos against a gable before; 422968681's rms 0.377 -> 0.407); 558582435 and 558582434 both
+  gabled_x, ridges 8.25 / 8.32 m (rms 0.73 -> 0.52); ringles-cross 488826517/8 with 464337301. The fourth,
+  town-centre 424326307/303, does not, and both fit worse (0.70 -> 0.74, 0.74 -> 0.77): they are tagged
+  `roof:shape=gabled` with `roof:orientation=across`, which nothing reads, so the tagged gable is fitted along the
+  long axis (#71);
+- the manifest lists only offset outlines with their shifts; the `ok` halves sampled at one are in the `ok` count;
 - roof colours from the 2009 photo are still read inside the outline, not at the shift;
 - UNVERIFIED in Unreal: 24 roofs change shape (ringles-cross 464337301: a lean-to rising 2 -> 10 m becomes a pair of
   lean-tos meeting at a ridge, like its neighbour's).
