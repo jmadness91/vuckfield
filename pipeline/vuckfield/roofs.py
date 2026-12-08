@@ -513,29 +513,69 @@ class Part:
                     np.vstack([p.uv for p in parts]))
 
     def without_slivers(self, plan: bool = False) -> "Part":
-        """#78: without its triangles of under SLIVER_M2 (as computed, and at the glb's float32 precision), and the
-        vertices only they used. They cover nothing, but each vertex's normal is its triangles' normals weighted by
-        their angles there: a zero-area triangle's normal is rounding noise, and at its 180-degree corner it outweighs
-        the real faces' and can turn the vertex's normal into the building (3 Shepherds Way's west wall: a wedge
-        shaded inside out, edged by a black line where the interpolated normal passes through zero). plan: also
-        measured in plan (roofs: earcut lays a triangle across collinear points, and the heights its corners take
-        from neighbouring faces can stand it on end, facing down)."""
+        """#78: without its slivers, triangles of under SLIVER_M2 (as computed, and at the glb's float32 precision;
+        plan: in plan too, for roofs, where earcut lays a triangle across collinear points and the heights its corners
+        take from neighbouring faces can stand it on end). A sliver's normal is rounding noise, and each vertex's normal
+        is its triangles' normals weighted by their angles there: at a sliver's 180-degree corner the noise outweighed
+        the real faces and turned the normal into the building (3 Shepherds Way's west wall). But a sliver often
+        closes the part: its long side is the triangle beside it, its two short ones meet other faces at the point
+        between them. So each goes by an edge flip, the triangle across its longest side split at its third corner
+        (which covers the sliver too), and only a sliver with none across that side is simply dropped. Vertices only
+        slivers used go with them."""
         if not len(self.faces):
             return self
-        keep = np.ones(len(self.faces), bool)
-        for v in (self.verts, self.verts.astype(np.float32).astype(np.float64)):
-            t = v[self.faces]
-            e1, e2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
-            keep &= 0.5 * np.linalg.norm(np.cross(e1, e2), axis=1) >= SLIVER_M2
-            if plan:
-                keep &= 0.5 * np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]) >= SLIVER_M2
-        if keep.all():
+        v64, v32 = self.verts, self.verts.astype(np.float32).astype(np.float64)
+
+        def thin(f: np.ndarray) -> np.ndarray:  # (n, 3) faces -> sliver or not
+            out = np.zeros(len(f), bool)
+            for v in (v64, v32):
+                t = v[f]
+                e1, e2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+                out |= 0.5 * np.linalg.norm(np.cross(e1, e2), axis=1) < SLIVER_M2
+                if plan:
+                    out |= 0.5 * np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]) < SLIVER_M2
+            return out
+
+        queue = list(np.flatnonzero(thin(self.faces)))
+        if not queue:
             return self
-        used = np.unique(self.faces[keep])
+        faces = [tuple(int(i) for i in f) for f in self.faces]
+        alive = [True] * len(faces)
+        across = {(f[i], f[(i + 1) % 3]): k for k, f in enumerate(faces) for i in range(3)}
+        for _ in range(4 * len(queue) + 16):  # a split can leave a sliver of its own: at most a few rounds
+            if not queue:
+                break
+            k = queue.pop()
+            if not alive[k]:
+                continue
+            f = faces[k]
+            alive[k] = False
+            for i in range(3):
+                across.pop((f[i], f[(i + 1) % 3]), None)
+            lengths = [float(np.linalg.norm(v64[f[(i + 1) % 3]] - v64[f[i]])) for i in range(3)]
+            i = int(np.argmax(lengths))
+            p, q, m = f[i], f[(i + 1) % 3], f[(i + 2) % 3]
+            j = across.get((q, p))
+            if j is None or m in faces[j]:
+                continue  # nothing across its longest side: dropped
+            n = faces[j]
+            d = n[(n.index(q) + 2) % 3]
+            alive[j] = False
+            for a in range(3):
+                across.pop((n[a], n[(a + 1) % 3]), None)
+            for g in ((q, m, d), (m, p, d)):
+                faces.append(g)
+                alive.append(True)
+                for a in range(3):
+                    across[(g[a], g[(a + 1) % 3])] = len(faces) - 1
+                if thin(np.array([g]))[0]:
+                    queue.append(len(faces) - 1)
+        kept = np.array([f for f, ok in zip(faces, alive) if ok], dtype=np.int64).reshape(-1, 3)
+        kept = kept[~thin(kept)] if len(kept) else kept  # any left (the rounds ran out): dropped
+        used = np.unique(kept)
         index = np.full(len(self.verts), -1)
         index[used] = np.arange(len(used))
-        return Part(self.verts[used], index[self.faces[keep]], self.uv[used])
-
+        return Part(self.verts[used], index[kept], self.uv[used])
 
 def _polygons(geom) -> list[Polygon]:
     if geom.is_empty:
