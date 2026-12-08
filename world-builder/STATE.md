@@ -67,8 +67,9 @@ re-checked in Unreal and which it carried over, and from which commit.
   `ridgewood` (The Highlands down Lewes Road to Hereford Way; New Road to the village hall). Do they read as Uckfield?
 - Town (D52/D53 batch, Unreal PASS on 2db228e; pairs `...\pairs\town-checklist-20cd5dd\`): #10 the station
   platform; the pub view (#46). Hempstead Lane's low rail 3-4 cm proud of the road, or shape the road to the rails
-  (#51, D56)? #64: grade the terrain under the station's track (a 0.54 m hump)? After fa9beba's check (#65, D61):
-  paths graded to at most 1:1 (town-centre 547024/121239), or 1:2, which buries 88 m^2 more pavement?
+  (#51, D56)? #64: grade the terrain under the station's track (a 0.54 m hump)? #65 (D61, Unreal PASS): paths graded
+  to at most 1:1 (`grading-d61-fa9beba\01`), or 1:2, which buries 88 m^2 more pavement? #19 (D66, b95fe0b):
+  streets level across, house fronts spared; its pairs follow its Unreal check.
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - Buildings (Unreal PASS, looks yours): #41 the Swindells row trimmed off its yard (`...\pairs\outlines-41-1b8bfac\`);
