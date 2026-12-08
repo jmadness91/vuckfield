@@ -176,3 +176,9 @@ Append-only. Things that cost time once and must not cost it twice.
   conflict, unit tests passed (none runs `build()`), and every region's build crashed. The reviewer caught it before
   the push. After any rebase that pulls pipeline code, build at least one region before pushing, and give new locals
   in `build.build` specific names.
+- 2026-12-08 (integrator, D71): calibrate a look with the tool itself, not a scratch copy of its setup. A harness that
+  rebuilt render_glb's scene by hand rendered the sky 40 levels brighter than the tool at the same settings, and its
+  scores pointed the wrong way; three runs of the real tool, scored on the same thumbnails, settled it. And tests
+  that render whenever Blender is present rendered during an Unreal check's pipeline step, before the GPU was handed
+  over: put a shared-resource rule in the tool (render_glb refuses while UnrealEditor runs), and while the GPU is
+  promised elsewhere run the tests with VUCKFIELD_BLENDER pointing at nothing.

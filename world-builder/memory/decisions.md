@@ -1469,3 +1469,54 @@ licence questions, no binary assets", but cannot reach photographic detail); giv
 checks (its checks fill most hours, and the work is mostly pipeline-side); waiting (nothing it depends on is moving).
 Consequences: more Unreal checks queue, and import and check times grow with texture size; measure both. Bigger
 glbs and longer imports are a cost to keep in view (1K-2K maps, not 4K, unless a shot shows the need).
+
+## D71: Blender 4.5 LTS is a local preview tool: `render_glb.py` frames as Unreal does; not the pipeline, not CI, not a gate
+2026-12-08. The owner approved it. `pipeline/tools/render_glb.py` (the lane's venv) starts Blender 4.5 LTS headless
+(`blender -b`); Blender's own Python runs `render_glb_blender.py` (bpy only, never the vuckfield package). It renders
+built regions, or the world with its surround, where Unreal puts them: each region at its BNG offset from world.json's
+origin, Blender's y north being Unreal's y south mirrored; trees as Unreal's instances. Cameras come from manifest
+viewpoints, BNG `--from/--look` (heights over the drawn ground, or `120aod`), `--camera` or an `experiment.ps1`
+spec.json, at 90 degrees across and 1920 x 1080 (Unreal's level viewport and shots). Lighting is Unreal's sun (pitch
+-35, yaw -140) and a sky, rendered with EEVEE. Every lane previews a visual change with it before pushing (CLAUDE.md).
+The Unreal check stays the gate: a preview passes nothing.
+Why:
+- The only visual check was Unreal: 20-40 min a check, one at a time, every lane queued behind it. The numpy z-buffer
+  (`render_view.py`) shows shape only.
+- Measured on the f13abb8 build against Unreal's f13abb8 shots, the same cameras, 73 views (nursery-lane 5,
+  town-centre 11, the world's 24, the unreal lane's `after-71-69-f13abb8` spec 32, one `--from/--look`):
+  - framing: every view lines up with Unreal's at 0 px (phase correlation of edges, 2 px steps);
+  - colour: 13.9 of 255 per channel (median abs difference on 96 x 54 thumbnails), Blender about 9 levels darker;
+  - time, shader cache warm: nursery-lane's 5 views in 6 s, town-centre's 11 in 15 s, the world's 24 in 72 s
+    (load 9 s, then about 2.5 s a view); `--fast` (960 x 540) 2 views in 3 s; Cycles (OptiX, 64 samples, denoised)
+    9 s a view;
+  - determinism: the same job renders the same PNG, to the pixel (EEVEE, this GPU and driver).
+Rejected:
+- Blender as a gate, or in CI. Its lighting is not Unreal's (no Lumen, no SkyAtmosphere haze, no M_Foliage), so its
+  verdict would differ from what the owner plays. CI's ubuntu runners have no GPU and no Blender.
+- bpy inside the pipeline: a second geometry path beside trimesh, untestable in CI. The pipeline makes glbs; Blender
+  only reads them.
+- Textures, PBR, shadows and cut-out leaves in the numpy z-buffer: a renderer rewritten by hand. It stays for shape
+  checks where Blender is not installed.
+- Unreal for previews (a second editor, `-game`, Movie Render Queue): one Unreal at a time on this PC, minutes to
+  start and import; it is the queue a preview must avoid.
+- Cycles as the default: 9 s a view against about 1-2 s. EEVEE runs headless here (OpenGL, RTX 4070 Ti SUPER);
+  `--engine cycles` stays.
+- The Nishita physical sky: its scale needs exposure per view. A gradient read off Unreal's shots is fixed and
+  renders alike in EEVEE and Cycles.
+Consequences:
+- Where the look differs (`previews/vs-unreal-f13abb8/` in `c:\source\vuckfield`):
+  - tree crowns are darker and crisper, and cast leaf-sharp shadows where Unreal's are soft;
+  - distant trees in aerials keep their dark green: there is no atmosphere haze;
+  - shaded walls take a pink bounce from the red landmark highlights (screen-space GI) where Unreal's are blue-grey;
+  - asphalt is a little bluer; the sky is greyer at the horizon and its edge softer.
+  Judge shape, placement, materials and shadows' direction by it; judge light and colour in Unreal.
+- Blender 4.5.10 LTS at its default path, or VUCKFIELD_BLENDER. The tests that render skip without it (CI) and while
+  an Unreal editor runs.
+- `render_glb.py` refuses while an Unreal editor runs (one GPU; a check's walks could suffer). `--while-unreal`
+  overrides it, with the unreal lane's say. Whether a preview really slows a check is unmeasured.
+- Output goes in `previews/` (git-ignored). `render.json` gives each view's `-Camera` string, so experiment.ps1 can
+  shoot the same view, and each material's maps. The textures lane's normal and metallic-roughness maps load through
+  Blender's glTF importer (a test checks they are wired).
+- The look (`ENVIRONMENT`, `LOOK`) is calibrated on four f13abb8 shots. Calibrate again when `_spawn_environment`
+  changes: render with the tool itself, then compare thumbnails.
+- The first run on a PC compiles EEVEE's shaders (35 s for a test scene); the driver keeps them after that.

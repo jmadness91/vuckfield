@@ -154,9 +154,14 @@ def environment(env):
     links.new(norm.outputs["Vector"], sep.inputs["Vector"])
     links.new(sep.outputs["Z"], remap.inputs["Value"])
 
-    def gradient(below):
+    def seen_colour(rgb):  # the sky the camera sees: Unreal's colours survive AgX only darker and more saturated
+        lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+        return [max(0.0, env["seen_gain"] * (lum + env["seen_saturation"] * (c - lum))) for c in rgb]
+
+    def gradient(below, seen):
         ramp = nodes.new("ShaderNodeValToRGB")
-        stops = [[-1.0, below], [-0.01, below]] + env["sky_ramp"]  # [height -1..1, (r, g, b) linear]
+        sky = [[h, seen_colour(c) if seen else c] for h, c in env["sky_ramp"]]
+        stops = [[-1.0, below], [-0.01, below]] + sky  # [height -1..1, (r, g, b) linear]
         els = ramp.color_ramp.elements
         els[0].position, els[0].color = 0.0, (*stops[0][1], 1.0)
         els[1].position, els[1].color = 1.0, (*stops[-1][1], 1.0)
@@ -166,7 +171,7 @@ def environment(env):
         links.new(remap.outputs["Result"], ramp.inputs["Fac"])
         return ramp
 
-    seen, lighting = gradient(env["below_seen"]), gradient(env["below_light"])
+    seen, lighting = gradient(env["below_seen"], True), gradient(env["below_light"], False)
     path = nodes.new("ShaderNodeLightPath")
     mix = nodes.new("ShaderNodeMix")
     mix.data_type = "RGBA"

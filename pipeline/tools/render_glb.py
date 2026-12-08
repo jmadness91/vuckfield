@@ -60,14 +60,15 @@ ENVIRONMENT = {
     "sun_strength": 4.0,
     "sun_angle_deg": 0.5357,  # Unreal's DirectionalLight source angle
     "sun_colour": (1.0, 0.97, 0.92),
-    "sky_strength": 1.0,
+    "sky_strength": 0.45,
     # the sky's colour by view height (0 the horizon .. 1 straight up), linear RGB, read off Unreal's shots
     "sky_ramp": [[0.0, (0.75, 0.79, 0.80)], [0.17, (0.30, 0.49, 0.64)], [0.5, (0.07, 0.19, 0.42)],
                  [1.0, (0.04, 0.14, 0.36)]],
+    "seen_gain": 0.7, "seen_saturation": 1.25,  # the sky the camera sees, against AgX's lift and desaturation
     "below_seen": (0.003, 0.008, 0.02),  # past a region level's edge Unreal shows the atmosphere's dark planet
     "below_light": (0.16, 0.18, 0.12),  # vuckfield_ue.GROUND_BOUNCE: the sky light's lower hemisphere
 }
-LOOK = {"view_transform": "AgX", "look": "None", "exposure": 0.0, "raytracing": True}
+LOOK = {"view_transform": "AgX", "look": "AgX - Medium High Contrast", "exposure": 1.25, "raytracing": True}
 
 
 class Problem(Exception):

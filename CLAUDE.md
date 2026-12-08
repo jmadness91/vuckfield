@@ -33,6 +33,8 @@ Development is run by **World-Builder**, this repo's own agent framework (`world
 - Claude builds all Unreal-side work itself; the owner judges looks and direction, not editor steps.
 - **One Unreal run at a time on this PC**: only the `unreal` lane runs `build_headless.ps1`, on main as rebased;
   it records the verdict in STATE.md's "Unreal check". Other lanes' work is unverified in Unreal until then.
+- **Preview a visual change** with `pipeline/tools/render_glb.py` (Blender, headless, about a minute; D71) before
+  pushing it; the Unreal check stays the gate.
 - **End every session with the `handoff` skill** (updates `STATE.md`, commits, pushes).
 - Regions are the unit of work. Grow the world by adding regions, not by enlarging one.
 - Generated files (`build/`, `unreal/Content/Vuckfield/`) are never hand-edited; change the pipeline and rebuild.
