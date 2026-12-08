@@ -1,6 +1,6 @@
 # Vuckfield state
 
-Last updated: 2026-12-07
+Last updated: 2026-12-08
 
 Shared index (D31). Three lanes build in parallel, one Claude Code session each in its own worktree; each lane's
 own state (Now / Done / Next / Blocked) is in `world-builder/lanes/<lane>.md`, printed at session start with this
@@ -28,35 +28,31 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-08 on a8ffb03 (town's #44 water fix ca3f304, D51; the ridgewood review fix 0af848c;
+- Last run: 2026-12-08 11:35-12:10 on 2db228e (town's #49/#51 rail fix D56; #16 landmark red 8922d35;
   `-Changed`): **AUTOMATION PASS**.
-  - Re-checked seven regions and the world. Carried over new-town (54c825b). 6 imported, 189 reused.
+  - Re-checked all eight regions (#16 changes every landmark) and the world. 25 imported, 182 reused.
   - All 11 world walks PASS (m reached of route):
     - nursery-lane-to-london-road 2419/2427, nursery-lane-to-harlands 1353/1371, roundabout-to-harlands 1499/1507;
     - high-street-to-west-park 946/949, -to-ringles-cross 656/660, -to-hempstead 1026/1031;
     - ringles-cross-to-hempstead 1141/1153, hospital-to-bird-in-eye 1095/1103;
     - highlands-to-hereford-way 1077/1081, nursery-lane-to-village-hall 1366/1377, -to-health-boutique 1348/1359.
-  - Region levels: nursery-lane-to-highlands 509/513 and high-street 1013/1016 PASS.
-  - Surround: v3 for 8 regions, 143,950 triangles.
-  - Time: 32.0 min (pipeline 5.2, Unreal 26.8).
-  - From the shots (looks unverified):
-    - Hempstead Lane's water no longer stands above its banks;
-    - ridgewood's stream shows in stretches (D51, by design);
-    - the world views barely changed (at most 0.8 luma).
-  - Pairs: `pairs\water-d51-ca3f304\`.
-- 4bc4d60 (ridgewood joined; the first partial run): **PASS**. Re-checked 3 regions, carried over 5; 28.3 min
-  (Unreal 22.7, of which the world level is about 17). Pairs: `pairs\ridgewood-join-4bc4d60\`.
-- f427253 (buildings' D50): **PASS**, all eight re-checked, 33.8 min. Pairs: `pairs\buildings-d50-f427253\`.
-- 7a8b4ef (hempstead joined; trunks off streets, #45): **PASS**, 26.4 min. Pairs: `pairs\hempstead-join-7a8b4ef\`.
-- Earlier, all PASS (detail: this file at c404b21, and `unreal\Saved\Vuckfield\verified.json`):
-  - `-Changed` runs: 33479c1 (D48/D49, all seven, 30.2 min);
-  - full runs: 29615e0 (#18 outlines, the platform #10, D47; 36.9 min), 316b726 (ringles-cross joined), c309a4b,
-    27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9;
-  - 0434a77: that run's first attempt spawned a DefaultPawn (#33).
+  - Region levels: nursery-lane-to-highlands 509/513 and high-street 1013/1016 PASS. Surround: 143,950 triangles.
+  - Time: 35.2 min (pipeline 6.5, Unreal 28.7).
+  - From the shots (looks unverified): the landmark red is now red (sunlit sRGB 241/107/77, was 245/184/154).
+    Town's review FAILed 2db228e (#49); its rail views were not paired.
+  - Pairs: `pairs\landmark-red-16-2db228e\`.
+- 20cd5dd (town's D52/D53 batch, buildings' D54, D55 no fog; full because D55 changed `unreal/`): **PASS**, all
+  eight regions, 11 world walks; 52.4 min (Unreal 46.2, slowed by a pytest beside it).
+  - #38 closed: no band below the horizon (depth 38.6 -> 0.5 luma). Region levels now show black past their edge
+    from the air (#62, left as it is).
+  - #40 Rocks Road: no teeth, but the bank covers part of the pavement. #49: level rails on a ~1 m stone wall.
+  - Pairs: `pairs\fog-off-d55-20cd5dd\`, `pairs\buildings-d54-20cd5dd\`, `pairs\town-checklist-20cd5dd\`.
+- a8ffb03 (#44 water D51): **PASS**, 32.0 min. Pairs: `pairs\water-d51-ca3f304\`.
+- Earlier, all PASS (detail: this file at c404b21 and 7883952, and `unreal\Saved\Vuckfield\verified.json`):
+  4bc4d60 (ridgewood joined), f427253 (D50), 7a8b4ef (hempstead joined), 33479c1, 29615e0, 316b726, c309a4b,
+  27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9; 0434a77's first attempt spawned a DefaultPawn (#33).
   - Unchecked, because no viewpoint shows them: Buckswood Grange and town-centre way 424171404 (#18).
-- **UNVERIFIED in Unreal:** town's batch 9d80b91..7b314bf (D52/D53, every region) and everything after it. Its
-  check (planned on e040a33) was stopped for the owner's pause. `verified.json` now vouches for nothing, so
-  the next `-Changed` check re-checks all eight regions and the world.
+- **Main is verified up to 2db228e.** Anything pushed after it is UNVERIFIED in Unreal until the next check.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -69,20 +65,15 @@ re-checked in Unreal and which it carried over, and from which commit.
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
-- Unreal (2026-12-07, newest): `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\hempstead-join-7a8b4ef\`
-  (12 jpgs and captions.txt):
-  - Do hempstead's five seams and the railway read as one town (01-06, 12)?
-  - Do the trunks moved off the pavements look right (08-10)?
-  - The flat green past the world's edge (07) is #54: woods, fields or aerial imagery?
-  - Also `...\pairs\ridgewood-join-4bc4d60\` (ridgewood's seams) and `...\pairs\buildings-d50-f427253\` (The
-    Highlands, Holy Cross and D50's roofs).
-- Unreal (2026-12-07): `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\station-and-outlines-29615e0\`
-  (station west end #10; The Highlands in three steps #8/#18/D48; Holy Cross #18, #47): do they read right?
-  And `...\pairs\ringles-cross-join\` (4 jpgs,
-  captions.txt): do the seams to Ringles Cross and the world's edge south of it read right? And
-  `...\pairs\owner-2026-12-07\`: do walls
-  in tree shade read right now (#29, 09), and does the land past the world's edge read as countryside from the air
-  (#17, 05)? The haze band at the horizon (#38) goes with the fog (D55).
+- Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+  - `landmark-red-16-2db228e\`: does the landmark red read as red now (#16)?
+  - `fog-off-d55-20cd5dd\`: no fog (#38); is region levels' black past the edge (08, #62) fine as it is?
+  - `buildings-d54-20cd5dd\`: the Hereford Way tower gone; Trefoil Way; a semi can be half slate, half clay (fix?).
+  - `town-checklist-20cd5dd\`: Rocks Road (#40), the rails (#49), the crossing, the pub's front (#46), the Uck seams.
+- Unreal (2026-12-07): `...\pairs\hempstead-join-7a8b4ef\` (seams; trunks off pavements; the flat green past the
+  edge, #54: woods, fields or aerial imagery?); `ridgewood-join-4bc4d60\`; `buildings-d50-f427253\`;
+  `station-and-outlines-29615e0\`; `ringles-cross-join\`; `owner-2026-12-07\` (walls in tree shade #29, 09; the
+  land past the edge from the air #17, 05).
 - #13 Street View comparison at three viewpoints (M1 exit test); #22 what Vuckfield becomes.
 - (Push: standing permission since 2026-12-06; every lane pushes after each working step.)
 

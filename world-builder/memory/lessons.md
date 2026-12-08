@@ -126,3 +126,9 @@ Append-only. Things that cost time once and must not cost it twice.
   fog colour back to the LinearColor that `get_editor_property` returned, and the colour stayed changed for every
   later shot. Shoot `base` first and last (the lane's rule): the last base differed from the first, which is how
   it showed.
+- **2026-12-08 (unreal): pytest in a second worktree builds every region and downloads its data.** `conftest.py`
+  builds any region missing from that worktree's own `build/`, and a fresh `git worktree add` has neither `build/`
+  nor the `data/cache` junction: it fetched OSM and LIDAR for six regions before it was stopped. Run unit tests there
+  with `VUCKFIELD_TEST_BUILD=0` (the build-dependent tests then fail; run those in the lane's worktree).
+- 2026-12-08 (unreal): the full pytest (7 min) run beside an Unreal check slowed the check's Unreal step from about
+  34 to 46 min. Run it before the check, or after it; during one, run only the tests the change touches.
