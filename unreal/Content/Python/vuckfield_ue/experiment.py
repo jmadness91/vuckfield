@@ -114,6 +114,8 @@ def _prop(arg):
         return lambda: actor.set_actor_location(old, False, True)
     comp = actor.get_editor_property("root_component")
     old = comp.get_editor_property(name)
+    if isinstance(old, unreal.StructBase):  # a struct (a colour, a vector) reads through to the property: setting it
+        old = old.copy()                    # changed `old` too, and the undo restored nothing (#38, 2026-12-08)
     comp.set_editor_property(name, parse_value(text, old))
     unreal.log(f"VUCKFIELD EXPERIMENT {label}.{name}: {old} -> {comp.get_editor_property(name)}")
     return lambda: comp.set_editor_property(name, old)

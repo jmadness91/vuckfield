@@ -1,6 +1,7 @@
 """vuckfield_ue.experiment's variant syntax (the editor side is verified by running experiment.ps1)."""
 import importlib
 import sys
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -41,6 +42,33 @@ def test_a_property_variant_names_an_actor_and_its_property(experiment):
 def test_a_typo_in_a_variant_is_refused(experiment, bad):
     with pytest.raises(ValueError):
         experiment.parse_variant(bad)
+
+
+def test_a_property_undo_restores_a_struct_that_reads_through_to_the_property(experiment, monkeypatch):
+    u = experiment.unreal
+
+    class Struct:  # like unreal.StructBase as get_editor_property hands it out: a view of the component's own value
+        def __init__(self, **fields):
+            self.__dict__.update(fields)
+
+        def copy(self):
+            return type(self)(**self.__dict__)
+
+    class LinearColor(Struct):
+        pass
+
+    monkeypatch.setattr(u, "StructBase", Struct, raising=False)
+    monkeypatch.setattr(u, "LinearColor", LinearColor)
+    monkeypatch.setattr(u, "EnumBase", type("EnumBase", (), {}), raising=False)
+    monkeypatch.setattr(u, "Color", type("Color", (), {}), raising=False)
+    fog = LinearColor(r=0.447, g=0.638, b=1.0, a=1.0)
+    comp = SimpleNamespace(get_editor_property=lambda name: fog,
+                           set_editor_property=lambda name, value: fog.__dict__.update(value.__dict__))  # in place
+    monkeypatch.setattr(experiment, "_actor", lambda label: SimpleNamespace(get_editor_property=lambda n: comp))
+    undo = experiment._prop("HeightFog.fog_inscattering_luminance=3,0.1,0.1")
+    assert (fog.r, fog.g, fog.b) == (3, 0.1, 0.1)
+    undo()
+    assert (fog.r, fog.g, fog.b, fog.a) == (0.447, 0.638, 1.0, 1.0)
 
 
 def test_variant_names_make_safe_file_names(experiment):
