@@ -542,7 +542,7 @@ class Part:
         faces = [tuple(int(i) for i in f) for f in self.faces]
         alive = [True] * len(faces)
         across = {(f[i], f[(i + 1) % 3]): k for k, f in enumerate(faces) for i in range(3)}
-        for _ in range(4 * len(queue) + 16):  # a split can leave a sliver of its own: at most a few rounds
+        for _ in range(4 * len(queue) + 16):  # a split along a row of slivers leaves one of its own: a few rounds
             if not queue:
                 break
             k = queue.pop()
@@ -553,19 +553,23 @@ class Part:
             for i in range(3):
                 across.pop((f[i], f[(i + 1) % 3]), None)
             lengths = [float(np.linalg.norm(v64[f[(i + 1) % 3]] - v64[f[i]])) for i in range(3)]
-            for i in np.argsort(lengths)[::-1]:  # its longest side first: a sliver's third corner lies on it
+            for rank, i in enumerate(np.argsort(lengths)[::-1]):
                 p, q, m = f[i], f[(i + 1) % 3], f[(i + 2) % 3]
                 j = across.get((q, p))
                 if j is None or m in faces[j]:
                     continue
+                if rank == 0:
+                    break  # its longest side: a sliver's third corner lies on it, so the split covers it
                 d = faces[j][(faces[j].index(q) + 2) % 3]
                 facing = np.cross(v64[p] - v64[q], v64[d] - v64[q])
-                if all(np.cross(v64[g[1]] - v64[g[0]], v64[g[2]] - v64[g[0]]) @ facing > 0
-                       for g in ((q, m, d), (m, p, d))):
-                    break  # the split faces as the triangle it splits: it covers both
+                split = np.array([(q, m, d), (m, p, d)])
+                if not thin(split).any() and all(np.cross(v64[g[1]] - v64[g[0]], v64[g[2]] - v64[g[0]]) @ facing > 0
+                                                 for g in split):
+                    break  # another side, where the split faces as the triangle it splits and is no sliver itself
             else:
                 continue  # nothing to flip across: dropped
             n = faces[j]
+            d = n[(n.index(q) + 2) % 3]
             alive[j] = False
             for a in range(3):
                 across.pop((n[a], n[(a + 1) % 3]), None)
@@ -577,7 +581,7 @@ class Part:
                 if thin(np.array([g]))[0]:
                     queue.append(len(faces) - 1)
         kept = np.array([f for f, ok in zip(faces, alive) if ok], dtype=np.int64).reshape(-1, 3)
-        kept = kept[~thin(kept)] if len(kept) else kept  # any left (the rounds ran out): dropped
+        kept = kept[~thin(kept)] if len(kept) else kept  # any left when the rounds ran out: dropped
         used = np.unique(kept)
         index = np.full(len(self.verts), -1)
         index[used] = np.arange(len(used))
