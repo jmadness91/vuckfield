@@ -1529,14 +1529,14 @@ building:
   hold water or a bridge's deck, `spared`);
 - the other corners of triangles that hold a building (`walls`, build.py) may rise, by levelling and by the banks,
   by at most `streets.WALL_RISE_M` (0.5 m) over the ground as it was;
-- `meshes.door_ground`: a house's ground floor, and its front door's sill, is at the highest ground across the door
-  itself (the middle `roofs.DOOR_SPAN` of its bay, as the wall draws it), not at the door's point. A shop has no
-  door: its floor stays at the ground at its front point (lifted to the top of a bank across its bay, town-centre
-  w454490368's shopfront floated 0.9 m up in the first build).
+- a house's ground floor, and its front door's sill, is at the highest ground across the door as the wall draws it
+  (`meshes.door_ground` reads the drawn door's foot, then the building is drawn again on that floor), not at the
+  door's point; unless that leaves no storey under the eaves for the door, which then stays on the floor at its
+  point. A shop has no door: its floor stays at the ground at its front point.
 Why: a house front within a cell of a pavement held that cell's corners, so the levelled pavement fell to the house:
 harlands 547890/120506's pavement lay 0.81 m under the road; 3,329 m^2 of pavement lay more than 0.1 m under its
-street's level. And a door's floor at its point left the ground along the rest of the door over the sill: 1,246 of
-the 6,091 doors by more than 5 cm, 219 by more than 0.15 m.
+street's level. And a door's floor at its point left the ground along the rest of the door over the sill: 1,291 of
+the 6,091 doors by more than 5 cm, up to 0.95 m (measured on the built door meshes).
 Rejected (each measured on all nine regions from the same captured inputs, main's code against each variant;
 `wip-town-scripts` on `wip/town-73`, exp73c):
 - no cap (rise up to LEVEL_MAX_M, 1 m): new-town w454072647 (Garden Cottage, Selby Gardens) lost its front door, its
@@ -1545,7 +1545,12 @@ Rejected (each measured on all nine regions from the same captured inputs, main'
 - caps of 0.6, 0.4, 0.3 m: every door stays at each; pavement more than 0.1 m under its street's level 1,313 / 1,506
   / 1,644 m^2 (0.5 m: 1,381; no cap: 1,156); kerb with the pavement below the road 207 / 250 / 269 m (0.5 m: 228).
   0.5 m keeps 90 % of the pavements' gain and 79 % of the kerbs' with a margin on every door;
-- the door's floor at its point (main): buries sills, as above.
+- the door's floor at its point (main): buries sills, as above;
+- the door's span worked out apart from the wall's drawing (the first version, review FAIL): on a wall of an even
+  number of bays the door's point lies on a bay boundary, which the two settled differently, and split walls draw
+  the door on a piece; for 353 of harlands' 914 doors it read another bay, and 296 sills stayed buried by more than
+  5 cm (new-town w622841044 1.31 m, deeper than main's worst). A measure computed by the rule itself had shown 0;
+- the same floor for a shop (no door): town-centre w454490368's shopfront rose 0.9 m onto a bank.
 Consequences (nine regions, from inputs captured on main at bfc138a, whose pipeline is f22f5d9's; main -> D72;
 "newly" against the ground as it was):
 - pavement beside a kerb more than 0.1 / 0.3 / 0.6 m under its street's level: 3,329 / 865 / 298 -> 1,381 / 469 /
@@ -1554,10 +1559,11 @@ Consequences (nine regions, from inputs captured on main at bfc138a, whose pipel
   1,450 / 317 -> 1,224 / 223 m^2; paths 837 / 101 -> 844 / 101; terrain newly over 45 deg 172 -> 160 m^2;
 - nothing raised inside a footprint, or in a triangle holding water or a deck; the ground along 136 buildings'
   walls rises more than 0.3 m, none more than 0.5 m;
-- front doors 6,091 -> 6,091; sills buried more than 5 cm 1,246 -> 0. The price: where the ground climbs steeply
-  along a front wall the floor now stands over its low side: 243 doors more than 0.15 m over the ground at the door's
-  point, 45 more than 0.3 m, up to 0.83 m (harlands w431989821, 0.5 m across its own door). They were buried as
-  deep. 91 floors rise more than 0.3 m;
+- front doors 6,091 -> 6,091, none moved; on the built door meshes, sills buried more than 5 cm 1,291 -> 8, all
+  eight on a seam line, where the door's foot reaches the neighbour's ground (up to 0.36 m, town-centre
+  547548/120698). The price: where the ground falls steeply across a door, its sill now stands over the low side:
+  more than 0.3 m over the ground at the door's middle 11 -> 29 doors (up to 0.86 m), over the lowest ground across
+  it 65 -> 153 (up to 1.12 m). They were buried at the high side instead;
 - the three spots (#73's), steepest carriageway face within 10 m and the lowest kerb step: harlands 547890/120506
   44 -> 31 deg, -0.81 -> -0.46 m; new-town 547778/120435 39 -> 24 deg, -0.53 -> -0.25 m; ridgewood 547292/119447
   36 -> 20 deg, -0.50 -> -0.19 m. The pavement's deepest point under its street's level: 1.37 -> 1.12 m (its back

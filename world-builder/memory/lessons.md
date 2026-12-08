@@ -187,3 +187,8 @@ Append-only. Things that cost time once and must not cost it twice.
   f13abb8 kept walking after its script died at 19:50, and nothing would have recorded it. Recovery: wait for the editor
   to exit (`Wait-Process`, not a tight poll), read `automation.json`, then `check_plan.py record` (it refuses a failed,
   stale or build-changed run). Record each check as soon as it ends; leave HEAD where the check ran until then.
+- **2026-12-08 (town, #73): measure what is drawn, not what the rule says it drew.** #73's first door rule worked
+  out each door's span on its own and set the floor from it; its measure read the same span, so "sills buried: 0"
+  held by construction. The reviewer read the drawn door meshes: for a third of the doors the wall drew the door in
+  the other bay (a point on a bay boundary, a split wall), and 296 sills stayed buried. Read heights from the mesh
+  that is drawn (or from the code that draws it), and measure on the built glbs.
