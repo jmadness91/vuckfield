@@ -72,9 +72,9 @@ re-checked in Unreal and which it carried over, and from which commit.
   streets level across, house fronts spared; its pairs follow its Unreal check.
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
-- Buildings (Unreal PASS, looks yours): #41 the Swindells row trimmed off its yard (`...\pairs\outlines-41-1b8bfac\`);
-  #63 semis one roof colour (`semis-63-c9b74c2\`); #61 52 New Town's hip (`roofs-61-b5f391e\`). #55 (fewer ledges), #52
-  (offset outlines' roofs), #53 (Holy Cross's spire): c16837d, awaiting their Unreal check.
+- Buildings (Unreal PASS, looks yours): #41 the Swindells row; #63 semis one colour; #61 52 New Town's hip; #55 fewer
+  ledges, #52 offset outlines' roofs, #53 Holy Cross's spire (`roofs-55-52-53-c16837d\`). Awaiting their check: #71
+  (tagged ridges turned, D67), #69 (seam semis one material, D69); #70 closed as the LIDAR's step (D68).
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
   - `roofs-55-52-53-c16837d\` (#55 ledges gone, #52 offset roofs, #53 Holy Cross's spire; 01: the garages' tall slope?);

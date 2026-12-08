@@ -6,46 +6,40 @@ roofs, wings, outlines, textures (facades, doors) and the building parts of mesh
 meshes.py). Queue: `gh issue list --label lane:buildings`.
 
 ## Now
-- Session 6 handed off after pushing #55, #52 and #53 (c16837d, D63-D65), all UNVERIFIED in Unreal; the unreal lane
-  has the views (below). Nothing is on a wip branch.
+- Session 7 handed off after pushing #71 (D67), #70 (D68, closed as the LIDAR's) and #69 (D69) in one batch, all
+  UNVERIFIED in Unreal; the unreal lane shot befores on 5956fe6 (`experiments\before-71-70-69-c16837d\`, 32 views).
 
-## Done this session (sixth buildings session, 2026-12-08)
-- **#61, D62 (b5f391e): a roof whose wings hide a higher wing is searched one wing further.** Unreal PASS on b5f391e
-  (pairs `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\roofs-61-b5f391e\`): 52 New Town's hip shows.
-  3 of 5,983 roofs move (new-town 1, harlands 2), none worse; hiding 46 -> 43. Review FAIL (decision number, `_hides`
-  untested, pairs judged whole), then PASS-WITH-UNVERIFIED. **Closed.** Its lean-to step is #70.
-- **#63 closed** on Unreal PASS of c9b74c2 (`...\pairs\semis-63-c9b74c2\`). Framfield Road's slate east end is
-  119-129, a separate block 1.03 m from 117 (not D60 splitting a terrace). Seam-split semis -> #69.
-- **#55, D63 (b5a6eb4 + fixes 0dd3bc9, c16837d): wall boxes.** The lower roof must be a wing deep along each ridge
-  line (read exactly); a wall-box wing drawing a ledge is refused. Ledged roofs 124 -> 105, each region and roof as
-  without wall boxes (Done-when 3 / 8 / 17 met); 37 roofs move, 32 had a ledge, 5 without one move <= 0.032 m. The
-  Highlands keeps its gables. Review FAIL (depth read on a grid, rounded up; veto refused sets for other wings'
-  ledges), then PASS-WITH-UNVERIFIED. The 5 small moves: accepted (the coordinator's call, invisible). **UNVERIFIED
-  in Unreal**; open for the check.
-- **#52, D64 (5721254 + 2e90748, 5d8cbae): offset outlines' roofs sampled at the recorded shift**, and the ok halves
-  of groups left offset with them. 24 roofs move: the 19 offsets (rms 0.504 -> 0.365, cover 0.92 -> 0.99, ledges
-  3 -> 0) and 5 ok halves (three of four semis now match; 424326307/303 wait on #71). Review PASS-WITH-UNVERIFIED
-  twice. **UNVERIFIED in Unreal**; open for the check.
-- **#53, D65 (a7648bf + 052764a): Holy Cross's spire.** Places of worship may carry a spire (a hip on a squarish box
-  <= 8 m, up to 25 m rise, 80 deg). Holy Cross: tower to 12.0 m, spire to 21.4 m (was a 59-deg gable, the spike);
-  no other roof changes. Review PASS-WITH-UNVERIFIED twice. **UNVERIFIED in Unreal**; open for the `holy-cross` view.
-- Issues opened: #69 (seam semis), #70 (52 New Town lean-to step), #71 (`roof:orientation` ignored).
-- Checks before each push: all eight regions rebuilt on main, full pytest (626, then 636 passed), check.py.
+## Done this session (seventh buildings session, 2026-12-08)
+- **#55, #52, #53 closed** on the Unreal PASS of 5956fe6 (c16837d; pairs
+  `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\roofs-55-52-53-c16837d\`). Two of D63's roofs are worse
+  than their ledges (ringles-cross garages 874824086: one slope to a tall gable; 7 Harlands Mews 442957842: a flat-
+  topped wing where the LIDAR shows a cross gable): **#74**.
+- **#71, D67: `roof:orientation` read.** 124 buildings carry it; a tagged gable across is `gabled_x`, unless the
+  other way fits with < 0.85 of its rms (Lion Mews 1, 4, 7; Bolton Close's square units). 73 roofs move, all
+  tagged (town-centre 14, new-town 23, west-park 36): rms 0.601 -> 0.337, 64 better by > 0.1 m, 5 worse by <= 0.014.
+  Oaklea Way 15/17 (#52's fourth semi) match. Review PASS-WITH-UNVERIFIED; it found the 2 m eave floor lifting steep
+  roofs' ridges 0.5-0.7 m (**#72**). Real-data test `test_tagged_gables_on_real_roofs`.
+- **#70, D68: closed as real.** A rule ending a lean-to at a higher wing's eave line moved only 52 New Town, but its
+  review FAILed it: the LIDAR drops at the lean-to's end, and the clip tripled the error in that strip. Rule taken
+  out; roof_report keeps `steps` (faces a wing's end draws on a higher roof: 227 roofs, 34 lean-tos), probed at 0.3 m.
+- **#69, D69: seam semis matched.** Each region fits and reads the houses across a seam touching its own (up to 40 m,
+  inside its LIDAR) and chooses materials over both; manifests list `roof_seam_pairs`; `test_world.py` pairs every
+  region's list with the drawing region's. 13 groups (53 houses) cross seams, all one material from both sides (7 had
+  two). Review FAIL: the rebase collided with town's D66 on a local name (`near`) and crashed every build; fixed
+  (renamed, reach bounded by the LIDAR: nursery-lane's cache reaches 10 m), lesson added.
+- Checks before the push: all eight regions rebuilt on the rebased tree, full pytest, check.py.
 
 ## Next
-1. The Unreal check of c16837d (#55/#52/#53). Views sent to main: ringles-cross garages 874824086 (548053, 122817),
-   7 Harlands Mews, the Police Station (449581736), 9 Longbury; 15 Cambridge Way, 11 Arun Path, 2a The Drive,
-   west-park 454735518; the `holy-cross` view. Close #55/#52/#53 on PASS (the coordinator passes on the verdict).
-2. #71 (`roof:orientation=across` turns a tagged gable; the offset semi 424326307/303), then #70 (the lean-to should
-   stop at the hip's eave line, or show the step is the LIDAR's), then #69 (seam semis).
-3. #41's remainder (21 shared walls, 31 rejected redraws; session 5 judged the rejected ones honestly rejected on
-   the contact sheets: needs `tools/outline_sheet.py` and an eye), #47, #59, #8, #30.
+1. The Unreal check of this batch (views sent to main; befores shot). Close #71, #70 (as real) and #69 on PASS.
+2. #74 (D63's two worse roofs: an L's gable boxed over its missing quadrant; a flat wing over a cross gable), #72
+   (a floored eave should keep the ridge: Oaklea Way).
+3. #41's remainder (needs `tools/outline_sheet.py` and an eye), #47, #59, #8, #30.
 
-Helpers (scratchpad `b6\`, may be gone): `fitall.sh TAG CODE [regions]` (roof_report fit, `P=` processes, with a
-copy of any pipeline), `run.py`, `prof.py REGION ID` (a roof's wings and LIDAR grid, any code copy), `port.py BASE
-NEW TARGET files` (carry a change onto another copy), `framfield.py` (a terrace's groups and materials). Fits on
-disk: `fit_main.json` (adc0b93), `fit_d61b.json` (b5f391e), `fit_gA.json` (+#55), `fit_gfin.json` (c16837d's
-roofs), `fit_nowall.json` (no wall boxes). Use the lane venv (`pipeline\.venv\Scripts\python -I`).
+Helpers (scratchpad `b7\`, may be gone): `fitall.sh TAG CODE` (roof_report fit of all regions from a code copy),
+`run.py`, `moved.py A B` (every roof that differs), `rb.py` (region data cached as rb5_<region>.pkl), `p70b.py`,
+`grid.py REGION ID` (LIDAR grid), `p71.py` (both gable fits per tagged building), `dump.py` + `sheet.py` (top-view
+before/after roof sheets), `where.py` (BNG positions). Fits: `fit_base_t.json` (5956fe6), `fit_o71b.json` (#71),
+`fit_o70b.json` (the rejected #70 rule). Lane venv: `pipeline\.venv\Scripts\python -I`.
 
 ## Blocked / waiting on user
 - #8: does The Highlands read as the pub? Unreal PASS on f427253 (pair `buildings-d50-f427253\01`).
