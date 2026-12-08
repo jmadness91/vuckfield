@@ -1711,11 +1711,14 @@ built meshes against 01a4fd5's build):
   Unreal (#51's pair);
 - the station: 64 vertices lowered, up to 0.97 m (under the platform, where the grid held its top); no open ground
   behind the platform moves. The rails' worst rise-and-fall over any 10 m by the platform (from the chord): 0.239 m
-  at E 547504 -> 0.075 at E 547302. Places over 0.05 m: seven (also E 547423 0.164, 547514, 547494, 547438) -> two,
-  at the Uck bridge's two ends: E 547334, the east deck end, 0.072 as before; E 547302, 0.044 -> 0.075, where the
-  rails now follow the DTM's own centreline (19.81 at E 547301, rising to 20.06 at the west abutment, E 547312),
-  which the smear had masked. That residual is the line's own ground; #64 stays open for the owner's look;
-- the east 4 m of the Uck deck w798097484 no longer climb onto the old hump: heads at E 547419 20.70 -> 20.59 m,
+  at E 547504 -> 0.075 at E 547302. Places over 0.05 m: seven (also E 547423 0.164, 547514, 547494, 547438) -> two:
+  E 547334, the east end of the bridge deck w403865117 (River Uck), 0.072 as before; and E 547302, on w3590857 west
+  of that bridge, 0.044 -> 0.075: the centreline DTM's own dip (19.876 at E 547297, 19.807 at E 547301, 19.898 at
+  E 547307), which the smear had masked, deepened where the buffer-stop end, held by open ground, keeps the higher
+  ground across the track. #64's done-when (0.05 m) is not met there; #64 stays open. Untried: lowering to the
+  DTM's highest ground across the track, smoothed as TrackLevel does, not its centreline (0.045 there on the
+  captured DTM);
+- the east 4 m of the other bridge deck, w798097484 (River Uck), no longer climb onto the old hump: heads at E 547419 20.70 -> 20.59 m,
   the bed 20.50 -> 20.43; the decks themselves (ends, heights) as before;
 - the platform's track edge over the nearest head 0.868-0.906 -> 0.885-0.896 m (UK 0.865-0.915); its top's median
   over the DSM by E (captured inputs): 547345-547430 +0.10 -> +0.04, 547430-547500 +0.22 -> +0.17, 547500-547548
