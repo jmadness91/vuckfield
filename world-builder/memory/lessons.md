@@ -196,3 +196,8 @@ Append-only. Things that cost time once and must not cost it twice.
 - 2026-12-08 (buildings): `gh issue close N --comment "..."` with backticks in the text ran them as shell command
   substitution. #71 got #69's text, and #69 stayed open until it was redone. Write issue comments to a file and pass
   `--body-file`.
+- **2026-12-08 (town, #73): measure what is drawn, not what the rule says it drew.** #73's first door rule worked
+  out each door's span on its own and set the floor from it; its measure read the same span, so "sills buried: 0"
+  held by construction. The reviewer read the drawn door meshes: for a third of the doors the wall drew the door in
+  the other bay (a point on a bay boundary, a split wall), and 296 sills stayed buried. Read heights from the mesh
+  that is drawn (or from the code that draws it), and measure on the built glbs.

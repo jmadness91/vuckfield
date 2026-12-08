@@ -67,12 +67,12 @@ def capture(rid: str) -> None:
         init(self, *a, **k)
         seen["beyond"] = self
 
-    def grab(grid, plan, world_area=None, spare=None):
+    def grab(grid, plan, world_area=None, spare=None, walls=None):
         b = seen["beyond"]
         assert b.grid is grid
         OUT.mkdir(parents=True, exist_ok=True)
         (OUT / f"{rid}.pkl").write_bytes(pickle.dumps({"region": b.region, "beyond": b, "plan": plan,
-                                                        "world_area": world_area, "spare": spare}))
+                                                        "world_area": world_area, "spare": spare, "walls": walls}))
         raise _Stop
 
     meshes.GroundBeyond.__init__, streets.shape = remember, grab
@@ -89,7 +89,7 @@ def shape(d: dict, only_graded: bool) -> tuple[np.ndarray, object]:
     region, beyond, plan, area = d["region"], d["beyond"], d["plan"], d["world_area"]
     if only_graded:
         return streets.graded(beyond.grid, plan, beyond, area), beyond
-    level, Z = streets.shape(beyond.grid, plan, area, d.get("spare"))
+    level, Z = streets.shape(beyond.grid, plan, area, d.get("spare"), d.get("walls"))
     return Z, meshes.regraded(region, beyond, level)[1]
 
 

@@ -711,6 +711,16 @@ def front_door(way: Way, roads, street=None, public=None) -> tuple[float, float]
     return float(p0[i, 0] + (p1[i, 0] - p0[i, 0]) * t), float(p0[i, 1] + (p1[i, 1] - p0[i, 1]) * t)
 
 
+def door_ground(door: roofs.Part, origin: tuple[float, float], surface) -> float:
+    """The highest ground across a drawn front door (roofs.building_part_groups' "door" part, local metres): along
+    its foot, from one jamb to the other (its first two corners: roofs._wall_bands lists the door foot first, and a
+    building has one door). Read at 9 points, so where the ground peaks between them at a terrain triangle's edge
+    the sill can sit up to a few cm low (10 doors by 1-3 cm in the nine regions)."""
+    foot = np.asarray(door.verts)[:2, :2] + np.asarray(origin, dtype=float)
+    q = foot[0] + np.linspace(0.0, 1.0, 9)[:, None] * (foot[1] - foot[0])
+    return float(np.max(surface.sample(q[:, 0], q[:, 1])))
+
+
 def has_windows(way: Way) -> bool:
     return way.tags.get("building", "yes") not in NO_WINDOWS
 
@@ -738,7 +748,8 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
     roof (landmarks: the whole building stays highlighted). street: the street and path surfaces, roads: the
     carriageways (BNG, not cut to the region, so a road across a seam still counts): a house gets its front door
     on its front wall (front_door), a shop its shopfronts only on walls facing a street, and both count their
-    storeys from the ground at the front (#0026). stats: gets "front_doors", the doors drawn. seen: roofs seen in
+    storeys from the ground at the front (#0026). stats: gets "front_doors", the doors drawn, and "doors_kept_low",
+    those whose sill could not rise to the ground across them (`door_ground`). seen: roofs seen in
     the aerial photo by way id (roof_choice). choices: roof materials by way id (roof_choices: semis matched, #63);
     a way not in it takes its own roof_choice."""
     fitted, seen, choices = fitted or {}, seen or {}, choices or {}
@@ -775,10 +786,23 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         door = None if shop else front
         # The ground floor is at the street, not at the lowest corner: on a slope the front door would be buried.
         floor_z = max(lowest, float(surface.sample(*front))) if front else lowest
-        g = roofs.building_part_groups(way.polygon(), roof, base, (region.origin_e, region.origin_n),
-                                       floor_z=floor_z, facade=facade,
-                                       shop_band=textures.SHOP_BAND_M if shop else None,
-                                       street_wall=street_wall if street is not None else None, door=door)
+
+        def parts(floor):
+            return roofs.building_part_groups(way.polygon(), roof, base, (ox, oy), floor_z=floor, facade=facade,
+                                              shop_band=textures.SHOP_BAND_M if shop else None,
+                                              street_wall=street_wall if street is not None else None, door=door)
+        g = parts(floor_z)
+        # And a door's sill is on the highest ground across the door as drawn, not only at its point: ground sloping
+        # along the front wall, or raised against it (#73), buried 1,286 sills by more than 5 cm, up to 0.945 m. Unless
+        # the higher floor leaves no storey under the eaves for the door: then the door stays where it was.
+        if door is not None and len(g["door"].faces):
+            sill = door_ground(g["door"], (ox, oy), surface)
+            if sill > floor_z + 1e-6:
+                raised = parts(sill)
+                if len(raised["door"].faces):
+                    floor_z, g = sill, raised
+                elif stats is not None:
+                    stats["doors_kept_low"] = stats.get("doors_kept_low", 0) + 1
         wall = override or wall_material(way)
         groups.setdefault(wall, []).append(g["plain"])
         if facade:
