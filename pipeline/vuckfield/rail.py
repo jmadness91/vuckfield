@@ -123,7 +123,7 @@ class TrackLevel:
     dropped 0.14 m within one 2 m step at the road's edge, and a slanting road took one rail before the other (#51).
     So within a crossing a track is as twisted as the road across it, at most MAX_TWIST_M: where the road falls
     across the track more, the rail on its lower side stands proud of it by the rest. Hempstead Lane fell 7 cm across
-    it; `shape_ground` now raises the road to lie level across the track (#51)."""
+    it; `shape_ground` now raises the road to the rails (#51)."""
 
     def __init__(self, whole: LineString, ground, crossing=None, road_ground=None, path=None, offset: float = 0.0):
         """`path`: the line the track runs on, `whole` with the lines joined to its ends (_paths), along which the
@@ -943,8 +943,8 @@ def _at_crossings(grid, Z: np.ndarray, ways: list[Way], spare) -> np.ndarray:
             fx, fy, fnx, fny = _frame(whole, cc)
             lv = np.asarray(ground.sample((fx[:, None] + offs * fnx[:, None]).ravel(),
                                           (fy[:, None] + offs * fny[:, None]).ravel())).reshape(len(cc), -1).max(axis=1)
-            # every corner of a terrain triangle that holds the strip goes to that level, so the road lies level
-            # across the rails between the grid's vertices too; round them the raise runs out
+            # every corner of a terrain triangle that holds the strip goes up to that level, so the road under the
+            # rails is nowhere lower between the grid's vertices either; round them the raise runs out
             flat = _holding(grid, strip)
             near = _vertices(grid, flat.buffer(CROSSING_TAPER_M))
             if spare is not None:
@@ -973,11 +973,13 @@ def shape_ground(ways: list[Way], region: Region, beyond, Z: np.ndarray, dsm, sp
       the line, where the track's level reads it. The 2 m grid smeared the platform's edge into the track: the rails
       rode a 0.5 m hump by Uckfield's platform (E 547504) and another at E 547424, and the platform's top with them.
       A footway's paving reaching the platform keeps its ground, and no deck's end moves;
-    - at a level crossing (#51, the owner's call), the road goes up to lie level across the track: every corner of
-      the terrain triangles that hold it within LEVEL_HALF_M of the track's centre (the track's own width) goes to
-      the highest road across that width at its chainage, so between the grid's vertices too; past them the ground
-      rises by the raise at their nearest point, running out over CROSSING_TAPER_M. Hempstead Lane fell 7 cm across
-      the track, so its lower rail stood 3-5 cm proud of it (MAX_TWIST_M); now both are flush.
+    - at a level crossing (#51, the owner's call), the road goes up to the rails: every corner of the terrain
+      triangles that hold it within LEVEL_HALF_M of the track's centre (the track's own width) goes up to the highest
+      road across that width at its chainage, so the road under the rails is nowhere lower between the grid's
+      vertices either (never down: a corner on the high side keeps its ground, and the rails twist by less than
+      MAX_TWIST_M); past them the ground rises by the raise at their nearest point, running out over
+      CROSSING_TAPER_M. Hempstead Lane fell 7 cm across the track, so its lower rail stood 3-5 cm proud of it
+      (MAX_TWIST_M); now both are flush.
     Both reach a few metres round a platform or a crossing, from the ways alone, except the decks: find_decks keeps
     only those crossing the region, so a seam through a platform beside a deck would need both regions' decks
     alike (none does: the station and Hempstead Lane lie well inside their regions)."""
