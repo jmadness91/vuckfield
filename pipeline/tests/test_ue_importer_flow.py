@@ -106,7 +106,8 @@ def fake_unreal(saved_dir, fail_import=None):
     u.DrawDebugTrace = types.SimpleNamespace(NONE=0)
     u.MaterialEditingLibrary = types.SimpleNamespace(get_material_used_textures=lambda mi: [] if "landmark" in mi.get_path_name() else [
         types.SimpleNamespace(get_path_name=lambda: "/Game/Vuckfield/Regions/x/T_brick", get_name=lambda: "T_brick")],
-        get_material_instance_vector_parameter_value=lambda mi, p: types.SimpleNamespace(r=0.0, g=0.0, b=0.0, a=0.0))
+        get_material_instance_vector_parameter_value=lambda mi, p: types.SimpleNamespace(r=0.0, g=0.0, b=0.0, a=0.0),
+        get_material_instance_texture_parameter_value=lambda mi, p: None)
     u.logs = []
     u.log = lambda m: u.logs.append(("info", m))
     u.log_error = lambda m: u.logs.append(("error", m))
@@ -290,14 +291,18 @@ def test_the_glb_says_which_pbr_maps_each_material_must_use_and_how_it_tiles(tmp
                       {"name": "M_render", "pbrMetallicRoughness": {"baseColorTexture": {"index": 2}}},
                       {"name": "M_tile", "normalTexture": {"index": 3}},
                       {"normalTexture": {"index": 1}}],  # unnamed: no Unreal material can be matched to it
-        "textures": [{"source": 0, "sampler": 1}, {"source": 1, "sampler": 1}, {"source": 2, "sampler": 0},
+        "textures": [{"source": 0, "sampler": 1}, {"source": 1, "sampler": 1},
+                     {"source": 2, "sampler": 0, "name": "T_render"},  # Interchange names the asset after this
                      {"source": 3}, {"source": 4, "sampler": 1}],
         "samplers": [{"wrapS": 10497, "wrapT": 10497}, {"wrapS": 10497, "wrapT": 33648}],
-        "images": [{"name": "T_brick"}, {"name": "T_brick_N"}, {"name": "T_render"}, {}, {"name": "T_brick_ORM"}]})
+        "images": [{"name": "T_brick"}, {"name": "T_brick_N"}, {"name": "render"}, {}, {"name": "T_brick_ORM"}]})
     u = fake_unreal(tmp_path)
     used = {"M_brick": ["T_brick", "T_brick_N"], "M_render": ["T_render"], "M_tile": ["T_tile"]}
+    params = {("M_brick", "NormalTexture"): "T_brick_N"}  # (material, texture parameter) -> the texture it holds
     tiling = {}  # (material, parameter) -> (u, v) as Interchange set it; default (0, 0), as M_Default's
     u.MaterialEditingLibrary.get_material_used_textures = lambda mi: [_texture(n) for n in used[mi.get_name()]]
+    u.MaterialEditingLibrary.get_material_instance_texture_parameter_value = lambda mi, p: (
+        _texture(params[(mi.get_name(), p)]) if (mi.get_name(), p) in params else None)
     u.MaterialEditingLibrary.get_material_instance_vector_parameter_value = lambda mi, p: types.SimpleNamespace(
         r=float(tiling.get((mi.get_name(), p), (0, 0))[0]), g=float(tiling.get((mi.get_name(), p), (0, 0))[1]),
         b=0.0, a=0.0)
@@ -318,6 +323,10 @@ def test_the_glb_says_which_pbr_maps_each_material_must_use_and_how_it_tiles(tmp
     assert (got["slots"], got["textured"], got["mismatched"], got["unmapped"], got["untiled"]) == (3, 3, 0, 3, 2)
     assert any("M_brick does not use T_brick_ORM" in p for p in got["problems"]), got["problems"]
     used["M_brick"].append("T_brick_ORM")
+    params[("M_brick", "MetallicRoughnessTexture")] = "T_brick_ORM"
+    # sampled through the metallic-roughness slot only: the occlusion slot dropped it
+    assert ue._measure_materials([mesh], {"M_brick": maps["M_brick"]})["unmapped"] == 1
+    params[("M_brick", "OcclusionTexture")] = "T_brick_ORM"
     for p in ("BaseColorTexture", "NormalTexture", "MetallicRoughnessTexture", "OcclusionTexture"):
         tiling[("M_brick", f"{p}_TilingMethod")] = (0, 2)  # the parameter UE 5.8's M_Default has
     assert (ue._measure_materials([mesh], maps)["unmapped"], ue._measure_materials([mesh], maps)["untiled"]) == (2, 1)
@@ -329,6 +338,20 @@ def test_the_glb_says_which_pbr_maps_each_material_must_use_and_how_it_tiles(tmp
     # a material Interchange renamed (it truncates long names) is not followed, so it is not vouched for
     assert ue._measure_materials([mesh], {"M_brick_and_more": maps["M_brick"]})["unmapped"] == 1
     assert ue._measure_materials([mesh])["unmapped"] == 0  # no maps in the glb: nothing to miss
+
+
+@pytest.mark.skipif(not list((ROOT / "build" / "regions").glob("*/*.glb")), reason="needs build/ (local, D17)")
+def test_the_pipelines_glbs_name_every_map_the_material_check_follows(tmp_path):
+    """The contract between the pipeline's glbs (glb.py; the textures lane's maps) and the check: every textured
+    material and every map named, and M_x's base colour T_x. Otherwise the check fails a good import."""
+    ue = _import_ue(fake_unreal(tmp_path))
+    files = sorted((ROOT / "build" / "regions").glob("*/*.glb"))
+    for f in files:
+        for name, maps in ue._glb_maps(str(f)).items():
+            assert not name.startswith("#"), (f.name, name)
+            assert all(image for image, _ in maps.values()), (f.name, name, maps)
+            if "BaseColorTexture" in maps and name.startswith("M_"):
+                assert maps["BaseColorTexture"][0] == "T_" + name[2:], (f.name, name, maps)
 
 
 def _import_ue(u):
