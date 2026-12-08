@@ -519,9 +519,9 @@ class Part:
         is its triangles' normals weighted by their angles there: at a sliver's 180-degree corner the noise outweighed
         the real faces and turned the normal into the building (3 Shepherds Way's west wall). But a sliver often
         closes the part: its long side is the triangle beside it, its two short ones meet other faces at the point
-        between them. So each goes by an edge flip, the triangle across its longest side split at its third corner
-        (which covers the sliver too), and only a sliver with none across that side is simply dropped. Vertices only
-        slivers used go with them."""
+        between them. So each goes by an edge flip: the triangle across its longest side (else another side) split at
+        its third corner, which covers the sliver too. Only a sliver with nothing across any side to split that way is
+        simply dropped (a pinhole of under a square millimetre). Vertices only slivers used go with them."""
         if not len(self.faces):
             return self
         v64, v32 = self.verts, self.verts.astype(np.float32).astype(np.float64)
@@ -553,13 +553,19 @@ class Part:
             for i in range(3):
                 across.pop((f[i], f[(i + 1) % 3]), None)
             lengths = [float(np.linalg.norm(v64[f[(i + 1) % 3]] - v64[f[i]])) for i in range(3)]
-            i = int(np.argmax(lengths))
-            p, q, m = f[i], f[(i + 1) % 3], f[(i + 2) % 3]
-            j = across.get((q, p))
-            if j is None or m in faces[j]:
-                continue  # nothing across its longest side: dropped
+            for i in np.argsort(lengths)[::-1]:  # its longest side first: a sliver's third corner lies on it
+                p, q, m = f[i], f[(i + 1) % 3], f[(i + 2) % 3]
+                j = across.get((q, p))
+                if j is None or m in faces[j]:
+                    continue
+                d = faces[j][(faces[j].index(q) + 2) % 3]
+                facing = np.cross(v64[p] - v64[q], v64[d] - v64[q])
+                if all(np.cross(v64[g[1]] - v64[g[0]], v64[g[2]] - v64[g[0]]) @ facing > 0
+                       for g in ((q, m, d), (m, p, d))):
+                    break  # the split faces as the triangle it splits: it covers both
+            else:
+                continue  # nothing to flip across: dropped
             n = faces[j]
-            d = n[(n.index(q) + 2) % 3]
             alive[j] = False
             for a in range(3):
                 across.pop((n[a], n[(a + 1) % 3]), None)
