@@ -7,7 +7,7 @@ lighting, the player, `Scripts/build_headless.ps1`, `Scripts/check_plan.py`, `Sc
 only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- Main is verified in Unreal up to c9b74c2 (STATE.md, "Unreal check"); no editor left running.
+- Main is verified in Unreal up to b5f391e (STATE.md, "Unreal check"); no editor left running.
 - How to run and record a check: `unreal\Scripts\build_headless.ps1 -Changed` after rebasing. Launched from Claude
   Code as a background command, give it a timeout over the run's length (6000000 ms), not the 10-minute default.
   - Copy the last run's `screenshots\` to `before-<sha>\` first (a copy, never a move: D57 carries world shots).
@@ -19,11 +19,12 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
     check that rebuilds it.
 - Don't run the full pytest during a check (it slowed one from ~34 to 46 min). Run it before, or after the pipeline
   step only the tests the change touches.
-- "Before" shots for town's #65 fix (it called it D60; buildings took D60 for #63, so town renumbers), on the world
-  level as built at 1b8bfac and unchanged in geometry by c9b74c2 (cameras in each `spec.json`):
-  `experiments\before-65b-1b8bfac\` and `before-65c-1b8bfac\` (tc-split = footway 547024/121239 (its along view is
-  in `before-65-63-1b8bfac\`), tc-sag2 = service road off Mill Lane 547311/120889; tc-keep 547513/121791 and
-  nl-paving 547541/119631, what the fix keeps). Shoot the same cameras after the check that brings it, then pair them.
+- "Before" shots for town's #19 step (b) (the ground under and beside every carriageway levelled), on the fa9beba
+  level: `experiments\before-19-61-fa9beba\` (cameras in its `spec.json`): belmont, eastbourne-s, eastbourne-n, rocks,
+  bird-in-eye, each `-across` (eye height, looking across the road) and `-along`. Shoot the same cameras after the
+  check that brings #19 (they are the first 10 of that spec), then pair them into `pairs\roads-19-<sha>\`.
+- Camera tools (scratchpad, not committed; rebuild them if lost): a line-of-sight picker (crowns, buildings) and an
+  eye-height road picker. Street-level cameras placed by hand missed twice (a gable wall; the shop in front).
 
 ## Done this session (5)
 - #29 follow-up (experiment `smudge29`): the smudge is distance-field AO alone; buildings back in distance fields
@@ -33,6 +34,10 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
 - Check of c9b74c2 (buildings' #63 D60): AUTOMATION PASS, all 8 re-checked, 35.0 min. Pairs `semis-63-c9b74c2\`
   (12 views; 51-63 High Street unchanged as intended; asked buildings about Framfield Road 113-117's slate end).
   First launch stopped 1 min in (a 10-min tool timeout on a 35-min run) and relaunched.
+- Check of bf47b2e (town's fa9beba #65 D61): PASS, all 8 re-checked, 41.8 min. Pairs `grading-d61-fa9beba\` (12).
+- Check of b5f391e (buildings' #61 D62): PASS, D57's first partial run: 2 regions re-checked, 6 carried; world 21 of
+  24 viewpoints and 6 of 11 walks re-done; 20.6 min. `_shoot` kept the carried PNGs (byte-identical). Pairs
+  `roofs-61-b5f391e\`.
 
 ## Done session (4)
 - Checks of main, all AUTOMATION PASS (detail in STATE.md):
@@ -56,13 +61,10 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   (lessons.md: `VUCKFIELD_TEST_BUILD=0` there). Nothing reached the lane's `build/`.
 
 ## Next
-1. Keep main verified: a `-Changed` check whenever town or buildings push output-changing commits (town: #65's fix,
-   then #32's next region; buildings: #61 roofs, on wip/buildings-61). (#66 closed as a duplicate of #63.)
-   - D57's first partial run (a change to one or two regions): record in STATE how many world walks and viewpoints
-     it re-did and carried, and its time against ~35-40 min. That is D57's measurement; watch `_shoot` keeping the
-     carried PNGs and the world spawn check with no walk due (both UNVERIFIED in Unreal until then).
-2. Owner pairs after the check that brings town's #65 fix (footways and carriageway edges D58 tilted), from the
-   `before-*` shots in Now.
+1. Keep main verified: a `-Changed` check whenever town or buildings push output-changing commits (town: #19 step (b),
+   then #32's next region; buildings: more roofs). The next one after 12:43 on 2026-12-09 is full (24 h, D57).
+   - D57 measured on b5f391e (STATE.md). Still UNVERIFIED in Unreal: the world spawn check when no world walk is due.
+2. Owner pairs after the check that brings #19, from the `before-19-61-fa9beba\` shots in Now.
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.
