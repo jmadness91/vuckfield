@@ -1543,3 +1543,43 @@ Consequences (roof_report, nine regions, on 97465c3's inputs, before the new-bar
   (1.01 before), against the LIDAR ridge bands' 0.26 m;
 - tests `test_a_floored_eave_keeps_the_ridge` (synthetic, three shapes) and `..._on_real_roofs` (Oaklea Way);
 - UNVERIFIED in Unreal.
+
+## D72: A strip ending where the outline turns, less than a wing short of its side, is offered as a gable run on to it
+2026-12-08. #74. Refines D50 and D63. `wings._boxes` refuses a strip that leaves under a wing's width (3 m) to the
+footprint's side (`_sliver`: an outline drawn too big). Where that end is an outline corner (the building turns
+there), the strip is now offered after all, as one shape: a gable across it whose slope runs on, at its own pitch, to
+the footprint's side. This is a catslide (`_runon_boxes`; shape `runon`, drawn as two lean-tos meeting at its ridge),
+and its foot must stand at least `RUNON_LOW_M` (1 m) up. Like D48's wall boxes, run-on gables are extra options,
+searched with the old hypotheses alone. A set with one replaces the old choice only if:
+- it costs less;
+- it fits the LIDAR with at most `RUNON_GAIN` (0.9) of the old set's squared error;
+- it hides no higher wing (#61);
+- it draws no ledge (D63's veto, `_wall_ledge`).
+Why: each of D63's two worse roofs needed a box the sliver rule refused:
+- the garages' N-S gable (ringles-cross 874824086, a -3.38..1.79), beside the north block's 2.56 m west strip;
+- 7 Harlands Mews' main roof (harlands 442957842, b -4.73..2.32), beside its wing's 2.41 m.
+Rejected:
+- offering such strips as every shape, refused if they draw a ledge: the garages' gable then left the flat base
+  showing beside it (vetoed), and 7 Harlands Mews took a pair of cross gables, one of them a phantom on the main
+  roof's north slope, 1.3 m over the LIDAR;
+- run-ons chosen on cost alone, as the wall boxes are: 9 Harlands Mews (0.162 -> 0.262) and harlands 711624958
+  (+0.041) won on fewer wings, fitting worse;
+- run-ons that fit better by any amount: four moved for 0.000-0.014 m, one of them (132 High Street) gaining a 0.94 m
+  step;
+- charging a penalty to every wing, the base dropped or not (#77): it gives the garages' east arm its own gable, but it
+  is a separate question, since across the town it moves 113 roofs, 43 of them worse.
+Consequences (roof_report, nine regions, on 97465c3's inputs, before the new-barn-lane join):
+- 13 roofs move, all better (mean -0.059 m rms): town-centre 6, ringles-cross 2, and one each in harlands, hempstead,
+  nursery-lane, ridgewood and west-park; 5 single roofs become wings. The garages go from 0.396 to 0.301, with their
+  N-S arm gabled and its west slope run on; 7 Harlands Mews from 0.269 to 0.226, its wing a cross gable;
+  west-park 424326289 from 0.229 to 0.108;
+- ledged roofs 105 -> 104 (west-park 424326289 loses one); hiding a higher wing 44 -> 43 (the garages). Steps over
+  0.3 m 231 -> 232: the garages gain one (0.69 m) and 59 The Drive (town-centre 460624191) one (0.47 m: its ridge steps
+  along it, as the LIDAR does), while nursery-lane 545931907 loses its 2.92 m step. The 13 roofs draw nothing twice
+  and no cracks (`defects`);
+- left: the garages' east arm is still a gable whose box spans the plan's empty corner, so it shows one slope
+  rising to its inner wall. It wins on the wing the dropped base frees (#77);
+- tests: `test_a_gable_whose_slope_runs_on_where_the_building_turns` (synthetic, three rotations: rms against the
+  truth 0.026/0.012/0.000, against 0.232/0.012/0.106 before), `test_roofs_at_a_turn_follow_their_lidar`, and the
+  vectorised heights against each box's own;
+- UNVERIFIED in Unreal.

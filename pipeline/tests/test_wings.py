@@ -1,4 +1,6 @@
 """Complex roofs (#0008): footprints fitted as several wings, and the geometry of their upper envelope."""
+import dataclasses
+import math
 from pathlib import Path
 
 import numpy as np
@@ -604,3 +606,87 @@ def test_a_wall_box_drawing_a_ledge_is_refused_on_real_data():
     roof = roofs.fit_roof(way, dtm, dsm, way.id not in roof_report.UNSEEN["new-town"],
                           roof_report.SHIFTS["new-town"].get(way.id, (0.0, 0.0)))
     assert len(wings.ledges(roof.wings, way.polygon())) <= 1  # 2 with the wall box's
+
+
+def test_heights_computed_a_shape_at_a_time_are_each_boxs_own():
+    # _fit_all computes every hypothesis' heights a shape at a time (_masks_and_heights); they must be the same as each
+    # box's own `f`, a run-on gable's (#74) included, whose slope runs on below its eave.
+    a, b = np.meshgrid(np.linspace(-6, 6, 25), np.linspace(-5, 5, 21))
+    a, b = a.ravel(), b.ravel()
+    hyps = [wings._Box(-6, 6, -5, 5, "a", "gabled", 0.0, 4.0, 2.0), wings._Box(-6, 6, -5, 5, "a", "gabled", 0.0, 4.0, 2.0, 2),
+            wings._Box(-6, 2, -5, 5, "b", "hipped", 0.0, 4.0, 2.0), wings._Box(-6, 6, -5, 1, "a", "shed", 1.0, 3.0, 1.0),
+            wings._Box(-6, 6, -5, 5, "b", "runon", -1.5, 4.0, 2.0, turn=True),
+            wings._Box(-6, 6, -5, 5, "a", "runon", 2.0, 4.0, 2.0, turn=True), wings._Box(-2, 2, -2, 2, None, "flat", 0.0, 3.0, 0.0)]
+    M, F = wings._masks_and_heights(hyps, a, b)
+    for k, w in enumerate(hyps):
+        assert np.array_equal(M[k], w.inside(a, b))
+        assert np.allclose(F[k][M[k]], w.f(a[M[k]], b[M[k]]), atol=1e-12), w
+
+
+def test_a_run_on_gable_is_drawn_as_two_lean_tos_meeting_at_its_ridge():
+    # #74: a gable over a[-3, 2] (ridge at -0.5) whose west slope runs on to a = -6, at its pitch: 2.5 m of run from the
+    # ridge to the near eave, 5.5 m to the far foot. Drawn as two lean-tos, the same heights everywhere, flagged `turn`.
+    w = wings._Box(-6, 2, -4, 4, "b", "runon", -0.5, 4.0, 2.0, turn=True)
+    assert w.run == pytest.approx(2.5) and w.plausible()
+    assert w.z(np.array([-6.0, -3.0, -0.5, 2.0]), np.zeros(4)) == pytest.approx([1.6, 4.0, 6.0, 4.0])
+    parts = wings._split(w)
+    assert [p.shape for p in parts] == ["shed", "shed"] and all(p.turn for p in parts)
+    a, b = np.meshgrid(np.linspace(-6, 2, 33), np.linspace(-4, 4, 9))
+    assert np.allclose(wings._envelope(parts, a.ravel(), b.ravel()), w.z(a.ravel(), b.ravel()))
+    assert not dataclasses.replace(w, rise=3.0).plausible()  # its foot at 0.4 m: under RUNON_LOW_M
+
+
+GARAGES = Polygon([(37.5, 48), (40, 48), (40, 40), (49, 40), (49, 48), (45, 48), (45, 56), (37.5, 56)])
+GARAGES_ROOF = [box_wing(40, 45, 40, 56, "gabled", 4.5, 2.0, along="y"),  # ridge along y at x = 42.5, 6.5 m
+                # its west slope run on over x 37.5-40, in its plane (2.5 m at x = 37.5)
+                roofs.Wing(box_wing(37.5, 42.5, 48, 56, "shed", 2.5, 4.0, along="y").frame.flipped(), "shed", 2.5, 4.0),
+                box_wing(45, 49, 40, 48, "gabled", 3.0, 1.5)]  # the east arm, lower, its ridge along x
+
+
+@pytest.mark.parametrize("deg", [0.0, 28.37, 140.37])
+def test_a_gable_whose_slope_runs_on_where_the_building_turns(deg):
+    # #74 (ringles-cross 874824086's garages): a gable along y over x 40-45 whose west slope runs on, at its pitch, over
+    # the 2.5 m the north block reaches past it (x 37.5-40), and a lower gable on the east arm. The gable's strip leaves
+    # less than a wing beside it, so it was never offered (_sliver), and the fit drew a gable over the plan's empty
+    # corner instead (rms against the truth 0.11-0.23 m); offered as a run-on gable, the roof is found.
+    from shapely import affinity
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    plan = affinity.rotate(GARAGES, deg, origin=(45, 45))
+    truth = []
+    for w in GARAGES_ROOF:
+        f = w.frame
+        cx, cy = affinity.rotate(shapely.Point(f.cx, f.cy), deg, origin=(45, 45)).coords[0]
+        truth.append(roofs.Wing(roofs.Frame(cx, cy, c * f.ux - s * f.uy, s * f.ux + c * f.uy, f.hl, f.hw), w.shape,
+                                w.eave, w.rise))
+    dtm, dsm = lidar_for(plan, truth)
+    roof = roofs.fit_roof(way_of(plan), dtm, dsm)
+    assert roof.shape == "complex" and not wings.ledges(roof.wings, plan)
+    assert model_rms(roof, plan, truth) < 0.05
+
+
+@pytest.mark.parametrize("region_id, wid, most, shapes", [
+    ("ringles-cross", 874824086, 0.32, ("shed_x", "shed_x")),  # the garages: their N-S gable, its west slope run on
+    ("harlands", 442957842, 0.24, ("gabled_x",)),              # 7 Harlands Mews: its wing a cross gable, not flat
+    ("harlands", 442957853, 0.17, ("gabled_x", "hipped")),     # 9 Harlands Mews: kept (a run-on fits it worse)
+])
+def test_roofs_at_a_turn_follow_their_lidar(region_id, wid, most, shapes):
+    # #74 on the LIDAR: two roofs D63 (#55) made worse than the ledges they lost (rms 0.40 and 0.27), now without a
+    # ledge either; and 9 Harlands Mews, whose run-on set costs less (fewer wings) but fits worse, as it was.
+    import importlib.util
+    from test_outlines import _need_classes
+    if not (REGION_CACHE.parent / region_id / "dsm_lz_1m.tif").exists():
+        pytest.skip(f"needs {region_id} LIDAR")
+    _need_classes(region_id)
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    _, dtm, dsm, ways = roof_report.region_buildings(region_id)
+    way = next(w for w in ways if w.id == wid)
+    shift = roof_report.SHIFTS[region_id].get(wid, (0.0, 0.0))
+    roof = roofs.fit_roof(way, dtm, dsm, wid not in roof_report.UNSEEN[region_id], shift)
+    assert roof.shape == "complex" and not wings.ledges(roof.wings, way.polygon())
+    assert roof_report.roof_rms(way, roof, dtm, dsm, shift)[0] < most
+    kinds = [w.shape for w in roof.wings]
+    assert all(kinds.count(k) >= shapes.count(k) for k in shapes), kinds
+    assert not any(w.shape == "flat" and w.eave > 6.0 for w in roof.wings)  # 7 Harlands Mews' flat-topped wing
