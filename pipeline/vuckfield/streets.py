@@ -377,6 +377,7 @@ BANK_ROUNDS = 3                 # ...this many cells out
 # PATH_SLOPE_MAX (1:1, the owner's call). At 1:1, 371 m^2 of paths ramped past 1:2 to meet a levelled street, at 1:2
 # 98 (D61 alone: 76), for 43 m^2 more paving under the ground.
 SHAPE_PATH_SLOPE = 0.5
+WALL_RISE_M = 0.5               # the ground against a building's wall rises at most this much (#73)
 
 
 def _segments(lines) -> tuple[np.ndarray, np.ndarray]:
@@ -430,7 +431,7 @@ def _street_level(grid, pts: np.ndarray, segs: np.ndarray, ids: np.ndarray) -> n
     return num / den
 
 
-def levelled(grid, streets: Streets, world=None, spare=None) -> np.ndarray:
+def levelled(grid, streets: Streets, world=None, spare=None, walls=None) -> np.ndarray:
     """The heights of `grid` (meshes.TerrainSurface: the region's grid carried on past its edge) with every street
     level across (#19). Each corner of a terrain triangle that holds carriageway, or pavement beside it (`pavements`),
     goes to the street's level there (_street_level: the ground at the nearest point of its centreline,
@@ -476,6 +477,8 @@ def levelled(grid, streets: Streets, world=None, spare=None) -> np.ndarray:
     r, c = corners[:, 0], corners[:, 1]
     z = Z[r, c]
     rise = np.clip(_street_level(grid, pts, segs, ids) - z, -LEVEL_MAX_M, LEVEL_MAX_M)
+    if walls is not None:
+        rise = np.where(walls[r, c], np.minimum(rise, WALL_RISE_M), rise)
     if spare is not None:
         rise = np.where(spare[r, c], np.minimum(rise, 0.0), rise)
     Z[r, c] = z + rise
@@ -524,17 +527,17 @@ def under(grid, geom) -> np.ndarray:
     return out
 
 
-def shape(grid, streets: Streets, world=None, spare=None) -> tuple[np.ndarray, np.ndarray]:
+def shape(grid, streets: Streets, world=None, spare=None, walls=None) -> tuple[np.ndarray, np.ndarray]:
     """(each street levelled across, and the ground as drawn) on `grid` (the region's grid carried on past its edge,
     as it was): `levelled`; then `graded` (D58, D61), the pavements' kerbs reading the levelled ground; then `banked`.
     spare: `spared`, the vertices that may not be raised."""
-    level = levelled(grid, streets, world, spare)
+    level = levelled(grid, streets, world, spare, walls)
     kerb = copy.copy(grid)
     kerb.Z = level
-    return level, banked(graded(kerb, streets, kerb, world), grid, streets, world, spare)
+    return level, banked(graded(kerb, streets, kerb, world), grid, streets, world, spare, walls)
 
 
-def banked(Z: np.ndarray, grid, streets: Streets, world=None, spare=None) -> np.ndarray:
+def banked(Z: np.ndarray, grid, streets: Streets, world=None, spare=None, walls=None) -> np.ndarray:
     """Heights Z of `grid` (levelled and graded from grid.Z: `levelled`, `graded`) with the open ground round what they
     moved following it, BANK_ROUNDS cells out: no mesh edge from a moved vertex is steeper than BANK_SLOPE, or than it
     was, as far as two neighbours that pull apart allow (then halfway between). Levelling a street on a slope cuts its
@@ -588,6 +591,8 @@ def banked(Z: np.ndarray, grid, streets: Streets, world=None, spare=None) -> np.
         torn = lo > hi  # two neighbours pull apart: halfway between
         new = np.clip(Z, lo, hi)
         new[torn] = (lo[torn] + hi[torn]) / 2
+        if walls is not None:
+            new = np.where(walls, np.minimum(new, np.maximum(Z1, Z0 + WALL_RISE_M)), new)
         if spare is not None:
             new = np.where(spare, np.minimum(new, Z1), new)
         Z = np.where(keep, Z, new)

@@ -239,13 +239,16 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     # Each street's ground is levelled across the road (#19, D66); on that, the ground under and behind pavements is
     # graded down to them (#40, D58), inside the world and keeping roads and paths as they were (#65, D61); the open
     # ground round both follows them (D66), never rising under a building, nor anywhere in a terrain triangle that
-    # holds water or a bridge's deck; it may rise against a building's wall (#73). Everything after stands on it.
+    # holds water or a bridge's deck; against a building's wall it may rise, by at most streets.WALL_RISE_M (#73).
+    # Everything after stands on it.
     near = shapely.box(region.min_e, region.min_n, region.max_e, region.max_n).buffer(
         streets.REACH_M + 15.0, join_style="mitre")  # as far as levelling and its banks reach past the edge
-    houses = shapely.union_all([shapely.make_valid(w.polygon()) for w in every_building if w.polygon().intersects(near)])
-    kept = shapely.union_all([water.outline(ways, near)] + [streets.deck_footprint(d) for d in decks])
-    spare = streets.spared(beyond.grid, kept) | streets.under(beyond.grid, houses)
-    level, shaped = streets.shape(beyond.grid, street_plan, world_area, spare)
+    house_area = shapely.union_all([shapely.make_valid(w.polygon()) for w in every_building
+                                    if w.polygon().intersects(near)])
+    water_and_decks = shapely.union_all([water.outline(ways, near)] + [streets.deck_footprint(d) for d in decks])
+    no_rise = streets.spared(beyond.grid, water_and_decks) | streets.under(beyond.grid, house_area)
+    against_walls = streets.spared(beyond.grid, house_area) & ~no_rise
+    level, shaped = streets.shape(beyond.grid, street_plan, world_area, no_rise, against_walls)
     _, kerb_ground = meshes.regraded(region, beyond, level)  # the pavements' kerb heights: the street levelled
     surface, beyond = meshes.regraded(region, beyond, shaped)
     # Ground past the world's edge under this region's buildings that hang over it (#20); at a seam the neighbour's.
