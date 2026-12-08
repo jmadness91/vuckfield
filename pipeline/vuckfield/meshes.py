@@ -746,7 +746,8 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
     roof (landmarks: the whole building stays highlighted). street: the street and path surfaces, roads: the
     carriageways (BNG, not cut to the region, so a road across a seam still counts): a house gets its front door
     on its front wall (front_door), a shop its shopfronts only on walls facing a street, and both count their
-    storeys from the ground at the front (#0026). stats: gets "front_doors", the doors drawn. seen: roofs seen in
+    storeys from the ground at the front (#0026). stats: gets "front_doors", the doors drawn, and "doors_kept_low",
+    those whose sill could not rise to the ground across them (`door_ground`). seen: roofs seen in
     the aerial photo by way id (roof_choice). choices: roof materials by way id (roof_choices: semis matched, #63);
     a way not in it takes its own roof_choice."""
     fitted, seen, choices = fitted or {}, seen or {}, choices or {}

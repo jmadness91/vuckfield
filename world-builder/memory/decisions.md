@@ -1520,6 +1520,7 @@ Consequences:
 - The look (`ENVIRONMENT`, `LOOK`) is calibrated on four f13abb8 shots. Calibrate again when `_spawn_environment`
   changes: render with the tool itself, then compare thumbnails.
 - The first run on a PC compiles EEVEE's shaders (35 s for a test scene); the driver keeps them after that.
+
 ## D72: The ground may rise against a building's wall, by at most 0.5 m, never under it; a front door's sill stands on the highest ground across the door
 2026-12-08. #73, the owner's call on #19's pairs: raise the ground against a house front (rather than let the
 pavement fall to it). Refines D66, whose levelling and banks spared every corner of a terrain triangle that holds a
