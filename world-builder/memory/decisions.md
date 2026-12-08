@@ -622,6 +622,7 @@ reverted read as "as verified", and that a partial `-Rebuild` marked regions it 
 which regions were re-checked and which were carried over from which commit. A carried region's own walks are not
 re-run (its outputs are identical). Builds from the editor's menu bypass the record. Any lane's download into the
 shared cache makes the next `-Changed` rebuild every region. Revisit with World Partition (M5).
+Superseded in part by D57 (the world level's walks and viewpoints).
 
 ## D48: A roof wing may end at a wall the LIDAR shows inside the footprint; such wings only add to the search
 2026-12-07. Refines D27/D30 (#8; second review of D44). Wing hypotheses also start at a wall inside the footprint.
@@ -876,3 +877,64 @@ Consequences (rebuilt town-centre, hempstead; measured on the built meshes):
   2 mm over the ballast (1.8 cm under it before `RAIL_SHOW_M`);
 - the platform's track edge moved -1 to +21 mm (median +1); over the nearest head still median 0.890 m.
 UNVERIFIED in Unreal.
+
+## D57: In a `-Changed` check the world level re-walks and re-shoots only what is near a change; the rest is carried over
+2026-12-08. Refines D47, which rebuilt the world level "with every viewpoint and walk" whenever anything changed.
+The world level is still rebuilt and verified (every region placed) and played whenever anything changed. In it,
+`check_plan.py plan` now selects:
+- **Stale regions:** those the world was not verified with. That is every region re-checked now, for any reason
+  (a lost level too), and every region carried over but newer than the world's record. A region's extent is what
+  it draws: its box, every mesh's `bounds_local_m`, every crown. It is taken both as built now and as recorded with
+  the world (`boxes`), so a shrunk mesh counts where it was.
+- **Walks.** A world walk is walked again if its route comes within `WALK_NEAR_M` (50 m) plus `LOST_M` (10 m, how
+  far the walker may stray) of a stale region's extent, or its own manifest entry changed, or it is new, or it was
+  last walked at another pace (`-WalkPace`; a change of pace alone rebuilds the world level).
+- **Viewpoints.** A world viewpoint is shot again if a stale region's extent (grown by 50 m) lies within
+  `VIEW_HALF_ANGLE_DEG` (60) either side of its yaw at any distance, or within `VIEW_NEAR_M` (150 m) in any
+  direction. 60 degrees covers a 90-degree frame's bottom corners down to a pitch of -30. It is also shot again if
+  its own entry changed, or its PNG is gone or is not the one recorded (sha1).
+- **The rest is carried over**, each walk and shot with the commit it was verified on (`verified.json`: the
+  world's `walks` and `shots`). `build_headless.ps1` names each carried walk and viewpoint after a PASS.
+- **Back to every walk and viewpoint** when anything else in the world manifest, the surround or `world.json`
+  changed, when the level is gone, or for a record from before D57. A full check (Unreal side, engine, `-Rebuild`)
+  does every one, as before.
+- `record` refuses a run that left a world walk or viewpoint neither checked nor carried, one that skipped its
+  screenshots or walks, and one during which any region's `build/` changed (carried regions too: the world placed
+  them).
+Why:
+- The world level cost about 17 min of every run, whatever changed: 24 shots and 11 walks (14 km at sprint).
+- Its walks are most of that, and a commit to one region leaves most routes as they were. On 2db228e's build,
+  one region's change re-walks 1-6 of 11 walks (0.9-9.1 km of 14.0; west-park 1, ringles-cross 2, new-town 2,
+  nursery-lane 6) and re-shoots 15-22 of 24 viewpoints.
+- D47 rejected "skipping the world walks (the world is what the owner plays)". This does not skip them: a walk is
+  carried only when nothing within 60 m of its route changed, as a region is carried when its outputs did not.
+- What regions draw past their boxes, measured on that build: new-town's terrain 14 m; hempstead's
+  `landmark_manor-primary-school` 25 m into town-centre. The extent counts these; the 50 m is on top of them.
+Rejected:
+- choosing by a walk's legs only: a region's buildings and aprons reach over a seam into routes along it;
+- a range limit on views (first 1.5 km): the reviewer found aerials showing a change 1.9-2.5 km off;
+- choosing viewpoints by name (`<region>--seam-...`, `aerial`): a seam view looks into its neighbour, which the
+  name does not give.
+Review (PASS-WITH-NOTES, fixed before main):
+- the view range above;
+- the margin was not checked against what regions draw, and left out the walker's stray;
+- a region re-checked for a lost level had its legs walked nowhere;
+- carried shots were not checked against their files;
+- pace was not recorded;
+- `record` checked only re-checked regions' builds;
+- the half-angle was 50, safe only to a pitch of -12;
+- the tests could not see a sign error in y or yaw.
+Re-review (PASS-WITH-NOTES, fixed): pace alone did not rebuild the world; the daily full check was only a promise;
+a mesh without bounds was ignored; carried walks were printed before `record` ran.
+Consequences:
+- `screenshots\world\` mixes shots from several commits after a partial run; `verified.json`'s world `shots`
+  says which. Pair only shots from the same run, or say which commit each came from. Keep `before-<sha>\` as a
+  copy of `screenshots\`, never a move.
+- STATE's "Unreal check" says how many world walks and viewpoints a run re-did and carried.
+- It changes `check_plan.py` and `automation.py`, so the first check after it is full. The partial path first
+  runs on the second `-Changed` check after it. It is UNVERIFIED in Unreal until then (`_shoot` keeping carried
+  PNGs; playing the world with no walk due, for the spawn check).
+- A carried walk is re-walked only when something near it changes, so a margin that is too small would not show
+  itself. So a `-Changed` check is full when the last full one is over `FULL_EVERY_H` (24 h) old: every region and
+  world walk again, nothing carried (`verified.json`'s `full_date`).
+- A region with a mesh that has no `bounds_local_m` counts as near everything.

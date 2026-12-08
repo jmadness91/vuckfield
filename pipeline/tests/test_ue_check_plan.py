@@ -38,43 +38,73 @@ def level(root, name):
     (maps / f"L_{name}.umap").write_bytes(b"level")
 
 
-def region(root, rid, terrain, built_at="2026-12-07T10:00:00"):
+# Two regions side by side, 1 km square each, a west of b; the world's origin is on their seam (BNG 1000, 1000), so in
+# world cm a spans x -100000..0 and b 0..100000, both y -50000..50000 (D57's geometry).
+ORIGINS = {"a": 500, "b": 1500}
+# World walks: "w" crosses the seam; "b-only" stays 600 m east of a, far from it. Viewpoints: one in a looking east
+# over the seam; two 950 m east of a, one looking away from it and one back at it.
+ROUTES = {"w": [[-50000, 0, 0], [50000, 0, 0]], "b-only": [[60000, 0, 0], [90000, 0, 0]]}
+VIEWS = [{"id": "a--seam", "location_cm": [-1000, 0, 200], "rotation_deg": {"pitch": 0, "yaw": 0, "roll": 0}},
+         {"id": "b--east", "location_cm": [95000, 0, 200], "rotation_deg": {"pitch": 0, "yaw": 0, "roll": 0}},
+         {"id": "b--west", "location_cm": [95000, 0, 200], "rotation_deg": {"pitch": 0, "yaw": 180, "roll": 0}}]
+
+
+def region(root, rid, terrain, built_at="2026-12-07T10:00:00", bounds=None, trees=(), y_north=(-500, 500)):
+    """bounds: the terrain's bounds_local_m, if it reaches past the region's box; trees: [x_cm, y_cm (south),
+    crown_radius_m] rows."""
     d = root / "build" / "regions" / rid
     d.mkdir(parents=True, exist_ok=True)
     (d / "terrain.glb").write_bytes(terrain)
     (d / "tree_trunk.glb").write_bytes(b"trunk")
-    (d / "trees.json").write_text("[]")
+    (d / "trees.json").write_text(json.dumps({"fields": ["x_cm", "y_cm", "ground_z_cm", "height_m", "crown_radius_m",
+                                                         "crown_variant", "yaw_deg"],
+                                              "trees": [[x, y, 0, 10, r, 0, 0] for x, y, r in trees]}))
     (d / "stray.glb").write_bytes(terrain + b"not in the manifest, so not imported")
+    terrain_entry = {"file": "terrain.glb",
+                     "bounds_local_m": bounds or {"x_east": [-500, 500], "y_north": list(y_north), "z": [0, 1]}}
     (d / "manifest.json").write_text(json.dumps({
-        "region": rid, "built_at": built_at, "files": {"terrain": {"file": "terrain.glb"}},
+        "region": rid, "built_at": built_at, "files": {"terrain": terrain_entry},
         "trees": {"file": "trees.json", "prototypes": {"trunk": {"file": "tree_trunk.glb"}}},
+        "coordinates": {"origin_bng": {"e": ORIGINS.get(rid, 5000), "n": 1000},
+                        "extent_local_m": {"x_east": [-500, 500], "y_north": list(y_north)}},
         "walks": [{"id": f"{rid}-leg"}, {"id": f"{rid}-own"}]}))
     level(root, rid)
 
 
-def world(root, walks=("w",), regions=("a", "b")):
+def world(root, walks=("w",), regions=("a", "b"), views=(), surround=b""):
     (root / "build" / "world").mkdir(parents=True, exist_ok=True)
+    if surround:
+        (root / "build" / "world" / "surround.glb").write_bytes(surround)
     (root / "build" / "world" / "manifest.json").write_text(json.dumps(
-        {"world": "uckfield", "regions": [{"id": r} for r in regions], "walks": [{"id": w} for w in walks]}))
+        {"world": "uckfield", "origin_bng": {"e": 1000, "n": 1000}, "regions": [{"id": r} for r in regions],
+         "walks": [{"id": w, "points_cm": ROUTES.get(w, ROUTES["w"])} for w in walks], "viewpoints": list(views)}))
 
 
-def plan(cp, full=False):
-    assert cp.plan([], full, None) == 0
+def plan(cp, full=False, pace="sprint"):
+    assert cp.plan([], full, None, pace) == 0
     return json.loads(cp.PLAN.read_text())
 
 
 def run(cp, p, verdict="PASS"):
-    """begin, then the automation.json a run of plan `p` writes, then record; returns record's exit code."""
+    """begin, then the automation.json a run of plan `p` writes (the world walks and viewpoints it names), then
+    record; returns record's exit code."""
     cp.begin()
     folders = {f"/Game/Vuckfield/Regions/{r}/terrain/{p['regions'][r]['files']['terrain.glb'][:10]}": [f"/Game/{r}.m"]
                for r in p["regions"]}
     folders["/Game/Vuckfield/World/surround/0000000000"] = ["/Game/surround.m"]
     regions = {r: {"verdict": verdict, "walks": [{"id": f"{r}-own", "reached_m": 9.5, "length_m": 10.0, "ok": True}],
                    "walked_in_world": [f"{r}-leg"]} for r in p["recheck"]}
-    cp.OUT.mkdir(parents=True, exist_ok=True)
+    shots = cp.OUT / "screenshots" / "world"
+    shots.mkdir(parents=True, exist_ok=True)
+    for v in p["world_shots"]:
+        (shots / f"{v}.png").write_bytes(f"{v} shot on {p['commit']}".encode())
     (cp.OUT / "automation.json").write_text(json.dumps({
         "started": p["made"], "finished": p["made"], "verdict": verdict, "regions": regions, "import_folders": folders,
-        "world": {"verdict": verdict, "walks": [{"id": "w", "reached_m": 19.0, "length_m": 20.0, "ok": True}]}}))
+        "screenshots": True, "walks": True,
+        "world": {"verdict": verdict,
+                  "walks": [{"id": w, "reached_m": 19.0, "length_m": 20.0, "ok": True, "pace": p["pace"]}
+                            for w in p["world_walks"]],
+                  "screenshots": [{"id": v, "file": str(shots / f"{v}.png"), "ok": True} for v in p["world_shots"]]}}))
     return cp.record()
 
 
@@ -241,3 +271,190 @@ def test_the_surrounds_own_downloads_are_not_a_pipeline_input(cp, tmp_path):
     first = cp.pipeline_inputs()[0]
     (tmp_path / "data" / "cache" / "surround" / "ring_400.tif").write_bytes(b"coarse dtm")
     assert cp.pipeline_inputs()[0] == first
+
+
+def test_a_changed_region_rewalks_and_reshoots_only_the_world_near_it(cp, tmp_path):
+    """D57: the world level is rebuilt, but a world walk or viewpoint far from every change keeps its verification."""
+    world(tmp_path, walks=("w", "b-only"), views=VIEWS)
+    p = plan(cp)
+    assert p["world_walks"] == ["w", "b-only"] and p["world_shots"] == ["a--seam", "b--east", "b--west"]
+    assert run(cp, p) == 0
+    cp.head[0] = "c2"
+    region(tmp_path, "a", b"terrain A2")
+    p = plan(cp)
+    assert p["mode"] == "changed" and p["world_rebuilt"]
+    assert p["world_walks"] == ["w"]  # crosses into a; b-only stays 600 m from it
+    assert p["world_shots"] == ["a--seam", "b--west"]  # stands in a; looks back at a from 950 m
+    assert [(w["id"], w["commit"]) for w in p["world_carry"]["walks"]] == [("b-only", "c1")]
+    assert list(p["world_carry"]["shots"]) == ["b--east"] and p["world_carry"]["shots"]["b--east"]["commit"] == "c1"
+    assert run(cp, p) == 0
+    rec = recorded(cp)["world"]
+    assert {w["id"]: w["commit"] for w in rec["walks"]} == {"w": "c2", "b-only": "c1"}
+    assert {v: s["commit"] for v, s in rec["shots"].items()} == {"a--seam": "c2", "b--west": "c2", "b--east": "c1"}
+    assert recorded(cp)["last_run"]["world_walks"] == ["w"]
+
+
+def test_a_region_carried_over_but_newer_than_the_worlds_record_counts_as_changed(cp, tmp_path):
+    world(tmp_path, walks=("w", "b-only"), views=VIEWS)
+    run(cp, plan(cp))
+    rec = recorded(cp)
+    rec["world"]["regions"]["b"] = "an older b"  # e.g. b re-checked in a run without a world
+    cp.RECORD.write_text(json.dumps(rec))
+    p = plan(cp)
+    assert p["recheck"] == [] and p["world_rebuilt"]
+    assert p["world_walks"] == ["w", "b-only"] and p["world_shots"] == ["a--seam", "b--east", "b--west"]
+
+
+def test_the_surround_or_world_json_changing_rechecks_every_world_walk_and_viewpoint(cp, tmp_path):
+    world(tmp_path, walks=("w", "b-only"), views=VIEWS)
+    run(cp, plan(cp))
+    world(tmp_path, walks=("w", "b-only"), views=VIEWS, surround=b"a new surround")
+    p = plan(cp)
+    assert p["world_walks"] == ["w", "b-only"] and p["world_shots"] == ["a--seam", "b--east", "b--west"]
+    run(cp, p)
+    assert plan(cp)["mode"] == "nothing"
+    (tmp_path / "world.json").write_text(json.dumps({"walks": [{"id": "w", "legs": [["a", "a-leg"]]}]}))
+    region(tmp_path, "a", b"terrain A2")  # alone, it would carry b-only and b--east over (the test above)
+    p = plan(cp)
+    assert p["world_rebuilt"] and p["world_walks"] == ["w", "b-only"] and len(p["world_shots"]) == 3
+
+
+def test_a_world_walk_whose_own_entry_changed_is_walked_again_far_from_any_change(cp, tmp_path):
+    world(tmp_path, walks=("w", "b-only"), views=VIEWS)
+    run(cp, plan(cp))
+    ROUTES["b-only"] = [[60000, 0, 0], [90000, 1000, 0]]
+    try:
+        world(tmp_path, walks=("w", "b-only"), views=VIEWS)
+    finally:
+        ROUTES["b-only"] = [[60000, 0, 0], [90000, 0, 0]]
+    p = plan(cp)
+    assert p["recheck"] == [] and p["world_walks"] == ["b-only"] and p["world_shots"] == []
+
+
+def test_a_record_from_before_world_carry_over_rechecks_the_whole_world(cp, tmp_path):
+    world(tmp_path, walks=("w", "b-only"), views=VIEWS)
+    run(cp, plan(cp))
+    rec = recorded(cp)
+    for k in ("rest", "shots", "walk_prints", "view_prints"):
+        del rec["world"][k]
+    cp.RECORD.write_text(json.dumps(rec))
+    region(tmp_path, "a", b"terrain A2")
+    p = plan(cp)
+    assert p["world_walks"] == ["w", "b-only"] and len(p["world_shots"]) == 3 and p["world_carry"]["walks"] == []
+
+
+def test_record_refuses_a_world_walk_or_viewpoint_neither_checked_nor_carried(cp, tmp_path):
+    world(tmp_path, walks=("w", "b-only"), views=VIEWS)
+    p = plan(cp)
+    p["world_walks"] = ["w"]  # as if the editor had walked only one
+    assert run(cp, p) == 1 and recorded(cp) is None
+    p = plan(cp)
+    p["world_shots"] = ["a--seam", "b--east"]
+    assert run(cp, p) == 1 and recorded(cp) is None
+
+
+def test_a_walk_is_near_a_box_it_passes_between_its_points(cp):
+    box = (0, 0, 10000, 10000)  # 100 m square
+    assert cp.walk_near([[-100000, 5000, 0], [100000, 5000, 0]], box)  # straight through, points 1 km off
+    assert cp.walk_near([[-100000, 15500, 0], [100000, 15500, 0]], box)  # 55 m south of it: within 50 + LOST_M
+    assert not cp.walk_near([[-100000, 16500, 0], [100000, 16500, 0]], box)  # 65 m south of it
+    assert cp.walk_near([[5000, 5000, 0]], box) and cp.walk_near([[0, 0, 0]], None)
+
+
+def test_the_walk_margin_allows_for_the_walker_straying_from_its_route():
+    import re
+    walk = (ROOT / "unreal" / "Content" / "Python" / "vuckfield_ue" / "walk.py").read_text()
+    spec = importlib.util.spec_from_file_location("check_plan_consts", ROOT / "unreal" / "Scripts" / "check_plan.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.LOST_M == float(re.search(r"^LOST_M = ([0-9.]+)", walk, re.M).group(1))
+
+
+def test_a_view_sees_a_box_in_its_field_of_view_at_any_distance_or_right_beside_it(cp):
+    box = (100000, -5000, 110000, 5000)  # 1 km east of the camera, 100 m square
+    at = lambda yaw, x=0, y=0: {"location_cm": [x, y, 200], "rotation_deg": {"yaw": yaw}}
+    assert cp.view_sees(at(0), box) and cp.view_sees(at(55), box) and cp.view_sees(at(-55), box)
+    assert not cp.view_sees(at(90), box) and not cp.view_sees(at(180), box)
+    assert cp.view_sees(at(0, x=-300000), box)  # 4 km away: an aerial sees that far
+    assert cp.view_sees(at(180, x=125000), box)  # 150 m past it, looking away: beside it
+    assert cp.view_sees(at(0), None)
+
+
+def test_world_y_is_south_and_yaw_90_looks_south(cp):
+    """Unreal's yaw 0 looks along +x (east), 90 along +y (south); BNG north is world -y."""
+    south = (-5000, 100000, 5000, 110000)  # 1 km south of a camera at the origin
+    at = lambda yaw: {"location_cm": [0, 0, 200], "rotation_deg": {"yaw": yaw}}
+    assert cp.view_sees(at(90), south) and not cp.view_sees(at(-90), south)
+
+
+def test_a_regions_extent_is_what_it_draws_with_north_up(cp, tmp_path):
+    """a's box is x -100000..0 in world cm; its y_north -200..500 m puts it 500 m north (y -50000) to 200 m south."""
+    region(tmp_path, "a", b"terrain A1", y_north=(-200, 500))
+    assert cp.region_box_cm("a", {"e": 1000, "n": 1000}) == [-100000, -50000, 0, 20000]
+    region(tmp_path, "a", b"terrain A1", y_north=(-200, 500),
+           bounds={"x_east": [-500, 514], "y_north": [-200, 500], "z": [0, 1]},  # a terrain apron 14 m east
+           trees=[[-49000, 21000, 5.0]])  # a crown 210 m south of the origin, 5 m across
+    assert cp.region_box_cm("a", {"e": 1000, "n": 1000}) == [-100000, -50000, 1400, 21500]
+    assert cp.region_box_cm("gone", {"e": 1000, "n": 1000}) is None
+    m = json.loads((tmp_path / "build" / "regions" / "a" / "manifest.json").read_text())
+    m["files"]["roads"] = {"file": "roads.glb"}  # a mesh that does not say how far it reaches
+    (tmp_path / "build" / "regions" / "a" / "manifest.json").write_text(json.dumps(m))
+    assert cp.region_box_cm("a", {"e": 1000, "n": 1000}) is None
+
+
+def test_a_walk_near_what_a_changed_region_drew_before_is_walked_again(cp, tmp_path):
+    """Its terrain reached 600 m into b (an apron, say) when the world was verified: that may have shrunk."""
+    region(tmp_path, "a", b"terrain A1", bounds={"x_east": [-500, 1150], "y_north": [-500, 500], "z": [0, 1]})
+    world(tmp_path, walks=("w", "b-only"), views=VIEWS)
+    run(cp, plan(cp))
+    region(tmp_path, "a", b"terrain A2")
+    assert plan(cp)["world_walks"] == ["w", "b-only"]
+
+
+def test_a_walk_last_walked_at_another_pace_is_walked_again(cp, tmp_path):
+    world(tmp_path, walks=("w", "b-only"), views=VIEWS)
+    run(cp, plan(cp))
+    p = plan(cp, pace="walk")  # nothing else changed: the world is still played at the new pace
+    assert p["mode"] == "changed" and p["world_walks"] == ["w", "b-only"] and p["world_shots"] == []
+    region(tmp_path, "a", b"terrain A2")
+    assert plan(cp)["world_walks"] == ["w"] and plan(cp, pace="walk")["world_walks"] == ["w", "b-only"]
+
+
+def test_a_check_is_full_once_the_last_full_one_is_a_day_old(cp, tmp_path):
+    run(cp, plan(cp))
+    assert plan(cp)["mode"] == "nothing"
+    rec = recorded(cp)
+    rec["full_date"] = "2026-12-01T09:00:00"
+    cp.RECORD.write_text(json.dumps(rec))
+    p = plan(cp)
+    assert p["mode"] == "full" and "no full check" in p["why_full"] and p["world_carry"]["walks"] == []
+    run(cp, p)
+    assert plan(cp)["mode"] == "nothing" and recorded(cp)["full_date"] == p["made"]
+
+
+def test_a_carried_shot_whose_file_is_gone_or_replaced_is_shot_again(cp, tmp_path):
+    world(tmp_path, walks=("w", "b-only"), views=VIEWS)
+    run(cp, plan(cp))
+    region(tmp_path, "a", b"terrain A2")
+    assert plan(cp)["world_shots"] == ["a--seam", "b--west"]
+    (cp.OUT / "screenshots" / "world" / "b--east.png").write_bytes(b"something else")
+    assert plan(cp)["world_shots"] == ["a--seam", "b--east", "b--west"]
+    (cp.OUT / "screenshots" / "world" / "b--east.png").unlink()
+    assert plan(cp)["world_shots"] == ["a--seam", "b--east", "b--west"]
+
+
+def test_a_region_rechecked_for_its_lost_level_has_its_world_walks_walked(cp, tmp_path):
+    """Review 2026-12-08: its legs go to skip_walks, so the world walks through it must not be carried."""
+    world(tmp_path, walks=("w", "b-only"), views=VIEWS)
+    run(cp, plan(cp))
+    (tmp_path / "unreal" / "Content" / "Vuckfield" / "Maps" / "L_a.umap").unlink()
+    p = plan(cp)
+    assert p["recheck"] == ["a"] and ["a", "a-leg"] in p["skip_walks"] and p["world_walks"] == ["w"]
+
+
+def test_record_refuses_a_run_that_skipped_its_screenshots_or_walks(cp, tmp_path):
+    p = plan(cp)
+    cp.begin()
+    (cp.OUT / "automation.json").write_text(json.dumps({"started": p["made"], "verdict": "PASS", "regions": {},
+                                                        "screenshots": True, "walks": False}))
+    assert cp.record() == 1 and recorded(cp) is None

@@ -67,9 +67,17 @@ def _level(region):
     return f"{CONTENT_ROOT}/Maps/L_{_asset_name(region)}"
 
 
-def _steps(regions, screenshots, walks, summary, pace="sprint", in_world=frozenset()):
+def _only(items, ids):
+    """The manifest entries a plan names (D57), in manifest order; all of them without a plan."""
+    return list(items) if ids is None else [i for i in items if i["id"] in set(ids)]
+
+
+def _steps(regions, screenshots, walks, summary, pace="sprint", in_world=frozenset(), world_only=None):
     """in_world: (region, walk id) pairs not walked in the region's own level, because they are legs of a world
-    walk, which walks them in the world level (a check of changed regions only, D47)."""
+    walk, which walks them in the world level (a check of changed regions only, D47). world_only: the world
+    viewpoints and walks the plan says to shoot and walk, {"shots": [ids], "walks": [ids]}; the rest are carried over
+    (D57). The world level is played even when no walk is due, so its walker's spawn is always checked."""
+    world_only = world_only or {}
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     yield lambda: not registry.is_loading_assets()
 
@@ -83,8 +91,10 @@ def _steps(regions, screenshots, walks, summary, pace="sprint", in_world=frozens
         yield _after(1.0)
     if screenshots:
         yield from _screenshots(regions, summary)
-        if world and world.get("viewpoints"):  # the seams, judged where both sides exist
-            yield from _shoot(world_level_path(world["world"]), "world", world["viewpoints"], summary["world"])
+        vps = _only(world.get("viewpoints", []), world_only.get("shots")) if world else []
+        if vps:  # the seams, judged where both sides exist; carried-over shots stay in the folder
+            yield from _shoot(world_level_path(world["world"]), "world", vps, summary["world"],
+                              fresh=len(vps) == len(world["viewpoints"]), keep={v["id"] for v in world["viewpoints"]})
     if walks:
         for region in regions:
             manifest = _load_manifest(region)
@@ -95,7 +105,9 @@ def _steps(regions, screenshots, walks, summary, pace="sprint", in_world=frozens
             if mine:
                 yield from _walk_level(_level(region), region, {**manifest, "walks": mine}, out, pace)
         if world and world.get("walks"):
-            yield from _walk_level(world_level_path(world["world"]), "world", world, summary["world"], pace)
+            mine = _only(world["walks"], world_only.get("walks"))
+            yield from _walk_level(world_level_path(world["world"]), "world", {**world, "walks": mine}, summary["world"],
+                                   pace)
 
 
 def _screenshots(regions, summary):
@@ -103,13 +115,21 @@ def _screenshots(regions, summary):
         yield from _shoot(_level(region), region, _load_manifest(region).get("viewpoints", []), summary["regions"][region])
 
 
-def _shoot(level_path, name, viewpoints, out):
+def _shoot(level_path, name, viewpoints, out, fresh=True, keep=frozenset()):
+    """fresh: empty the level's screenshot folder first. Otherwise (D57) only these viewpoints' shots are replaced,
+    and the carried-over ones in `keep` stay; a shot of a viewpoint no longer in `keep` goes."""
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
     if True:
         shot_dir = os.path.join(_out_dir(), "screenshots", name)
-        shutil.rmtree(shot_dir, ignore_errors=True)
-        os.makedirs(shot_dir)
+        if fresh:
+            shutil.rmtree(shot_dir, ignore_errors=True)
+        os.makedirs(shot_dir, exist_ok=True)
+        again = {vp["id"] for vp in viewpoints}  # a shot that then fails must not leave the old one looking new
+        for f in os.listdir(shot_dir):
+            stem, ext = os.path.splitext(f)
+            if ext.lower() == ".png" and (stem in again or stem not in keep):
+                os.remove(os.path.join(shot_dir, f))
         if not les.load_level(level_path):
             raise RuntimeError(f"could not load {level_path}")
         les.editor_set_viewport_realtime(True)
@@ -229,20 +249,24 @@ def _walk_routes(world, pawn, region, manifest, out, pace):
 
 def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None):
     """plan: unreal/Scripts/check_plan.py's plan.json (D47): it names the regions to re-check (maybe none: the world
-    only), the import folders a passing run made (folder -> its meshes), and the world-walk legs it skips."""
-    in_world = frozenset()
+    only), the import folders a passing run made (folder -> its meshes), the world-walk legs it skips, and the world
+    viewpoints and walks to shoot and walk (D57; a plan without them: all)."""
+    in_world, world_only = frozenset(), None
     if plan is not None:
         regions = list(plan["recheck"])
         REUSE.update(plan["reuse"])
         in_world = frozenset(tuple(leg) for leg in plan["skip_walks"])
+        world_only = {"shots": plan.get("world_shots"), "walks": plan.get("world_walks")}
     elif not regions:
         regions = available_regions()
     summary = {"started": datetime.datetime.now().isoformat(timespec="seconds"),
                "engine_version": unreal.SystemLibrary.get_engine_version(),
-               "regions": {}, "error": None, "imports": IMPORTS, "import_folders": IMPORTED}
+               "regions": {}, "error": None, "imports": IMPORTS, "import_folders": IMPORTED,
+               "screenshots": screenshots, "walks": walks}  # check_plan.py records only a run that did both
     if plan is not None:
-        summary["plan"] = {k: plan[k] for k in ("mode", "why_full", "commit", "recheck", "carry")}
-    steps = _steps(regions, screenshots, walks, summary, pace, in_world)
+        summary["plan"] = {k: plan.get(k) for k in ("mode", "why_full", "commit", "recheck", "carry", "world_shots",
+                                                    "world_walks")}
+    steps = _steps(regions, screenshots, walks, summary, pace, in_world, world_only)
     # busy: build_level's progress dialog pumps Slate, which calls tick() again while a step is still
     # running inside the previous tick. Re-entering the generator raises; quitting mid-import deadlocks.
     state = {"wait": lambda: True, "t0": time.time(), "handle": None, "done": False, "busy": False}

@@ -13,8 +13,10 @@
   rebuilds all of them unless the pipeline's inputs - its committed code, regions\ and world.json, the download
   cache, the venv's packages - are those build/ was made from), -Jobs at a time.
   -Changed (D47, unreal\Scripts\check_plan.py): a region whose outputs equal those of the last passing run is
-  carried over; a changed one is re-checked in its own level; the world level is rebuilt with every viewpoint and
-  walk; nothing changed, no editor. Any change to the Unreal side, or the engine, makes it a full check.
+  carried over; a changed one is re-checked in its own level; the world level is rebuilt, and in it only the
+  viewpoints and walks near a changed region are shot and walked again, the rest carried over (D57); nothing
+  changed, no editor. Any change to the Unreal side, or the engine, or a last full check over 24 h old, makes it a
+  full check.
   A complete passing run (screenshots and walks) is recorded in unreal\Saved\Vuckfield\verified.json.
   An editor window appears and closes itself when done (hard limit: -TimeoutMinutes, 100; the run gives up itself at 90).
   Outputs in unreal\Saved\Vuckfield\: report_<region>.json, screenshots\<region>\<viewpoint>.png,
@@ -70,7 +72,7 @@ if (Test-Path (Join-Path $repo "world.json")) {
 $tPipeline = Get-Date
 
 # What Unreal must re-check (D47): everything, unless -Changed.
-$qargs = @("plan", "--engine", $Engine) + $Regions
+$qargs = @("plan", "--engine", $Engine, "--pace", $WalkPace) + $Regions
 if (-not $Changed) { $qargs += "--full" }
 & $py $planner @qargs
 if ($LASTEXITCODE -ne 0) { throw "check_plan.py plan failed" }
@@ -131,4 +133,15 @@ if ($NoScreenshots -or $NoWalks) {
 }
 & $py $planner record
 if ($LASTEXITCODE -ne 0) { Write-Host "AUTOMATION: PASS ($($plan.mode)), NOT RECORDED (above): do not claim it"; exit 3 }
+# The world's walks and viewpoints carried over (D57), named once the record holds them, so a check never claims
+# them silently (a failed or unrecorded run carries nothing: `begin` voided the world's record).
+if ($s.world -and $plan.world_carry) {
+  foreach ($w in @($plan.world_carry.walks)) {
+    if ($w) { Write-Host ("world walk {0}: CARRIED OVER ({1} of {2} m, as verified on {3})" -f $w.id, $w.reached_m, $w.length_m, $w.commit) }
+  }
+  if ($plan.world_carry.shots) {
+    $kept = @($plan.world_carry.shots.PSObject.Properties | ForEach-Object { $_.Name })
+    if ($kept.Count) { Write-Host ("world viewpoints CARRIED OVER ({0}): {1}" -f $kept.Count, ($kept -join ", ")) }
+  }
+}
 Write-Host "AUTOMATION: PASS ($($plan.mode))"

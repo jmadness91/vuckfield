@@ -10,7 +10,7 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
 - Paused by the owner, 2026-12-08 ~01:10. Main is UNVERIFIED from town's batch 9d80b91..7b314bf onwards; its
   check was stopped (no editor left running).
 - How to run and record a check: `unreal\Scripts\build_headless.ps1 -Changed` after rebasing.
-  - Keep the last run's `screenshots\` as `before-<sha>\` first.
+  - Copy the last run's `screenshots\` to `before-<sha>\` first (a copy, never a move: D57 carries world shots).
   - Record the verdict in STATE's "Unreal check".
   - Make owner pairs with `compare_shots.py` into `unreal\Saved\Vuckfield\pairs\<name>\` with a `captions.txt`.
 
@@ -21,7 +21,7 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   - 4bc4d60: ridgewood joined. The first partial run: 3 re-checked, 5 carried over; 28.3 min.
   - a8ffb03: #44 water (D51); 7 re-checked; 32.0 min.
   - e040a33 (town's D52/D53): stopped after its pipeline step, for the pause.
-- What the timings show: the world level costs ~17 min of every run, whatever is carried over (26 shots, 11 walks).
+- What the timings show: the world level costs ~17 min of every run, whatever is carried over (24 shots, 11 walks).
 - Owner pairs in `unreal\Saved\Vuckfield\pairs\` (looks UNVERIFIED):
   - `hempstead-join-7a8b4ef\` (12);
   - `buildings-d50-f427253\` (5 pairs and 3 contact sheets of buildings' D48-D50 way ids);

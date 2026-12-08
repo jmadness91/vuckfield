@@ -7,14 +7,21 @@ pipeline's venv; stdlib only.
         them; --missing: those not built; neither: all of them, unless the pipeline's inputs (the git trees of
         pipeline/vuckfield, pipeline/pyproject.toml, regions/ and world.json; the files in data/cache; the venv's
         packages) are those build/ was made from: then only a region missing or changed since.
-    check_plan.py plan [--full] [--engine DIR] [REGION ...]      -> unreal/Saved/Vuckfield/plan.json
+    check_plan.py plan [--full] [--engine DIR] [--pace sprint|walk] [REGION ...]  -> unreal/Saved/Vuckfield/plan.json
         Fingerprint what Unreal would import: per region its manifest (less built_at) and every file the importer
         loads; the world's manifest and surround; the Unreal side (UNREAL_SIDE) and the engine. Against the record
         of passing runs: a region whose fingerprint matches (and whose level exists) is carried over; one that
         differs is re-checked in its own level (import, verify, screenshots, the walks that are not legs of a world
-        walk: the world walks cover those); the world level is rebuilt whenever anything changed, with every
-        viewpoint and walk. Import folders a passing run made are placed from, not imported again. --full, or no
-        record, or a different Unreal side or engine: every region re-checked, nothing reused from earlier runs.
+        walk: the world walks cover those); the world level is rebuilt whenever anything changed. In it (D57) a
+        world walk is walked again if its route comes within WALK_NEAR_M + LOST_M of what a region the world was
+        last verified without (re-checked, or newer than the world's record) draws now or drew then, or its own
+        manifest entry changed, or it was last walked at another pace; a viewpoint is shot again if such a region
+        lies in its view (VIEW_HALF_ANGLE_DEG either side, any distance) or beside it, or its entry changed, or its
+        PNG is not the one recorded. The rest are carried over with the commit they were verified on. Anything else
+        in the world manifest, the surround or world.json changing: every viewpoint and walk. Import folders a
+        passing run made are placed from, not imported again. --full, or no record, or a different Unreal side or
+        engine, or no full check in the last FULL_EVERY_H hours: every region re-checked, every world viewpoint and
+        walk, nothing reused from earlier runs.
     check_plan.py begin           before the editor starts: the record forgets what this run will rebuild, so a
                                   run that then fails (or is killed, or skips walks) leaves it unverified
     check_plan.py record          -> unreal/Saved/Vuckfield/verified.json, after a complete run that PASSed
@@ -25,6 +32,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -47,6 +55,18 @@ CONTENT = "/Game/Vuckfield"  # vuckfield_ue.CONTENT_ROOT: a region's imports are
 # Each region's OSM shift, computed (and cached in build/regions/<id>/alignment.json) before the parallel builds.
 ALIGN = ("import sys\nfrom vuckfield.build import region_alignment\nfrom vuckfield.region import Region\n"
          "for r in sys.argv[1:]:\n    region_alignment(Region.load(r))\n")
+# The world level's carry-over (D57). A region's extent is what it draws: its box, every mesh's bounds (a terrain
+# apron, a landmark or building drawn by the region holding most of it) and every crown. A world walk passing within
+# WALK_NEAR_M of a changed region's extent is walked again; the walker may stray LOST_M (walk.py) off its route.
+WALK_NEAR_M = 50.0
+LOST_M = 10.0  # vuckfield_ue.walk.LOST_M (a test holds them equal)
+# A viewpoint sees a changed region if part of its extent (grown by WALK_NEAR_M) lies within VIEW_HALF_ANGLE_DEG of
+# where it looks, at any distance, or within VIEW_NEAR_M in any direction (under or behind the camera). The shots'
+# horizontal field of view is 90 degrees; looking down, a frame's bottom corners reach wider: 49 degrees at a pitch
+# of -11 (the steepest viewpoint now), 60 at -30.
+VIEW_HALF_ANGLE_DEG = 60.0
+VIEW_NEAR_M = 150.0
+FULL_EVERY_H = 24  # a -Changed check is full when the last full one is older than this: nothing is carried over
 
 
 def git(*args: str) -> str:
@@ -93,13 +113,100 @@ def region_print(rid: str) -> dict:
                                      **files}), "files": files}
 
 
+def _digest(obj) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True).encode()).hexdigest()
+
+
+def world_manifest() -> dict:
+    return json.loads((BUILD / "world" / "manifest.json").read_text(encoding="utf-8"))
+
+
 def world_print() -> dict | None:
+    """The world's manifest and surround as a whole, and in parts (D57): each walk's and each viewpoint's own entry,
+    and the rest (everything else in the manifest, the surround, world.json)."""
     d = BUILD / "world"
     if not (d / "manifest.json").exists():
         return None
     files = {n: sha1(d / n) for n in ("manifest.json", "surround.json", "surround.glb") if (d / n).exists()}
-    m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
-    return {"fingerprint": _combine(files), "files": files, "id": m["world"], "regions": [r["id"] for r in m["regions"]]}
+    m = world_manifest()
+    spec = REPO / "world.json"
+    rest = {**{n: h for n, h in files.items() if n != "manifest.json"}, "world.json": sha1(spec) if spec.exists() else "",
+            "manifest": _digest({k: v for k, v in m.items() if k not in ("walks", "viewpoints")})}
+    return {"fingerprint": _combine(files), "files": files, "id": m["world"], "regions": [r["id"] for r in m["regions"]],
+            "rest": _combine(rest), "walk_prints": {w["id"]: _digest(w) for w in m.get("walks", [])},
+            "view_prints": {v["id"]: _digest(v) for v in m.get("viewpoints", [])}}
+
+
+def region_box_cm(rid: str, origin: dict | None) -> list[float] | None:
+    """What the region draws, as a box in world-level cm (x east, y south of the world origin): [x0, y0, x1, y1].
+    The union of its own box, every mesh's bounds and every crown. None if its build or manifest does not say (no
+    build, no coordinates, a mesh without bounds): then every world walk and viewpoint counts as near it."""
+    path = BUILD / "regions" / rid / "manifest.json"
+    if not path.exists() or not origin:
+        return None
+    m = json.loads(path.read_text(encoding="utf-8"))
+    c = m.get("coordinates")
+    if not c or any("bounds_local_m" not in f for f in m.get("files", {}).values()):
+        return None
+    ox, oy = (c["origin_bng"]["e"] - origin["e"]) * 100, (origin["n"] - c["origin_bng"]["n"]) * 100
+    boxes = [(b["x_east"], b["y_north"]) for b in [c["extent_local_m"]]
+             + [f["bounds_local_m"] for f in m.get("files", {}).values()]]
+    xs = [ox + x * 100 for (x0x1, _) in boxes for x in x0x1]
+    ys = [oy - y * 100 for (_, y0y1) in boxes for y in y0y1]  # local y is north; world y is south
+    trees = m.get("trees") and BUILD / "regions" / rid / m["trees"]["file"]
+    if trees and trees.exists():  # trees.json rows: x_cm east, y_cm south of the region's origin, crown radius
+        t = json.loads(trees.read_text(encoding="utf-8"))
+        i = {f: t["fields"].index(f) for f in ("x_cm", "y_cm", "crown_radius_m")}
+        for row in t["trees"]:
+            r = row[i["crown_radius_m"]] * 100
+            xs += [ox + row[i["x_cm"]] - r, ox + row[i["x_cm"]] + r]
+            ys += [oy + row[i["y_cm"]] - r, oy + row[i["y_cm"]] + r]
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def _union(a, b):
+    return None if a is None or b is None else [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+
+
+def _box_dist_cm(x: float, y: float, box) -> float:
+    x0, y0, x1, y1 = box
+    return math.hypot(max(x0 - x, 0.0, x - x1), max(y0 - y, 0.0, y - y1))
+
+
+def walk_near(points_cm: list, box) -> bool:
+    """Does the route (sampled every 5 m along its segments) come within WALK_NEAR_M + LOST_M of the box?"""
+    if box is None:
+        return True
+    near = (WALK_NEAR_M + LOST_M) * 100
+    if len(points_cm) == 1:
+        return _box_dist_cm(points_cm[0][0], points_cm[0][1], box) <= near
+    for (ax, ay, *_), (bx, by, *_) in zip(points_cm, points_cm[1:]):
+        steps = max(1, math.ceil(math.hypot(bx - ax, by - ay) / 500))
+        if any(_box_dist_cm(ax + (bx - ax) * i / steps, ay + (by - ay) * i / steps, box) <= near
+               for i in range(steps + 1)):
+            return True
+    return False
+
+
+def view_sees(vp: dict, box) -> bool:
+    """Could the viewpoint's shot show part of the box (grown by WALK_NEAR_M)? Its outline is sampled every 10 m: a
+    box the view's wedge reaches without crossing its outline holds the camera, which the near test catches."""
+    if box is None:
+        return True
+    x, y = vp["location_cm"][0], vp["location_cm"][1]
+    if _box_dist_cm(x, y, box) <= (VIEW_NEAR_M + WALK_NEAR_M) * 100:
+        return True
+    g = WALK_NEAR_M * 100
+    x0, y0, x1, y1 = box[0] - g, box[1] - g, box[2] + g, box[3] + g
+    yaw = vp["rotation_deg"]["yaw"]
+    for (ax, ay), (bx, by) in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        steps = max(1, math.ceil(math.hypot(bx - ax, by - ay) / 1000))
+        for i in range(steps + 1):
+            px, py = ax + (bx - ax) * i / steps, ay + (by - ay) * i / steps
+            off = (math.degrees(math.atan2(py - y, px - x)) - yaw + 180) % 360 - 180
+            if abs(off) <= VIEW_HALF_ANGLE_DEG:
+                return True
+    return False
 
 
 def unreal_print() -> str:
@@ -236,7 +343,49 @@ def pipeline(ids: list[str], force: bool, missing: bool, jobs: int) -> int:
 
 # --- plan ----------------------------------------------------------------------------------------------------------
 
-def plan(ids: list[str], full: bool, engine: str | None) -> int:
+def shot_file(vid: str) -> Path:
+    return OUT / "screenshots" / "world" / f"{vid}.png"
+
+
+def world_selection(world: dict, was: dict | None, prints: dict, recheck: list[str], boxes: dict,
+                    pace: str) -> tuple[list[str], list[str], dict]:
+    """The world viewpoints to shoot and walks to walk in a run that rebuilds the world level, and what it carries
+    over from the world's record (D57). Every one of them unless the world was verified before with the same rest
+    (manifest less its walks and viewpoints, surround, world.json) and its level is still there. Otherwise those
+    near a region the world was not verified with (re-checked now, or newer than the world's record), by what it
+    draws now and drew then; those whose entry changed; a walk last walked at another pace; a shot whose file is
+    gone or was replaced since."""
+    m = world_manifest()
+    vps, routes = m.get("viewpoints", []), m.get("walks", [])
+    if not was or was.get("rest") != world["rest"] or "shots" not in was or not level_exists(world["id"]):
+        return [v["id"] for v in vps], [w["id"] for w in routes], {"walks": [], "shots": {}}
+    stale = [r for r in world["regions"]
+             if r in recheck or was["regions"].get(r) != (prints.get(r) or {}).get("fingerprint")]
+    near = [_union(boxes.get(r), was.get("boxes", {}).get(r, boxes.get(r))) for r in stale]
+    done = {w["id"]: w for w in was["walks"]}
+    walks = [w["id"] for w in routes if w["id"] not in done or done[w["id"]].get("pace") != pace
+             or was["walk_prints"].get(w["id"]) != world["walk_prints"][w["id"]]
+             or any(walk_near(w["points_cm"], b) for b in near)]
+    shots = [v["id"] for v in vps if v["id"] not in was["shots"]
+             or was["view_prints"].get(v["id"]) != world["view_prints"][v["id"]]
+             or not shot_file(v["id"]).exists() or sha1(shot_file(v["id"])) != was["shots"][v["id"]].get("sha1")
+             or any(view_sees(v, b) for b in near)]
+    carried = {"walks": [done[w["id"]] for w in routes if w["id"] not in walks],
+               "shots": {v["id"]: was["shots"][v["id"]] for v in vps if v["id"] not in shots}}
+    return shots, walks, carried
+
+
+def stale_full(rec: dict) -> bool:
+    """Is the record's last full check older than FULL_EVERY_H (or unknown)? Carried walks are re-walked only when
+    something near them changes, so a margin too small would never show; a full check now and then walks them all."""
+    try:
+        last = datetime.datetime.fromisoformat(rec["full_date"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    return datetime.datetime.now() - last > datetime.timedelta(hours=FULL_EVERY_H)
+
+
+def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint") -> int:
     regions = ids or built_regions()
     side, eng = unreal_print(), engine_version(engine)
     prints = {rid: region_print(rid) for rid in regions}
@@ -244,7 +393,8 @@ def plan(ids: list[str], full: bool, engine: str | None) -> int:
     rec = load(RECORD)
     why = ("asked for" if full or ids else "no passing run recorded" if rec is None
            else f"the Unreal side changed since {rec['unreal_commit']}" if rec["unreal"] != side
-           else f"the engine changed ({rec['engine']} -> {eng})" if eng and rec["engine"] != eng else None)
+           else f"the engine changed ({rec['engine']} -> {eng})" if eng and rec["engine"] != eng
+           else f"no full check in the last {FULL_EVERY_H} h (D57)" if stale_full(rec) else None)
     old = {} if why else rec["regions"]
     recheck = [r for r in regions if not (r in old and old[r]["fingerprint"] == prints[r]["fingerprint"]
                                           and level_exists(r))]
@@ -252,22 +402,34 @@ def plan(ids: list[str], full: bool, engine: str | None) -> int:
     was = None if why else rec.get("world")
     world_changed = world is not None and (
         bool(recheck) or was is None or was["fingerprint"] != world["fingerprint"] or not level_exists(world["id"])
-        or was["regions"] != {r: prints[r]["fingerprint"] for r in world["regions"] if r in prints})
+        or was["regions"] != {r: prints[r]["fingerprint"] for r in world["regions"] if r in prints}
+        or any(w.get("pace") != pace for w in was["walks"]))  # walked at another pace: walk again (D57)
     mode = "full" if why else "changed" if recheck or world_changed else "nothing"
     # Import folders (content path -> its meshes) that passing runs made and the record still vouches for.
     reuse = {d: paths for part in (*old.values(), *([was] if was else [])) for d, paths in part["folders"].items()}
+    origin = world_manifest().get("origin_bng") if world else None
+    boxes = {r: region_box_cm(r, origin) for r in world["regions"]} if world else {}
+    shots, walks, world_carry = (world_selection(world, was, prints, recheck, boxes, pace) if world_changed
+                                 else ([], [], {"walks": [], "shots": {}}))
     p = {"made": now(), "mode": mode, "why_full": why, "commit": git("rev-parse", "--short", "HEAD"),
          "dirty": bool(git("status", "--porcelain", "--", *PIPELINE_INPUTS, *UNREAL_SIDE)),
          "engine": eng, "unreal": side, "regions": prints, "world": world, "recheck": recheck, "carry": carry,
-         "world_rebuilt": world_changed, "reuse": reuse,
+         "world_rebuilt": world_changed, "reuse": reuse, "pace": pace, "world_boxes": boxes,
+         "world_shots": shots, "world_walks": walks, "world_carry": world_carry,
          # in a changed-only run a region's world-walk legs are walked in the world, not again in its own level
          "skip_walks": [] if why or world is None else [leg for leg in world_legs() if leg[0] in recheck]}
     save(PLAN, p)
     print(f"plan ({mode}{': ' + why if why else ''}) on {p['commit']}{' (uncommitted changes)' if p['dirty'] else ''}")
+    n_vps, n_walks = len(world["view_prints"]) if world else 0, len(world["walk_prints"]) if world else 0
     print(f"  re-check in Unreal: {', '.join(recheck) or 'no region'}"
-          + ("; the world level, every world viewpoint and walk" if world_changed else ""))
+          + (f"; the world level: {len(shots)} of {n_vps} viewpoints, {len(walks)} of {n_walks} walks"
+             if world_changed else ""))
     for r, c in carry.items():
         print(f"  carried over: {r} (outputs as verified on {c['commit']}, {c['date'][:16]})")
+    for w in world_carry["walks"]:
+        print(f"  carried over: world walk {w['id']} (as verified on {w['commit']})")
+    if world_carry["shots"]:
+        print(f"  carried over: world viewpoints {', '.join(world_carry['shots'])}")
     if p["skip_walks"]:
         print(f"  walked in the world only: {', '.join('/'.join(leg) for leg in p['skip_walks'])}")
     return 0
@@ -295,20 +457,27 @@ def record() -> int:
     if not p or not a or a.get("verdict") != "PASS" or a["started"] < p["made"]:
         print("not recorded: no passing automation.json from the run this plan was made for")
         return 1
-    changed = [r for r in p["recheck"] if region_print(r)["fingerprint"] != p["regions"][r]["fingerprint"]]
+    if not (a.get("screenshots") and a.get("walks")):
+        print("not recorded: the run skipped its screenshots or walks")
+        return 1
+    # Every region, carried ones too: the world level placed whatever build/ held when it ran.
+    changed = [r for r in p["regions"] if not (BUILD / "regions" / r / "manifest.json").exists()
+               or region_print(r)["fingerprint"] != p["regions"][r]["fingerprint"]]
     if changed or (p["world"] or {}).get("fingerprint") != (world_print() or {}).get("fingerprint"):
         print(f"not recorded: build/ changed during the run ({', '.join(changed) or 'world'})")
         return 1
     rec = load(RECORD)
-    if p["why_full"] or not rec or rec["unreal"] != p["unreal"]:
-        rec = {"unreal": p["unreal"], "unreal_commit": p["commit"], "engine": p["engine"], "regions": {}, "world": None}
-    rec["regions"] = {r: v for r, v in rec["regions"].items() if r in p["regions"]}  # regions no longer built go
     date = a["started"]
+    if p["why_full"] or not rec or rec["unreal"] != p["unreal"]:
+        rec = {"unreal": p["unreal"], "unreal_commit": p["commit"], "engine": p["engine"], "regions": {}, "world": None,
+               "full_date": date if p["why_full"] else None}
+    rec["regions"] = {r: v for r, v in rec["regions"].items() if r in p["regions"]}  # regions no longer built go
     commit = p["commit"] + ("+uncommitted" if p["dirty"] else "")  # what ran was not quite that commit
     folders = a.get("import_folders", {})  # content folder -> the meshes the run imported or reused there
 
     def walks(part):
-        return [{"id": w["id"], "reached_m": w["reached_m"], "length_m": w["length_m"]} for w in part.get("walks", [])]
+        return [{"id": w["id"], "reached_m": w["reached_m"], "length_m": w["length_m"], "pace": w.get("pace")}
+                for w in part.get("walks", [])]
 
     for r in p["recheck"]:
         got = a["regions"][r]
@@ -316,13 +485,25 @@ def record() -> int:
                              "walked_in_world": got.get("walked_in_world", []),
                              "folders": {d: m for d, m in folders.items() if d.startswith(region_content(r))}}
     if p["world"] and a.get("world"):
-        rec["world"] = {**{k: p["world"][k] for k in ("fingerprint", "files")}, "commit": commit, "date": date,
-                        "walks": walks(a["world"]), "folders": {d: m for d, m in folders.items()
-                                                                if d.startswith(f"{CONTENT}/World/")},
+        carried = p.get("world_carry") or {"walks": [], "shots": {}}
+        walked = [{**w, "commit": commit, "date": date} for w in walks(a["world"])]
+        shot = {s["id"]: {"commit": commit, "date": date, "sha1": sha1(shot_file(s["id"]))}
+                for s in a["world"].get("screenshots", []) if s["ok"] and shot_file(s["id"]).exists()}
+        missing = (set(p["world"].get("walk_prints", {})) - {w["id"] for w in walked + carried["walks"]}) | (
+            set(p["world"].get("view_prints", {})) - set(shot) - set(carried["shots"]))
+        if missing:  # the plan said to walk or shoot them, or carried them: neither happened
+            print(f"not recorded: world walks or viewpoints neither checked nor carried over: {', '.join(sorted(missing))}")
+            return 1
+        rec["world"] = {**{k: p["world"][k] for k in ("fingerprint", "files", "rest", "walk_prints", "view_prints")
+                           if k in p["world"]},
+                        "commit": commit, "date": date, "walks": walked + carried["walks"],
+                        "shots": {**carried["shots"], **shot}, "boxes": p.get("world_boxes", {}),
+                        "folders": {d: m for d, m in folders.items() if d.startswith(f"{CONTENT}/World/")},
                         "regions": {r: p["regions"][r]["fingerprint"] for r in p["world"]["regions"]
                                     if r in p["regions"]}}
     rec["last_run"] = {"commit": commit, "mode": p["mode"], "started": a["started"],
-                       "finished": a.get("finished"), "recheck": p["recheck"], "carry": p["carry"]}
+                       "finished": a.get("finished"), "recheck": p["recheck"], "carry": p["carry"],
+                       "world_walks": p.get("world_walks", []), "world_shots": p.get("world_shots", [])}
     save(RECORD, rec)
     print(f"recorded ({p['mode']}) on {commit}: re-checked {', '.join(p['recheck']) or 'no region'}"
           + (f"; carried over {', '.join(f'{r} ({c['commit']})' for r, c in p['carry'].items())}" if p["carry"] else ""))
@@ -341,13 +522,14 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("regions", nargs="*")
     pl.add_argument("--full", action="store_true")
     pl.add_argument("--engine")
+    pl.add_argument("--pace", default="sprint", choices=("sprint", "walk"))
     sub.add_parser("begin")
     sub.add_parser("record")
     a = ap.parse_args(argv)
     if a.cmd == "pipeline":
         return pipeline(a.regions, a.force, a.missing, a.jobs)
     if a.cmd == "plan":
-        return plan(a.regions, a.full, a.engine)
+        return plan(a.regions, a.full, a.engine, a.pace)
     return begin() if a.cmd == "begin" else record()
 
 

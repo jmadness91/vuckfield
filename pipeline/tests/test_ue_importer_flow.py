@@ -10,6 +10,8 @@ import types
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 UE_PY = ROOT / "unreal" / "Content" / "Python"
 import regions  # noqa: E402 - tests/regions.py
@@ -567,6 +569,86 @@ def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_wor
     assert summary["regions"]["b"]["walked_in_world"] == ["leg"]
     assert summary["plan"]["carry"] == {"a": {"commit": "c1"}} and reused == reuse
     assert summary["import_folders"] == {} and summary["imports"] == {"imported": 0, "reused": 0}
+
+
+@pytest.mark.parametrize("world_walks", [["w2"], []])
+def test_a_planned_run_shoots_and_walks_only_the_world_parts_its_plan_names(tmp_path, world_walks):
+    """D57: the rest are carried over; the world is still played with no walk due, so its spawn is checked."""
+    u = fake_unreal(tmp_path)
+    u.Paths.project_dir = lambda: str(tmp_path / "unreal") + "/"
+    (tmp_path / "unreal").mkdir()
+    (tmp_path / "build" / "world").mkdir(parents=True)
+    (tmp_path / "build" / "world" / "manifest.json").write_text("{}")
+    callbacks = []
+    u.register_slate_post_tick_callback = lambda cb: callbacks.append(cb) or "handle"
+    u.unregister_slate_post_tick_callback = lambda h: None
+    u.AssetRegistryHelpers = types.SimpleNamespace(
+        get_asset_registry=lambda: types.SimpleNamespace(is_loading_assets=lambda: False))
+    u.SystemLibrary.quit_editor = lambda: u.logs.append(("info", "QUIT"))
+    shot, walked = [], []
+    world = {"world": "uckfield", "walks": [{"id": "w1"}, {"id": "w2"}],
+             "viewpoints": [{"id": "v1"}, {"id": "v2"}, {"id": "v3"}]}
+    plan = {"mode": "changed", "why_full": None, "commit": "c2", "recheck": ["b"], "carry": {"a": {"commit": "c1"}},
+            "reuse": {}, "skip_walks": [], "world_shots": ["v3", "v1"], "world_walks": world_walks}
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+                del sys.modules[m]
+            automation = importlib.import_module("vuckfield_ue.automation")
+            automation.build_level = lambda region: "PASS"
+            automation.build_world = lambda: "PASS"
+            automation._world_manifest = lambda: world
+            automation._load_manifest = lambda region: {"walks": [], "viewpoints": [{"id": "bv"}]}
+            automation._after = lambda seconds: (lambda: True)
+
+            def shoot(level, name, vps, out, fresh=True, keep=frozenset()):
+                shot.append((name, [v["id"] for v in vps], fresh, sorted(keep)))
+                out["screenshots"] = [{"id": v["id"], "ok": True} for v in vps]
+                yield lambda: True
+
+            def walk_level(level, region, m, out, pace="sprint"):
+                walked.append((region, [w["id"] for w in m["walks"]]))
+                out["walks"] = [{"id": w["id"], "ok": True} for w in m["walks"]]
+                yield lambda: True
+
+            automation._shoot, automation._walk_level = shoot, walk_level
+            automation.run(["a", "b"], screenshots=True, walks=True, plan=plan)
+            for _ in range(50):
+                callbacks[0](0.0)
+                if any(m == "QUIT" for _, m in u.logs):
+                    break
+        finally:
+            sys.path.remove(str(UE_PY))
+    summary = json.loads((tmp_path / "Vuckfield" / "automation.json").read_text())
+    assert summary["error"] is None and summary["verdict"] == "PASS", summary
+    # manifest order; v2's carried shot stays, and only a viewpoint no longer in the manifest loses its old one
+    assert shot == [("b", ["bv"], True, []), ("world", ["v1", "v3"], False, ["v1", "v2", "v3"])]
+    assert walked == [("world", world_walks)]
+    assert summary["plan"]["world_walks"] == world_walks
+    assert summary["screenshots"] is True and summary["walks"] is True  # check_plan.py records only such a run
+
+
+def test_shooting_part_of_a_level_keeps_the_carried_shots_and_drops_stale_ones(tmp_path):
+    """D57: _shoot(fresh=False) replaces its viewpoints' PNGs, keeps the carried ones, removes any other."""
+    u = fake_unreal(tmp_path)
+    u.get_editor_subsystem = lambda cls: types.SimpleNamespace(load_level=lambda path: False)
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+                del sys.modules[m]
+            automation = importlib.import_module("vuckfield_ue.automation")
+            shots = Path(automation._out_dir()) / "screenshots" / "world"
+            shots.mkdir(parents=True)
+            for name in ("v1", "v2", "renamed"):
+                (shots / f"{name}.png").write_bytes(b"old")
+            steps = automation._shoot("/Game/L_w", "world", [{"id": "v1"}], {}, fresh=False, keep={"v1", "v2"})
+            with pytest.raises(RuntimeError, match="could not load"):  # the fake level does not load: files only
+                next(steps)
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert sorted(p.name for p in shots.iterdir()) == ["v2.png"]
 
 
 def test_the_environment_has_no_height_fog(tmp_path):
