@@ -1,15 +1,14 @@
 # Lane: unreal
 
-Last updated: 2026-12-08
+Last updated: 2026-12-08 (session 8)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/build_headless.ps1`, `Scripts/check_plan.py`, `Scripts/experiment.ps1`,
 `Scripts/compare_shots.py`; and `pipeline/vuckfield/surround.py` (#17). Runs the Unreal check for every lane: the
 only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- Main is verified in Unreal up to bfc138a (new-barn-lane joined; STATE.md, "Unreal check"). Queued, each its own
-  `-Changed` check, coordinator's order: buildings' #72 D71/#74 D72, town's #73 (terrain and buildings in all nine
-  regions), textures' #76 walls (land `wip/unreal-normals` just before it, Next 2).
+- Main is verified in Unreal up to 01a4fd5 (#72, #74, #73; STATE.md, "Unreal check"). Next check, FULL (it lands
+  `wip/unreal-normals`, Next 2): textures' #76 walls with town's ada10cd (#51/#64, D75), maybe buildings' #78 fix.
 - How to run and record a check: `unreal\Scripts\build_headless.ps1 -Changed` after rebasing. Launched from Claude
   Code as a background command, give it a timeout over the run's length (6000000 ms), not the 10-minute default.
   Message the coordinator before launching: the textures lane's previews and a Blender renderer share the PC.
@@ -27,13 +26,22 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
     missed twice (a gable wall; the shop in front).
 - Don't run the full pytest during a check (it slowed one from ~34 to 46 min). Run it before, or after the pipeline
   step only the tests the change touches.
-- Befores for all three queued batches, on bfc138a's world level: `experiments\before-72-73-74-76-bfc138a\` (33
-  views; cameras in its spec.json). #72/#74 `r71-oaklea-*`, `r72-*`, `r55-*`, `r74-*` (16); #76 `w76-*` (7: four
-  viewpoints as fixed cameras, the tile-hung house's S and E faces, the weatherboard); #73 `r73*` (10). After EACH
-  batch's check, before the next one rebuilds: `experiment.ps1 -CamerasFrom` that spec, then pair that batch's ids
-  (`compare_shots.py`; scripts and `diffpairs.py`, changed share per view, in `experiments\pending-scripts\`).
+- Befores for the next check, on 01a4fd5's world level: `experiments\before-76-01a4fd5\` (#76: the 7 w76 views and
+  textures' 6 t76 cameras: tile-hung = the mirroring and seam check, weatherboard = long boards) and
+  `before-51-64-01a4fd5\` (#51 level crossing, #64 station and the platform's east part; viewpoints as fixed cameras).
+  After the check: `experiment.ps1 -CamerasFrom` each spec, then pair (`pending-scripts\mkpairs.ps1` pattern,
+  `compare_shots.py`, `diffpairs.py`). Import-time baseline for #76: `pending-scripts\buildtimes.py` on 01a4fd5's log
+  (all 9 re-imported): 34 glbs 299 s, buildings.glb 98 s.
 
-## Done this session (7)
+## Done this session (8)
+- STATE's Unreal check condensed (99 -> 90 lines). Check of 01a4fd5 (#72 D72, #74 D73, #73 D74): PASS, all 9
+  re-checked, world 30/30 and 14/14, 48.4 min. Pairs `roofs-72-74-01a4fd5\` (18), `house-fronts-73-01a4fd5\` (11;
+  found: below a raised floor the facade's downward repeat draws a window head half in the ground).
+- #78 (3 Shepherds Way's dark line) is no Unreal lighting: a vertex NORMAL in the glb points into the house, so the
+  interpolated normal crosses zero inside the triangle; 351 such triangles in the nine regions, 1,133 zero-area
+  ones. Evidence and scripts on #78 (experiment `shep78`: every lighting cvar left the line as it was).
+
+## Done session (7)
 - Took over session 6's check of f13abb8 after the coordinator's restart killed its script: the editor ran on and
   passed; recorded by hand (`check_plan.py record`). PASS, all 9 re-checked, 39.6 min. Afters for #71/#69 by
   `-CamerasFrom`; pairs `roofs-71-69-f13abb8\` (28).
@@ -62,14 +70,15 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   Opened #62. Slip: pytest in a fresh worktree built and downloaded everything (lessons.md, `VUCKFIELD_TEST_BUILD=0`).
 
 ## Next
-1. Keep main verified: the three queued checks (Now), each with its afters and pairs; then town's #51/#64. The next
-   check after 12:43 on 2026-12-09 is full (24 h, D57). Still UNVERIFIED in Unreal: the world spawn check when no
+1. Keep main verified: the next check (Now) with its afters and pairs (walls, crossing/station). The next check
+   after 12:43 on 2026-12-09 is full anyway (24 h, D57). Still UNVERIFIED in Unreal: the world spawn check when no
    world walk is due. Message the coordinator before each launch (shared PC).
-2. The textures lane's map check is on origin `wip/unreal-normals` (428a57b; reviewer PASS-WITH-NITS twice, fixed):
-   a slot fails as "unmapped" when its glb material's T_x_N or T_x_ORM is not sampled or not in its own parameter,
-   "untiled" when a map's Interchange `<map>_TilingMethod` differs from the glb sampler (mirrored facades). On hold
-   (coordinator): it changes the Unreal side, so the check after it is full. Rebase it onto main just before
-   textures' batch 1 (#76) pushes; that check is the first to run it in Unreal (all maps REPEAT until then).
+2. The textures lane's map check is on origin `wip/unreal-normals` (428a57b; reviewer PASS-WITH-NITS twice, fixed;
+   rebases cleanly on 01a4fd5): a slot fails as "unmapped" when its glb material's T_x_N or T_x_ORM is not sampled
+   or not in its own parameter, "untiled" when a map's Interchange `<map>_TilingMethod` differs from the glb sampler (mirrored facades). On hold
+   (coordinator): it changes the Unreal side, so the check after it is full. Land it from a scratch worktree (pytest
+   VUCKFIELD_TEST_BUILD=0, Blender off) on the coordinator's word, just before textures' #76 pushes; that check is
+   the first to run it in Unreal (all maps REPEAT until then).
 3. Measure the import time in batch 1's check: each region's buildings.glb carries its own copies of the same ~60
    maps (~+11 MB a region). Then decide on a cross-region texture dedupe on import (one shared texture folder).
 

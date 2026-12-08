@@ -30,24 +30,22 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-08 20:09-20:48 on bfc138a (town's cab9b80 and bfc138a: new-barn-lane joined to the world, #32;
-  `-Changed`): **AUTOMATION PASS**. Re-checked new-barn-lane, new-town, nursery-lane, ridgewood; carried harlands,
-  hempstead, ringles-cross, town-centre, west-park (as on f13abb8). World all 30 viewpoints and 14 walks: the 11 old as
-  on every run since 1b8bfac, the new highlands-to-farm-drive 756/760, hereford-way-to-pasture-place 798/816,
-  shepherds-way-to-new-barn-lane 231/239. 16 imported, 146 reused. 38.9 min (pipeline 12.2, Unreal 26.7).
-  Pairs `new-barn-lane-join-bfc138a\` (12). Befores for #72/#74, #73 and #76: `experiments\before-72-73-74-76-bfc138a\`.
-- f13abb8 (buildings' #71 D67, #69 D69; new-barn-lane in its own level): **PASS**, all 9 re-checked, world all;
-  new-barn-lane's walks farm-drive 324/326, wheatsheaf-avenue 238/245, from-new-town 118/125 m; 39.6 min (pipeline
-  7.1, Unreal 32.5; recorded by hand: the script's parent died at 19:50). Pairs `roofs-71-69-f13abb8\`.
-- ba08aa9 (town's b95fe0b, #19 step (b), D66): **PASS**, all 8, world all (nursery-lane-to-harlands passes #73's 0.89
-  m drop); 42.4 min. Pairs `roads-19-b95fe0b\`.
+- Last run: 2026-12-08 22:10-22:58 on 01a4fd5 (buildings' #72 D72 and #74 D73, town's #73 D74; `-Changed`):
+  **AUTOMATION PASS**. All 9 regions re-checked, none carried. World all 30 viewpoints and 14 walks, every walk as long
+  as before (the 11 old as since 1b8bfac; highlands-to-farm-drive 756/760, hereford-way-to-pasture-place 798/816,
+  shepherds-way-to-new-barn-lane 231/239). 34 imported (299 s of Interchange import), 195 reused. 48.4 min (pipeline
+  8.4, Unreal 40.0). Pairs `roofs-72-74-01a4fd5\` (18), `house-fronts-73-01a4fd5\` (11). Befores on its level:
+  `experiments\before-76-01a4fd5\` (#76 walls, 13), `before-51-64-01a4fd5\` (#51/#64, 5).
+- bfc138a (new-barn-lane joined, #32): **PASS**, 4 re-checked, 5 carried, world all; 38.9 min. Pairs
+  `new-barn-lane-join-bfc138a\`. f13abb8 (#71 D67, #69 D69): **PASS**, all 9; 39.6 min (recorded by hand: the script's
+  parent died). Pairs `roofs-71-69-f13abb8\`.
 - Earlier, all PASS (each run's detail, the world walks' lengths and pairs: this file at 1207d0c, c404b21, 7883952;
-  `unreal\Saved\Vuckfield\verified.json`): 5956fe6, b5f391e (D57's first partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4
-  (the last full check, 2026-12-08 12:43), 20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253, 7a8b4ef, 33479c1,
-  29615e0, 316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9. Still unverified: the world spawn check
-  when no world walk is due. Unchecked (no viewpoint shows them): Buckswood Grange, town-centre way 424171404 (#18).
-- **Main is verified up to bfc138a** (new-barn-lane joined). Anything pushed after it that changes outputs is
-  UNVERIFIED in Unreal until the next check.
+  `unreal\Saved\Vuckfield\verified.json`): ba08aa9, 5956fe6, b5f391e (D57's first partial), bf47b2e, c9b74c2,
+  1b8bfac, c40c3b4 (the last full check, 2026-12-08 12:43), 20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253,
+  7a8b4ef, 33479c1, 29615e0, 316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9. Still unverified: the
+  world spawn check when no world walk is due. Unchecked (no viewpoint shows them): Buckswood Grange, town-centre way 424171404 (#18).
+- **Main is verified up to 01a4fd5** (#72, #74, #73). Pushed after it, UNVERIFIED in Unreal: town's ada10cd (#51,
+  #64, D75; hempstead and town-centre), for the next check with textures' #76 (full: it changes the Unreal side).
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -68,6 +66,8 @@ re-checked in Unreal and which it carried over, and from which commit.
   #74 run-on gables (D73: the garages' west catslide, 7 Harlands Mews' cross gable; Blender pairs `previews\a74\`).
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+  - `house-fronts-73-01a4fd5\` (#73 D74: pavements along house fronts, doors on them; 07, 08, 10: a window head half in
+    the ground below a raised floor; 11: a door high over steep ground) and `roofs-72-74-01a4fd5\` (#72, #74);
   - `new-barn-lane-join-bfc138a\` (the join: Brome Grove's seam bank, 3 Shepherds Way's ledge, 30 Red Clover Road);
   - `roofs-71-69-f13abb8\` (#71 tagged ridges turned, Lion Mews 1, 4, 7 keep their gables; #69 seam semis one material);
   - `roads-19-b95fe0b\` (#19 D66: streets levelled across; 11-17 the three spots D66 makes worse, #73);
