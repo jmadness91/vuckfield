@@ -54,8 +54,9 @@ re-checked in Unreal and which it carried over, and from which commit.
     27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9;
   - 0434a77: that run's first attempt spawned a DefaultPawn (#33).
   - Unchecked, because no viewpoint shows them: Buckswood Grange and town-centre way 424171404 (#18).
-- Commits after a8ffb03 that change output are unverified in Unreal until the next run: town's batch
-  9d80b91..7b314bf (D52/D53), which changes every region.
+- **UNVERIFIED in Unreal:** town's batch 9d80b91..7b314bf (D52/D53, every region) and everything after it. Its
+  check (planned on e040a33) was stopped for the owner's pause. `verified.json` now vouches for nothing, so
+  the next `-Changed` check re-checks all eight regions and the world.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High

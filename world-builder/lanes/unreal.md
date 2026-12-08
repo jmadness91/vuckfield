@@ -1,49 +1,70 @@
 # Lane: unreal
 
-Last updated: 2026-12-07
+Last updated: 2026-12-08
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/build_headless.ps1`, `Scripts/check_plan.py`, `Scripts/experiment.ps1`,
 `Scripts/compare_shots.py`; and `pipeline/vuckfield/surround.py` (#17). Runs the Unreal check for every lane: the
 only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- Keep main verified in Unreal (D47). After other lanes push: rebase, then run `unreal\Scripts\build_headless.ps1
-  -Changed`. It re-checks only regions whose outputs changed, carries the rest over, and rebuilds the world with every
-  world walk; if nothing changed, no editor starts.
-  - Use `-Rebuild` for the full check. Any change to `unreal/` code makes `-Changed` full by itself.
-  - Look at the screenshots and record the verdict in STATE.md's "Unreal check": which regions were re-checked,
-    which were carried over, and from which commit (the run prints both; `unreal\Saved\Vuckfield\verified.json` is
-    the record).
-  - Send the owner before/after pairs of what changed. Keep the last run's `screenshots\` aside first
-    (`before-<sha>\`); to find the changed views, compare luma per shot (mean > 0.6 of 255; renders repeat to 0.2).
-  - Wait for a run by the editor's exit or the script's `end` line, not by `automation.json`.
-- The owner opens the editor from this folder (`unreal\Vuckfield.uproject`) to see the latest verified world.
+- Paused by the owner, 2026-12-08 ~01:10. Main is UNVERIFIED from town's batch 9d80b91..7b314bf onwards; its
+  check was stopped (no editor left running).
+- How to run and record a check: `unreal\Scripts\build_headless.ps1 -Changed` after rebasing.
+  - Keep the last run's `screenshots\` as `before-<sha>\` first.
+  - Record the verdict in STATE's "Unreal check".
+  - Make owner pairs with `compare_shots.py` into `unreal\Saved\Vuckfield\pairs\<name>\` with a `captions.txt`.
 
-## Done this session
-- Unreal checks, all AUTOMATION PASS:
-  - 316b726: ringles-cross joined; full; 33 min in Unreal + 9 min pipeline.
-  - 29615e0: #18 outlines, station platform #10, #39, hempstead alone, D47 itself; full; 32.6 + 4.3 min; the world
-    level was built in 13 s (it took 4.9 min before).
-  - 33479c1: D48/D49, the first `-Changed` run. All seven regions re-checked (every buildings.glb changed),
-    14 imports, 153 reused, 11 legs walked only in the world. 30.2 min against 37 for the full check.
-  - Details in STATE.md.
-- 316b726: the automation's own limit raised from 30 to 90 min. The 5-region run had finished 1 s inside it; the
-  first 6-region run was stopped before it would have timed out (lesson in lessons.md).
-- D47 (29615e0): `-Changed`, `check_plan.py` (pipeline / plan / begin / record), import reuse by mesh path, pipeline
-  builds 3 at a time, 23 new tests. Reviewer: FAIL, fixed; re-review PASS-WITH-UNVERIFIED. The Unreal side is now
-  proven: a full run, then a `-Changed` run (above).
-- The town lane's ringles-cross checklist, judged from shots and 8 custom cameras (`experiments\checklist-316b726\`,
-  `uck-seam-316b726\`). Owner's pairs: `pairs\ringles-cross-join\` (4) and `pairs\station-and-outlines-29615e0\` (3+).
-- Issues opened: #46 (town: the pub hidden in its viewpoint), #47 (buildings: Holy Cross lost its paved forecourt).
+## Done this session (3)
+- Five `-Changed` checks of main; four PASS. Detail in STATE.md, "Unreal check".
+  - 7a8b4ef: hempstead joined, #45 trunks; all 7 re-checked; 26.4 min.
+  - f427253: D50; ridgewood alone; all 8 re-checked; 33.8 min.
+  - 4bc4d60: ridgewood joined. The first partial run: 3 re-checked, 5 carried over; 28.3 min.
+  - a8ffb03: #44 water (D51); 7 re-checked; 32.0 min.
+  - e040a33 (town's D52/D53): stopped after its pipeline step, for the pause.
+- What the timings show: the world level costs ~17 min of every run, whatever is carried over (26 shots, 11 walks).
+- Owner pairs in `unreal\Saved\Vuckfield\pairs\` (looks UNVERIFIED):
+  - `hempstead-join-7a8b4ef\` (12);
+  - `buildings-d50-f427253\` (5 pairs and 3 contact sheets of buildings' D48-D50 way ids);
+  - `ridgewood-join-4bc4d60\` (5, including #59's 8-storey house);
+  - `water-d51-ca3f304\` (5).
+- `experiment.ps1` gained:
+  - `prop:<actor>.<property>=<value>` (sky atmosphere, fog, sun, sky light; `.z` moves the actor) (3b05977);
+  - `df:<text>` (distance fields back on, for #29) (f427253);
+  - a variant whose op fails is skipped, not the run.
+- #38 diagnosed, not fixed: the band is the height fog's default colour, not the planet. The evidence is in the
+  #38 comment of 2026-12-08.
+- Issues opened: #54 (the surround is one flat grass colour), #58 (trunk in a stream; closed as a duplicate of #57).
+- My slip: 413c019 pushed STATE.md at 130 lines past a piped gate (CI red until 237834b). Lesson in lessons.md.
 
 ## Next
-1. The Unreal check whenever main has output-changing commits: `-Changed`. Hempstead joining the world is next from
-   the town lane: it changes its neighbours' aprons, so expect several regions re-checked.
-2. #38, the horizon sliver: plainly visible in every aerial, e.g. `world\ringles-cross--aerial.png`. #33 needs a fresh
-   folder to reproduce (an empty `Content\Vuckfield`); the likely fix is to re-save or recompile GM_Vuckfield after
-   setting its pawn class on the CDO. Leave #16 alone (the owner's call, #27).
-3. D36 left open which consumer of the distance fields made #29's smudges: one experiment.
+1. The `-Changed` check of main: town's D52/D53 batch and whatever follows. It re-checks all eight regions and the
+   world (verified.json is empty).
+   - Town's checklist: west-park `seam-east-rocks-road` (#40, no paving teeth), hempstead `railway` (level rails,
+     sleepers, ballast shoulder) and `level-crossing` (rails flush), town-centre `station` (pair against
+     29615e0), ringles-cross `ringles-cross` (#46, the pub's front), hempstead `hempstead-lane-east` (#57),
+     the water seams town-centre|hempstead and town-centre|west-park (#50), no doubled crowns on seams (#48).
+   - Owner pairs of those.
+2. #38, the fix:
+   - First make experiment.py's `prop:` undo copy a struct (its LinearColor undo failed).
+   - Then shoot, on the world aerials plus one street view: fog off; fog colour about (1.2, 1.4, 1.6) at density
+     0.003-0.01; or `start_distance` 3-5 km.
+   - Set the winner in `vuckfield_ue._spawn_environment` (the HeightFog component), run the reviewer, then a full
+     check, with an owner pair.
+3. A shorter world check (the coordinator's idea; needs a decision record and a review). In `-Changed`:
+   - re-shoot only world viewpoints near a changed region;
+   - re-walk only world walks with a leg in one;
+   - carry the rest in verified.json;
+   - anything touching the surround, world.json or `unreal/` stays full.
+   Then measure it on a one-region change.
+- Then #29 and #33:
+  - #29: `experiment.ps1 -Name smudge29 -Level new-town -Viewpoints roundabout -Variants base, "df:/buildings/",
+    "df:/buildings/+cvar:r.DistanceFieldAO=0", "df:/buildings/+cvar:r.Lumen.TraceMeshSDFs=0", base`.
+  - #33: a detached worktree under `unreal\Saved\` (short path) with `data\cache` and `pipeline\.venv` junctioned,
+    `world.json` deleted and only `build\regions\nursery-lane` copied in; run `build_headless.ps1 -Regions
+    nursery-lane -NoScreenshots`. Remove the junctions with `rmdir` before `git worktree remove`.
+- Leave #16 alone (the owner's call, #27).
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.
 - How the town LOOKS is unverified until the owner has seen the pairs (STATE.md, Owner asks) or walked the world.
+- #54: woods and fields past the edge from LIDAR, OSM landuse, or Sentinel-2 imagery (a new source)?
