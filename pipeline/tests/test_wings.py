@@ -613,10 +613,13 @@ def test_heights_computed_a_shape_at_a_time_are_each_boxs_own():
     # box's own `f`, a run-on gable's (#74) included, whose slope runs on below its eave.
     a, b = np.meshgrid(np.linspace(-6, 6, 25), np.linspace(-5, 5, 21))
     a, b = a.ravel(), b.ravel()
-    hyps = [wings._Box(-6, 6, -5, 5, "a", "gabled", 0.0, 4.0, 2.0), wings._Box(-6, 6, -5, 5, "a", "gabled", 0.0, 4.0, 2.0, 2),
-            wings._Box(-6, 2, -5, 5, "b", "hipped", 0.0, 4.0, 2.0), wings._Box(-6, 6, -5, 1, "a", "shed", 1.0, 3.0, 1.0),
+    hyps = [wings._Box(-6, 6, -5, 5, "a", "gabled", 0.0, 4.0, 2.0),
+            wings._Box(-6, 6, -5, 5, "a", "gabled", 0.0, 4.0, 2.0, 2),
+            wings._Box(-6, 2, -5, 5, "b", "hipped", 0.0, 4.0, 2.0),
+            wings._Box(-6, 6, -5, 1, "a", "shed", 1.0, 3.0, 1.0),
             wings._Box(-6, 6, -5, 5, "b", "runon", -1.5, 4.0, 2.0, turn=True),
-            wings._Box(-6, 6, -5, 5, "a", "runon", 2.0, 4.0, 2.0, turn=True), wings._Box(-2, 2, -2, 2, None, "flat", 0.0, 3.0, 0.0)]
+            wings._Box(-6, 6, -5, 5, "a", "runon", 2.0, 4.0, 2.0, turn=True),
+            wings._Box(-2, 2, -2, 2, None, "flat", 0.0, 3.0, 0.0)]
     M, F = wings._masks_and_heights(hyps, a, b)
     for k, w in enumerate(hyps):
         assert np.array_equal(M[k], w.inside(a, b))
@@ -643,7 +646,7 @@ GARAGES_ROOF = [box_wing(40, 45, 40, 56, "gabled", 4.5, 2.0, along="y"),  # ridg
                 box_wing(45, 49, 40, 48, "gabled", 3.0, 1.5)]  # the east arm, lower, its ridge along x
 
 
-@pytest.mark.parametrize("deg", [0.0, 28.37, 140.37])
+@pytest.mark.parametrize("deg", [0.0, 17.37, 140.37])
 def test_a_gable_whose_slope_runs_on_where_the_building_turns(deg):
     # #74 (ringles-cross 874824086's garages): a gable along y over x 40-45 whose west slope runs on, at its pitch, over
     # the 2.5 m the north block reaches past it (x 37.5-40), and a lower gable on the east arm. The gable's strip leaves
@@ -690,3 +693,13 @@ def test_roofs_at_a_turn_follow_their_lidar(region_id, wid, most, shapes):
     kinds = [w.shape for w in roof.wings]
     assert all(kinds.count(k) >= shapes.count(k) for k in shapes), kinds
     assert not any(w.shape == "flat" and w.eave > 6.0 for w in roof.wings)  # 7 Harlands Mews' flat-topped wing
+
+
+def test_an_outline_turns_at_its_corners_not_along_a_wall():
+    # Review of #74: a run-on gable is offered where the outline turns, not at a point along a straight wall (a party
+    # wall's end) or a slight bend (a slanted front): those offered run-ons where nothing turns (41/43 Barnett Way: two
+    # run-ons over almost one box, a valley along the LIDAR's single ridge).
+    poly = Polygon([(0, 0), (5, 0), (10, 0), (10.0, 4.0), (10.5, 8.0), (4, 8), (4, 10), (0, 10)])
+    got = {tuple(np.round(p, 6)) for p in wings._turning(poly)}
+    assert got == {(0.0, 0.0), (10.0, 0.0), (10.5, 8.0), (4.0, 8.0), (4.0, 10.0), (0.0, 10.0)}  # not (5, 0), (10, 4)
+    assert len(wings._turning(Polygon([(0, 0), (8, 0), (8, 6), (0, 6)]).buffer(0))) == 4

@@ -65,7 +65,8 @@ def test_a_floored_eave_keeps_the_ridge(shape):
 ])
 def test_a_floored_eave_keeps_the_ridge_on_real_roofs(region_id, ids):
     """#72 on the LIDAR: Oaklea Way's chalet bungalows fit eaves of 1.56-1.71 m. Floored with their rise kept, four
-    ridges stood 0.46-0.72 m above the highest LIDAR sample over the house; refitted at the floor, within 0.2 m."""
+    ridges stood 0.46-0.72 m above the highest LIDAR sample over the house; refitted at the floor, within 0.2 m, and
+    never far under it (no. 9: 0.61 m under its highest, 6.40 m, while its ridge band's 90th percentile is 5.87 m)."""
     import importlib.util
     from test_outlines import _need_classes
     from vuckfield.align import footprint_samples
@@ -84,7 +85,8 @@ def test_a_floored_eave_keeps_the_ridge_on_real_roofs(region_id, ids):
         dx, dy = roofs._local_offset(way, dtm, dsm, shift)
         pts = footprint_samples(way, inset=0.5)
         top = float((dsm.sample(pts[:, 0] + dx, pts[:, 1] + dy) - dtm.sample(pts[:, 0] + dx, pts[:, 1] + dy)).max())
-        assert roof.eave == roofs.EAVE_RANGE_M[0] and roof.eave + roof.rise <= top + 0.2, (way.id, roof, top)
+        ridge = roof.eave + roof.rise
+        assert roof.eave == roofs.EAVE_RANGE_M[0] and top - 0.7 < ridge <= top + 0.2, (way.id, roof, top)
 
 
 def test_building_missing_from_lidar_is_not_fitted():

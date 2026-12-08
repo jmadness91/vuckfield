@@ -66,6 +66,7 @@ HIDE_M = 0.3             # a wing standing this far above a higher one's roof ..
 HIDE_SHARE = 0.1         # ... over this share of it hides it (#61)
 RUNON_LOW_M = 1.0        # a gable's slope run on past where the building turns (#74) ends no lower than this
 RUNON_GAIN = 0.9         # and a set with one must fit with at most this share of the squared error of the set without
+TURN_MIN_DEG = 30.0      # an outline turns at a corner whose walls meet this far from straight (not a party-wall point)
 SPIRE_MAX_M = 8.0        # a spire (#53): a pyramid on a tower at most this wide ...
 SPIRE_ASPECT = 1.3       # ... and about square ...
 SPIRE_RISE_M = 25.0      # ... rising at most this ...
@@ -229,18 +230,21 @@ def _cuts(lo: float, hi: float, corners: np.ndarray) -> np.ndarray:
     return np.array(sorted([lo, hi, *keep, *grid]))
 
 
-def _boxes(ring_ab: np.ndarray, whole, corners_ab) -> tuple[list[tuple], list[tuple], list[tuple], list[tuple]]:
+def _boxes(ring_ab: np.ndarray, whole, corners_ab,
+           turns_ab=None) -> tuple[list[tuple], list[tuple], list[tuple], list[tuple]]:
     """Every strip between cut lines along a and along b, ending at its cut lines and tight across to the footprint
     inside it (its outline sampled every 0.1 m); and, as projecting wings, each such strip from one side of the
     footprint to a cut line inside it (a front gable that stops at the main ridge, a rear extension), with the side
     it projects to: (box, axis across, the cut it stops at). Also the narrow strips themselves, for wings ending at
     a wall inside the footprint (_wall_boxes): (axis, t0, t1, c0, c1, the cut lines across). And the strips refused
-    only for leaving a strip under a wing wide (`_sliver`) where the outline turns (a corner's cut line), as wings may
-    still cover it (#74, _runon_boxes): (box, axis, the footprint's sides past such ends)."""
+    only for leaving a strip under a wing wide (`_sliver`) where the outline turns (the cut line of a corner in
+    `turns_ab`, _turning), as wings may still cover it (#74, _runon_boxes): (box, axis, the footprint's sides past
+    such ends)."""
     A0, A1, B0, B1 = whole
     ra, rb = ring_ab
     out, projecting, narrow, turns = set(), set(), set(), set()
-    corner = lambda axis, v: np.abs(corners_ab[0 if axis == "a" else 1] - v).min() < 1e-3  # noqa: E731 (_cuts rounds)
+    turns_ab = (np.empty(0), np.empty(0)) if turns_ab is None else turns_ab
+    corner = lambda axis, v: bool(np.any(np.abs(turns_ab[0 if axis == "a" else 1] - v) < 1e-3))  # noqa: E731 (rounded)
     all_cuts = {"a": _cuts(A0, A1, corners_ab[0]), "b": _cuts(B0, B1, corners_ab[1])}
 
     def snap(c, axis, out):  # an extent just short of a cut line (the outline sampled every 0.1 m) is that line:
@@ -285,6 +289,19 @@ def _boxes(ring_ab: np.ndarray, whole, corners_ab) -> tuple[list[tuple], list[tu
                         projecting.add((tuple(round(float(x), 4) for x in bx), other, round(float(c), 4)))
     return (sorted(out), sorted(projecting), [(*s, all_cuts["b" if s[0] == "a" else "a"]) for s in sorted(narrow)],
             sorted(x for x in turns if x[0] not in out))
+
+
+def _turning(poly: Polygon) -> np.ndarray:
+    """The outline's corners where it turns (TURN_MIN_DEG or more), not the points along a straight or slightly bent
+    wall (a party wall's ends, a slanted front): (n, 2)."""
+    out = []
+    for ring in (poly.exterior, *poly.interiors):
+        p = np.asarray(ring.coords)[:-1]
+        d_in, d_out = p - np.roll(p, 1, axis=0), np.roll(p, -1, axis=0) - p
+        cross, dot = d_in[:, 0] * d_out[:, 1] - d_in[:, 1] * d_out[:, 0], (d_in * d_out).sum(1)
+        turn = np.degrees(np.abs(np.arctan2(cross, dot)))
+        out.append(p[turn >= TURN_MIN_DEG])
+    return np.vstack(out) if out else np.empty((0, 2))
 
 
 def _runon_boxes(turns: list[tuple]) -> list[_Box]:
@@ -801,7 +818,9 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
     whole = (float(ring_ab[0].min()), float(ring_ab[0].max()), float(ring_ab[1].min()), float(ring_ab[1].max()))
 
     corners = np.vstack([np.asarray(r.coords) for r in (poly.exterior, *poly.interiors)])
-    full, projecting, narrow, turns = _boxes(ring_ab, whole, frame.to_ab(corners[:, 0], corners[:, 1]))
+    turning = _turning(poly)
+    full, projecting, narrow, turns = _boxes(ring_ab, whole, frame.to_ab(corners[:, 0], corners[:, 1]),
+                                             frame.to_ab(turning[:, 0], turning[:, 1]))
     candidates = [w for bx in full for w in _shapes(*bx)]
     candidates += [w for bx, across, stop in projecting for w in _projecting_shapes(*bx, across, stop)]
     if way.tags.get("building") in WORSHIP or way.tags.get("amenity") == "place_of_worship":  # a tower's spire
@@ -861,9 +880,9 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
     for kind in (1, 2):  # each with the old hypotheses alone, so neither crowds out the other's sets
         if (extra == kind).any():
             use = np.flatnonzero((extra == 0) | (extra == kind))
-            finalists += [s for s in (tuple(sorted(int(use[k]) for k in s))
-                                      for s in _search([hyps[i] for i in use], Z[use], h, base, lam))
-                          if (extra[list(s)] == kind).any()]
+            sets = [tuple(sorted(int(use[k]) for k in ks))
+                    for ks in _search([hyps[i] for i in use], Z[use], h, base, lam)]
+            finalists += [s for s in sets if (extra[list(s)] == kind).any()]
     best = None
 
     def consider(picked, best, hide_ok=True):
@@ -889,12 +908,16 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
         # not. Each finalist improved a wing at a time, and the cheapest of those that hide nothing replaces it, if it
         # costs less. Only for such roofs: elsewhere a cheaper set is as often a flat box with a bump on it as a
         # better roof (new-town 454072521), so the search is not widened for every roof.
-        Zp = np.where(runon[:, None], -np.inf, Z)  # with no run-on wing (#74), which never does
-        for picked in sorted({s for f in plain if (s := _improve(f, hyps, Zp, h, base, lam)) not in plain}):
+        keep = np.flatnonzero(~runon)  # among the hypotheses as before #74, which offer no run-on gable
+        back = {int(k): i for i, k in enumerate(keep)}
+        improved = {tuple(sorted(int(keep[k]) for k in _improve(tuple(back[j] for j in f), [hyps[i] for i in keep],
+                                                                Z[keep], h, base, lam))) for f in plain}
+        for picked in sorted(s for s in improved if s not in plain):
             best = consider(picked, best, hide_ok=False)
     # #74: a set with a run-on gable replaces that choice only if it costs less and also fits the LIDAR plainly better
     # (RUNON_GAIN): not on fewer wings alone (9 Harlands Mews: two pieces, the base dropped, against four that fit far
-    # better), nor for a sliver of fit (132 High Street: 0.986 of the error, and a 0.94 m step); and it hides nothing
+    # better), nor for a sliver of fit (132 High Street: 0.986 of the error, and a 0.94 m step); and it hides nothing.
+    # With no set of wings to replace, it must only beat the single roof (ACCEPT), as any set must
     best_runon = None
     for picked in (s for s in finalists if runon[list(s)].any()):
         best_runon = consider(picked, best_runon, hide_ok=False)

@@ -374,6 +374,7 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
         rms, eave, rise = fits[pitched]
     # Pitched is the norm for houses here; flat has to earn it by fitting about as well.
     source = "lidar"
+    fitted = True  # eave and rise are a least-squares fit of `pitched` (for the eave floor, #72)
     flat = rise < MIN_PITCHED_RISE_M or fits["flat"][0] <= FLAT_TOLERANCE * rms
     tag_shape = tagged_shape(way.tags)
     if tag_shape in ("gabled", "gabled_x"):
@@ -405,10 +406,12 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
             # A roof too complex for one ridge (cross gables, extensions). A pitched roof at the
             # measured eave and ridge heights is far closer than a flat slab at the mean.
             pitched, source = "gabled", "lidar-percentiles"
+            fitted = False  # eave and rise are percentiles, not a fit
             eave, rise = float(np.percentile(h, 10)), float(np.percentile(h, 90) - np.percentile(h, 10))
     if tag_shape and tag_shape != pitched:  # mapper knowledge beats the fit for shape
         pitched, ridge = tag_shape, None
         _, eave, rise = fits[tag_shape if tag_shape in fits else "gabled"]
+        fitted = True
     if pitched == "flat":
         ridge = None
         if not seen and _is_house(way) and eave >= SHELL_EAVE_M:
@@ -417,8 +420,9 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
         # An eave fitted under the floor (a chalet bungalow's, 1.6 m) is raised to it, and the roof refitted with its
         # eave there, so its ridge stays about where the LIDAR has it: keeping the fitted rise lifted the whole roof by
         # as much (#72; Oaklea Way's ridges stood 0.5-0.7 m above the LIDAR). A free ridge's eaves are never so low
-        # (RIDGE_MIN_EAVE_M); percentiles (no fit) keep their ridge.
-        if source == "lidar":
+        # (RIDGE_MIN_EAVE_M); percentiles (no fit) keep their ridge. The refit rise may come under MIN_PITCHED_RISE_M:
+        # the shape stays as fitted, shallower (town-centre 548588542, rise 0.41 m).
+        if fitted:
             fr = wing_frame if pitched in ("shed", "shed_x") else frame
             rise = _trimmed_rise(_f(pitched, *fr.to_ab(pts[:, 0], pts[:, 1]), fr), h, EAVE_RANGE_M[0])
         else:
