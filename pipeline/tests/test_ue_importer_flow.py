@@ -105,7 +105,8 @@ def fake_unreal(saved_dir, fail_import=None):
     u.TraceTypeQuery = types.SimpleNamespace(TRACE_TYPE_QUERY1=0)
     u.DrawDebugTrace = types.SimpleNamespace(NONE=0)
     u.MaterialEditingLibrary = types.SimpleNamespace(get_material_used_textures=lambda mi: [] if "landmark" in mi.get_path_name() else [
-        types.SimpleNamespace(get_path_name=lambda: "/Game/Vuckfield/Regions/x/T_brick", get_name=lambda: "T_brick")])
+        types.SimpleNamespace(get_path_name=lambda: "/Game/Vuckfield/Regions/x/T_brick", get_name=lambda: "T_brick")],
+        get_material_instance_vector_parameter_value=lambda mi, p: types.SimpleNamespace(r=0.0, g=0.0, b=0.0, a=0.0))
     u.logs = []
     u.log = lambda m: u.logs.append(("info", m))
     u.log_error = lambda m: u.logs.append(("error", m))
@@ -212,6 +213,8 @@ def run(tmp_path, unreal_module=None, build_dir=None, **kw):
             ue._load_manifest = lambda region_id: MANIFEST  # the fixture, not build/ (local, D17)
             if build_dir:
                 ue._regions_build_dir = lambda: str(build_dir)
+            else:  # the repo's glbs name their own materials, never the fake's MI_0: their maps are not this test's
+                ue._glb_maps = lambda path: {}
             n = MANIFEST.get("trees", {}).get("count", 0)  # instancing needs the real editor (verified in UE)
             ue._place_trees = lambda trees, *a: {"expected": n, "trunk": n, "crown_0": n}
             verdict = ue.build_level("nursery-lane")
@@ -272,51 +275,77 @@ def _glb(path, doc):
     return str(path)
 
 
-def test_a_slot_that_does_not_use_its_glb_materials_normal_map_is_unmapped(tmp_path):
-    """Textures lane (D70): the glb says which materials carry a normal map; Unreal's material must use it."""
+def _texture(name):
+    return types.SimpleNamespace(get_path_name=lambda: f"/Game/Vuckfield/Regions/x/{name}", get_name=lambda: name)
+
+
+def test_the_glb_says_which_pbr_maps_each_material_must_use_and_how_it_tiles(tmp_path):
+    """Textures lane (D70): each wall material carries T_x, T_x_N and T_x_ORM (one image in both the
+    occlusion and metallic-roughness slots), and the two-storey facades mirror v (wrapT MIRRORED_REPEAT)."""
     path = _glb(tmp_path / "buildings.glb", {
         "asset": {"version": "2.0"},
-        "materials": [{"name": "M_brick", "normalTexture": {"index": 1},
-                       "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+        "materials": [{"name": "M_brick", "normalTexture": {"index": 1}, "occlusionTexture": {"index": 4},
+                       "pbrMetallicRoughness": {"baseColorTexture": {"index": 0},
+                                                "metallicRoughnessTexture": {"index": 4}}},
                       {"name": "M_render", "pbrMetallicRoughness": {"baseColorTexture": {"index": 2}}},
                       {"name": "M_tile", "normalTexture": {"index": 3}},
                       {"normalTexture": {"index": 1}}],  # unnamed: no Unreal material can be matched to it
-        "textures": [{"source": 0}, {"source": 1}, {"source": 2}, {"source": 3}],
-        "images": [{"name": "T_brick"}, {"name": "T_brick_N"}, {"name": "T_render"}, {}]})
+        "textures": [{"source": 0, "sampler": 1}, {"source": 1, "sampler": 1}, {"source": 2, "sampler": 0},
+                     {"source": 3}, {"source": 4, "sampler": 1}],
+        "samplers": [{"wrapS": 10497, "wrapT": 10497}, {"wrapS": 10497, "wrapT": 33648}],
+        "images": [{"name": "T_brick"}, {"name": "T_brick_N"}, {"name": "T_render"}, {}, {"name": "T_brick_ORM"}]})
     u = fake_unreal(tmp_path)
-    used = {"M_brick": ["T_brick"], "M_render": ["T_render"], "M_tile": ["T_tile"]}
-    u.MaterialEditingLibrary.get_material_used_textures = lambda mi: [
-        types.SimpleNamespace(get_path_name=lambda n=n: f"/Game/Vuckfield/Regions/x/{n}", get_name=lambda n=n: n)
-        for n in used[mi.get_name()]]
-    mis = [types.SimpleNamespace(get_path_name=lambda n=n: f"/Game/Vuckfield/Regions/x/{n}", get_name=lambda n=n: n)
-           for n in used]
+    used = {"M_brick": ["T_brick", "T_brick_N"], "M_render": ["T_render"], "M_tile": ["T_tile"]}
+    tiling = {}  # (material, parameter) -> (u, v) as Interchange set it; default (0, 0), as M_Default's
+    u.MaterialEditingLibrary.get_material_used_textures = lambda mi: [_texture(n) for n in used[mi.get_name()]]
+    u.MaterialEditingLibrary.get_material_instance_vector_parameter_value = lambda mi, p: types.SimpleNamespace(
+        r=float(tiling.get((mi.get_name(), p), (0, 0))[0]), g=float(tiling.get((mi.get_name(), p), (0, 0))[1]),
+        b=0.0, a=0.0)
     mesh = types.SimpleNamespace(get_editor_property=lambda name: [
-        types.SimpleNamespace(get_editor_property=lambda n, mi=mi: mi) for mi in mis])
+        types.SimpleNamespace(get_editor_property=lambda n, mi=_texture(m): mi) for m in used])
+    ue = _import_ue(u)
+    maps = ue._glb_maps(path)
+    assert maps == {"M_brick": {"BaseColorTexture": ("T_brick", (0, 2)), "NormalTexture": ("T_brick_N", (0, 2)),
+                                "MetallicRoughnessTexture": ("T_brick_ORM", (0, 2)),
+                                "OcclusionTexture": ("T_brick_ORM", (0, 2))},
+                    "M_render": {"BaseColorTexture": ("T_render", (0, 0))},
+                    "M_tile": {"NormalTexture": ("", (0, 0))},  # an unnamed image can never be confirmed
+                    "#3": {"NormalTexture": ("T_brick_N", (0, 2))}}
+    assert ue._glb_maps(str(tmp_path / "missing.glb")) == {}
+    got = ue._measure_materials([mesh], maps)
+    # unmapped: M_brick's ORM, M_tile's unnamed image, the unnamed material; untiled: M_brick (not mirrored),
+    # the unnamed material (nothing to mirror)
+    assert (got["slots"], got["textured"], got["mismatched"], got["unmapped"], got["untiled"]) == (3, 3, 0, 3, 2)
+    assert any("M_brick does not use T_brick_ORM" in p for p in got["problems"]), got["problems"]
+    used["M_brick"].append("T_brick_ORM")
+    for p in ("BaseColorTexture", "NormalTexture", "MetallicRoughnessTexture", "OcclusionTexture"):
+        tiling[("M_brick", f"{p}_TilingMethod")] = (0, 2)  # the parameter UE 5.8's M_Default has
+    assert (ue._measure_materials([mesh], maps)["unmapped"], ue._measure_materials([mesh], maps)["untiled"]) == (2, 1)
+    tiling[("M_brick", "NormalTexture_TilingMethod")] = (0, 0)  # one map left repeating: a seam every two storeys
+    assert ue._measure_materials([mesh], {"M_brick": maps["M_brick"]})["untiled"] == 1
+    tiling[("M_brick", "NormalTexture_TilingMethod")] = (0, 2)
+    assert ue._measure_materials([mesh], {"M_brick": maps["M_brick"]}) | {"problems": []} == {
+        "slots": 3, "textured": 3, "default": 0, "mismatched": 0, "unmapped": 0, "untiled": 0, "problems": []}
+    # a material Interchange renamed (it truncates long names) is not followed, so it is not vouched for
+    assert ue._measure_materials([mesh], {"M_brick_and_more": maps["M_brick"]})["unmapped"] == 1
+    assert ue._measure_materials([mesh])["unmapped"] == 0  # no maps in the glb: nothing to miss
+
+
+def _import_ue(u):
     with mock.patch.dict(sys.modules, {"unreal": u}):
         sys.path.insert(0, str(UE_PY))
         try:
             for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
                 del sys.modules[m]
-            ue = importlib.import_module("vuckfield_ue")
+            return importlib.import_module("vuckfield_ue")
         finally:
             sys.path.remove(str(UE_PY))
-    maps = ue._glb_normal_maps(path)
-    assert maps == {"M_brick": "T_brick_N", "M_tile": "", "#3": "T_brick_N"}  # unnamed: can never be confirmed
-    assert ue._glb_normal_maps(str(tmp_path / "missing.glb")) == {}
-    got = ue._measure_materials([mesh], maps)
-    assert (got["slots"], got["textured"], got["mismatched"], got["unmapped"]) == (3, 3, 0, 3)
-    used["M_brick"].append("T_brick_N")
-    assert ue._measure_materials([mesh], maps)["unmapped"] == 2  # M_tile's unnamed image, the unnamed material
-    assert ue._measure_materials([mesh], {"M_brick": "T_brick_N"})["unmapped"] == 0
-    # a material Interchange renamed (it truncates long names) is not followed, so it is not vouched for
-    assert ue._measure_materials([mesh], {"M_brick_and_more": "T_brick_N"})["unmapped"] == 1
-    assert ue._measure_materials([mesh])["unmapped"] == 0  # no normal maps in the glb: nothing to miss
 
 
 @pytest.mark.parametrize("normal_map", [False, True])
-def test_the_build_reads_each_glb_for_the_normal_maps_its_materials_must_use(tmp_path, normal_map):
-    """The call site: each file's glb, from the region's build folder, says which normal maps to look for (the
-    fake imports every file with material MI_0 showing T_brick only). Needs no build/: the glbs are made here."""
+def test_the_build_reads_each_glb_for_the_maps_its_materials_must_use(tmp_path, normal_map):
+    """The call site: each file's glb, from the region's build folder, says which maps to look for (the fake
+    imports every file with material MI_0 showing T_brick only). Needs no build/: the glbs are made here."""
     build = tmp_path / "build"
     for key, info in MANIFEST["files"].items():
         doc = {"asset": {"version": "2.0"}, "materials": [{"name": "MI_0"}]}
