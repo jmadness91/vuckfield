@@ -1547,7 +1547,7 @@ Consequences (roof_report, nine regions, on 97465c3's inputs, before the new-bar
   hempstead, new-barn-lane, new-town and ridgewood. They are 8 lean-tos, 6 gables across, 4 gables along and 2 hips;
   the most moved is ringles-cross 492629178 (0.724 -> 0.331). No shape, ledge or step changes; no complex roof moves;
 - Oaklea Way 9-17: ridges 5.70-5.79 m, rms 0.45-0.52 -> 0.29-0.39. The drawn ridges of 15-25 now spread over 0.43 m
-  (1.01 before), against the LIDAR ridge bands' 0.26 m; the ridges stand 0.31-0.36 m over those bands' medians
+  (1.01 before), against the LIDAR ridge bands' 0.26 m; 9-17's ridges stand 0.31-0.36 m over their bands' medians
   (#72's "about 0.3 m");
 - tests `test_a_floored_eave_keeps_the_ridge` (synthetic, three shapes) and `..._on_real_roofs` (Oaklea Way);
 - UNVERIFIED in Unreal.
@@ -1559,10 +1559,10 @@ footprint's side (`_sliver`: an outline drawn too big). Where that end is a corn
 across it whose slope runs on, at its own pitch, to the footprint's side. This is a catslide (`_runon_boxes`; shape
 `runon`, drawn as two lean-tos meeting at its ridge). Its foot may stand under the 2 m eave floor (D72), down to
 `RUNON_LOW_M` (1 m): it is the slope's own line, extended past the sampled interior as every eave is, and a floor
-there would refit the slope off the LIDAR's (the garages: the DSM reads 1.2-1.9 m half a metre inside the west wall,
-1.7-2.0 m a metre in; their west wall is drawn at 1.21 m). Like D48's wall boxes, run-on gables are extra options,
-searched with the old hypotheses alone; the rest of the search, the hide fix-up's (#61) included, runs as before
-over the old ones. A set with one replaces the old choice only if:
+there would refit the slope off the LIDAR's (the garages: the LIDAR reads 1.1-2.0 m a metre inside the west wall,
+and lower in the rim the fit leaves out as blur, 0.65-1.85 m; their west wall is drawn at 1.21 m). Like D48's wall
+boxes, run-on gables are extra options, searched with the old hypotheses alone; the rest of the search, the hide
+fix-up's (#61) included, runs as before over the old ones. A set with one replaces the old choice only if:
 - it costs less;
 - it fits the LIDAR with at most `RUNON_GAIN` (0.9) of the old set's squared error;
 - it hides no higher wing (#61);
@@ -1579,9 +1579,11 @@ Rejected:
   worse;
 - run-ons that fit better by any amount: four moved for 0.000-0.014 m, one of them (132 High Street) gaining a 0.94 m
   step;
-- a run-on at any vertex on the strip's end line (the first version; its review FAILed it): 915 strips ended only at
-  party-wall points or slight bends, and 4 of the 13 then chosen came from them (41/43 Barnett Way drew two run-ons
-  over almost one box, a valley along the LIDAR's single ridge);
+- a run-on at any vertex on the strip's end line (the first version; its review FAILed it): 948 strips ended only at
+  party-wall points or bends under 30 degrees, and 4 of the 13 then chosen came from them (41/43 Barnett Way drew
+  two run-ons over almost one box, a valley along the LIDAR's single ridge). Two of the four fitted better and are
+  given up with it: 48 Uplands Close (0.299 -> 0.232, its ridge really off the middle) and 59 The Drive (0.226 ->
+  0.187);
 - charging a penalty to every wing, the base dropped or not (#77): it gives the garages' east arm its own gable, but
   it is a separate question, since across the town it moves 113 roofs, 43 of them worse.
 Consequences (roof_report, nine regions, on 97465c3's inputs, before the new-barn-lane join; of the code as pushed):
@@ -1602,5 +1604,6 @@ Consequences (roof_report, nine regions, on 97465c3's inputs, before the new-bar
   over there). rms 0.355 -> 0.296;
 - tests: `test_a_gable_whose_slope_runs_on_where_the_building_turns` (synthetic, three rotations: rms against the
   truth 0.026/0.016/0.000, against 0.232/0.126/0.106 before), `test_roofs_at_a_turn_follow_their_lidar`,
-  `test_an_outline_turns_at_its_corners_not_along_a_wall`, and the batched heights against each box's own;
+  `test_an_outline_turns_at_its_corners_not_along_a_wall`, `test_no_run_on_where_the_outline_does_not_turn_on_real_data`
+  (41/43 Barnett Way), and the batched heights against each box's own;
 - UNVERIFIED in Unreal.

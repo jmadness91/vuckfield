@@ -703,3 +703,23 @@ def test_an_outline_turns_at_its_corners_not_along_a_wall():
     got = {tuple(np.round(p, 6)) for p in wings._turning(poly)}
     assert got == {(0.0, 0.0), (10.0, 0.0), (10.5, 8.0), (4.0, 8.0), (4.0, 10.0), (0.0, 10.0)}  # not (5, 0), (10, 4)
     assert len(wings._turning(Polygon([(0, 0), (8, 0), (8, 6), (0, 6)]).buffer(0))) == 4
+    l_plan = Polygon([(0, 0), (8, 0), (8, 4), (4, 4), (4, 4), (4, 9), (0, 9)])  # its inner corner given twice
+    assert len(wings._turning(l_plan)) == 6
+
+
+@pytest.mark.skipif(not (REGION_CACHE.parent / "hempstead" / "dsm_lz_1m.tif").exists(), reason="needs hempstead LIDAR")
+def test_no_run_on_where_the_outline_does_not_turn_on_real_data():
+    # Review of #74: 41/43 Barnett Way's run-on strips end at a party-wall point, not a turn; offered there, two
+    # run-ons over almost one box drew a valley along the LIDAR's single ridge. It stays one gable across.
+    import importlib.util
+    from test_outlines import _need_classes
+    _need_classes("hempstead")
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    _, dtm, dsm, ways = roof_report.region_buildings("hempstead")
+    way = next(w for w in ways if w.id == 432951946)
+    roof = roofs.fit_roof(way, dtm, dsm, way.id not in roof_report.UNSEEN["hempstead"],
+                          roof_report.SHIFTS["hempstead"].get(way.id, (0.0, 0.0)))
+    assert roof.shape == "gabled_x" and not roof.wings

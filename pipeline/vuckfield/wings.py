@@ -297,6 +297,7 @@ def _turning(poly: Polygon) -> np.ndarray:
     out = []
     for ring in (poly.exterior, *poly.interiors):
         p = np.asarray(ring.coords)[:-1]
+        p = p[np.linalg.norm(p - np.roll(p, 1, axis=0), axis=1) > 1e-9]  # a repeated vertex would hide its corner
         d_in, d_out = p - np.roll(p, 1, axis=0), np.roll(p, -1, axis=0) - p
         cross, dot = d_in[:, 0] * d_out[:, 1] - d_in[:, 1] * d_out[:, 0], (d_in * d_out).sum(1)
         turn = np.degrees(np.abs(np.arctan2(cross, dot)))
