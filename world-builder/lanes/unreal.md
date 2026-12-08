@@ -52,25 +52,9 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   `roofs-61-b5f391e\`.
 
 ## Done session (4)
-- Checks of main, all AUTOMATION PASS (detail in STATE.md):
-  - 20cd5dd (town's D52/D53 batch, buildings' D54, D55 no fog): full, 52.4 min.
-  - 2db228e (town's D56 rails, my #16): all 8 re-checked, 35.2 min.
-  - c40c3b4 (town's 0c1cec9 D56 revised, #33, D57): full, 50.6 min.
-  - 1b8bfac (town's 51babc8 #40 D58, buildings' 8cfb1da #41 D59): all 8 re-checked, 40.5 min.
-- Owner pairs (looks UNVERIFIED) in `unreal\Saved\Vuckfield\pairs\`:
-  - `fog-off-d55-20cd5dd\` (#38), `buildings-d54-20cd5dd\`, `town-checklist-20cd5dd\`;
-  - `landmark-red-16-2db228e\`, `rail-d56-0c1cec9\`, `pavements-d58-1b8bfac\`, `outlines-41-1b8bfac\`.
-- Fixed and pushed:
-  - #16 landmark red written linear (8922d35). The owner says the red is fine: keep it (#16 closed by the owner).
-  - #38 closed: no height fog (D55), measured on all six world aerials (band depth 25-48 -> 0.2-3.6 luma).
-  - #33 (c40c3b4): a fresh folder's first run spawned DefaultPawn. Blueprint instances copy only the defaults that
-    differed when their class compiled; ensure_player now recompiles after setting them. Verified in a fresh worktree.
-  - experiment.py's `prop:` undo copies a struct (b042089); verified in Unreal (red fog, then density only: no red).
-  - D57, the shorter world check (cd47e9c): world walks and viewpoints far from any change are carried over.
-    Reviewer PASS after two rounds. Its partial path has not run yet (both checks since were all-region).
-- Issues: opened #62 (region levels show black past their edge since D55; left as it is); closed #38, #33.
-- Slip: pytest in a fresh WIP worktree built every region and downloaded source data before I stopped it
-  (lessons.md: `VUCKFIELD_TEST_BUILD=0` there). Nothing reached the lane's `build/`.
+- Checks PASS: 20cd5dd (full), 2db228e, c40c3b4 (full), 1b8bfac; pairs listed in STATE's Owner asks. Fixed: #16
+  (landmark red linear), #38 (no fog, D55), #33 (DefaultPawn on a fresh folder), experiment `prop:` undo, D57 (cd47e9c).
+  Opened #62. Slip: pytest in a fresh worktree built and downloaded everything (lessons.md, `VUCKFIELD_TEST_BUILD=0`).
 
 ## Next
 1. Keep main verified: a `-Changed` check whenever town or buildings push output-changing commits (town: #19 step (b),
