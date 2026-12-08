@@ -185,6 +185,7 @@ def _walker(tools):
     cdo = unreal.get_default_object(BEL.generated_class(bp))
     cdo.set_editor_property("base_eye_height", EYE_HEIGHT_CM)
     cdo.get_editor_property("character_movement").set_editor_property("max_walk_speed", WALK_CM_S)
+    BEL.compile_blueprint(bp)  # #33: an instance copies only the defaults that differed when its class compiled
     return bp
 
 
@@ -218,6 +219,7 @@ def ensure_player():
     gm = BEL.create_blueprint_asset_with_parent(f"{PATH}/GM_Vuckfield", unreal.GameModeBase)
     BEL.compile_blueprint(gm)
     unreal.get_default_object(BEL.generated_class(gm)).set_editor_property("default_pawn_class", BEL.generated_class(bp))
+    BEL.compile_blueprint(gm)  # #33: else a game mode spawned this session keeps GameModeBase's DefaultPawn
     lib.set_metadata_tag(bp, "vuckfield_recipe", RECIPE)
     errors = _errors(bp)
     if errors:
