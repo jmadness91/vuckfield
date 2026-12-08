@@ -14,7 +14,8 @@
     "west-park",
     "ringles-cross",
     "hempstead",
-    "ridgewood"
+    "ridgewood",
+    "new-barn-lane"
   ],
   "start_region": "nursery-lane",
   "walks": [
@@ -176,6 +177,45 @@
           "eastbourne-road"
         ]
       ]
+    },
+    {
+      "id": "highlands-to-farm-drive",
+      "legs": [
+        [
+          "nursery-lane",
+          "to-farm-drive"
+        ],
+        [
+          "new-barn-lane",
+          "farm-drive"
+        ]
+      ]
+    },
+    {
+      "id": "hereford-way-to-pasture-place",
+      "legs": [
+        [
+          "ridgewood",
+          "to-wheatsheaf-avenue"
+        ],
+        [
+          "new-barn-lane",
+          "wheatsheaf-avenue"
+        ]
+      ]
+    },
+    {
+      "id": "shepherds-way-to-new-barn-lane",
+      "legs": [
+        [
+          "new-town",
+          "to-new-barn-lane"
+        ],
+        [
+          "new-barn-lane",
+          "from-new-town"
+        ]
+      ]
     }
   ],
   "viewpoints": [
@@ -273,6 +313,30 @@
     ],
     [
       "ridgewood",
+      "aerial"
+    ],
+    [
+      "new-barn-lane",
+      "seam-east-new-barn-lane"
+    ],
+    [
+      "new-barn-lane",
+      "seam-east-sand-ridge"
+    ],
+    [
+      "new-barn-lane",
+      "seam-east-red-clover-road"
+    ],
+    [
+      "new-barn-lane",
+      "seam-south-red-clover-road"
+    ],
+    [
+      "new-barn-lane",
+      "seam-north-shepherds-way"
+    ],
+    [
+      "new-barn-lane",
       "aerial"
     ]
   ]

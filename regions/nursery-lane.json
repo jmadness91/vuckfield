@@ -21,7 +21,8 @@
     {"id": "to-new-town", "from": [547603, 119595], "to": [547505.2, 120150.0], "note": "World walk leg 1: Nursery Lane to the roundabout seam (N 120150)"},
     {"id": "nursery-lane-to-highlands", "from": [547603, 119595], "to": [547530, 120032], "note": "Roadmap M2 exit test: Nursery Lane to The Highlands (Lewes Road, in front of the pub)"},
     {"id": "to-harlands", "from": [547603, 119595], "to": [547800.0, 119903.0], "note": "World walk leg 1 of nursery-lane-to-harlands: Nursery Lane to the harlands seam (E 547800) on Eastbourne Road"},
-    {"id": "to-ridgewood", "from": [547530, 120032], "to": [547531.6, 119500.0], "note": "World walk leg 1 of highlands-to-hereford-way: from The Highlands south down Lewes Road past the Ridgewood shops to the ridgewood seam (N 119500)"}
+    {"id": "to-ridgewood", "from": [547530, 120032], "to": [547531.6, 119500.0], "note": "World walk leg 1 of highlands-to-hereford-way: from The Highlands south down Lewes Road past the Ridgewood shops to the ridgewood seam (N 119500)"},
+    {"id": "to-farm-drive", "from": [547530, 120032], "to": [547400.0, 119727.4], "note": "World walk leg 1 of highlands-to-farm-drive: from The Highlands south down Lewes Road and west along the farm drive (w60145690) to the new-barn-lane seam (E 547400)"}
   ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",
