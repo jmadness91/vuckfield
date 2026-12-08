@@ -1179,47 +1179,62 @@ Consequences (roof_report on eight regions against adc0b93):
   above the hip's eave, a step on the hip's end slope that `hidden` does not count (the lean-to's box does not hold
   the hip's); the LIDAR drops ~1 m there, so the step may be real. UNVERIFIED in Unreal.
 
-## D63: A wall box measures the lower roof along its ridge lines, and a set with one must draw no ledge
+## D63: A wall box measures the lower roof along its ridge lines, and must draw no ledge
 2026-12-08. #55. Refines D50.
 (1) The lower roof in front of a wall must be a wing deep (MIN_WING_M), measured along each of the wing's ridge
-lines from the wall to where the line leaves the footprint (`inside`), not from the strip's end: at a notch or an
-inner corner the footprint stops sooner.
-(2) A set of wings with a wing from a wall inside the footprint (a wall box) is not chosen if its wings draw a ledge
-(`wings.ledges`, D50's measure, moved there from roof_report); the best set without one stands. Wall boxes then add
-no ledges.
+lines from the wall to the last point inside the footprint (read exactly, every 0.05 m), not from the strip's end: at
+a notch or an inner corner the footprint stops sooner.
+(2) A set of wings is not chosen if a wing from a wall inside the footprint (a wall box, `_Box.wall`) draws a ledge
+(`wings._wall_ledge`; `wings.ledges` is D50's measure, moved there from roof_report). A ledge another wing draws does
+not count against it: the set without the wall box would draw it too.
 Why: D50's review found most accepted walls in nursery-lane with ridge lines leaving the footprint within 3 m on the
-low side, and 1-3 more ledged roofs per region than without wall boxes. The depth rule alone (the issue's fix) left
-new-town at 12 ledged roofs against 8 without wall boxes: it drops some wall boxes, and the beam, not monotone, finds
-other ledged sets. Rejected: also refusing a wall box that stops on a cut line within 3 m of the far edge (the
-`_sliver` test elsewhere). It reached the counts but moved 14 roofs that had no ledge, ringles-cross 461011490 from
-three wings (rms 0.466) to one roof (0.653). Rejected too: a cost for ledges (D50: the rim is left unsampled on purpose).
+low side, and 1-3 more ledged roofs per region than without wall boxes. The depth rule alone leaves some: on
+nursery-lane, harlands, new-town and ringles-cross 3 / 15 / 10 / 18 ledged roofs against 3 / 14 / 8 / 17 without wall
+boxes. Rejected:
+- refusing also a wall box that stops on a cut line within 3 m of the far edge (the `_sliver` test elsewhere): it
+  moved 15 roofs that had no ledge, ringles-cross 461011490 from three wings (rms 0.466) to one roof (0.653);
+- refusing any set with a wall box that draws any ledge (the first version): it refused sets for ledges other wings
+  drew (ringles-cross 462613686 lost a hip and kept its ledge);
+- a cost for ledges (D50: the rim is left unsampled on purpose).
+The review (FAIL) of the first version also found its depth read on the 0.25 m grid and rounded up, letting in walls
+2.6-3.0 m deep that D50 refused (253 in town-centre); the depth is now read exactly and never rounded up.
 Consequences (roof_report, eight regions, against D62's code):
-- ledged roofs 124 -> 105. Each region's count, and its ledged roofs one by one, now equal those without wall boxes:
+- ledged roofs 124 -> 105. Each region's count, and its ledged roofs one by one, equal those without wall boxes:
   harlands 14, hempstead 8, new-town 8, nursery-lane 3, ridgewood 1, ringles-cross 17, town-centre 46, west-park 8;
-- 43 roofs move. 34 had a ledge; 35 now fit as they would without wall boxes. Those losing a ledge mostly fit worse
-  by rms, as the wall box fitted the higher roof up to the step (ringles-cross 874824086 0.25 -> 0.40, three ledges
-  -> none; harlands 442957842 0.16 -> 0.27). Of the 9 with no ledge, 3 fit better (new-town 424502902 0.62 -> 0.49);
-  town-centre 456843007 is worse, 0.35 -> 0.44 (a cheaper set of three wings from a wall, by the fit's own measure),
-  as is hempstead 465473558, 0.33 -> 0.36;
-- roofs hiding a higher wing 43 -> 45 (ringles-cross 874824086 and town-centre 532556909, now as without wall boxes);
+- 37 roofs move (town-centre 15, harlands 7, new-town 6, ringles-cross 4, hempstead 3, nursery-lane 1, west-park 1),
+  34 of them to their fit without wall boxes. 32 had a ledge; those mostly fit worse by rms, as the wall box fitted
+  the higher roof up to the step (ringles-cross 874824086 0.25 -> 0.40, three ledges -> none; harlands 442957842
+  0.16 -> 0.27). The 5 with no ledge move by at most 0.03 m (hempstead 465473558 0.331 -> 0.363), each to its fit
+  without wall boxes: a wall the depth rule now refuses;
+- `ledges` reads five rays along an end and counts it if three are open: a wing end open on two rays only (part of
+  its width; town-centre 456843007 in the first version) is not a ledge by this measure;
+- roofs hiding a higher wing 43 -> 45 (ringles-cross 874824086 and town-centre 532556909, as without wall boxes);
 - The Highlands keeps its two front gables (rms 0.457).
 
 ## D64: An offset outline's roof is sampled where its building stands
 2026-12-08. #52. An outline the check leaves offset with its street (verdict `offset`, D49/D50) keeps OSM's place,
 but its roof is sampled from the LIDAR within LOCAL_SHIFT_M (1 m) of the shift the check recorded
-(`outlines.offset_shifts`, `roofs.fit_roof(..., shift=)`), not of the outline. The mesh stays on the outline (D10).
-roof_report samples them the same way (`SHIFTS`, `roof_rms(..., shift)`).
+(`outlines.offset_shifts`, `roofs.fit_roof(..., shift=)`), not of the outline. So is each `ok` member of a group left
+offset (D59): it stays `ok` but carries the group's shift, so the two halves of a semi are sampled alike. The mesh
+stays on the outline (D10). roof_report samples them the same way (`SHIFTS`, `roof_rms(..., shift)`).
 Why: such outlines stand up to 3 m off their buildings, so sampled within 1 m of the outline their roofs took in the
 gardens (cover 0.92) and fit far worse than their D44 redraws had (ringles-cross 461011506: 0.46 against 0.17).
-Rejected: waiting for the alignment (#43) to move these outlines onto the LIDAR; it is not built, and the roof is
-wrong meanwhile. Their neighbours offset alike but under the evidence threshold are still sampled within 1 m.
-Consequences (roof_report, eight regions, against D63's code): only the 19 owned offset outlines move:
-- roof cover 0.92 -> 0.99; rms mean 0.504 -> 0.365 (D44 redraws: about 0.35); 10 better by > 0.1 m
-  (ringles-cross 464337301 0.73 -> 0.20, 461011506 0.46 -> 0.17, west-park 454735518 0.46 -> 0.18);
-- ledged roofs among them 3 -> 0;
-- 5 worse, one by > 0.1 m: ringles-cross 461011502, 0.35 -> 0.56. At the shift its outline takes in the house and
-  its 2.8 m rear part, which the old window (cover 0.84) left out as garden, and fits them less well; no ledge now
-  (one before).
+Rejected: waiting for the alignment (#43) to move these outlines onto the LIDAR; it is not built, and the roofs are
+wrong meanwhile. Neighbours offset alike but not judged offset (alone or in a group) are still sampled within 1 m.
+The review of the first version found the `ok` halves left behind: four semis with one half sampled 2-3 m from the
+other (town-centre 558582434/5 drawn with ridges at right angles).
+Consequences (roof_report, eight regions, against D63's code): 24 roofs move, the 19 owned offset outlines
+(ringles-cross 13, town-centre 4, west-park 1, hempstead 1) and 5 `ok` halves beside them:
+- the 19: roof cover 0.92 -> 0.99; rms mean 0.504 -> 0.365 (their D44 redraws: about 0.35); 10 better by > 0.1 m
+  (ringles-cross 464337301 0.73 -> 0.20, 461011506 0.46 -> 0.17, west-park 454735518 0.46 -> 0.18); ledged roofs
+  among them 3 -> 0. 5 worse, one by > 0.1 m: ringles-cross 461011502, 0.35 -> 0.56; at the shift its window takes
+  in the house's 2.8 m rear part, which the old one (cover 0.84) left out as garden, so the two are not like for like;
+- the halves now match their partners: town-centre 422968681 and 424198269 both gables, eaves 3.83 / 3.93 m, ridges
+  9.79 / 9.99 m (lean-tos against a gable before); 558582435 and 558582434 both gabled_x, ridges 8.25 / 8.32 m (rms
+  0.73 -> 0.52); ringles-cross 488826517/8 with 464337301;
+- roof colours from the 2009 photo are still read inside the outline, not at the shift;
+- UNVERIFIED in Unreal: 24 roofs change shape (ringles-cross 464337301: a lean-to rising 2 -> 10 m becomes a pair of
+  lean-tos meeting at a ridge, like its neighbour's).
 
 ## D65: A place of worship's tower may carry a spire: a steep hip on a tower at most 8 m wide
 2026-12-08. #53. On a building tagged `building=church|chapel|cathedral` or `amenity=place_of_worship`, the wings fit
@@ -1231,11 +1246,15 @@ Why: Holy Cross (town-centre 420045085) has a tower and spire at its west end (L
 25.5 m); no wing shape fitted a spire, so it was drawn as a gable at the 60-degree limit, eave 12.1 m, ridge 18.4 m:
 a wedge that read as a spike. Rejected: spires up to 10 m wide: Holy Cross then took a 9.5 m pyramid from 8.3 m, its
 foot buried in the nave roof (a spire, not a tower and a spire); steeper or taller wings for every building: a house
-never has one, and the limits keep the fit from chasing trees and chimneys.
+never has one, and the limits keep the fit from chasing trees and chimneys. The 8 m is set on one building, Holy
+Cross (its tower box 7.5 m): a redraw widening that box past 8 m would bring the spike back. A spire is offered on
+any squarish box up to 8 m on such a building, not only a tower's; to the beam a spire and a hip on one box are near
+copies (`_alike`), and no spire is the single roof `fit_roof` must beat (it cannot draw one).
 Consequences:
 - Holy Cross: the tower 7.2 x 7.5 m to 12.0 m, its spire to 21.4 m (the 1 m LIDAR blurs the point: 25.5 m measured),
   rms 0.415 -> 0.390, no ledges, nothing hidden;
-- roof_report on new-town, town-centre and ringles-cross (the regions with a place of worship in OSM): no other roof
-  moves; fitting is no slower;
+- roof_report on new-town, town-centre and ringles-cross (the regions with a place of worship in OSM, 7 owned):
+  no other roof changes; the Grange Evangelical Church's (town-centre 424580539) two gables come out in the other
+  order, the same roof; fitting is no slower; the spire's mesh is closed, nothing drawn twice, no cracks;
 - left: the base at 6.4 m (the roof samples' 10th percentile) still fills the east porch, which the LIDAR shows at
   2.6 m; it is under a wing wide (3 m), so no wing can draw it. UNVERIFIED in Unreal (the `holy-cross` view).

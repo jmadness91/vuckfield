@@ -560,3 +560,22 @@ def test_holy_cross_has_a_tower_and_a_spire():
     assert spire.eave > 11.0 and spire.ridge > 20.0
     assert spire.rise > roofs.RISE_RANGE_M[1]  # steeper and taller than any other wing may be
     assert not roof_report.ledges(roof, church.polygon()) and roof_report.hidden(roof) == 0.0
+
+
+@pytest.mark.skipif(not (REGION_CACHE.parent / "new-town" / "dsm_lz_1m.tif").exists(), reason="needs new-town LIDAR")
+def test_a_wall_box_drawing_a_ledge_is_refused_on_real_data():
+    # #55: new-town 449581737's best set had a wing from a wall that stopped short of the outline, a second ledge
+    # beside the one its other wings draw. The set is refused for the wall box's ledge (wings._wall_ledge); the
+    # other ledge stays, as it would without wall boxes.
+    import importlib.util
+    from test_outlines import _need_classes
+    _need_classes("new-town")
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    _, dtm, dsm, ways = roof_report.region_buildings("new-town")
+    way = next(w for w in ways if w.id == 449581737)
+    roof = roofs.fit_roof(way, dtm, dsm, way.id not in roof_report.UNSEEN["new-town"],
+                          roof_report.SHIFTS["new-town"].get(way.id, (0.0, 0.0)))
+    assert len(wings.ledges(roof.wings, way.polygon())) == 1  # 2 with the wall box's
