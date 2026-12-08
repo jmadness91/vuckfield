@@ -55,9 +55,10 @@ re-checked in Unreal and which it carried over, and from which commit.
   `ridgewood` (The Highlands down Lewes Road to Hereford Way; New Road to the village hall), `new-barn-lane` (New
   Barn Lane, Sand Ridge, the farm drive, Wheatsheaf Avenue; PASS on bfc138a). Do they read as Uckfield?
 - Town (D52/D53 batch, Unreal PASS on 2db228e; pairs `...\pairs\town-checklist-20cd5dd\`): #10 the station
-  platform; the pub view (#46). Your 2026-12-08 answers are built, UNVERIFIED in Unreal: the ground raised against
-  house fronts (#73, D74, 01a4fd5; doors now stand over steep ground, #81: do they read right?); Hempstead Lane up
-  to the rails and the station track's ground levelled (#51, #64, D75, ada10cd). Paths stay at 1:1 (#65).
+  platform; the pub view (#46). Your 2026-12-08 answers: the ground raised against house fronts (#73, D74, 01a4fd5;
+  Unreal PASS, pairs `house-fronts-73-01a4fd5\`; doors over steep ground, 11 there: #81, do they read right?);
+  UNVERIFIED in Unreal: Hempstead Lane up to the rails, the station track's ground levelled (#51, #64, D75, ada10cd;
+  #64's E 547302, a 7 cm sag by the buffer stops, is judged on its pair). Paths stay at 1:1 (#65).
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - Buildings (Unreal PASS, looks yours): #41 the Swindells row; #63 semis one colour; #61 52 New Town's hip; #55 fewer
