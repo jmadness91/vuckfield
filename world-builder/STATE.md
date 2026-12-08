@@ -67,7 +67,7 @@ re-checked in Unreal and which it carried over, and from which commit.
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
   - `house-fronts-73-01a4fd5\` (#73 D74: pavements along house fronts, doors on them; 07, 08, 10: a window head half in
-    the ground below a raised floor; 11: a door high over steep ground) and `roofs-72-74-01a4fd5\` (#72, #74);
+    the ground below a raised floor, #82; 11: a door high over steep ground) and `roofs-72-74-01a4fd5\` (#72, #74);
   - `new-barn-lane-join-bfc138a\` (the join: Brome Grove's seam bank, 3 Shepherds Way's ledge, 30 Red Clover Road);
   - `roofs-71-69-f13abb8\` (#71 tagged ridges turned, Lion Mews 1, 4, 7 keep their gables; #69 seam semis one material);
   - `roads-19-b95fe0b\` (#19 D66: streets levelled across; 11-17 the three spots D66 makes worse, #73);
