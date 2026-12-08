@@ -41,6 +41,7 @@ MIN_PITCHED_RISE_M = 0.8   # less rise than this is a flat roof
 FLAT_TOLERANCE = 1.1       # flat wins only if it fits within 10% of the best pitched model
 HIP_GAIN = 0.9             # hipped must beat gabled by 10% to be chosen (gabled is commoner here)
 SHED_GAIN = 0.8            # a lean-to must beat a gable by 20% (a gable whose other half is off the footprint)
+ORIENTATION_GAIN = 0.85    # a tagged gable turns the other way only if that fits better by 15 % (#71)
 WINGS_MIN_RMS_M = 0.2      # a single roof fitting worse than this may be several wings (#0008)
 RIDGE_GAIN = 0.85          # a gable fitted with its ridge anywhere and each slope its own pitch must beat the plain
                            # one (or a lean-to) by 15 % (#31) ...
@@ -74,6 +75,16 @@ FALLBACK_EAVE_M = 5.0
 MAX_HOUSE_STOREYS = 3      # a house the LIDAR does not see, tagged taller (or over a 5 m roof on them), is drawn at
                            # its kind's default (#59)
 SHELL_EAVE_M = 4.0         # a house the point cloud does not see, flat in the LIDAR this high: walls without a roof
+
+
+def tagged_shape(tags: dict) -> str | None:
+    """The roof shape OSM's tags give, if any: `roof:shape`, its gable turned across the building's long axis by
+    `roof:orientation=across` (#71: a semi's halves are often deeper than wide, so the ridge running along the street
+    runs across each half). A hip keeps its ridge along: this module draws no other."""
+    shape = OSM_ROOF_SHAPES.get(tags.get("roof:shape", ""))
+    if shape == "gabled" and tags.get("roof:orientation") == "across":
+        return "gabled_x"
+    return shape
 
 
 @dataclass(frozen=True)
@@ -352,7 +363,14 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
     # Pitched is the norm for houses here; flat has to earn it by fitting about as well.
     source = "lidar"
     flat = rise < MIN_PITCHED_RISE_M or fits["flat"][0] <= FLAT_TOLERANCE * rms
-    tag_shape = OSM_ROOF_SHAPES.get(way.tags.get("roof:shape", ""))
+    tag_shape = tagged_shape(way.tags)
+    if tag_shape in ("gabled", "gabled_x"):
+        other = "gabled" if tag_shape == "gabled_x" else "gabled_x"
+        if fits[other][0] < ORIENTATION_GAIN * fits[tag_shape][0]:
+            # The ridge runs the other way, plainly: the LIDAR sees which way a ridge runs far better than whether a
+            # roof is hipped or gabled. Lion Mews 1, 4 and 7 (new-town), tagged across with their neighbours, fit along
+            # (rms 0.11-0.22 against 0.24-0.30); Bolton Close's square units (west-park), tagged along, fit across.
+            tag_shape = other
     if flat:
         miss = fits["flat"][1] - h
     elif ridge is not None:
@@ -425,9 +443,10 @@ def default_roof(way: Way, ground: float) -> Roof:
         eave, source = levels * 2.7 + 0.3, "tags"
     except (KeyError, ValueError):
         eave, source = DEFAULT_EAVE_M.get(kind, FALLBACK_EAVE_M), "default"
-    shape = OSM_ROOF_SHAPES.get(t.get("roof:shape", ""), "flat" if kind in FLAT_BY_DEFAULT else "gabled")
-    hw = Frame.of(way.polygon()).hw
-    rise = 0.0 if shape == "flat" else min(hw * math.tan(math.radians(DEFAULT_PITCH_DEG)), 5.0)
+    shape = tagged_shape(t) or ("flat" if kind in FLAT_BY_DEFAULT else "gabled")
+    frame = Frame.of(way.polygon())
+    span = frame.hl if shape == "gabled_x" else frame.hw  # eave to ridge
+    rise = 0.0 if shape == "flat" else min(span * math.tan(math.radians(DEFAULT_PITCH_DEG)), 5.0)
     default_rise = rise
     try:
         total = float(t.get("height", t.get("building:height", "")).split()[0])

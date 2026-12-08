@@ -1357,3 +1357,36 @@ Consequences (eight regions at b5f391e's inputs, D61 as on main -> D66; "newly" 
 - `test_world.py::test_hardly_any_carriageway_is_steep` bounds steep carriageway on the built world;
 - UNVERIFIED in Unreal. Revisit LEVEL_MAX_M, or do step (a) at a place, where a shot shows a road still tilted or a
   bank too high beside it.
+
+## D67: A tagged gable's ridge runs as `roof:orientation` says, unless the LIDAR plainly shows it the other way
+2026-12-08. #71. A building tagged `roof:shape=gabled` (or a shape drawn as a gable) with `roof:orientation=across` is
+drawn `gabled_x`, its ridge across the long axis (`roofs.tagged_shape`); `along`, or no orientation, stays `gabled`.
+A hip keeps its ridge along (this module draws no other). The LIDAR overrides the orientation, never the shape: where
+the other gable fits with less than `ORIENTATION_GAIN` (0.85) of the tagged one's rms, the ridge turns. A house the
+LIDAR does not see (`default_roof`) follows the tag, its rise over the half-span the slopes run (the half-length for
+`gabled_x`).
+Why: nothing read the tag, so the 72 gables tagged across were fitted along: town-centre 424326303, half of the
+offset semi #52 left (Oaklea Way 15/17), was a gable of no rise beside its partner's. The LIDAR sees which way a ridge
+runs far better than whether a roof is hipped or gabled, and some tags are wrong: Lion Mews 1, 4 and 7 (new-town),
+tagged across with the rest of their terrace, fit along (rms 0.11-0.22 against 0.24-0.30; across, a 0.9 m roof at
+8.6 m); Bolton Close's square units 1-3 (west-park), tagged along, fit across (0.05-0.07 against 0.20). Rejected: the
+tag alone (it drew those six as near-flat boxes or no-rise gables); the fit alone (it ignores the mapper where the
+LIDAR cannot tell, e.g. west-park's low-pitched commercial units). Over the 115 tagged gables the ratios lie at
+0.27-0.76 (turned) and 0.966 or more (tag kept): 0.85 sits in that gap, and any value from 0.76 to 0.96 turns the same
+roofs.
+Consequences (roof_report on eight regions, against 5956fe6):
+- 124 buildings carry `roof:orientation` (72 gabled across, 44 gabled along, 8 hips or half-hips), in town-centre,
+  new-town and west-park. 73 roofs move, all of them tagged: town-centre 14 (Oaklea Way, Belmont Road), new-town 23
+  (Harcourt Road, Vernon Road, Lion Mews 2, 3, 5, 6), west-park 36 (Saunders Close, Brambleside, Horsted Square,
+  Bell Lane; Bolton Close's units 1-3 and one more along-tagged unit turned by the LIDAR);
+- their rms mean 0.601 -> 0.337; 64 better by > 0.1 m; 5 worse, by 0.001-0.014 (west-park commercial units the
+  LIDAR cannot tell apart, where the tag now decides); ledges, hidden wings and complex counts unchanged everywhere;
+- Oaklea Way 15/17 (424326303/307) are both `gabled_x`; rms 0.770 -> 0.492, 0.738 -> 0.453. So #52's fourth semi
+  matches. But their ridges (6.30 / 6.12 m) stand 0.5-0.7 m above the LIDAR's (5.58 / 5.66 m): the fitted eaves of
+  these steep roofs, 1.6-1.7 m, are raised to the 2 m floor with the rise kept (#72; 5 of the 73 roofs);
+- Lion Mews now alternates (1, 4, 7 along; 2, 3, 5, 6 across), as the LIDAR shows: 4 right-angle junctions, steps
+  across those party walls of 1.0-1.3 m (median), the LIDAR's 0.7-1.1 m. Over the 58 changed touching pairs the
+  drawn wall step's error against the LIDAR's falls 0.273 -> 0.202 m; one is worse (Belmont Road 3|4, 0.22 -> 0.72 m:
+  3 a plain gable beside free-ridge neighbours);
+- the review (PASS-WITH-UNVERIFIED) found the #72 lift and asked for a real-data test (`test_tagged_gables_on_real_roofs`);
+- UNVERIFIED in Unreal: those 73 ridges turn 90 degrees.

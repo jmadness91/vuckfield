@@ -59,6 +59,93 @@ def test_osm_roof_shape_tag_wins():
     assert roofs.fit_roof(way, dtm, dsm).shape == "hipped"
 
 
+@pytest.mark.parametrize("orientation, lidar, drawn", [
+    ("across", "gabled_x", "gabled_x"),  # the LIDAR agrees: the fit's own gable stands, its rise with it
+    ("across", "flat", "gabled_x"),      # the LIDAR cannot tell (a flat roof here): the tag wins, as roof:shape does
+    ("along", "flat", "gabled"),
+    (None, "flat", "gabled"),            # untagged orientation is along (OSM's default)
+    ("across", "gabled", "gabled"),      # the LIDAR plainly shows the ridge the other way: it wins (Lion Mews 1, 4, 7)
+    ("along", "gabled_x", "gabled_x"),
+])
+def test_roof_orientation_turns_a_tagged_gable(orientation, lidar, drawn):
+    """#71: `roof:orientation=across` puts a tagged gable's ridge across the long axis. Oaklea Way's semis (town-centre
+    424326307/303) are tagged so; read as along, one half drew a gable of no rise. Unless the other way fits plainly
+    better (by ORIENTATION_GAIN)."""
+    tags = {"building": "house", "roof:shape": "gabled", **({"roof:orientation": orientation} if orientation else {})}
+    way = house_way(tags=tags)
+    dtm, dsm = lidar_for(way, lidar, 5.0, 0.0 if lidar == "flat" else 3.0)
+    roof = roofs.fit_roof(way, dtm, dsm)
+    assert roof.shape == drawn
+    if drawn == lidar:
+        assert roof.eave == pytest.approx(5.0, abs=0.3) and roof.rise == pytest.approx(3.0, abs=0.4)
+
+
+@pytest.mark.parametrize("past, drawn", [(-0.01, "gabled_x"), (0.01, "gabled")])
+def test_roof_orientation_gives_way_only_to_a_plainly_better_fit(monkeypatch, past, drawn):
+    """#71, probed at the limit: a roof between the two gables (0.6 of the heights of the gable along, 0.4 of the one
+    across), tagged across, the gable along fitting with `ratio` of the tagged one's rms. With ORIENTATION_GAIN just
+    under the ratio the tag stands; just over, the ridge turns. (The trimmed fit is too jumpy under a small change of
+    roof to set the ratio itself to a hundredth.)"""
+    way = house_way(tags={"building": "house", "roof:shape": "gabled", "roof:orientation": "across"})
+    dtm, _ = lidar_for(way, "flat", 5.0, 0.0)
+    _, along = lidar_for(way, "gabled", 5.0, 3.0)
+    _, across = lidar_for(way, "gabled_x", 5.0, 3.0)
+    dsm = Terrain(0.6 * along.h + 0.4 * across.h, west=0, north=120, res=0.25)
+    pts = roofs.footprint_samples(way, inset=roofs.FIT_INSET_M)
+    h = dsm.sample(pts[:, 0], pts[:, 1]) - GROUND
+    frame = roofs.Frame.of(way.polygon())
+    a, b = frame.to_ab(pts[:, 0], pts[:, 1])
+    ratio = (roofs._trimmed_fit(roofs._f("gabled", a, b, frame), h)[0]
+             / roofs._trimmed_fit(roofs._f("gabled_x", a, b, frame), h)[0])
+    assert 0.6 < ratio < 0.9
+    monkeypatch.setattr(roofs, "ORIENTATION_GAIN", ratio + past)
+    assert roofs.fit_roof(way, dtm, dsm).shape == drawn
+
+
+@pytest.mark.parametrize("region_id, drawn", [
+    ("town-centre", {424326303: "gabled_x", 424326307: "gabled_x"}),  # Oaklea Way 15/17: #52's fourth semi matches
+    ("new-town", {518086811: "gabled", 518086814: "gabled_x", 518086817: "gabled_x", 518086820: "gabled",  # Lion
+                  518086822: "gabled_x", 518086824: "gabled_x", 518086827: "gabled"}),  # Mews 1-7, all tagged across
+])
+def test_tagged_gables_on_real_roofs(region_id, drawn):
+    """#71 on the LIDAR: the tag turns Oaklea Way's semi across, as the LIDAR does; Lion Mews 1, 4 and 7, tagged
+    across with the rest of their terrace, fit plainly along (ratios 0.36-0.76) and stay so."""
+    import importlib.util
+    from test_outlines import _need_classes
+    cache = Path(__file__).resolve().parents[2] / "data" / "cache" / region_id
+    if not (cache / "dsm_lz_1m.tif").exists():
+        pytest.skip(f"needs {region_id} LIDAR")
+    _need_classes(region_id)
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    _, dtm, dsm, ways = roof_report.region_buildings(region_id)
+    got = {w.id: roofs.fit_roof(w, dtm, dsm, w.id not in roof_report.UNSEEN[region_id],
+                                roof_report.SHIFTS[region_id].get(w.id, (0.0, 0.0))).shape
+           for w in ways if w.id in drawn}
+    assert got == drawn
+
+
+def test_roof_orientation_is_read_for_gables_only():
+    """A hip (or a half-hip, drawn as one) keeps its ridge along: across, it would be shorter than nothing."""
+    for shape in ("hipped", "half-hipped"):
+        assert roofs.tagged_shape({"roof:shape": shape, "roof:orientation": "across"}) == "hipped"
+    assert roofs.tagged_shape({"roof:shape": "gabled", "roof:orientation": "across"}) == "gabled_x"
+    assert roofs.tagged_shape({"roof:orientation": "across"}) is None
+
+
+def test_default_roof_turns_a_tagged_gable_and_keeps_its_pitch():
+    """A house the LIDAR does not see, tagged across: the ridge across, rising at the default pitch over its half-length
+    (the slopes run along the long side), not over its half-width."""
+    r = roofs.default_roof(house_way(tags={"building": "house", "roof:shape": "gabled",
+                                           "roof:orientation": "across"}), GROUND)  # 10 x 7 m
+    assert r.shape == "gabled_x" and r.rise == pytest.approx(5.0 * math.tan(math.radians(35)))
+    walls, top = roofs.building_parts(house_way().polygon(), r, GROUND - 0.5, (0.0, 0.0))
+    ridge = top.verts[np.isclose(top.verts[:, 2], GROUND + r.eave + r.rise)]
+    assert len(ridge) >= 2 and np.allclose(ridge[:, 0], 55.0) and np.ptp(ridge[:, 1]) == pytest.approx(7.0)
+
+
 def test_default_roof_uses_levels_and_pitch():
     r = roofs.default_roof(house_way(tags={"building": "house", "building:levels": "3"}), GROUND)
     assert r.shape == "gabled" and r.eave == pytest.approx(8.4) and r.source == "tags"
