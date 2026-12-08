@@ -11,7 +11,7 @@ file. The backlog is GitHub Issues (D32): `gh issue list --label lane:<lane>`; i
   8 regions, the rest in the order D33 sets, edges off buildings, D40; a region's CI seed goes out before it).
 - World: `nursery-lane` (Ridgewood), `new-town`, `town-centre`, `harlands` (Ridgewood east), `west-park`,
   `ringles-cross` (north of the centre, 581a186), `hempstead` (east of the centre, c33a44d; Unreal PASS on 7a8b4ef),
-  `ridgewood` (Ridgewood south of N 119500; unverified in Unreal) joined in `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
+  `ridgewood` (Ridgewood south of N 119500; Unreal PASS on 4bc4d60) joined in `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
 - History before the lanes (2026-12-07): git log and decisions D1-D30.
 
 ## Lanes
@@ -61,15 +61,11 @@ re-checked in Unreal and which it carried over, and from which commit.
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
   Street. Does it read as Uckfield? Seams, pavements, doors, roofs right? Walking speed, eye height, mouse feel?
-- Town: new region `harlands` (D33): from Nursery Lane walk east along Eastbourne Road, or from the roundabout along
-  Mallard Drive, into the estate to the hospital. Does it read as Harlands? (Unreal check passed on 253f1a9.)
-- Town: new region `ringles-cross` (Unreal check PASS on 316b726): from the top of the High Street walk north up
-  London Road to the Ringles Cross pub, then into Manor Park. Does it read as north Uckfield?
-- Town: new region `hempstead` (after the next Unreal check): from the top of the High Street walk east along
-  Downsview Crescent past Manor Primary School to the Hempstead Lane water tower; or from the hospital up to Bird
-  in Eye Hill. Does it read as east Uckfield? And the railway out of the station across the River Uck.
-- Town: #10 the station platform (after the next Unreal check): from the High Street footway, does it read as
-  Uckfield's platform now (ramp at the footway, coping and tactile strip, brick face, rails showing)?
+- Town: new regions, all Unreal PASS: `harlands` (Eastbourne Road to the hospital), `ringles-cross` (London Road to
+  the Ringles Cross pub, Manor Park), `hempstead` (Downsview Crescent to the water tower; the railway over the Uck),
+  `ridgewood` (The Highlands down Lewes Road to Hereford Way; New Road to the village hall). Do they read as Uckfield?
+- Town, after the next Unreal check (main since 7b314bf is UNVERIFIED): #10 the station platform; Rocks Road's
+  pavement against the bank (#40); level rails, steel sides (#49); the Hempstead Lane crossing (#51); the pub view (#46).
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
