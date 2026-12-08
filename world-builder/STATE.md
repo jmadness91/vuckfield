@@ -63,8 +63,9 @@ re-checked in Unreal and which it carried over, and from which commit.
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - Buildings (Unreal PASS, looks yours): #41 the Swindells row; #63 semis one colour; #61 52 New Town's hip; #55 fewer
-  ledges, #52 offset outlines' roofs, #53 Holy Cross's spire (`roofs-55-52-53-c16837d\`). Awaiting their check: #71
-  (tagged ridges turned, D67), #69 (seam semis one material, D69); #70 closed as the LIDAR's step (D68).
+  ledges, #52, #53 Holy Cross's spire; #71 tagged ridges turned (Lion Mews' sawtooth kept?), #69 seam semis one material
+  (`roofs-71-69-f13abb8\`). Awaiting their check (ecc84ce): #72 floored eaves keep the ridge (D72, Oaklea Way lower),
+  #74 run-on gables (D73: the garages' west catslide, 7 Harlands Mews' cross gable; Blender pairs `previews\a74\`).
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
   - `new-barn-lane-join-bfc138a\` (the join: Brome Grove's seam bank, 3 Shepherds Way's ledge, 30 Red Clover Road);
