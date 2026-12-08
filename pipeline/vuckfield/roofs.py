@@ -512,6 +512,30 @@ class Part:
                     np.vstack([p.faces + o for p, o in zip(parts, offsets)]),
                     np.vstack([p.uv for p in parts]))
 
+    def without_slivers(self, plan: bool = False) -> "Part":
+        """#78: without its triangles of under SLIVER_M2 (as computed, and at the glb's float32 precision), and the
+        vertices only they used. They cover nothing, but each vertex's normal is its triangles' normals weighted by
+        their angles there: a zero-area triangle's normal is rounding noise, and at its 180-degree corner it outweighs
+        the real faces' and can turn the vertex's normal into the building (3 Shepherds Way's west wall: a wedge
+        shaded inside out, edged by a black line where the interpolated normal passes through zero). plan: also
+        measured in plan (roofs: earcut lays a triangle across collinear points, and the heights its corners take
+        from neighbouring faces can stand it on end, facing down)."""
+        if not len(self.faces):
+            return self
+        keep = np.ones(len(self.faces), bool)
+        for v in (self.verts, self.verts.astype(np.float32).astype(np.float64)):
+            t = v[self.faces]
+            e1, e2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+            keep &= 0.5 * np.linalg.norm(np.cross(e1, e2), axis=1) >= SLIVER_M2
+            if plan:
+                keep &= 0.5 * np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]) >= SLIVER_M2
+        if keep.all():
+            return self
+        used = np.unique(self.faces[keep])
+        index = np.full(len(self.verts), -1)
+        index[used] = np.arange(len(used))
+        return Part(self.verts[used], index[self.faces[keep]], self.uv[used])
+
 
 def _polygons(geom) -> list[Polygon]:
     if geom.is_empty:
@@ -547,6 +571,7 @@ FACADE_MIN_M = 1.5  # walls shorter than this (porch returns, offsets) get no wi
 DOOR_SPAN = (0.2, 0.8)  # of its bay: the door tile's door and lintel, clear of the bay's edges
 EPS_M = 1e-6
 Z_TOL_M = 1e-3  # heights this close are one (where two wings' roofs meet, or a wall's top meets an eave cut)
+SLIVER_M2 = 1e-6  # a triangle of less area is a sliver, and is not drawn (#78: Part.without_slivers)
 
 
 def building_parts(footprint: Polygon, roof: Roof, base: float, origin: tuple[float, float]) -> tuple[Part, Part]:
@@ -577,7 +602,9 @@ def _clip_band(pts: list, lo: float | None, hi: float | None) -> list:
             if kp:
                 out.append(p)
             if kp != kq:
-                t = (level - p[1]) / (q[1] - p[1])
+                # on the edge: kept within EPS_M of the level, an end can lie just past it, and t past 0..1 put the
+                # point off the wall's end, folding a sliver back over the wall's face (#78)
+                t = min(max((level - p[1]) / (q[1] - p[1]), 0.0), 1.0)
                 out.append((p[0] + (q[0] - p[0]) * t, level))
         return out
     if lo is not None:
@@ -1023,6 +1050,11 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
         for role, part in _wall_bands(p0, p1, length, base, z0, z1, cuts_of(k) if outer else [], floor_z,
                                       shop_top, street, door_s, bottom, ends):
             groups[role].append(part)
-    return {"plain": Part.join(groups["plain"] + floors), "facade": Part.join(groups["facade"]),
-            "shopfront": Part.join(groups["shopfront"]), "door": Part.join(groups["door"]),
-            "roof": Part.join(groups["roof"]), "roof_flat": Part.join(groups["roof_flat"])}
+    # Slivers (a fan over points in a line, earcut across collinear vertices, a door notch reaching the eave) go,
+    # last, so they cannot turn the vertex normals of the faces they touch (#78)
+    return {"plain": Part.join(groups["plain"] + floors).without_slivers(),
+            "facade": Part.join(groups["facade"]).without_slivers(),
+            "shopfront": Part.join(groups["shopfront"]).without_slivers(),
+            "door": Part.join(groups["door"]).without_slivers(),
+            "roof": Part.join(groups["roof"]).without_slivers(plan=True),
+            "roof_flat": Part.join(groups["roof_flat"]).without_slivers(plan=True)}

@@ -4,9 +4,10 @@ import trimesh
 
 from vuckfield import build, meshes, roofs, textures
 from vuckfield.osm import Way
-from vuckfield.region import Region
+from vuckfield.region import REGIONS_DIR, Region
 from vuckfield.terrain import Terrain
 
+import regions  # tests/regions.py: real-data tests need locally built regions (D17)
 from test_roofs import FOOTPRINTS  # simple, L-shaped, courtyard and square footprints
 
 GROUND = 10.0
@@ -272,3 +273,61 @@ def test_the_front_door_faces_the_public_road_not_the_driveway_beside_the_house(
               roads=shapely.union_all([driveway, road_south]), public=road_south)
     door = next(m for n, m in p.items() if n.startswith("M_door_"))
     assert np.allclose(_bng(door)[1], 40.0)                        # the south wall, facing the road
+
+
+def test_a_wall_clipped_at_its_eave_stays_on_the_wall():
+    """#78: a gable wall's corner kept within EPS_M above the eave cut put the clip's crossing on the rake past the
+    wall's end (t > 1), folding a sliver back over the wall's face: its normal pointed into the house (3 Shepherds
+    Way's west wall, 53.1383927 against the cut 53.1383921)."""
+    length, eave = 1.866, 53.1383921
+    wall = [(0.0, 46.657), (length, 46.657), (length, 54.196), (0.0, eave + 6e-7)]
+    pts = roofs._clip_band(wall, None, eave)
+    assert all(-1e-12 <= s <= length + 1e-12 for s, _ in pts)
+    assert all(z <= eave + roofs.EPS_M for _, z in pts)
+    above = roofs._clip_band(wall, eave, None)                      # the gable over it, likewise
+    assert all(-1e-12 <= s <= length + 1e-12 for s, _ in above)
+
+
+def test_slivers_are_dropped_with_the_vertices_only_they_use():
+    """#78: a zero-area triangle's normal is noise, and trimesh weighs it by its 180-degree corner, turning the
+    shared vertex's normal into the building."""
+    v = np.array([[0, 0, 0], [2, 0, 0], [2, 0, 3], [0, 0, 3], [0, 0, 3 + 1e-9], [5, 5, 5]], float)
+    f = np.array([[0, 1, 2], [0, 2, 3], [0, 3, 4]])                 # a wall, and a sliver up its corner
+    part = roofs.Part(v, f, v[:, :2].copy()).without_slivers()
+    assert part.faces.tolist() == [[0, 1, 2], [0, 2, 3]] and len(part.verts) == 4
+    m = trimesh.Trimesh(part.verts, part.faces, process=False)
+    assert np.allclose(m.vertex_normals, [0, -1, 0])
+    flat_on_end = roofs.Part(np.array([[0, 0, 0], [1, 0, 0], [0.5, 0, 0.01]]), np.array([[0, 1, 2]]), np.zeros((3, 2)))
+    assert len(flat_on_end.without_slivers().faces) == 1             # a wall's triangle: area, though none in plan
+    assert len(flat_on_end.without_slivers(plan=True).faces) == 0     # a roof's: on end, so dropped
+
+
+def test_a_needle_does_not_tilt_its_neighbours_normals():
+    """#78: a roof face's triangle 0.1 mm wide (two corners a hair apart, their heights unified with a neighbouring
+    face's) has a normal far off the face's; weighted by its 90-degree corner it tilted the shared vertex's normal by up
+    to 30 degrees. Weighted by area, it cannot."""
+    v = np.array([[0, 0, 0], [4, 0, 2], [0, 4, 0], [1e-4, 0, 3e-5]], float)  # a 2-in-4 roof plane, and a needle
+    part = roofs.Part(v, np.array([[0, 1, 2], [0, 3, 1]]), v[:, :2].copy())
+    m = meshes._from_part(part, "roof_slate")
+    plane = m.face_normals[0]
+    assert np.degrees(np.arccos(np.clip(m.face_normals[1] @ plane, -1, 1))) > 45  # the needle's own: far off
+    assert np.degrees(np.arccos(np.clip(m.vertex_normals[m.faces[0]] @ plane, -1, 1))).max() < 0.1
+
+
+@pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
+def test_built_buildings_have_no_slivers_and_their_normals_face_out(region_id):
+    """#78: in every built region's buildings.glb, no triangle has under roofs.SLIVER_M2 of area (as stored), and every
+    vertex normal of a triangle over 0.01 m^2 agrees with the triangle's own (within 8 degrees). On bfc138a's build 351
+    triangles had a vertex normal facing into the building, and 1,133 were zero-area."""
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    scene = trimesh.load(regions.path(region_id) / "buildings.glb", force="scene", process=False)
+    for name, g in scene.geometry.items():
+        P = g.vertices[g.faces]
+        n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+        area = np.linalg.norm(n, axis=1) / 2
+        assert area.min() >= roofs.SLIVER_M2 * (1 - 1e-6), f"{region_id} {name}: {(area < roofs.SLIVER_M2).sum()} slivers"
+        big = area > 0.01
+        unit = n[big] / (2 * area[big])[:, None]
+        dots = np.einsum("fij,fj->fi", g.vertex_normals[g.faces[big]], unit)
+        assert dots.min() > np.cos(np.radians(8)), f"{region_id} {name}: {(dots.min(1) <= np.cos(np.radians(8))).sum()} triangles"
