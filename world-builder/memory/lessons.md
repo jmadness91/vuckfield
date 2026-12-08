@@ -132,3 +132,8 @@ Append-only. Things that cost time once and must not cost it twice.
   with `VUCKFIELD_TEST_BUILD=0` (the build-dependent tests then fail; run those in the lane's worktree).
 - 2026-12-08 (unreal): the full pytest (7 min) run beside an Unreal check slowed the check's Unreal step from about
   34 to 46 min. Run it before the check, or after it; during one, run only the tests the change touches.
+- **2026-12-08 (town, #49): where two meshes must meet, measure them sampled densely, not at their vertices.** D56's
+  first bed was level at every vertex across the rails, and m49.py (vertex samples) passed it; the reviewer sampled
+  the bed under the rail heads' faces and found ballast 8 cm over a head between vertices, where a triangle ran from
+  a shoulder the ground lifted. A level smoothed per way also stepped 0.16 m where two ways joined: smooth along the
+  joined track, on a grid that lands on both ends of each way.
