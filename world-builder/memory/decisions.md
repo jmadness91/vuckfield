@@ -1445,6 +1445,8 @@ Consequences (all eight regions rebuilt):
 - the first version collided with the town lane's D66 on a variable name after the rebase (`near`) and crashed every
   build: the review caught it before the push;
 - UNVERIFIED in Unreal: seam rows that were part clay, part slate now draw one material.
+Superseded in part by the new-barn-lane join (cab9b80, bfc138a): the Sand Ridge houses that nursery-lane's two
+touch are no longer outside the world. new-barn-lane draws them, and the semis are matched from both sides (clay).
 
 ## D70: A fourth lane, `textures`, replaces the procedural textures with photographic CC0 ones
 2026-12-08. The owner asked to improve textures across the board and chose photographic textures. A fourth lane,
@@ -1521,40 +1523,51 @@ Consequences:
   changes: render with the tool itself, then compare thumbnails.
 - The first run on a PC compiles EEVEE's shaders (35 s for a test scene); the driver keeps them after that.
 
-## D71: An eave fitted under the 2 m floor is raised to it and the roof refitted there, so its ridge stays near the LIDAR's
+## D72: An eave fitted under the 2 m floor is raised to it and the roof refitted there, so its ridge stays near the LIDAR's
 2026-12-08. #72. `roofs.fit_roof` floors a pitched roof's eave at `EAVE_RANGE_M[0]` (2 m). A fitted eave under the
-floor is now raised to it, and the rise is refitted by trimmed least squares with the eave held there
-(`roofs._trimmed_rise`). Before, the fitted rise was kept, so the whole roof, ridge included, was lifted by as much as
-the eave. A roof from percentiles (the flat-house fallback, no fit) keeps its ridge; a free ridge's eaves are never
-under 2.5 m.
+floor is now raised to it, and wherever eave and rise come from a least-squares fit (a tag's shape over a flat
+house's included) the rise is refitted with the eave held there, trimmed as the fit is (`roofs._trimmed_rise`).
+Before, the fitted rise was kept, so the whole roof, ridge included, was lifted by as much as the eave. A roof from
+percentiles (the flat-house fallback) keeps its ridge; a free ridge's eaves are never under 2.5 m.
 Why: #71's review found Oaklea Way's chalet bungalows (town-centre 9-17) fitting eaves of 1.56-1.71 m. They were drawn
 with ridges of 6.12-6.33 m against LIDAR maxima of 5.58-5.70 m (6.40 at no. 9). Rejected:
 - keeping the fitted ridge and shrinking the rise (#72's first suggestion): exact on a sharp synthetic roof, but on
-  the 1 m LIDAR it stands 0.14-0.31 m over the highest sample, against the refit's 0.04-0.14 m (unfloored neighbours:
-  -0.03 to +0.16), and fits worse (no. 15: rms 0.321 against 0.292);
+  the 1 m LIDAR it stands 0.14-0.31 m over the highest sample, against the refit's 0.04-0.14 m (the row's unfloored
+  houses, 10-28: -0.03 to +0.16), and fits worse (no. 15: rms 0.321 against 0.292);
 - a lower floor: walls under 2 m.
-Known: on a sharp synthetic roof the refit draws the ridge 0.16-0.30 m under the true one, as the shallower slopes
-share the floor's error. The 1 m LIDAR's blurred ridges do not show it (above).
+Known:
+- on a sharp synthetic roof the refit draws the ridge 0.16-0.30 m under the true one, as the shallower slopes share
+  the floor's error. The 1 m LIDAR's blurred ridges do not show it (above);
+- lean-tos' ridges come down less: town-centre 424580543 still stands 1.70 m over its highest sample, 435857501 1.32
+  m, hempstead 1560581598 0.69 m (0.06-0.19 m lower than before);
+- the refit rise may fall under MIN_PITCHED_RISE_M; the shape is kept, shallower (town-centre 548588542: rise 0.41 m,
+  rms 0.424 -> 0.207).
 Consequences (roof_report, nine regions, on 97465c3's inputs, before the new-barn-lane join):
 - 20 roofs move, all better (mean -0.122 m rms, the least -0.001): town-centre 14, ringles-cross 2, and one each in
   hempstead, new-barn-lane, new-town and ridgewood. They are 8 lean-tos, 6 gables across, 4 gables along and 2 hips;
   the most moved is ringles-cross 492629178 (0.724 -> 0.331). No shape, ledge or step changes; no complex roof moves;
 - Oaklea Way 9-17: ridges 5.70-5.79 m, rms 0.45-0.52 -> 0.29-0.39. The drawn ridges of 15-25 now spread over 0.43 m
-  (1.01 before), against the LIDAR ridge bands' 0.26 m;
+  (1.01 before), against the LIDAR ridge bands' 0.26 m; the ridges stand 0.31-0.36 m over those bands' medians
+  (#72's "about 0.3 m");
 - tests `test_a_floored_eave_keeps_the_ridge` (synthetic, three shapes) and `..._on_real_roofs` (Oaklea Way);
 - UNVERIFIED in Unreal.
 
-## D72: A strip ending where the outline turns, less than a wing short of its side, is offered as a gable run on to it
+## D73: A strip ending where the outline turns, less than a wing short of its side, is offered as a gable run on to it
 2026-12-08. #74. Refines D50 and D63. `wings._boxes` refuses a strip that leaves under a wing's width (3 m) to the
-footprint's side (`_sliver`: an outline drawn too big). Where that end is an outline corner (the building turns
-there), the strip is now offered after all, as one shape: a gable across it whose slope runs on, at its own pitch, to
-the footprint's side. This is a catslide (`_runon_boxes`; shape `runon`, drawn as two lean-tos meeting at its ridge),
-and its foot must stand at least `RUNON_LOW_M` (1 m) up. Like D48's wall boxes, run-on gables are extra options,
-searched with the old hypotheses alone. A set with one replaces the old choice only if:
+footprint's side (`_sliver`: an outline drawn too big). Where that end is a corner where the outline turns by
+`TURN_MIN_DEG` (30 degrees) or more (`wings._turning`), the strip is now offered after all, as one shape: a gable
+across it whose slope runs on, at its own pitch, to the footprint's side. This is a catslide (`_runon_boxes`; shape
+`runon`, drawn as two lean-tos meeting at its ridge). Its foot may stand under the 2 m eave floor (D72), down to
+`RUNON_LOW_M` (1 m): it is the slope's own line, extended past the sampled interior as every eave is, and a floor
+there would refit the slope off the LIDAR's (the garages: the DSM reads 1.2-1.9 m half a metre inside the west wall,
+1.7-2.0 m a metre in; their west wall is drawn at 1.21 m). Like D48's wall boxes, run-on gables are extra options,
+searched with the old hypotheses alone; the rest of the search, the hide fix-up's (#61) included, runs as before
+over the old ones. A set with one replaces the old choice only if:
 - it costs less;
 - it fits the LIDAR with at most `RUNON_GAIN` (0.9) of the old set's squared error;
 - it hides no higher wing (#61);
 - it draws no ledge (D63's veto, `_wall_ledge`).
+Where no set of wings was accepted before, it must only beat the single roof (`ACCEPT`), as any set must.
 Why: each of D63's two worse roofs needed a box the sliver rule refused:
 - the garages' N-S gable (ringles-cross 874824086, a -3.38..1.79), beside the north block's 2.56 m west strip;
 - 7 Harlands Mews' main roof (harlands 442957842, b -4.73..2.32), beside its wing's 2.41 m.
@@ -1562,24 +1575,32 @@ Rejected:
 - offering such strips as every shape, refused if they draw a ledge: the garages' gable then left the flat base
   showing beside it (vetoed), and 7 Harlands Mews took a pair of cross gables, one of them a phantom on the main
   roof's north slope, 1.3 m over the LIDAR;
-- run-ons chosen on cost alone, as the wall boxes are: 9 Harlands Mews (0.162 -> 0.262) and harlands 711624958
-  (+0.041) won on fewer wings, fitting worse;
+- run-ons chosen on cost alone, as the wall boxes are: 9 Harlands Mews (0.162 -> 0.262) won on fewer wings, fitting
+  worse;
 - run-ons that fit better by any amount: four moved for 0.000-0.014 m, one of them (132 High Street) gaining a 0.94 m
   step;
-- charging a penalty to every wing, the base dropped or not (#77): it gives the garages' east arm its own gable, but it
-  is a separate question, since across the town it moves 113 roofs, 43 of them worse.
-Consequences (roof_report, nine regions, on 97465c3's inputs, before the new-barn-lane join):
-- 13 roofs move, all better (mean -0.059 m rms): town-centre 6, ringles-cross 2, and one each in harlands, hempstead,
-  nursery-lane, ridgewood and west-park; 5 single roofs become wings. The garages go from 0.396 to 0.301, with their
-  N-S arm gabled and its west slope run on; 7 Harlands Mews from 0.269 to 0.226, its wing a cross gable;
-  west-park 424326289 from 0.229 to 0.108;
-- ledged roofs 105 -> 104 (west-park 424326289 loses one); hiding a higher wing 44 -> 43 (the garages). Steps over
-  0.3 m 231 -> 232: the garages gain one (0.69 m) and 59 The Drive (town-centre 460624191) one (0.47 m: its ridge steps
-  along it, as the LIDAR does), while nursery-lane 545931907 loses its 2.92 m step. The 13 roofs draw nothing twice
-  and no cracks (`defects`);
-- left: the garages' east arm is still a gable whose box spans the plan's empty corner, so it shows one slope
-  rising to its inner wall. It wins on the wing the dropped base frees (#77);
+- a run-on at any vertex on the strip's end line (the first version; its review FAILed it): 915 strips ended only at
+  party-wall points or slight bends, and 4 of the 13 then chosen came from them (41/43 Barnett Way drew two run-ons
+  over almost one box, a valley along the LIDAR's single ridge);
+- charging a penalty to every wing, the base dropped or not (#77): it gives the garages' east arm its own gable, but
+  it is a separate question, since across the town it moves 113 roofs, 43 of them worse.
+Consequences (roof_report, nine regions, on 97465c3's inputs, before the new-barn-lane join; of the code as pushed):
+- 9 roofs move, all better (mean -0.067 m rms, the least -0.023): town-centre 4, and one each in harlands,
+  nursery-lane, ridgewood, ringles-cross and west-park; 2 single roofs become wings. The garages go from 0.396 to
+  0.301, their N-S arm gabled and its west slope run on; 7 Harlands Mews from 0.269 to 0.226, its wing a cross gable,
+  not flat-topped; west-park 424326289 from 0.229 to 0.108;
+- ledged roofs 105 -> 104 (west-park 424326289 loses one); hiding a higher wing 44 -> 43 (the garages); steps over
+  0.3 m 231 -> 231 (the garages gain a 0.69 m face, nursery-lane 545931907 loses its 2.92 m one). The 9 roofs draw
+  nothing twice and no cracks (`defects`);
+- left, on #74's two roofs: the garages' east arm is still a gable whose box spans the plan's empty corner, rising to
+  4.0 m at its inner wall where the LIDAR has 2.3-2.5 m (it wins on the wing a dropped base frees: #77); 7 Harlands
+  Mews keeps a 2.05 m face, now on its cross gable's west side: the fit prefers that gable over a 1.75..6.25 (total
+  17.4) to one over the whole wing (a 0.73..6.25, 20.4), and west of it the run-on slope stands 0.8-1.0 m under the
+  LIDAR;
+- left: Hempstead Road 470803646 (town-centre, single gable before) takes a run-on and a pair of cross gables. The
+  east one is real; the west one is a phantom on the south slope, up to 2.2 m over the LIDAR (the gable was 1.2 m
+  over there). rms 0.355 -> 0.296;
 - tests: `test_a_gable_whose_slope_runs_on_where_the_building_turns` (synthetic, three rotations: rms against the
-  truth 0.026/0.012/0.000, against 0.232/0.012/0.106 before), `test_roofs_at_a_turn_follow_their_lidar`, and the
-  vectorised heights against each box's own;
+  truth 0.026/0.016/0.000, against 0.232/0.126/0.106 before), `test_roofs_at_a_turn_follow_their_lidar`,
+  `test_an_outline_turns_at_its_corners_not_along_a_wall`, and the batched heights against each box's own;
 - UNVERIFIED in Unreal.

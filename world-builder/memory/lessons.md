@@ -187,3 +187,12 @@ Append-only. Things that cost time once and must not cost it twice.
   f13abb8 kept walking after its script died at 19:50, and nothing would have recorded it. Recovery: wait for the editor
   to exit (`Wait-Process`, not a tight poll), read `automation.json`, then `check_plan.py record` (it refuses a failed,
   stale or build-changed run). Record each check as soon as it ends; leave HEAD where the check ran until then.
+- **2026-12-08 (buildings, #74): a new kind of roof hypothesis wins on the penalty before it wins on the fit.** Run-on
+  gables cover the footprint, so refining dropped the flat base and freed a wing (#77). 9 Harlands Mews took one
+  fitting worse (rms 0.16 -> 0.26), and four more moved for under 0.015 m, one with a 0.94 m step. Then the first
+  "corner" test matched any outline vertex on a cut line, so party-wall points and slight bends counted as turns: 4
+  of the 13 chosen came from them, one drawing two run-ons with a valley along a single ridge. Guard a new kind with
+  a fit margin over the old choice (RUNON_GAIN), and check that what the rule names (a turn) is what the code tests.
+- 2026-12-08 (buildings): `gh issue close N --comment "..."` with backticks in the text ran them as shell command
+  substitution. #71 got #69's text, and #69 stayed open until it was redone. Write issue comments to a file and pass
+  `--body-file`.
