@@ -12,7 +12,7 @@
   ],
   "start_view": {"from": "margaret-house", "look_at": "ringles-cross-pub"},
   "viewpoints": [
-    {"id": "ringles-cross", "from": [547615, 122460], "look_at": [547600, 122551], "snap_to_road": true, "note": "The Ringles Cross pub from London Road, looking north past the Snatts Road junction to the fork with Coopers Green Road"},
+    {"id": "ringles-cross", "from": [547628, 122545], "look_at": [547597, 122550], "note": "The Ringles Cross pub from the verge across London Road, looking west at its front (#46: from the Snatts Road junction a house hid it)"},
     {"id": "margaret-house", "from": [547280, 122077], "look_at": [547320, 122125], "snap_to_road": true, "note": "Margaret House from Lealands Drive"},
     {"id": "snatts-road", "from": [547250, 122262], "look_at": [547450, 122385], "snap_to_road": true, "note": "Snatts Road between its two cemeteries, looking east towards London Road"},
     {"id": "nevill-road", "from": [547800, 122323], "look_at": [547933, 122258], "snap_to_road": true, "note": "Nevill Road in the Manor Park estate, looking east"},
