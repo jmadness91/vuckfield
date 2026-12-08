@@ -70,9 +70,9 @@ re-checked in Unreal and which it carried over, and from which commit.
   the Ringles Cross pub, Manor Park), `hempstead` (Downsview Crescent to the water tower; the railway over the Uck),
   `ridgewood` (The Highlands down Lewes Road to Hereford Way; New Road to the village hall). Do they read as Uckfield?
 - Town (D52/D53 batch, Unreal PASS on 2db228e; pairs `...\pairs\town-checklist-20cd5dd\`): #10 the station
-  platform; the pub view (#46). After the next check (0c1cec9, 51babc8 UNVERIFIED): Rocks Road's pavement edge (#40);
-  Hempstead Lane's low rail 3-4 cm proud of the road, or shape the road to the rails (#51, D56)? #64: grade the
-  terrain under the station's track, where the rails and platform ride a 0.54 m hump?
+  platform; the pub view (#46). Hempstead Lane's low rail 3-4 cm proud of the road, or shape the road to the rails
+  (#51, D56)? #64: grade the terrain under the station's track (a 0.54 m hump)? After fa9beba's check (#65, D61):
+  paths graded to at most 1:1 (town-centre 547024/121239), or 1:2, which buries 88 m^2 more pavement?
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - Buildings: #41 (D59, Unreal PASS on 1b8bfac): does the Swindells/Topps Tiles row read right trimmed off its yard
