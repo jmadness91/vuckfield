@@ -552,6 +552,7 @@ since January 2020 may be trimmed to its 2020 shape. Revisit with a newer point 
 rejected redraws (#41).
 Superseded in part by D48 (The Highlands' front wings are gables again) and D49 (outlines offset with their
 neighbours are left; the seam sentence holds within about 35 m).
+Superseded in part by D59 (outlines that touch are judged together, keeping their shared walls).
 
 ## D45: A platform reads by its edge: coping strip, tarmac, brick face, ramps at its ends; the bed sits at a road's lift
 2026-12-07. #10, after the owner saw the Unreal screenshots: the platform read as a thick, pale, angular slab, its
@@ -982,3 +983,56 @@ Consequences:
   one cell wide behind them; UNVERIFIED in Unreal (west-park `seam-east-rocks-road`);
 - every region's terrain changes near pavements, and with it what stands on it: manifests' counts are unchanged;
 - the heightmap (D12, imported by hand) is still the raw DTM.
+
+## D59: Touching outlines are judged together, as one; their shared walls stay where OSM draws them
+2026-12-08. #41. Revises D44's "it touches no other building". Outlines that touch (nearer than 0.3 m: terraces,
+semis, rows of shops), one of which the point cloud shows wrong, are judged as one outline (`outlines._group`):
+- their union is checked as D44 and D49 check one outline, with D44's evidence threshold for the strictest wrong
+  member. An offset union leaves its wrong members `offset` (D49), as OSM draws them;
+- a redrawn union is cut back into its members. Their shared walls stay exactly where OSM draws them: the building
+  class cannot split houses, so nothing says where one ends. Changes narrower than 1 m (squaring slivers between
+  members whose sides do not line up) are ignored;
+- a part added beside the group must be at least half BUILDING (D44's own added parts are 68-100 %). Along two
+  members it is cut on their shared wall's line (the stretch nearest it), and each piece joins the one it runs along;
+- a member the point cloud does not show wrong on its own is never grown: D44 grows no outline it does not show
+  wrong, and most houses have unmapped extensions. A part that runs along it is left out whole, so its neighbour does
+  not step out past it. It is trimmed with the rest only where what it loses is open ground (at most 20 % BUILDING;
+  D44's own redraws remove at most 18 %), else it keeps OSM's outline;
+- the group stays as OSM draws it (verdict `shared-walls`, `why: group: <reason>` in the manifest) if no member shown
+  wrong changes, two members overlap, one ends up in two blocks, fails D44's checks or turns unsquare, a slit
+  narrower than 1.2 m opens between the group and the buildings round it, or a member clashes with another redraw. A
+  wrong outline touching only outlines the point cloud does not judge (not seen, skipped) stays too.
+Why: 39 outlines the point cloud shows wrong were left because they touch another building, 35 in the town centre
+(Swindells, J&S Accessories, Topps Tiles and Howdens are drawn 3-6 m over their yard). Judged as one, a row is
+trimmed and keeps its shared walls.
+Rejected:
+- moving only a group's outer sides: an added wing or a notch is not a side;
+- redrawing each member alone against its share of the building class (the cells nearer to it, as D44 does): a
+  shared wall then moves to wherever the two shares meet, and opens a gap or an overlap;
+- (first version, review FAIL) growing an ok member with the parts added beside it (460094840 took 17 m^2 of
+  extension its own check had not asked for); trimming ok members into their roofs (422954705 lost 6.6 m^2, 36 %
+  BUILDING, which left a ledge; 420010942 12 m^2, 32 %); adding parts that were 42 % lawn (422968688) or that ran on
+  past an ok neighbour's side (460094940). The rules above came from that review.
+Consequences (eight regions, rebuilt; `roof_report` with the roof code unchanged):
+- verdicts: shared walls 39 -> 21; redrawn 37 -> 57 (14 members shown wrong, 6 ok members trimmed with them);
+  offset 15 -> 19 (4 groups offset with their streets). 20 outlines change: 18 in town-centre, harlands 711624957,
+  nursery-lane 430027308;
+- the row: Swindells 498 -> 365 m^2, J&S Accessories 520 -> 419, Topps Tiles 667 -> 535, Howdens 1,062 -> 861.
+  Their shared walls are OSM's, shortened where the yard was;
+- roofs over the changed outlines: cover 0.92 -> 1.00, town-centre rms mean 0.38 -> 0.26; 10 better by > 0.1 m,
+  none worse by > 0.1 m. Sample-weighted rms: town-centre 0.377 -> 0.376, nursery-lane 0.295 -> 0.292; roofs
+  hiding a higher wing (#61) unchanged;
+- ledged roofs (roof_report, D50's test), regressions accepted: town-centre 53 -> 54. 460204931 gains a ledge 0.5 m
+  wide, 2.2 m high (a hip's eave at 5.07 m over the base at 2.91 m), and 422968692 one 1.2 m wide but only 0.24 m
+  high (eave 7.43 over the base at 7.19); 460094940 loses its 0.94 m ledge. nursery-lane 430027308's one ledge, 1.4 m
+  wide and 2.9 m high on OSM's outline (a gable's eave at 7.87 m over the base at 4.94 m), is now two, each 1.4 m
+  wide and 1.2 m high (8.41 over 7.22), either side of a gable fitted 1.5 m east of the LIDAR's;
+- defects 0 on the roofs of several wings in the three regions that changed (town-centre 1,303, harlands 521,
+  nursery-lane 238);
+- a group can reach further into a region than D49(3)'s 35 m, so the two sides of a seam can judge a building
+  differently further in: ringles-cross 464337301 (43 m inside, ringles-cross draws it) is `offset` there and
+  `shared-walls` in hempstead's download (both leave OSM's outline, so nothing drawn differs).
+Known and left: the 21 still `shared-walls` (`why` in the manifest: D44's checks 8, not square 7, a member's
+building share 2, others 4) and the 31 rejected redraws (#41 stays open for them); clash
+resolution is one pass (a group that clashes also rejects the other redraw, though sending the group back alone
+would clear it; not seen in real data).

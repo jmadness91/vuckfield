@@ -14,8 +14,8 @@ An outline is redrawn only when the point cloud shows it is wrong, and then from
   roof or a carport is left alone;
 - OPEN ground lies more than 1 m inside the outline, over EVIDENCE_M2 and a share of its area (1 m: the 1 m disc
   and the outline's own fit blur its edge);
-- it touches no other building: the building class does not split terraces and semis, so shared walls stay as
-  OSM draws them (reported, not changed);
+- outlines that touch (terraces, semis, rows of shops) are judged together, as one outline, and redrawn together:
+  the building class does not split houses, so their shared walls stay where OSM draws them (#41);
 - the new outline overlaps the old one by half the smaller, adds at most MAX_ADDED_SHARE of it, and is mostly
   BUILDING;
 - no shift of up to OFFSET_M puts OSM's outline right as its neighbours' shift puts them (D49): an outline offset
@@ -44,7 +44,7 @@ import shapely
 from rasterio import features
 from rasterio.transform import Affine
 from scipy import ndimage
-from shapely import affinity
+from shapely import affinity, ops
 from shapely.geometry import Polygon
 from shapely.geometry.polygon import orient
 
@@ -76,6 +76,13 @@ MAX_ADDED_SHARE = 0.6   # and adds at most this share of it (more is an unmapped
 MAX_CUT_M2 = 1.0        # and overlaps no other outline, nor a carriageway it did not stand on, by more than this
 NEW_BUILDING_SHARE = 0.75  # and at least this share of it is BUILDING
 TOUCH_M = 0.3           # outlines nearer than this share a wall
+GAP_M = 0.6             # a redrawn group may open no slit narrower than twice this to the buildings round it ...
+GAP_M2 = 1.0            # ... over this area
+OK_REMOVED_BUILDING = 0.2  # a group member not shown wrong alone loses only what is at most this share BUILDING (D44's
+                           # own redraws remove at most 18 %), else it stays as OSM draws it
+ADDED_BUILDING = 0.5    # a part added to a group member is at least this share BUILDING (D44's own: 68-100 %)
+FINE_M = 0.25           # those shares are read this often (strips 1-2 m wide; at the cells' 0.5 m one strip read 12 %
+                        # BUILDING, 32 % at 0.25 m)
 OFFSET_M = 3.0          # an outline that a shift of at most this would make right is offset, not wrong, when ...
 OFFSET_NEAR_M = 15.0    # ... at least half its neighbours within this (one at least) that the point cloud sees ...
 OFFSET_GAIN = 0.05      # ... would stand this much more on BUILDING moved by it too: left as OSM draws it, in line
@@ -337,12 +344,12 @@ def _square(poly: Polygon, ref: Polygon) -> Polygon | None:
     return out
 
 
-def _squared(poly: Polygon, ref: Polygon) -> Polygon | None:
-    """`poly` (in the old outline's frame) squared to the old outline's axes, or to its own where the point cloud
-    shows the building turned from OSM's (The Highlands: ~6 degrees), whichever keeps closer to it."""
+def _squared(poly: Polygon, ref: Polygon, turn: bool = True) -> Polygon | None:
+    """`poly` (in the old outline's frame) squared to the old outline's axes, or (`turn`) to its own where the point
+    cloud shows the building turned from OSM's (The Highlands: ~6 degrees), whichever keeps closer to it."""
     cands = [_square(poly, ref)]
     tilt = _orientation(poly.simplify(SIMPLIFY_M))
-    if abs(math.degrees(tilt)) > MIN_TILT_DEG:
+    if turn and abs(math.degrees(tilt)) > MIN_TILT_DEG:
         turned = _square(affinity.rotate(poly, -tilt, origin=(0, 0), use_radians=True),
                          affinity.rotate(ref, -tilt, origin=(0, 0), use_radians=True))
         cands.append(None if turned is None else affinity.rotate(turned, tilt, origin=(0, 0), use_radians=True))
@@ -374,10 +381,11 @@ def _additions(o: Polygon, in_o: np.ndarray, building: np.ndarray, rim: np.ndarr
     return added
 
 
-def _share(poly: Polygon, pc: PointClasses, dx: float = 0.0, dy: float = 0.0) -> float | None:
-    """The share of `poly` (BNG) that is BUILDING when moved by (dx, dy); None if it covers no cell."""
+def _share(poly: Polygon, pc: PointClasses, dx: float = 0.0, dy: float = 0.0, step: float = STEP_M) -> float | None:
+    """The share of `poly` (BNG) that is BUILDING when moved by (dx, dy), sampled every `step`; None if it covers no
+    sample. A strip a metre or two wide needs a finer step than the cells (FINE_M)."""
     x0, y0, x1, y1 = poly.bounds
-    xs, ys = np.meshgrid(np.arange(x0 + STEP_M / 2, x1, STEP_M), np.arange(y0 + STEP_M / 2, y1, STEP_M))
+    xs, ys = np.meshgrid(np.arange(x0 + step / 2, x1, step), np.arange(y0 + step / 2, y1, step))
     m = shapely.contains_xy(poly, xs, ys)
     return float((pc.at(xs[m] + dx, ys[m] + dy) == BUILDING).mean()) if m.any() else None
 
@@ -417,11 +425,14 @@ def _offset(lab: np.ndarray, in_o: np.ndarray, deep: np.ndarray, evidence: float
     return None
 
 
-def check(way: Way, others: list[Polygon], pc: PointClasses, avoid=None, neighbours=None) -> Check:
+def check(way: Way, others: list[Polygon], pc: PointClasses, avoid=None, neighbours=None,
+          evidence: float | None = None, touch: bool = True) -> Check:
     """What the point cloud says about `way`'s outline (BNG, already shifted onto the LIDAR); `others`: the other
     buildings' outlines near it, as drawn; `avoid`: carriageways a redrawn outline must not newly stand on;
     `neighbours`: the other outlines within OFFSET_NEAR_M, which say whether it is offset with them (default
-    `others`)."""
+    `others`). `evidence` (m^2): OPEN ground deeper than EDGE_M that shows it wrong, if not D44's; `touch`: whether
+    an outline touching another is left for its shared walls; a group's union (_group) is not, and is squared to
+    OSM's axes only, which its members' shared walls keep."""
     poly = way.polygon()
     area = float(poly.area) if poly.is_valid else 0.0
     if (way.tags.get("building") in SKIP_KINDS or way.holes or way.id < 0 or not poly.is_valid or area < 4.0
@@ -450,7 +461,8 @@ def check(way: Way, others: list[Polygon], pc: PointClasses, avoid=None, neighbo
     open_deep = float(((lab == OPEN) & deep).sum() * cell)
     if seen < SEEN_SHARE:
         return Check(way.id, area, seen, open_deep, "not-seen")
-    evidence = max(EVIDENCE_M2, EVIDENCE_SHARE * area)
+    if evidence is None:
+        evidence = max(EVIDENCE_M2, EVIDENCE_SHARE * area)
     if open_deep < evidence:
         return Check(way.id, area, seen, open_deep, "ok")
     # building cells near it: nearer to it than to any other outline, in no other outline
@@ -459,7 +471,7 @@ def check(way: Way, others: list[Polygon], pc: PointClasses, avoid=None, neighbo
         mine &= shapely.distance(o, pts).reshape(A.shape) <= shapely.distance(rest, pts).reshape(A.shape)
     building = (lab == BUILDING) & inside(window) & mine
     rim = inside(window.difference(window.buffer(-STEP_M, **MITRE)))
-    if near and min(q.distance(o) for q in near) < TOUCH_M:
+    if touch and near and min(q.distance(o) for q in near) < TOUCH_M:
         return Check(way.id, area, seen, open_deep, "shared-walls")
 
     rejected = lambda why: Check(way.id, area, seen, open_deep, "rejected", why=why)  # noqa: E731
@@ -473,7 +485,7 @@ def check(way: Way, others: list[Polygon], pc: PointClasses, avoid=None, neighbo
     new = new.buffer(SMOOTH_M, **MITRE).buffer(-SMOOTH_M, **MITRE)
     new = _largest(shapely.make_valid(new))
     if new is not None:
-        new = _squared(Polygon(new.exterior), o)  # no holes: a courtyard the point cloud finds stays roofed
+        new = _squared(Polygon(new.exterior), o, touch)  # no holes: a courtyard the point cloud finds stays roofed
     if new is None:  # it would not square: a staircase is no outline
         return rejected("not square")
     opened = shapely.make_valid(new.buffer(-NECK_M, **MITRE))
@@ -512,34 +524,219 @@ def carriageways(ways: list[Way], width) -> Polygon:
     return shapely.union_all(lines) if lines else Polygon()
 
 
+def _polygons(geom) -> list[Polygon]:
+    return [g for g in getattr(geom, "geoms", [geom]) if g.geom_type == "Polygon" and not g.is_empty]
+
+
+def _solid(geom):
+    """Only the polygons of `geom` (an overlay's stray lines and points dropped), as one geometry."""
+    parts = _polygons(shapely.make_valid(geom))
+    return shapely.union_all(parts) if parts else Polygon()
+
+
+def _split(parts: list[Polygon], polys: list[Polygon]) -> list[Polygon]:
+    """Parts added beside touching outlines `polys`, cut where their shared walls run on: a part along two outlines
+    that share a wall is cut on the line of the wall's straight stretch nearest it (the longest of those as near),
+    carried on across the part."""
+    def along(q, p):
+        return shapely.intersection(q.boundary, p.buffer(0.01, **MITRE)).length > 0.1
+
+    for i, a in enumerate(polys):
+        for j in range(i + 1, len(polys)):
+            b = polys[j]
+            if a.distance(b) >= TOUCH_M or not any(along(q, a) and along(q, b) for q in parts):
+                continue
+            shared = a.boundary.intersection(b.buffer(TOUCH_M, **MITRE))
+            segs = [np.asarray(g.coords) for g in getattr(shared, "geoms", [shared]) if g.geom_type == "LineString"]
+            segs = [(s[k], s[k + 1]) for s in segs for k in range(len(s) - 1)]
+            if not segs:
+                continue
+            out = []
+            for q in parts:
+                if not (along(q, a) and along(q, b)):
+                    out.append(q)
+                    continue
+                p0, p1 = min(segs, key=lambda s: (round(shapely.LineString(s).distance(q), 3),
+                                                  -np.hypot(*(s[1] - s[0]))))
+                d = (p1 - p0) / max(np.hypot(*(p1 - p0)), 1e-9)
+                out += _polygons(ops.split(q, shapely.LineString([p0 - d * 2 * GROW_M, p1 + d * 2 * GROW_M])))
+            parts = out
+    return parts
+
+
+def _group(members: list[tuple[Way, Polygon, Check]], others: list[Polygon], pc: PointClasses, avoid=None,
+           neighbours=None) -> dict[int, Check]:
+    """Touching outlines (a terrace, a pair of semis, a row of shops) judged together (#41): their union is checked
+    as one outline, shown wrong if one of them is (D44's evidence for the strictest of those), and offset, redrawn or
+    left as one. A redrawn union is cut back into its members along their shared walls, which stay exactly where OSM
+    draws them (the building class cannot split houses, so it never moves one); each member keeps what is left of
+    its own outline, and takes the parts added beside it (at least ADDED_BUILDING of each BUILDING), cut on a shared
+    wall's line where one runs along two. A member not shown wrong alone (verdict `ok`) is never grown, as D44 grows
+    no outline it does not show wrong (most houses have unmapped extensions): a part running along it is left out,
+    and it is trimmed only where what it loses is open ground (OK_REMOVED_BUILDING). All are left as OSM draws them
+    (still `shared-walls`, with why) if no member shown wrong changes, two members overlap, one ends up in two
+    blocks, fails D44's checks or turns unsquare, or a slit narrower than twice GAP_M opens between them and the
+    buildings round them. `members`: (way, outline, its own check); `others`, `avoid`, `neighbours`: as for check(),
+    round the union."""
+    polys = [p for _, p, _ in members]
+    wrong = [k for _, _, k in members if k.verdict == "shared-walls"]
+
+    def left(why):
+        return {k.way_id: (Check(k.way_id, k.area, k.seen, k.open_deep, k.verdict, why=f"group: {why}")
+                           if k.verdict == "shared-walls" else k) for _, _, k in members}
+
+    u = shapely.make_valid(shapely.union_all([p.buffer(TOUCH_M / 2, **MITRE) for p in polys])
+                           .buffer(-TOUCH_M / 2, **MITRE))
+    if len(_polygons(u)) != 1:
+        return left("members meet at a corner")
+    u = _polygons(u)[0]
+    if u.interiors:
+        return left("round a courtyard")
+    union = Way(max(w.id for w, _, _ in members), {"building": "yes"}, list(u.exterior.coords))
+    evidence = min(max(EVIDENCE_M2, EVIDENCE_SHARE * k.area) for k in wrong)
+    k = check(union, others, pc, avoid, neighbours, evidence=evidence, touch=False)
+    if k.verdict == "offset":  # the group is offset with its neighbours: all of it left in line with them
+        return {m.way_id: (Check(m.way_id, m.area, m.seen, m.open_deep, "offset", shift=k.shift)
+                           if m.verdict == "shared-walls" else m) for _, _, m in members}
+    if k.verdict != "redrawn":
+        return left(k.why or ("not shown wrong as one" if k.verdict == "ok" else k.verdict))
+    # What changed, less what is narrower than EDGE_M: the members' sides seldom line up, and a side squared between
+    # them takes slivers from one and gives them to the next; there OSM's sides stay.
+    # (an opening; g's own edges kept exactly where it reaches them, so what is added meets a member's side exactly)
+    thick = lambda g: g.intersection(shapely.make_valid(g).buffer(-EDGE_M / 2, **MITRE)  # noqa: E731
+                                     .buffer(EDGE_M / 2 + 1e-6, **MITRE))
+    drawn = shapely.union_all(polys)  # not `u`: what is added must meet the members' own sides exactly
+    removed = thick(drawn.difference(k.outline))
+    pieces = {w.id: _solid(p.difference(removed)) for w, p, _ in members}
+    for (w, p, own) in members:  # a member not shown wrong alone loses only open ground, else stays as drawn
+        lost = p.difference(pieces[w.id])
+        if own.verdict == "ok" and lost.area > 0.5 and (_share(lost, pc, step=FINE_M) or 0.0) > OK_REMOVED_BUILDING:
+            pieces[w.id] = p  # (town-centre 422954705: a third of its trim was roof, and left a ledge)
+    kept = {wid: g.buffer(0.01, **MITRE) for wid, g in pieces.items()}  # what each keeps of its own, before additions
+    for whole in _polygons(shapely.make_valid(thick(k.outline.difference(drawn)))):
+        # Added only beside members shown wrong, and mostly roof: one that runs on along a member not shown wrong
+        # would step out past that member's side (town-centre 460094940 beside 460094840), and the union's squared
+        # side can carry on over a lawn (422968688)
+        if any(o.verdict == "ok" and shapely.intersection(whole.boundary, kept[w.id]).length >= EDGE_M
+               for w, _, o in members) or (_share(whole, pc, step=FINE_M) or 0.0) < ADDED_BUILDING:
+            continue
+        for part in _split([whole], polys):  # (a part cut on a shared wall's line runs along the other member's
+            # part there, which says nothing about whose it is: contact is with what each keeps of its own)
+            contact = [shapely.intersection(part.boundary, kept[w.id]).length for w, _, _ in members]
+            best = int(np.argmax(contact))
+            # it joins the one member it runs along; along two (whose it is, nothing says) or none, it is left out
+            if contact[best] >= EDGE_M and contact[best] >= 0.9 * sum(contact):
+                wid = members[best][0].id
+                pieces[wid] = _solid(shapely.union(pieces[wid], part, grid_size=1e-6))  # one block, not two apart
+    out = {}
+    for w, p, own in members:
+        parts = _polygons(shapely.make_valid(pieces[w.id]))
+        new = max(parts, key=lambda g: g.area) if parts else None
+        if new is None or sum(g.area for g in parts) - new.area > MIN_PART_M2:
+            return left("a member in two blocks")
+        new = orient(Polygon(new.exterior))
+        if new.symmetric_difference(p).area < 0.5:
+            out[w.id] = own  # untouched: as OSM draws it
+            continue
+        share = _share(new, pc)
+        for failed, what in ((new.intersection(p).area < MIN_OVERLAP * min(new.area, p.area), "overlap"),
+                             (not 1 / MAX_AREA_RATIO <= new.area / p.area <= MAX_AREA_RATIO, "area"),
+                             (new.difference(p).area > MAX_ADDED_SHARE * p.area, "added"),
+                             (share is None or share < NEW_BUILDING_SHARE, "building share")):
+            if failed:
+                return left(f"a member's {what}")
+        turn = lambda g: affinity.rotate(g, -_orientation(p), origin=p.centroid, use_radians=True)  # noqa: E731
+        if _off_axis(turn(new)) > _off_axis(turn(p)) + MAX_OFF_AXIS:
+            return left("not square")
+        out[w.id] = Check(w.id, own.area, own.seen, own.open_deep, "redrawn", new, float(p.difference(new).area),
+                          float(new.difference(p).area))
+    after = [c.outline if c.outline is not None else p for (_, p, _), c in zip(members, out.values())]
+    if any(after[i].intersection(after[j]).area > 0.01 for i in range(len(after)) for j in range(i + 1, len(after))):
+        return left("members overlap")
+    if not any(out[k.way_id].outline is not None for k in wrong):  # what showed the group wrong is not what changed
+        return left("its wrong members unchanged")  # (ringles-cross 460347878: a corner off the square; its ok
+        # neighbour alone would have been trimmed)
+    fixed = [q for q in others if q.distance(u) < 2 * GAP_M]
+    slit = lambda g: g.buffer(GAP_M, **MITRE).buffer(-GAP_M, **MITRE).difference(g).area  # noqa: E731
+    if slit(shapely.union_all(after + fixed)) > slit(shapely.union_all(polys + fixed)) + GAP_M2:
+        return left("a gap at a wall")
+    return out
+
+
+def _touching(idx: list[int], polys: list[Polygon], tree) -> list[list[int]]:
+    """The outlines among `idx` that touch (nearer than TOUCH_M), in connected groups."""
+    parent = {i: i for i in idx}
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in idx:
+        for j in tree.query(polys[i].buffer(TOUCH_M)):
+            j = int(j)
+            if j in parent and j != i and polys[i].distance(polys[j]) < TOUCH_M:
+                parent[root(i)] = root(j)
+    groups: dict[int, list[int]] = {}
+    for i in idx:
+        groups.setdefault(root(i), []).append(i)
+    return list(groups.values())
+
+
 def check_all(ways: list[Way], pc: PointClasses | None, width=None) -> dict[int, Check]:
     """Every closed building way checked against the point cloud (none without one). `width`: a road's width
-    (meshes.road_width), so no redraw newly stands on a carriageway. Two redrawn outlines that would overlap are both
-    kept as OSM draws them."""
+    (meshes.road_width), so no redraw newly stands on a carriageway. Touching outlines one of which is shown wrong
+    are judged together (_group, #41). Two redrawn outlines that would overlap are both kept as OSM draws them (with
+    their groups)."""
     if pc is None:
         return {}
     roads = carriageways(ways, width) if width is not None else None
     blds = [w for w in ways if "building" in w.tags and w.closed]
     polys = [shapely.make_valid(w.polygon()) for w in blds]
     tree = shapely.STRtree(polys)
-    out = {}
-    for i, w in enumerate(blds):
-        near = [polys[j] for j in tree.query(polys[i].buffer(GROW_M + 1.0)) if j != i]
+
+    def around(geom, skip):
+        near = [polys[j] for j in tree.query(geom.buffer(GROW_M + 1.0)) if j not in skip]
         avoid = None
         if roads is not None and not roads.is_empty:
-            avoid = roads.intersection(polys[i].buffer(GROW_M + 1.0))
-        neighbours = [polys[j] for j in tree.query(polys[i].buffer(OFFSET_NEAR_M)) if j != i]
+            avoid = roads.intersection(geom.buffer(GROW_M + 1.0))
+        neighbours = [polys[j] for j in tree.query(geom.buffer(OFFSET_NEAR_M)) if j not in skip]
+        return near, avoid, neighbours
+
+    out = {}
+    for i, w in enumerate(blds):
+        near, avoid, neighbours = around(polys[i], {i})
         out[w.id] = check(w, near, pc, avoid, neighbours)
+    own = dict(out)
+    group_of: dict[int, tuple[int, ...]] = {}
+    for g in _touching([i for i, w in enumerate(blds) if out[w.id].verdict in ("ok", "shared-walls")], polys, tree):
+        if not any(out[blds[i].id].verdict == "shared-walls" for i in g):
+            continue
+        if len(g) < 2:  # it touches only outlines the point cloud does not judge (not seen, glasshouses): left
+            k = out[blds[g[0]].id]
+            out[k.way_id] = Check(k.way_id, k.area, k.seen, k.open_deep, k.verdict,
+                                  why="touches only unjudged outlines")
+            continue
+        near, avoid, neighbours = around(shapely.union_all([polys[i] for i in g]), set(g))
+        out.update(_group([(blds[i], polys[i], out[blds[i].id]) for i in g], near, pc, avoid, neighbours))
+        for i in g:
+            group_of[blds[i].id] = tuple(blds[j].id for j in g)
     redrawn = [k for k in out.values() if k.outline is not None]
     rtree = shapely.STRtree([k.outline for k in redrawn])
     clash = set()
     for i, k in enumerate(redrawn):
         for j in rtree.query(k.outline):
-            if j != i and k.outline.intersection(redrawn[j].outline).area > 0.01:
+            if (j != i and redrawn[j].way_id not in group_of.get(k.way_id, ())
+                    and k.outline.intersection(redrawn[j].outline).area > 0.01):
                 clash |= {k.way_id, redrawn[j].way_id}
-    for wid in clash:
-        k = out[wid]
-        out[wid] = Check(k.way_id, k.area, k.seen, k.open_deep, "rejected", why="clash")
+    for wid in clash | {m for wid in clash for m in group_of.get(wid, ())}:
+        k = own[wid]
+        if wid in group_of:  # the whole group goes back to OSM's outlines
+            out[wid] = k if k.verdict != "shared-walls" else Check(k.way_id, k.area, k.seen, k.open_deep, k.verdict,
+                                                                  why="group: clash")
+        else:
+            out[wid] = Check(k.way_id, k.area, k.seen, k.open_deep, "rejected", why="clash")
     return out
 
 

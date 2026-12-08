@@ -159,25 +159,106 @@ def test_it_never_grows_into_another_outline():
     assert k.outline.intersection(neighbour).area < 1e-6
 
 
-def test_terraces_and_semis_keep_their_shared_walls():
-    """Both halves of a semi drawn 6 m too deep (over the gardens): bad, but the building class cannot split them,
-    so they stay."""
+def test_semis_drawn_too_deep_are_trimmed_together_and_keep_their_shared_wall():
+    """#41: both halves of a semi drawn 6 m too deep (over the gardens). Alone, neither may be redrawn: the building
+    class cannot split them. Judged together they are trimmed to the building, their shared wall where OSM draws it."""
     pc = _classes(buildings=[box(30, 40, 46, 49)])
     west, east = _way(box(30, 40, 38, 55), 1), _way(box(38, 40, 46, 55), 2)
     k = _check(west, pc, [east])
-    assert k.verdict == "shared-walls" and k.bad and k.outline is None
+    assert k.verdict == "shared-walls" and k.bad and k.outline is None  # on its own
     checks = outlines.check_all([west, east], pc)
-    assert {c.verdict for c in checks.values()} == {"shared-walls"}
-    assert [w.coords for w in outlines.apply([west, east], checks)] == [west.coords, east.coords]
+    assert {c.verdict for c in checks.values()} == {"redrawn"}
+    w, e = checks[1].outline, checks[2].outline
+    assert w.symmetric_difference(box(30, 40, 38, 49)).area < 2.0 and e.symmetric_difference(box(38, 40, 46, 49)).area < 2.0
+    assert w.bounds[2] == 38.0 and e.bounds[0] == 38.0 and w.intersection(e).area == 0.0  # the wall: exactly OSM's
+    assert w.boundary.intersection(e.boundary).length == pytest.approx(9.0, abs=0.5)
 
 
-def test_a_semi_drawn_off_its_building_keeps_its_shared_walls_label():
-    """Both halves of a semi drawn 3 m north of it: OSM's outlines stay either way, and they stay in #41's queue as
-    shared walls; only a would-be redraw becomes an offset (review of D49)."""
+def test_a_part_added_along_two_houses_is_cut_on_their_shared_wall():
+    """The building class runs on 6 m past both halves of a semi (a rear extension the width of both): the part is
+    cut where their shared wall runs on, and each half takes its own."""
+    pc = _classes(buildings=[box(30, 34, 46, 49)])
+    west, east = _way(box(30, 40, 38, 55), 1), _way(box(38, 40, 46, 55), 2)
+    checks = outlines.check_all([west, east], pc)
+    assert {c.verdict for c in checks.values()} == {"redrawn"}
+    w, e = checks[1].outline, checks[2].outline
+    assert w.symmetric_difference(box(30, 34, 38, 49)).area < 3.0 and e.symmetric_difference(box(38, 34, 46, 49)).area < 3.0
+    assert w.bounds[2] == 38.0 and e.bounds[0] == 38.0 and w.intersection(e).area < 1e-9
+    assert w.boundary.intersection(e.boundary).length == pytest.approx(15.0, abs=0.5)
+
+
+def test_a_house_the_point_cloud_does_not_show_wrong_is_trimmed_with_its_row_but_never_grown():
+    """A semi's west half drawn 6 m too deep, its east half right but for an unmapped extension behind it. Judged
+    together, the west half is trimmed; the east half keeps its outline, extension and all left out (D44 grows no
+    outline it does not show wrong)."""
+    pc = _classes(buildings=[box(30, 40, 46, 49), box(40, 49, 46, 53)])
+    west, east = _way(box(30, 40, 38, 55), 1), _way(box(38, 40, 46, 49), 2)
+    assert _check(east, pc, [west]).verdict == "ok"
+    checks = outlines.check_all([west, east], pc)
+    assert checks[1].verdict == "redrawn" and checks[1].outline.symmetric_difference(box(30, 40, 38, 49)).area < 2.0
+    assert checks[2].outline is None or checks[2].outline.difference(east.polygon()).area < 1e-6
+
+
+def test_an_extension_behind_both_halves_is_not_given_to_the_one_shown_wrong():
+    """Review of #41: the building class runs on behind both halves of a semi; only the west half is shown wrong.
+    The east half is never grown, so the west half's piece would step out past its side: neither takes it."""
+    pc = _classes(buildings=[box(30, 34, 46, 49)])
+    west, east = _way(box(30, 40, 38, 55), 1), _way(box(38, 40, 46, 49), 2)
+    checks = outlines.check_all([west, east], pc)
+    assert checks[1].verdict == "redrawn" and checks[2].verdict == "ok" and checks[2].outline is None
+    assert checks[1].outline.symmetric_difference(box(30, 40, 38, 49)).area < 2.0
+
+
+def test_a_wrong_outline_touching_only_outlines_the_point_cloud_does_not_judge_stays():
+    pc = _classes(buildings=[box(30, 40, 38, 49)], unseen=[box(37, 38, 60, 60)])
+    west, east = _way(box(30, 40, 38, 55), 1), _way(box(38, 40, 46, 55), 2)
+    checks = outlines.check_all([west, east], pc)
+    assert checks[2].verdict == "not-seen"
+    assert checks[1].verdict == "shared-walls" and checks[1].why == "touches only unjudged outlines"
+
+
+def test_outlines_meeting_at_a_corner_stay():
+    pc = _classes(buildings=[box(30, 40, 38, 49), box(38, 49, 46, 58)])
+    west, east = _way(box(30, 40, 38, 49 + 6), 1), _way(box(38, 55, 46, 58 + 6), 2)
+    checks = outlines.check_all([west, east], pc)
+    assert checks[1].verdict == "shared-walls" and checks[1].why == "group: members meet at a corner"
+
+
+def test_a_group_member_that_clashes_with_another_redraw_sends_the_group_back(monkeypatch):
+    """No real group clashes today, so one is forced: the group's redraw of 1 runs into 3's redraw. Both go back:
+    1 to `shared-walls` (why: group: clash), its ok neighbour 2 to `ok`, and 3 is rejected (why: clash)."""
+    pc = _classes(buildings=[box(30, 40, 46, 47), box(60, 40, 72, 48)])
+    west, east, other = _way(box(30, 40, 38, 55), 1), _way(box(38, 40, 46, 48), 2), _way(box(60, 43, 72, 51), 3)
+    assert outlines.check_all([west, east, other], pc)[3].verdict == "redrawn"
+    group = outlines._group
+
+    def into_3(members, *args, **kwargs):
+        out = group(members, *args, **kwargs)
+        k = out[1]
+        out[1] = outlines.Check(k.way_id, k.area, k.seen, k.open_deep, "redrawn", box(30, 40, 65, 47), 1.0, 1.0)
+        return out
+
+    monkeypatch.setattr(outlines, "_group", into_3)
+    checks = outlines.check_all([west, east, other], pc)
+    assert (checks[1].verdict, checks[1].why, checks[1].outline) == ("shared-walls", "group: clash", None)
+    assert checks[2].verdict == "ok" and checks[2].outline is None
+    assert (checks[3].verdict, checks[3].why) == ("rejected", "clash")
+
+
+def test_a_semi_drawn_off_its_building_moves_with_its_street():
+    """Both halves of a semi drawn 3 m north of it. Alone, they are redrawn onto it together; in a street of semis
+    drawn alike, all are offsets, left in line as OSM draws them (D49), for the alignment (#43)."""
     pc = _classes(buildings=[box(30, 40, 46, 49)])
     west, east = _way(box(30, 43, 38, 52), 1), _way(box(38, 43, 46, 52), 2)
     checks = outlines.check_all([west, east], pc)
-    assert {c.verdict for c in checks.values()} == {"shared-walls"}
+    assert {c.verdict for c in checks.values()} == {"redrawn"}
+    assert checks[1].outline.symmetric_difference(box(30, 40, 38, 49)).area < 3.0
+    assert checks[1].outline.bounds[2] == checks[2].outline.bounds[0] == 38.0
+    semis = [box(16 + 22 * i, 40, 32 + 22 * i, 49) for i in range(3)]
+    halves = [h for s in semis for h in (box(s.bounds[0], 43, s.bounds[0] + 8, 52), box(s.bounds[0] + 8, 43, s.bounds[2], 52))]
+    checks = outlines.check_all([_way(h, i + 1) for i, h in enumerate(halves)], _classes(buildings=semis))
+    assert {k.verdict for k in checks.values()} == {"offset"}
+    assert all(abs(k.shift[0]) <= 0.6 and k.shift[1] == pytest.approx(-3.0, abs=0.6) for k in checks.values())
 
 
 def test_a_street_drawn_off_its_houses_stays_in_line():
@@ -304,7 +385,8 @@ EVERY = sorted(p.stem for p in (Path(__file__).resolve().parents[2] / "regions")
 @regions.needs(*EVERY)
 def test_few_outlines_are_redrawn_and_none_overlaps_or_meets_another():
     """Conservative (D44): about 1 % of the outlines are redrawn, in every region (a new region needs its point
-    classes); no redrawn outline overlaps another building or comes within 0.3 m of one (shared walls are left)."""
+    classes); no redrawn outline overlaps another building, or comes within 0.3 m of one its OSM outline did not
+    touch (outlines that touch are redrawn together and keep their shared walls, #41)."""
     region_buildings = _tool("roof_report").region_buildings
     redrawn = total = 0
     for rid in EVERY:
@@ -316,13 +398,58 @@ def test_few_outlines_are_redrawn_and_none_overlaps_or_meets_another():
         assert o["verdicts"].get("redrawn", 0) == len(o["redrawn"])
         ids = {k["osm_way_id"] for k in o["redrawn"]}
         polys = {w.id: w.polygon() for w in region_buildings(rid)[3]}
+        drawn = {w.id: w.polygon() for w in region_buildings(rid, redraw=False)[3]}
         tree_ids = list(polys)
         tree = shapely.STRtree([polys[i] for i in tree_ids])
         for wid in ids:
             for j in tree.query(polys[wid].buffer(0.3)):
-                if tree_ids[j] != wid:
-                    assert polys[wid].distance(polys[tree_ids[j]]) >= 0.3 - 1e-6, (rid, wid, tree_ids[j])
+                other = tree_ids[j]
+                if other == wid:
+                    continue
+                assert polys[wid].intersection(polys[other]).area < 0.01, (rid, wid, other)
+                if drawn[wid].distance(drawn[other]) >= 0.3:
+                    assert polys[wid].distance(polys[other]) >= 0.3 - 1e-6, (rid, wid, other)
     assert 30 <= redrawn <= 0.03 * total
+
+
+@regions.needs("town-centre")
+def test_a_row_of_shops_is_trimmed_together():
+    """#41: Swindells, J&S Accessories, Topps Tiles and Howdens share walls, and OSM draws all four over their yard,
+    3-6 m too far north. They are trimmed together, and each pair still shares its wall, where OSM draws it."""
+    _need_classes("town-centre")
+    row = {274789601, 422288880, 422288893, 424502973}
+    assert row <= {k["osm_way_id"] for k in regions.manifest("town-centre")["outlines"]["redrawn"]}
+    region_buildings = _tool("roof_report").region_buildings
+    new = {w.id: w.polygon() for w in region_buildings("town-centre")[3] if w.id in row}
+    osm = {w.id: w.polygon() for w in region_buildings("town-centre", redraw=False)[3] if w.id in row}
+    walls = 0
+    for a in row:
+        assert osm[a].difference(new[a]).area > 0.1 * osm[a].area and new[a].difference(osm[a]).area < 0.05 * osm[a].area
+        for b in row:
+            if a < b and osm[a].distance(osm[b]) < 1e-6:
+                walls += 1
+                assert new[a].intersection(new[b]).area < 0.01 and new[a].distance(new[b]) < 1e-6
+                old_wall = osm[a].boundary.intersection(osm[b].buffer(1e-6))
+                wall = new[a].boundary.intersection(new[b].buffer(1e-6))
+                assert 0.6 * old_wall.length < wall.length <= old_wall.length + 1e-6
+                assert wall.difference(old_wall.buffer(1e-3)).length < 1e-3  # on OSM's wall, not beside it
+    assert walls == 3
+
+
+@regions.needs("town-centre")
+def test_a_house_in_a_row_keeps_its_outline_unless_its_trim_is_open_ground():
+    """Review of #41: members the point cloud does not show wrong alone were trimmed into their roofs (422954705:
+    36 % of its trim BUILDING, which left a ledge; 420010942: 32 %) and a part was added beside one past its
+    neighbour's side (460094940 beside 460094840). Now they keep OSM's outlines, and nothing is added along them."""
+    _need_classes("town-centre")
+    region_buildings = _tool("roof_report").region_buildings
+    ids = {422954705, 420010942, 460094940, 422968690}
+    new = {w.id: w.polygon() for w in region_buildings("town-centre")[3] if w.id in ids}  # the code, not the build
+    osm = {w.id: w.polygon() for w in region_buildings("town-centre", redraw=False)[3] if w.id in ids}
+    for wid in (422954705, 420010942):
+        assert new[wid].symmetric_difference(osm[wid]).area < 1e-6, wid
+    assert new[460094940].difference(osm[460094940]).area < 0.01 < osm[460094940].difference(new[460094940]).area
+    assert osm[422968690].difference(new[422968690]).area > 10.0  # an ok member losing open ground (83 % OPEN)
 
 
 @regions.needs("ringles-cross")
