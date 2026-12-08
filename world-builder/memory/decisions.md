@@ -1391,7 +1391,7 @@ Consequences (roof_report on eight regions, against 5956fe6):
 - the review (PASS-WITH-UNVERIFIED) found the #72 lift and asked for a real-data test (`test_tagged_gables_on_real_roofs`);
 - UNVERIFIED in Unreal: those 73 ridges turn 90 degrees.
 
-## D67: 52 New Town's lean-to keeps its end inside the hip's box: the step there is the building's
+## D68: 52 New Town's lean-to keeps its end inside the hip's box: the step there is the building's
 2026-12-08. #70. New-town 424502977's lean-to runs 1.2 m into the box of the hip beside it and stands up to 1.4 m above
 the hip's end slope there (D62's fit, left as it is). No rule ends a lean-to at a higher wing's eave line.
 roof_report gains `steps`: the tallest face any wing's end draws on a higher wing's roof (an end 0.3 m or more inside
@@ -1408,10 +1408,11 @@ Rejected:
 - ending every wing whose end stands on a higher roof, inside the search: 104 roofs moved, 29 worse by > 0.05 m rms,
   16 lost their wings, faces fell only 227 -> 150. A gable or flat roof stopped part-way up another roof is as often
   what the LIDAR shows (a cross wing, a dormer, a flat-roofed block against a pitched one).
-Consequences: no roof changes. `steps` counts 227 roofs with a face over 0.3 m in the eight regions (34 of them a
-lean-to's): a measure for later work, not a defect count.
+Consequences: no roof changes. `steps` counted 227 roofs with a face over 0.3 m in the eight regions (34 of them a
+lean-to's; read from ends 0.28 m inside, before the review's fix to 0.3 m): a measure for later work, not a defect
+count.
 
-## D68: A house touching one another region draws is matched with it there and here, from the same inputs
+## D69: A house touching one another region draws is matched with it there and here, from the same inputs
 2026-12-08. #69. Each region also fits and reads (LIDAR roof, 2009 photo, shop points) the houses another region
 draws (D21) that touch one of its own, directly or through a row of such houses (`meshes.seam_neighbours`), as far
 as `build.SEAM_REACH_M` (40 m) past its edge, and chooses roof materials (D60) over its own houses and those
@@ -1429,7 +1430,7 @@ Consequences (all eight regions rebuilt):
   ridgewood 2, ringles-cross|town-centre 4), each listed from both sides, all one roof (D60), all drawn in one material
   (the #63 review found 7 of them with two); the 2 nursery-lane houses touching houses outside the world (Sand Ridge)
   are matched with them too;
-- `across_seam` stays 28; no region's own counts change; no row runs further than 40 m past an edge today (a longer
-  one would be cut there, and the two sides could then choose apart: the test would say so);
-- the build fits about 30 more roofs (the neighbours'), seconds;
+- `across_seam` stays 28; no region's own counts change. A row running more than 40 m past an edge would be cut there,
+  and the two sides could then choose apart: the test would say so (none does today);
+- each build fits the neighbours' roofs too: a few dozen more, seconds;
 - UNVERIFIED in Unreal: seam semis that were half clay, half slate now draw one material.
