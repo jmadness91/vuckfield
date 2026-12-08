@@ -183,6 +183,16 @@ def test_material_showing_another_materials_texture_fails():
     assert r["verdict"] == "FAIL" and not _check(r, "materials")
 
 
+@pytest.mark.parametrize("unmapped, ok", [(0, True), (1, False)])
+def test_a_material_that_drops_its_glb_normal_map_fails(unmapped, ok):
+    """Textures lane (D70): a wall whose glb material carries T_x_N but whose Unreal material does not use it
+    shows its base colour flat, with nothing else to say so."""
+    materials = {**GOOD_MATERIALS, "buildings": {"slots": 8, "textured": 8, "default": 0, "mismatched": 0,
+                                                 "unmapped": unmapped}}
+    r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), materials=materials)
+    assert _check(r, "materials") is ok
+
+
 @pytest.mark.parametrize("foliage, ok", [(2, True), (1, False), (0, False)])
 def test_every_crown_prototype_must_be_on_the_foliage_material(foliage, ok):
     """#0024: a crown left on the default-lit glTF material renders black from below."""

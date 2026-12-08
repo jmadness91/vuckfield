@@ -107,7 +107,8 @@ def _centre_m(bounds):
 
 def evaluate(manifest, measured, materials=None, ground=None, triangles=None, trees=None, distance_fields=None):
     """manifest: parsed manifest.json (v2). measured: {file_key: {"centre": xyz_cm, "extent": xyz_cm}}.
-    materials (optional): {file_key: {"slots": n, "textured": n, "default": n}} from the imported meshes.
+    materials (optional): {file_key: {"slots": n, "textured": n, "default": n[, "mismatched": n, "unmapped": n]}}
+    from the imported meshes.
     ground (optional): [{"id", "hit": bool, "distance_m", "eye_m"}], a downward trace at each street viewpoint.
     triangles (optional): {file_key: LOD0 triangles in Unreal}; must equal the glb's (no simplification).
     trees (optional): {"expected": n, "trunk": n, "crown_<k>": n} instance counts from the level.
@@ -161,7 +162,8 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
     if materials is not None:
         bad = {k: m for k, m in materials.items() if _materials_bad(k, m, files.get(k, {}))}
         total = sum(m["slots"] for m in materials.values())
-        check("materials imported (textured, except flat-colour landmarks and water)", not bad and materials,
+        check("materials imported (textured, normal maps used; except flat-colour landmarks and water)",
+              not bad and materials,
               f"problems: {bad}" if bad else f"{total} material slots across {len(materials)} files")
 
     if triangles is not None:
@@ -205,8 +207,8 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
 def _materials_bad(key, m, info=None):
     """Every slot must have a material of ours (not the engine default). Landmarks are flat red and
     files the manifest marks untextured (water) are flat colour; everything else must show one of the
-    textures imported with it."""
-    if m["slots"] == 0 or m["default"] or m.get("mismatched"):
+    textures imported with it. A material whose glb material had a normal map must use it ("unmapped")."""
+    if m["slots"] == 0 or m["default"] or m.get("mismatched") or m.get("unmapped"):
         return True
     flat = key.startswith("landmark_") or (info or {}).get("untextured")
     return not flat and m["textured"] < m["slots"]
