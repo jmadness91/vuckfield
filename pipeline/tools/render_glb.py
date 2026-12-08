@@ -20,7 +20,8 @@ Options: --fast (960x540, fewer samples), --size WxH, --samples N, --engine eeve
 --pair BEFORE_DIR (before/after jpgs in DIR/pairs, as compare_shots.py makes them; a before is BEFORE_DIR/<id>.png or
 an experiment's <id>--<i>-<variant>.png, so Unreal's screenshot folders pair too), --labels before,after, --side,
 --build DIR (another checkout's build/), --save-blend, --blender PATH (else VUCKFIELD_BLENDER, else Blender 4.5's
-default install path).
+default install path). It refuses while an Unreal editor runs (one GPU; --while-unreal overrides, if the unreal lane
+agrees).
 
 Each region goes where Unreal puts it: its BNG offset from the world origin (world.json, D2), so a region alone
 and the same region in the world render alike. The camera is Unreal's level viewport: 90 degrees across, at any
@@ -60,9 +61,11 @@ ENVIRONMENT = {
     "sun_angle_deg": 0.5357,  # Unreal's DirectionalLight source angle
     "sun_colour": (1.0, 0.97, 0.92),
     "sky_strength": 1.0,
-    # the sky's colour by view height (-1 straight down .. 1 straight up), linear RGB
-    "sky_ramp": [[-1.0, (0.16, 0.18, 0.12)], [-0.02, (0.16, 0.18, 0.12)], [0.0, (0.62, 0.70, 0.82)],
-                 [0.15, (0.38, 0.52, 0.75)], [1.0, (0.13, 0.25, 0.55)]],
+    # the sky's colour by view height (0 the horizon .. 1 straight up), linear RGB, read off Unreal's shots
+    "sky_ramp": [[0.0, (0.75, 0.79, 0.80)], [0.17, (0.30, 0.49, 0.64)], [0.5, (0.07, 0.19, 0.42)],
+                 [1.0, (0.04, 0.14, 0.36)]],
+    "below_seen": (0.003, 0.008, 0.02),  # past a region level's edge Unreal shows the atmosphere's dark planet
+    "below_light": (0.16, 0.18, 0.12),  # vuckfield_ue.GROUND_BOUNCE: the sky light's lower hemisphere
 }
 LOOK = {"view_transform": "AgX", "look": "None", "exposure": 0.0, "raytracing": True}
 
@@ -171,6 +174,18 @@ def read_spec(path) -> dict:
     return {"level": spec["level"], "viewpoints": [v for v in spec.get("viewpoints") or [] if v], "cameras": cams}
 
 
+def unreal_running() -> bool:
+    """An Unreal editor is running on this PC (a check or an experiment): it has the GPU (one run at a time)."""
+    if os.name != "nt":
+        return False
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq UnrealEditor.exe", "/NH"], capture_output=True,
+                             text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "UnrealEditor.exe" in out
+
+
 def blender_path(arg: str | None, env=None) -> Path:
     env = os.environ if env is None else env
     p = Path(arg or env.get("VUCKFIELD_BLENDER") or DEFAULT_BLENDER)
@@ -208,6 +223,8 @@ def parser() -> argparse.ArgumentParser:
     out.add_argument("--save-blend", action="store_true", help="also save DIR/scene.blend")
     out.add_argument("--blender", help="blender.exe (else VUCKFIELD_BLENDER, else the default install path)")
     out.add_argument("--timeout", type=float, default=60.0, help="minutes before Blender is stopped")
+    out.add_argument("--while-unreal", action="store_true",
+                     help="render even while an Unreal editor runs (it has the GPU: ask the unreal lane first)")
     return ap
 
 
@@ -451,6 +468,9 @@ def main(argv=None) -> int:
     try:
         blender = blender_path(a.blender)
         job = plan(a)
+        if not a.while_unreal and unreal_running():
+            raise Problem("an Unreal editor is running (a check or an experiment) and has the GPU; render when it "
+                          "has exited, or pass --while-unreal if the unreal lane agrees")
         for p in job["parts"]:
             if p.get("built_at"):
                 print(f"{p['id']}: built {p['built_at']}")

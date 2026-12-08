@@ -139,31 +139,41 @@ def environment(env):
     bg = nodes.new("ShaderNodeBackground")
     bg.inputs["Strength"].default_value = env["sky_strength"]
     links.new(bg.outputs["Background"], out.inputs["Surface"])
-    # A gradient on the view direction's height: deterministic, the same in EEVEE and Cycles, and close to what
-    # Unreal's SkyAtmosphere draws at noon-ish sun (pale at the horizon, blue overhead). Below the horizon: the ground
-    # bounce colour Unreal's SkyLight uses for its lower hemisphere.
+    # Gradients on the view direction's height: deterministic, the same in EEVEE and Cycles, and close to what
+    # Unreal's SkyAtmosphere draws (pale at the horizon, blue overhead). Below the horizon the camera sees what a
+    # region level shows past its edge (the atmosphere's dark planet), while the light from below is the ground
+    # bounce Unreal's SkyLight gives its lower hemisphere.
     coord = nodes.new("ShaderNodeTexCoord")
-    sep = nodes.new("ShaderNodeSeparateXYZ")
-    ramp = nodes.new("ShaderNodeValToRGB")
     norm = nodes.new("ShaderNodeVectorMath")
     norm.operation = "NORMALIZE"
-    links.new(coord.outputs["Generated"], norm.inputs[0])
-    links.new(norm.outputs["Vector"], sep.inputs["Vector"])
+    sep = nodes.new("ShaderNodeSeparateXYZ")
     remap = nodes.new("ShaderNodeMapRange")
     remap.inputs["From Min"].default_value = -1.0
     remap.inputs["From Max"].default_value = 1.0
+    links.new(coord.outputs["Generated"], norm.inputs[0])
+    links.new(norm.outputs["Vector"], sep.inputs["Vector"])
     links.new(sep.outputs["Z"], remap.inputs["Value"])
-    links.new(remap.outputs["Result"], ramp.inputs["Fac"])
-    stops = env["sky_ramp"]  # [[height -1..1, [r, g, b]], ...] linear
-    els = ramp.color_ramp.elements
-    while len(els) > 1:
-        els.remove(els[-1])
-    els[0].position = (stops[0][0] + 1) / 2
-    els[0].color = (*stops[0][1], 1.0)
-    for h, rgb in stops[1:]:
-        e = els.new((h + 1) / 2)
-        e.color = (*rgb, 1.0)
-    links.new(ramp.outputs["Color"], bg.inputs["Color"])
+
+    def gradient(below):
+        ramp = nodes.new("ShaderNodeValToRGB")
+        stops = [[-1.0, below], [-0.01, below]] + env["sky_ramp"]  # [height -1..1, (r, g, b) linear]
+        els = ramp.color_ramp.elements
+        els[0].position, els[0].color = 0.0, (*stops[0][1], 1.0)
+        els[1].position, els[1].color = 1.0, (*stops[-1][1], 1.0)
+        for h, rgb in stops[1:-1]:
+            e = els.new((h + 1) / 2)
+            e.color = (*rgb, 1.0)
+        links.new(remap.outputs["Result"], ramp.inputs["Fac"])
+        return ramp
+
+    seen, lighting = gradient(env["below_seen"]), gradient(env["below_light"])
+    path = nodes.new("ShaderNodeLightPath")
+    mix = nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    links.new(path.outputs["Is Camera Ray"], mix.inputs[0])
+    links.new(lighting.outputs["Color"], mix.inputs[6])
+    links.new(seen.outputs["Color"], mix.inputs[7])
+    links.new(mix.outputs[2], bg.inputs["Color"])
 
 
 def render_settings(r):

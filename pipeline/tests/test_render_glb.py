@@ -142,6 +142,20 @@ def test_a_missing_blender_says_where_it_looked(tmp_path):
     assert rg.blender_path(str(exe), env={"VUCKFIELD_BLENDER": str(tmp_path / "nope.exe")}) == exe
 
 
+def test_no_render_while_an_unreal_editor_has_the_gpu(build, tmp_path, monkeypatch, capsys):
+    exe = tmp_path / "blender.exe"
+    exe.write_bytes(b"")
+    monkeypatch.setattr(rg, "unreal_running", lambda: True)
+    monkeypatch.setattr(rg, "run", lambda *a: pytest.fail("Blender started while Unreal runs"))
+    argv = ["--build", str(build), "--region", "a", "--viewpoint", "street", "--blender", str(exe), "--out",
+            str(tmp_path / "out")]
+    assert rg.main(argv) == 2
+    assert "Unreal editor is running" in capsys.readouterr().err
+    monkeypatch.setattr(rg, "run", lambda *a: (_ for _ in ()).throw(rg.Problem("ran")))
+    assert rg.main(argv + ["--while-unreal"]) == 2
+    assert "ran" in capsys.readouterr().err
+
+
 def test_a_before_is_the_same_name_or_an_experiments_first_shot(tmp_path):
     for name in ("a.png", "b--1-hide_crown_.png", "b--0-base.png", "b--10-base.png", "bb--0-base.png"):
         (tmp_path / name).write_bytes(b"")
@@ -275,7 +289,8 @@ def _blender():
         return None
 
 
-needs_blender = pytest.mark.skipif(_blender() is None, reason="Blender is not installed (VUCKFIELD_BLENDER)")
+needs_blender = pytest.mark.skipif(_blender() is None or rg.unreal_running(),
+                                   reason="Blender is not installed (VUCKFIELD_BLENDER), or an Unreal editor has the GPU")
 Z_UP_TO_Y_UP = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]], float)
 
 
