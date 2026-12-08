@@ -160,13 +160,23 @@ def test_region_1_roads_never_below_terrain():
     surface.es = np.unique(np.round(tv[:, 0], 6)) + region.origin_e
     surface.ns = np.unique(np.round(-tv[:, 2], 6)) + region.origin_n
     surface.Z = tv[:, 1].reshape(len(surface.ns), len(surface.es))
-    for f in ["roads.glb", "landmark_nursery-lane.glb"]:
-        mesh = trimesh.load(d / f, force="mesh")
-        v = mesh.vertices[np.unique(mesh.faces[mesh.face_normals[:, 1] > 0.5])]  # the surfaces, not the skirts
-        e, n = v[:, 0] + region.origin_e, -v[:, 2] + region.origin_n
+    from scipy.spatial import cKDTree
+    from vuckfield import streets
+    parts = [(f, g) for f in ["roads.glb", "landmark_nursery-lane.glb"]
+             for g in trimesh.load(d / f, force="scene").geometry.values()]
+    surfaces = []
+    for f, g in parts:
+        v = g.vertices[np.unique(g.faces[g.face_normals[:, 1] > 0.5])]  # the surfaces, not the skirts
+        surfaces.append((f, g.visual.material.name, v, v[:, 0] + region.origin_e, -v[:, 2] + region.origin_n))
+    kerbs = cKDTree(np.vstack([np.column_stack([e, n]) for _, mat, _, e, n in surfaces if mat != "M_paving"]))
+    for f, mat, v, e, n in surfaces:
         inside = (e > region.min_e) & (e < region.max_e) & (n > region.min_n) & (n < region.max_n)
         gap = v[inside, 1] - surface.sample(e[inside], n[inside])
-        assert gap.min() >= meshes.LIFT_ROAD_M - 1e-3, f"{f}: road vertex {gap.min():.3f} m relative to terrain"
+        low = gap < meshes.LIFT_ROAD_M - 1e-3
+        if mat == "M_paving":  # a pavement beside its kerb may go under a bank the 2 m grid draws in its band (#40)
+            d_kerb, _ = kerbs.query(np.column_stack([e[inside], n[inside]]))
+            low &= d_kerb > streets.KERB_REACH_M + 1.5  # carriageway vertices lie up to a cell's diagonal apart
+        assert not low.any(), f"{f} {mat}: road vertex {gap[low].min():.3f} m relative to terrain"
 
 
 def test_textures_and_uv_scale_survive_glb_round_trip(tmp_path):

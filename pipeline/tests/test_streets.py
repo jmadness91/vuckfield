@@ -172,3 +172,42 @@ def test_what_a_building_faces_is_not_cut_at_the_region_edge():
     assert plan.carriageway.intersection(shapely.box(0, 201, 200, 210)).is_empty    # drawn by the neighbour
     assert plan.roads_near.contains(Point(100, 205))                                 # but faced from here
     assert plan.public_near.contains(Point(100, 205)) and not plan.public_near.contains(Point(50, 170))
+
+
+class _Cutting:
+    """A road cut into a hillside: level ground to n = 103.5, then a bank climbing 1 m per metre north, which the 2 m
+    grid draws inside the road's north pavement band (Rocks Road, #40)."""
+
+    def sample(self, e, n):
+        return 10.0 + np.clip(np.asarray(n, float) - 103.5, 0, None) + 0 * np.asarray(e, float)
+
+
+def _kerb_heights(plan, surface, e, n):
+    """(distance to the carriageway, drawn ground at its nearest point) for points (e, n)."""
+    lines = shapely.shortest_line(plan.roads_near.boundary, shapely.points(e, n))
+    k = shapely.get_coordinates(shapely.get_point(lines, 0))
+    return shapely.length(lines), surface.sample(k[:, 0], k[:, 1])
+
+
+def test_a_pavement_does_not_climb_the_bank_of_a_cutting():
+    """#40: draped on the drawn ground, the north pavement climbed the bank in a sawtooth of paving up to a metre
+    high. Now it rises from its kerb no faster than PAVEMENT_CROSSFALL (plus PAVEMENT_RISE_M), the bank covering its
+    back edge; the south pavement, on level ground, is draped as before, and no skirt hangs upward into the bank."""
+    r = region()
+    surface = meshes.TerrainSurface(r, _Cutting())
+    plan = streets.plan([road(1, [(-50, 99.3), (250, 100.9)])], [], [], r)  # askew to the grid, as Rocks Road
+    draped = streets.surface_mesh(plan.paved, r, surface, streets.LIFT_PAVED_M, "paving")
+    held = streets.surface_mesh(plan.paved, r, surface, streets.LIFT_PAVED_M, "paving", kerb=plan.roads_near)
+    for mesh, climbs in ((draped, True), (held, False)):
+        up, _ = _top_and_side(mesh)
+        v = mesh.vertices[np.unique(mesh.faces[up])]
+        e, n = _bng(r, v)
+        d, kz = _kerb_heights(plan, surface, e, n)
+        over = v[:, 1] - streets.LIFT_PAVED_M - (kz + streets.PAVEMENT_RISE_M + streets.PAVEMENT_CROSSFALL * d)
+        assert (over.max() > 0.5) if climbs else (over.max() < 1e-6)
+    up, side = _top_and_side(held)
+    v = held.vertices[np.unique(held.faces[up])]
+    e, n = _bng(r, v)
+    south = n < 98
+    assert south.sum() > 50 and v[south, 1] == pytest.approx(surface.sample(e[south], n[south]) + streets.LIFT_PAVED_M)
+    assert (held.face_normals[:, 1] > -0.1).all()  # nothing faces down: no skirt from a covered edge up into the bank

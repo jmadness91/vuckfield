@@ -32,6 +32,9 @@ REACH_M = 30.0            # ways this far past the region edge still shape what 
 SKIRT_BELOW_M = 0.05      # skirts reach this far into the ground, so no sliver of sky shows under an edge
 TILE_CELLS = 16
 MIN_EDGE_M, MIN_WIDTH_M = 2e-3, 1e-3  # slivers from cutting on the terrain grid (well above float32 noise)
+KERB_REACH_M = PAVEMENT_M + 1.0   # paving this close to a carriageway is a pavement beside it (#40)
+PAVEMENT_CROSSFALL = 0.04         # a pavement rises at most this much per metre from its kerb (1:25)...
+PAVEMENT_RISE_M = 0.03            # ...plus this; where the drawn ground climbs faster (a bank), it covers it
 LIFT_CARRIAGEWAY_M = meshes.LIFT_ROAD_M
 LIFT_PAVED_M = meshes.LIFT_FOOTWAY_M
 KERB_M = LIFT_PAVED_M - LIFT_CARRIAGEWAY_M
@@ -289,19 +292,47 @@ def conform(geom, region: Region) -> tuple[np.ndarray, np.ndarray]:
     return verts, faces
 
 
+def _kerb_cap(verts: np.ndarray, kerb, ground) -> np.ndarray:
+    """The highest ground a pavement may lie on at each vertex: the ground at the nearest point of the kerb (the
+    carriageway's outline, within KERB_REACH_M) plus PAVEMENT_RISE_M and PAVEMENT_CROSSFALL per metre from it;
+    no limit further away. On a bank the 2 m grid does not resolve, the drawn ground climbs up to a metre inside a
+    pavement band, and draping the pavement on it drew a sawtooth of paving up the bank (Rocks Road, #40)."""
+    cap = np.full(len(verts), np.inf)
+    rings = [r for p in _polygons(kerb) for r in [p.exterior, *p.interiors]]
+    if not rings or not len(verts):
+        return cap
+    segs = np.concatenate([np.stack([np.asarray(r.coords)[:-1], np.asarray(r.coords)[1:]], axis=1) for r in rings])
+    tree = shapely.STRtree(shapely.linestrings(segs))
+    pts = shapely.points(verts)
+    (vi, si), d = tree.query_nearest(pts, max_distance=KERB_REACH_M, return_distance=True, all_matches=False)
+    if not len(vi):
+        return cap
+    a, b = segs[si, 0], segs[si, 1]
+    ab = b - a
+    t = np.clip(np.einsum("ij,ij->i", verts[vi] - a, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12), 0, 1)
+    k = a + t[:, None] * ab
+    cap[vi] = np.asarray(ground.sample(k[:, 0], k[:, 1]), float) + PAVEMENT_RISE_M + PAVEMENT_CROSSFALL * d
+    return cap
+
+
 def sliver_free(triangles: np.ndarray, areas: np.ndarray) -> np.ndarray:
     """Triangles to keep: no edge under MIN_EDGE_M and no thinner than MIN_WIDTH_M (2 x area / longest edge)."""
     edges = np.linalg.norm(np.roll(triangles, -1, axis=1) - triangles, axis=2)
     return (edges.min(axis=1) >= MIN_EDGE_M) & (2 * areas >= MIN_WIDTH_M * edges.max(axis=1))
 
 
-def surface_mesh(geom, region: Region, surface, lift: float, material: str) -> trimesh.Trimesh | None:
+def surface_mesh(geom, region: Region, surface, lift: float, material: str, kerb=None,
+                 kerb_ground=None) -> trimesh.Trimesh | None:
     """A street surface draped `lift` above the terrain, with a skirt down into the ground along every edge
-    except the region's own (the neighbour carries on from there, D22)."""
+    except the region's own (the neighbour carries on from there, D22). kerb: the carriageway (as far past the
+    edge as a neighbour sees it, Streets.roads_near) beside a pavement, which then rises from its kerb no faster
+    than PAVEMENT_CROSSFALL (kerb_ground: the ground there, meshes.GroundBeyond; default `surface`), #40."""
     verts, faces = conform(geom, region)
     if not len(faces):
         return None
     ground = np.asarray(surface.sample(verts[:, 0], verts[:, 1]), dtype=float)
+    if kerb is not None and not kerb.is_empty:
+        ground = np.minimum(ground, _kerb_cap(verts, kerb, kerb_ground if kerb_ground is not None else surface))
     x, y = region.to_local(verts[:, 0], verts[:, 1])
     top = trimesh.Trimesh(np.column_stack([x, y, ground + lift]), faces, process=False)
     top.merge_vertices(digits_vertex=4)  # pieces cut from neighbouring terrain triangles meet within 0.1 mm
@@ -325,8 +356,9 @@ def surface_mesh(geom, region: Region, surface, lift: float, material: str) -> t
         local = local.reshape(-1, 2)
         upper = tv[ids]
         lower = upper.copy()
-        lower[:, 2] = np.asarray(surface.sample(upper[:, 0] + region.origin_e, upper[:, 1] + region.origin_n),
-                                 dtype=float) - SKIRT_BELOW_M
+        lower[:, 2] = np.minimum(np.asarray(surface.sample(upper[:, 0] + region.origin_e,
+                                                           upper[:, 1] + region.origin_n), dtype=float) - SKIRT_BELOW_M,
+                                 upper[:, 2])  # under a bank that covers the pavement: none (dropped as slivers)
         k = len(ids)
         ia, ib = local[:, 0], local[:, 1]
         # Outward is to the right of a -> b, away from the surface.
@@ -349,7 +381,8 @@ def street_meshes(streets: Streets, region: Region, surface, roads: list[Way],
     over the deck with its slab (in the landmark's colour if it carries a landmark road), cut exactly on the
     region's edge; beyond (meshes.GroundBeyond): the ground under a span past the edge, as the neighbour has it."""
     out = [m for m in (surface_mesh(streets.carriageway, region, surface, LIFT_CARRIAGEWAY_M, "tarmac"),
-                       surface_mesh(streets.paved, region, surface, LIFT_PAVED_M, "paving")) if m is not None]
+                       surface_mesh(streets.paved, region, surface, LIFT_PAVED_M, "paving", kerb=streets.roads_near,
+                                    kerb_ground=beyond)) if m is not None]
     landmarks = {lid: [m] for lid, g in streets.landmarks.items()
                  if (m := surface_mesh(g, region, surface, LIFT_CARRIAGEWAY_M, "landmark")) is not None}
     by_id = {w.id: w for w in roads}
