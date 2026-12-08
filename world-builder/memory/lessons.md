@@ -112,3 +112,17 @@ Append-only. Things that cost time once and must not cost it twice.
   here and dropped from the list. Recovered exactly (`git fsck --unreachable`, then `git stash store` with its
   message). In a lane, keep work aside as a patch file or a WIP commit on your own branch; if you must stash,
   check `git log -1 --format=%s stash@{n}` and pop only that ref.
+- **2026-12-08 (unreal): A push chain piped through `tail` pushed past a failing gate.** `check.py | tail -2 && git
+  push` exits with tail's 0, so 413c019 pushed STATE.md at 130 lines (limit 100) and turned CI red on main until the
+  trim (237834b). Gate each step on its own exit code (`if pytest && check.py; then push; fi`) and never pipe a
+  gate. Related: the real-data tests read `build/`, so after another lane changes `regions/` or the pipeline they
+  fail locally until a pipeline run rebuilds it; push a verdict commit right after the next check's pipeline step,
+  not by skipping the tests.
+- **2026-12-08 (unreal): During a check, keep the tree clean until its plan line.** `check_plan.py plan` runs after
+  the pipeline step and marks the run `+uncommitted` if `unreal/` or the pipeline inputs have local edits. Nor
+  should anything rebase or stash then: a rebase that pulls pipeline code changes the code under builds that are
+  still starting, and a stash mid-pytest swapped a module under a running test.
+- **2026-12-08 (unreal, #38): an experiment's undo must copy a struct before changing it.** `prop:`'s undo set the
+  fog colour back to the LinearColor that `get_editor_property` returned, and the colour stayed changed for every
+  later shot. Shoot `base` first and last (the lane's rule): the last base differed from the first, which is how
+  it showed.
