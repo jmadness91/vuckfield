@@ -65,8 +65,13 @@ def _material(name: str) -> trimesh.visual.material.PBRMaterial:
             metallicFactor=0.0, roughnessFactor=textures.SPECS[name].roughness,
             alphaMode="MASK", alphaCutoff=0.5, doubleSided=True)
     if name in textures.SPECS:
+        base, normal, orm = textures.maps(name)
+        if normal is not None:  # photographic (D76): roughness and metal come from the ORM map, which factors scale
+            return trimesh.visual.material.PBRMaterial(
+                name=f"M_{name}", baseColorTexture=base, baseColorFactor=(255, 255, 255, 255), normalTexture=normal,
+                metallicRoughnessTexture=orm, occlusionTexture=orm, metallicFactor=1.0, roughnessFactor=1.0)
         return trimesh.visual.material.PBRMaterial(
-            name=f"M_{name}", baseColorTexture=textures.image(name), baseColorFactor=(255, 255, 255, 255),
+            name=f"M_{name}", baseColorTexture=base, baseColorFactor=(255, 255, 255, 255),
             metallicFactor=0.0, roughnessFactor=textures.SPECS[name].roughness)
     return trimesh.visual.material.PBRMaterial(
         name=f"M_{name}", baseColorFactor=COLOURS[name], metallicFactor=0.0,
@@ -463,21 +468,95 @@ def _pick(way: Way, salt: int, table: list[tuple[int, str]]) -> str:
     return table[-1][1]
 
 
-# Ridgewood estates: mostly red/brown brick, some buff brick and white render. OSM material tags win where mappers
-# recorded them. Roofs the 2009 aerial photo does not reach (D35) follow its mix where it does: 42 % of the pitched
-# roofs it saw are clay (red, brown), the rest slate or grey concrete tiles, so 45 % clay (owner, #34, D39).
-WALL_MIX = [(60, "brick_red"), (80, "brick_buff"), (100, "render")]
+# Walls (D76): a Sussex market town's are mostly red and buff brick and white or cream render, with tile-hung and
+# weatherboarded upper storeys. OSM material tags win where mapped (no building in Uckfield's data has one,
+# 2026-12-08); otherwise a weighted draw per building, one per semi or terrace of like houses (wall_groups). Only a
+# house of at most two storeys under a pitched roof, every wing's eaves included (_can_clad), draws tile-hanging or
+# weatherboarding over its brick ground storey: cottages and two-storey houses, not three-storey blocks. The cut-offs
+# extend the old 60/20/20 red/buff/render rolls, so most buildings keep their kind.
+# Roofs the 2009 aerial photo does not reach (D35) follow its mix where it does: 42 % of the pitched roofs it saw
+# are clay (red, brown), the rest slate or grey concrete tiles, so 45 % clay (owner, #34, D39).
+WALL_MIX = [(60, "brick_red"), (80, "brick_buff"), (92, "render"), (100, "render_cream")]
+HOUSE_WALLS = [(44, "brick_red"), (58, "tile_hung"), (66, "weatherboard"), (80, "brick_buff"), (92, "render"),
+               (100, "render_cream")]
+CLAD_MAX_EAVE_M = 6.0  # tile-hanging and weatherboarding: houses whose highest eaves are at most two storeys up
 ROOF_MIX = [(45, "roof_clay"), (100, "roof_slate")]
 
 
-def wall_material(way: Way) -> str:
-    mat = way.tags.get("building:material", "")
-    colour = way.tags.get("building:colour", "")
-    if mat in ("plaster", "render", "stucco") or colour in ("white", "cream"):
-        return "render"
+def wall_tag(way: Way) -> str | None:
+    """The wall a mapper recorded (building:facade:material, else building:material, and building:colour)."""
+    t = way.tags
+    mat = t.get("building:facade:material") or t.get("building:material", "")
+    colour = t.get("building:colour", "")
+    if mat in ("wood", "timber", "weatherboard", "weatherboarding"):
+        return "weatherboard"
+    if mat in ("tile", "tiles", "tile_hanging"):
+        return "tile_hung"
+    if mat in ("plaster", "render", "stucco") or colour in ("white", "cream"):  # painted brick reads as render
+        return "render_cream" if colour in ("cream", "beige", "yellow") else "render"
     if mat == "brick":
         return "brick_buff" if colour in ("yellow", "beige", "buff") else "brick_red"
-    return _pick(way, 0, WALL_MIX)
+    return None
+
+
+def _top_eave(roof: roofs.Roof) -> float:
+    """The highest eaves of any wing (a complex roof's own eave is its lowest wing's)."""
+    return max([roof.eave, *(w.eave for w in roof.wings)])
+
+
+def _can_clad(way: Way, roof: roofs.Roof, shops: frozenset[int] = frozenset()) -> bool:
+    return _house_kind(way, shops) and roof.shape != "flat" and _top_eave(roof) <= CLAD_MAX_EAVE_M
+
+
+def wall_material(way: Way, roof: roofs.Roof | None = None, shops: frozenset[int] = frozenset()) -> str:
+    """A building's wall kind (textures.WALLS): its tag, else its draw (HOUSE_WALLS if it may be clad)."""
+    return wall_tag(way) or _pick(way, 0, HOUSE_WALLS if roof is not None and _can_clad(way, roof, shops)
+                                  else WALL_MIX)
+
+
+def wall_groups(ways: list[Way], roof_of, shops: frozenset[int] = frozenset()) -> list[list[Way]]:
+    """Houses built as one, so with one wall: a semi or a terrace of like houses, touching along a party wall
+    (_touching_houses, as roof_pairs) with their ridges within PAIR_HEIGHT_M. Stricter than roof_pairs, which also
+    joins a two-storey house to a taller part by their eaves (one roof material suits both; one wall drew a mixed block
+    as one). Not by the highest eaves too: a semi's halves often fit mirrored gables of different eaves (gabled_x
+    against gabled; review of #76: 14 of 337 semis split). A part too tall to clad keeps its group unclad
+    (wall_choices). Groups of two or more, each sorted by id."""
+    houses, pairs = _touching_houses(ways, roof_of, shops)
+    parent = list(range(len(houses)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, j in pairs:
+        r, q = roof_of(houses[i]), roof_of(houses[j])
+        if abs(r.ridge - q.ridge) <= PAIR_HEIGHT_M:
+            parent[root(i)] = root(j)
+    groups: dict[int, list[Way]] = {}
+    for i, w in enumerate(houses):
+        groups.setdefault(root(i), []).append(w)
+    return [sorted(g, key=lambda w: w.id) for g in groups.values() if len(g) > 1]
+
+
+def wall_choices(ways: list[Way], roof_of, shops: frozenset[int] = frozenset()) -> dict[int, str]:
+    """wall_material for every way, the houses of a semi or terrace matched (wall_groups): the group's wall is its
+    members' tag (the commonest, then the lowest id's), as a tag fixes a group's roof (D60); else one draw, from its
+    lowest id, cladding only if every member may be clad. A member keeps a tag of its own."""
+    out = {w.id: wall_material(w, roof_of(w), shops) for w in ways}
+    for group in wall_groups(ways, roof_of, shops):
+        tags = [t for t in (wall_tag(w) for w in group) if t]
+        if tags:
+            count = Counter(tags)
+            material = max(tags, key=lambda t: (count[t], -tags.index(t)))
+        else:
+            clad = all(_can_clad(w, roof_of(w), shops) for w in group)
+            material = _pick(group[0], 0, HOUSE_WALLS if clad else WALL_MIX)
+        for w in group:
+            if wall_tag(w) is None:
+                out[w.id] = material
+    return out
 
 
 def roof_choice(way: Way, roof: roofs.Roof, seen: aerial.Seen | None = None) -> tuple[str, str]:
@@ -627,12 +706,13 @@ def roof_choices(ways: list[Way], roof_of, seen: dict[int, aerial.Seen] | None =
 
 
 def mismatched_pairs(ways: list[Way], roof_of, materials: dict[int, str],
-                     shops: frozenset[int] = frozenset()) -> dict[str, int]:
-    """Pairs of touching houses with pitched roofs (_house_row_member) and those with two roof materials: all of
-    them ("touching", "touching_mismatched", whatever roof_pairs makes of them) and those roof_pairs puts in one
-    group ("pairs", "mismatched"). `materials`: by way id."""
+                     shops: frozenset[int] = frozenset(), groups: list[list[Way]] | None = None) -> dict[str, int]:
+    """Pairs of touching houses with pitched roofs (_house_row_member) and those with two materials: all of
+    them ("touching", "touching_mismatched", whatever the grouping makes of them) and those it puts in one
+    group ("pairs", "mismatched"). `materials`: by way id; `groups`: roof_pairs unless given (wall_groups)."""
     houses, pairs = _touching_houses(ways, roof_of, shops)
-    group = {w.id: k for k, g in enumerate(roof_pairs(ways, roof_of, shops)) for w in g}
+    groups = roof_pairs(ways, roof_of, shops) if groups is None else groups
+    group = {w.id: k for k, g in enumerate(groups) for w in g}
     out = dict.fromkeys(("touching", "touching_mismatched", "pairs", "mismatched"), 0)
     for i, j in pairs:
         a, b = houses[i].id, houses[j].id
@@ -742,7 +822,8 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                     override: str | None = None, shops: frozenset[int] = frozenset(),
                     street=None, roads=None, public=None, stats: dict | None = None,
                     seen: dict[int, aerial.Seen] | None = None,
-                    choices: dict[int, tuple[str, str]] | None = None) -> list[trimesh.Trimesh]:
+                    choices: dict[int, tuple[str, str]] | None = None,
+                    walls: dict[int, str] | None = None) -> list[trimesh.Trimesh]:
     """One mesh per material (walls incl. floors, roofs). `fitted` holds LIDAR roofs by way id;
     buildings without one get tag/default heights. `override` forces one material for walls and
     roof (landmarks: the whole building stays highlighted). street: the street and path surfaces, roads: the
@@ -751,8 +832,9 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
     storeys from the ground at the front (#0026). stats: gets "front_doors", the doors drawn, and "doors_kept_low",
     those whose sill could not rise to the ground across them (`door_ground`). seen: roofs seen in
     the aerial photo by way id (roof_choice). choices: roof materials by way id (roof_choices: semis matched, #63);
-    a way not in it takes its own roof_choice."""
-    fitted, seen, choices = fitted or {}, seen or {}, choices or {}
+    a way not in it takes its own roof_choice. walls: wall kinds by way id (wall_choices: semis matched); a way not in
+    it takes its own wall_material."""
+    fitted, seen, choices, walls = fitted or {}, seen or {}, choices or {}, walls or {}
     groups: dict[str, list[roofs.Part]] = {}
     if street is not None and not street.is_empty:
         shapely.prepare(street)
@@ -803,12 +885,12 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                     floor_z, g = sill, raised
                 elif stats is not None:
                     stats["doors_kept_low"] = stats.get("doors_kept_low", 0) + 1
-        wall = override or wall_material(way)
+        wall = override or walls.get(way.id) or wall_material(way, roof, shops)
         groups.setdefault(wall, []).append(g["plain"])
         if facade:
             groups.setdefault(f"facade_{wall}", []).append(g["facade"])
             groups.setdefault(_pick(way, 13, SHOP_MIX), []).append(g["shopfront"])
-            groups.setdefault(f"door_{wall}_{_pick(way, 17, DOOR_MIX)}", []).append(g["door"])
+            groups.setdefault(f"door_{textures.ground_wall(wall)}_{_pick(way, 17, DOOR_MIX)}", []).append(g["door"])
             if stats is not None and len(g["door"].faces):
                 stats["front_doors"] = stats.get("front_doors", 0) + 1
         material = choices[way.id][0] if way.id in choices else roof_material(way, roof, seen.get(way.id))

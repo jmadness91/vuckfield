@@ -1,32 +1,55 @@
-"""Procedural, seamlessly tiling textures. Deterministic (fixed seeds), so rebuilds are byte-stable.
+"""Seamlessly tiling textures. Deterministic, so rebuilds are byte-stable.
 
-Each texture covers `tile_m` metres of surface; meshes write UVs in metres / tile_m.
-Generated in code rather than downloaded: no licence questions, no binary assets in git.
+Each texture covers `tile_m` metres of surface (or (u, v) metres); meshes write UVs in metres / tile_m.
+Walls are photographic where their CC0 set is in data/cache/textures (D76, photos.py): base colour, normal map and
+occlusion-roughness-metallic, made by `maps`. Everything else, and every wall in a build without the sets (CI), is
+procedural: a 256 px base colour generated here, no licence questions, no binary assets in git.
 """
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
 from PIL import Image
 
+from . import photos
+
 SIZE = 256
+PHOTO_PX = 1024  # a photographic wall tile (one bay by one storey): about 3 mm a pixel
 
 
 @dataclass(frozen=True)
 class Spec:
-    tile_m: float
+    tile_m: float | tuple[float, float]  # metres per repeat, or (across, up)
     roughness: float
+
+
+BAY_M, STOREY_M, SHOP_BAND_M = 3.0, 2.7, 3.3
+# Wall kinds (D76). Tile-hanging and weatherboarding cover the upper storeys over a ground storey of brick: their
+# facade texture is CLAD_STOREYS + 1 storeys tall (the ground storey's brick at the bottom, cladding above it), so a
+# wall the geometry counts three storeys on (a taller wing, a slope) is clad up to its eaves; sampled mirrored in v
+# (MIRROR_V), so the plinth below the floor shows the ground storey's brick, not the cladding at the texture's top.
+WALLS = ("brick_red", "brick_buff", "render", "render_cream", "tile_hung", "weatherboard")
+UPPER = {"tile_hung": "brick_red", "weatherboard": "brick_red"}  # cladding -> the ground storey under it
+CLAD_STOREYS = 3  # storeys of cladding in a clad facade's texture, over its ground storey
+GROUND_WALLS = tuple(w for w in WALLS if w not in UPPER)
+WALL_ROUGHNESS = {"brick_red": 0.85, "brick_buff": 0.85, "render": 0.9, "render_cream": 0.9, "tile_hung": 0.8,
+                  "weatherboard": 0.75}
+
+
+def ground_wall(wall: str) -> str:
+    """The wall of the ground storey (where the front door is)."""
+    return UPPER.get(wall, wall)
 
 
 SPECS = {
     "grass": Spec(6.0, 0.95),
     "tarmac": Spec(4.0, 0.9),
     "paving": Spec(1.8, 0.85),
-    "brick_red": Spec(2.0, 0.85),
-    "brick_buff": Spec(2.0, 0.85),
-    "render": Spec(2.0, 0.9),
+    # Plain walls (gables, walls without windows): one bay by one storey, the tile the facades are painted on.
+    **{w: Spec((BAY_M, STOREY_M), WALL_ROUGHNESS[w]) for w in WALLS},
     "roof_clay": Spec(2.0, 0.8),
     "roof_slate": Spec(2.0, 0.7),
     "roof_felt": Spec(2.0, 0.95),
@@ -45,18 +68,16 @@ SPECS = {
     "platform_wall": Spec(2.5, 0.85),
     # Facades: one tile is one window bay (BAY_M wide) by one storey (STOREY_M high); meshes write their UVs
     # in bays and storeys directly, so tile_m is 1. Shopfronts: one bay by the shop band (SHOP_BAND_M).
-    "facade_brick_red": Spec(1.0, 0.85),
-    "facade_brick_buff": Spec(1.0, 0.85),
-    "facade_render": Spec(1.0, 0.9),
+    **{f"facade_{w}": Spec((1.0, 1.0 + CLAD_STOREYS) if w in UPPER else 1.0, WALL_ROUGHNESS[w]) for w in WALLS},
     **{f"shopfront_{k}": Spec(1.0, 0.6) for k in range(4)},
     # Front doors: a facade bay x storey with a door in place of the window (#0026), in DOORS colours.
-    **{f"door_{wall}_{k}": Spec(1.0, 0.85) for wall in ("brick_red", "brick_buff", "render") for k in range(4)},
+    **{f"door_{wall}_{k}": Spec(1.0, WALL_ROUGHNESS[wall]) for wall in GROUND_WALLS for k in range(4)},
 }
+MIRROR_V = frozenset(f"facade_{w}" for w in UPPER)  # glTF wrapT MIRRORED_REPEAT (glb.name_images)
 ALPHA = {"leaves", "needles"}  # cut-out (glTF alphaMode MASK) and double-sided
 # Textures whose UVs never leave one tile along an axis, so they need not wrap along it: "u" (across the coping
 # strip, 0 at the track edge) or "v" (down a platform wall, 0 at its top).
 ONE_TILE = {"platform_edge": "u", "platform_wall": "v"}
-BAY_M, STOREY_M, SHOP_BAND_M = 3.0, 2.7, 3.3
 WINDOW = {"x": (0.9, 2.1), "y": (0.9, 2.25)}  # metres within a bay, from the floor
 FASCIAS = [(32, 72, 52), (28, 42, 78), (98, 28, 38), (36, 36, 40)]  # green, navy, burgundy, black
 DOORS = [(236, 236, 230), (30, 34, 40), (40, 52, 84), (122, 32, 36)]  # white uPVC, black, navy, red
@@ -102,66 +123,114 @@ def _courses(rows: int, cols: int, mortar_px: int, base, mortar, seed: int, stag
     return img
 
 
+def _span_px(a: np.ndarray, x: tuple[float, float], y: tuple[float, float], span: tuple[float, float]):
+    """Pixel bounds of a rectangle in metres on an image of any size (row 0 at the bottom)."""
+    x0, x1 = (int(round(v / span[0] * a.shape[1])) for v in x)
+    y0, y1 = (int(round(v / span[1] * a.shape[0])) for v in y)
+    return x0, x1, y0, y1
+
+
 def _paint(a: np.ndarray, x: tuple[float, float], y: tuple[float, float], colour, span: tuple[float, float]):
     """Fill a rectangle given in metres (x across, y UP from the bottom edge) on an image whose row 0 is the
     bottom (callers flip it at the end: glTF images have row 0 at the top, and v = 0 is the bottom)."""
-    x0, x1 = (int(round(v / span[0] * SIZE)) for v in x)
-    y0, y1 = (int(round(v / span[1] * SIZE)) for v in y)
+    x0, x1, y0, y1 = _span_px(a, x, y, span)
     a[max(y0, 0):max(y1, 0), max(x0, 0):max(x1, 0)] = colour
 
 
 def _glass(a: np.ndarray, x: tuple[float, float], y: tuple[float, float], span: tuple[float, float]):
     """Dark glass, lighter towards the top (sky reflection) with a faint diagonal sheen."""
-    x0, x1 = (int(round(v / span[0] * SIZE)) for v in x)
-    y0, y1 = (int(round(v / span[1] * SIZE)) for v in y)
+    x0, x1, y0, y1 = _span_px(a, x, y, span)
     yy, xx = np.mgrid[y0:y1, x0:x1]
     t = (yy - y0) / max(y1 - y0, 1)
-    sheen = (np.abs(((xx - x0) - (yy - y0) * 0.6) % 40 - 20) < 3) * 18
+    k = a.shape[1] / SIZE  # the sheen's stripes are the same width in metres at any size
+    sheen = (np.abs(((xx - x0) - (yy - y0) * 0.6) % (40 * k) - 20 * k) < 3 * k) * 18
     lo, hi = np.array([38, 50, 60]), np.array([84, 100, 112])
     a[y0:y1, x0:x1] = np.clip(lo + (hi - lo) * t[..., None] + sheen[..., None], 0, 255)
 
 
+LINTELS = {"brick_red": (118, 56, 44), "brick_buff": (170, 140, 98)}  # soldier courses over brick openings
+FRAME, SILL, STEP, HANDLE = (236, 236, 230), (205, 200, 190), (180, 176, 168), (196, 170, 90)
+
+
+def _window_parts(wall: str) -> list[tuple]:
+    """(part, x, y, colour) in metres within a bay and up from the floor, painted in this order."""
+    (wx0, wx1), (wy0, wy1) = WINDOW["x"], WINDOW["y"]
+    mid = (wx0 + wx1) / 2
+    parts = [("lintel", (wx0 - 0.1, wx1 + 0.1), (wy1, wy1 + 0.16), LINTELS[wall])] if wall in LINTELS else []
+    return parts + [
+        ("sill", (wx0 - 0.06, wx1 + 0.06), (wy0 - 0.07, wy0), SILL),            # stone sill
+        ("frame", (wx0, wx1), (wy0, wy1), FRAME),                                # white frame
+        ("glass", (wx0 + 0.06, wx1 - 0.06), (wy0 + 0.06, wy1 - 0.06), None),
+        ("frame", (mid - 0.03, mid + 0.03), (wy0, wy1), FRAME),                  # mullion
+        ("frame", (wx0, wx1), (wy1 - 0.42, wy1 - 0.37), FRAME),                  # transom
+    ]
+
+
+def _door_parts(wall: str, k: int) -> list[tuple]:
+    """A front door in the bay: frame, panel in DOORS[k], glazed fanlight, step and handle."""
+    (dx0, dx1), (dy0, dy1) = DOOR["x"], DOOR["y"]
+    panel = np.array(DOORS[k])
+    parts = [("lintel", (dx0 - 0.1, dx1 + 0.1), (dy1, dy1 + 0.16), LINTELS[wall])] if wall in LINTELS else []
+    return parts + [
+        ("step", (dx0 - 0.08, dx1 + 0.08), (0.0, 0.06), STEP),
+        ("frame", (dx0, dx1), (dy0, dy1), FRAME),
+        ("leaf", (dx0 + 0.07, dx1 - 0.07), (0.06, dy1 - 0.42), panel),            # door leaf
+        ("glass", (dx0 + 0.07, dx1 - 0.07), (dy1 - 0.36, dy1 - 0.07), None),      # fanlight
+        *[("moulding", (dx0 + 0.2, dx1 - 0.2), (y, y + 0.03), panel * 0.8) for y in (0.35, 1.05)],
+        ("handle", (dx1 - 0.2, dx1 - 0.14), (0.95, 1.05), HANDLE),
+    ]
+
+
 def _wall_base(wall: str) -> np.ndarray:
     """A bay x storey of bare wall, row 0 at the bottom."""
-    if wall == "render":
-        base = _colour((228, 224, 214), _fbm(61, octaves=(8, 32, 128), gains=(0.4, 0.3, 0.3)), 0.12)
+    if wall in ("render", "render_cream"):
+        colour = (228, 224, 214) if wall == "render" else (226, 212, 180)
+        base = _colour(colour, _fbm(61, octaves=(8, 32, 128), gains=(0.4, 0.3, 0.3)), 0.12)
+    elif wall == "tile_hung":  # plain tiles: 24 courses of 112 mm, 18 tiles of 167 mm per bay
+        base = _courses(24, 18, 2, (156, 84, 58), (84, 50, 38), 141)
+    elif wall == "weatherboard":  # 18 boards of 150 mm a storey, the shadow under each one's edge
+        y = np.mgrid[0:SIZE, 0:SIZE][0]
+        base = _colour((230, 228, 220), _fbm(151, octaves=(4, 64), gains=(0.6, 0.4)), 0.08)
+        base[(y % (SIZE / 18)) > SIZE / 18 - 2] *= 0.62  # image rows run down: the bottom of each board
     else:  # 75 mm courses, 215 mm bricks: 36 x 14 per bay
         colour = (150, 70, 52) if wall == "brick_red" else (196, 168, 120)
         base = _courses(36, 14, 1, colour, (190, 182, 168), 41 if wall == "brick_red" else 51)
     return np.flipud(base).copy()
 
 
-def _door(wall: str, k: int) -> np.ndarray:
-    """A front door in the bay: frame, panel in DOORS[k], glazed fanlight, step and handle."""
+def _painted(wall: str, parts: list[tuple]) -> np.ndarray:
     span = (BAY_M, STOREY_M)
     a = _wall_base(wall)
-    (dx0, dx1), (dy0, dy1) = DOOR["x"], DOOR["y"]
-    if wall != "render":  # soldier-course lintel
-        _paint(a, (dx0 - 0.1, dx1 + 0.1), (dy1, dy1 + 0.16), (118, 56, 44) if wall == "brick_red" else (170, 140, 98), span)
-    _paint(a, (dx0 - 0.08, dx1 + 0.08), (0.0, 0.06), (180, 176, 168), span)               # step
-    _paint(a, (dx0, dx1), (dy0, dy1), (236, 236, 230), span)                              # frame
-    panel = np.array(DOORS[k])
-    _paint(a, (dx0 + 0.07, dx1 - 0.07), (0.06, dy1 - 0.42), panel, span)                  # door leaf
-    _glass(a, (dx0 + 0.07, dx1 - 0.07), (dy1 - 0.36, dy1 - 0.07), span)                   # fanlight
-    for y in (0.35, 1.05):                                                                # panel mouldings
-        _paint(a, (dx0 + 0.2, dx1 - 0.2), (y, y + 0.03), panel * 0.8, span)
-    _paint(a, (dx1 - 0.2, dx1 - 0.14), (0.95, 1.05), (196, 170, 90), span)                # handle
+    for part, x, y, colour in parts:
+        if part == "glass":
+            _glass(a, x, y, span)
+        else:
+            _paint(a, x, y, colour, span)
     return np.flipud(a)
+
+
+KICK_M = 0.03  # the shadowed lower edge of the bottom course of tile-hanging or the lowest board
+
+
+def _stack(upper: np.ndarray, ground: np.ndarray, kick: int) -> np.ndarray:
+    """A clad facade, row 0 at the top: CLAD_STOREYS of cladding over the ground storey, the bottom `kick` rows of
+    the lowest clad storey in shadow (above the first floor's line: a door tile covers only the ground storey, so
+    the shadow never stops at a door)."""
+    lowest = upper.copy()
+    lowest[-kick:] = lowest[-kick:] * 0.55
+    return np.concatenate([upper] * (CLAD_STOREYS - 1) + [lowest, ground], axis=0)
+
+
+def _door(wall: str, k: int) -> np.ndarray:
+    return _painted(wall, _door_parts(wall, k))
 
 
 def _facade(wall: str) -> np.ndarray:
-    span = (BAY_M, STOREY_M)
-    a = _wall_base(wall)
-    (wx0, wx1), (wy0, wy1) = WINDOW["x"], WINDOW["y"]
-    if wall != "render":  # soldier-course lintel
-        _paint(a, (wx0 - 0.1, wx1 + 0.1), (wy1, wy1 + 0.16), (118, 56, 44) if wall == "brick_red" else (170, 140, 98), span)
-    _paint(a, (wx0 - 0.06, wx1 + 0.06), (wy0 - 0.07, wy0), (205, 200, 190), span)        # stone sill
-    _paint(a, (wx0, wx1), (wy0, wy1), (236, 236, 230), span)                              # white frame
-    _glass(a, (wx0 + 0.06, wx1 - 0.06), (wy0 + 0.06, wy1 - 0.06), span)
-    mid = (wx0 + wx1) / 2
-    _paint(a, (mid - 0.03, mid + 0.03), (wy0, wy1), (236, 236, 230), span)               # mullion
-    _paint(a, (wx0, wx1), (wy1 - 0.42, wy1 - 0.37), (236, 236, 230), span)               # transom
-    return np.flipud(a)
+    if wall in UPPER:
+        ground = UPPER[wall]
+        return _stack(_painted(wall, _window_parts(wall)), _painted(ground, _window_parts(ground)),
+                      max(1, round(KICK_M / STOREY_M * SIZE)))
+    return _painted(wall, _window_parts(wall))
 
 
 def _shopfront(k: int) -> np.ndarray:
@@ -187,12 +256,8 @@ def _make(name: str) -> np.ndarray:
         return _colour((62, 62, 66), n, 0.35)
     if name == "paving":   # 600 mm slabs, 3 x 3 per tile
         return _courses(3, 3, 3, (150, 146, 138), (110, 106, 100), 31, stagger=False)
-    if name == "brick_red":   # 26 courses x 9 bricks per 2 m (~75 x 220 mm)
-        return _courses(26, 9, 2, (150, 70, 52), (190, 182, 168), 41)
-    if name == "brick_buff":
-        return _courses(26, 9, 2, (196, 168, 120), (205, 198, 185), 51)
-    if name == "render":
-        return _colour((228, 224, 214), _fbm(61, octaves=(8, 32, 128), gains=(0.4, 0.3, 0.3)), 0.12)
+    if name in WALLS:  # one bay by one storey: the tile the facades are painted on
+        return np.flipud(_wall_base(name))
     if name == "roof_clay":   # 8 rows x 7 tiles per 2 m
         return _courses(8, 7, 3, (140, 66, 44), (90, 44, 30), 71)
     if name == "roof_slate":
@@ -322,7 +387,149 @@ def _needles() -> np.ndarray:
     return a
 
 
+# --- photographic walls (D76) -----------------------------------------------------------------------------------
+
+# Painted parts on a photographic wall: (roughness, height in metres proud of the wall, metallic, occlusion).
+# None keeps the wall's own. Glass sits back behind its frame and is smooth, so it reflects.
+PARTS = {"sill": (0.7, 0.04, 0.0, 1.0), "frame": (0.35, 0.012, 0.0, 1.0), "glass": (0.06, -0.04, 0.0, 0.8),
+         "step": (0.8, 0.03, 0.0, 1.0), "leaf": (0.4, 0.0, 0.0, 1.0), "moulding": (0.4, -0.006, 0.0, 1.0),
+         "handle": (0.3, 0.025, 1.0, 1.0), "lintel": (None, 0.0, 0.0, None)}
+JOINT_M = 0.075  # a soldier course's bricks stand 65 mm wide with a 10 mm joint
+
+
+def _wall_kinds(name: str) -> tuple[str, ...]:
+    """The wall kinds a material is made from (both storeys of a clad facade); () if it is not a wall."""
+    if name in WALLS:
+        return (name,)
+    if name.startswith("facade_") and name[len("facade_"):] in WALLS:
+        w = name[len("facade_"):]
+        return (w, UPPER[w]) if w in UPPER else (w,)
+    if name.startswith("door_") and name[len("door_"):].rsplit("_", 1)[0] in GROUND_WALLS:
+        return (name[len("door_"):].rsplit("_", 1)[0],)
+    return ()
+
+
+def is_photo(name: str) -> bool:
+    kinds = _wall_kinds(name)
+    return bool(kinds) and all(photos.kind_available(k) for k in kinds)
+
+
+def source(name: str) -> str:
+    """Where a material's texture comes from: the CC0 sets it is made from, or "procedural"."""
+    if not is_photo(name):
+        return "procedural"
+    return "+".join(dict.fromkeys(photos.SETS[photos.KINDS[k].set_id].label() for k in _wall_kinds(name)))
+
+
+def sources() -> dict[str, str]:
+    """source() of every wall material, for the manifest."""
+    return {name: source(name) for name in sorted(SPECS) if _wall_kinds(name)}
+
+
+def _photo_storey(wall: str, parts: list[tuple]) -> list[np.ndarray]:
+    """[base 0..255 RGB, normal (encoded 0..1), roughness, occlusion, metallic], row 0 at the top: the wall's
+    photographic tile with the parts painted on, their relief in the normal map and their finish in the rest."""
+    from scipy.ndimage import binary_dilation, gaussian_filter
+    base, nrm, rough, occ = photos.wall_tile(wall, BAY_M, STOREY_M, PHOTO_PX, PHOTO_PX)
+    span = (BAY_M, STOREY_M)
+    # Painted row 0 at the bottom, like the procedural facades; flipped back at the end.
+    b, r, o = np.flipud(base * 255).copy(), np.flipud(rough).copy(), np.flipud(occ).copy()
+    m, h = np.zeros_like(r), np.zeros_like(r)
+    mask = np.zeros(r.shape, bool)
+    for part, x, y, colour in parts:
+        x0, x1, y0, y1 = _span_px(b, x, y, span)
+        rs, cs = slice(max(y0, 0), max(y1, 0)), slice(max(x0, 0), max(x1, 0))
+        rough_p, height, metal, ao = PARTS[part]
+        if part == "glass":
+            _glass(b, x, y, span)
+        elif part == "lintel":  # a soldier course: the wall's own bricks, deeper, stood on end with their joints
+            b[rs, cs] = b[rs, cs] * np.array([0.86, 0.8, 0.8])
+            xs = (np.arange(b.shape[1]) + 0.5) * BAY_M / b.shape[1]
+            joint = ((xs - x[0]) % JOINT_M) < 0.01
+            b[rs, cs][:, joint[cs]] = (190, 182, 168)
+            h[rs, cs][:, joint[cs]] = -0.006
+            b[rs.start:rs.start + 2, cs] = (190, 182, 168)  # its bed joint
+        else:
+            b[rs, cs] = colour
+        if rough_p is not None:
+            r[rs, cs] = rough_p
+            o[rs, cs] = ao
+        m[rs, cs] = metal
+        if part != "lintel":
+            h[rs, cs] = height
+        mask[rs, cs] = True
+    b, r, o, m, h, mask = (np.flipud(a) for a in (b, r, o, m, h, mask))
+    # The parts' relief: normals from their height field (OpenGL: +y is up the image), where they are painted
+    # and a couple of pixels round them (the bevel at their edge); the photograph's own normals everywhere else.
+    hb = gaussian_filter(h, 1.0, mode="wrap")
+    dx, dy = BAY_M / h.shape[1], STOREY_M / h.shape[0]
+    gx = (np.roll(hb, -1, axis=1) - np.roll(hb, 1, axis=1)) / (2 * dx)
+    g_row = (np.roll(hb, -1, axis=0) - np.roll(hb, 1, axis=0)) / (2 * dy)  # rows run down the wall
+    v = np.stack([-gx, g_row, np.ones_like(gx)], axis=-1)
+    v /= np.linalg.norm(v, axis=-1, keepdims=True)
+    near = binary_dilation(mask, iterations=2)
+    nrm = np.where(near[..., None], (v + 1) / 2, nrm)
+    return [b, nrm, r, o, m]
+
+
+def _photo_arrays(name: str) -> list[np.ndarray]:
+    if name in WALLS:
+        base, nrm, rough, occ = photos.wall_tile(name, BAY_M, STOREY_M, PHOTO_PX, PHOTO_PX)
+        return [base * 255, nrm, rough, occ, np.zeros_like(rough)]
+    if name.startswith("door_"):
+        wall, k = name[len("door_"):].rsplit("_", 1)
+        return _photo_storey(wall, _door_parts(wall, int(k)))
+    wall = name[len("facade_"):]
+    if wall not in UPPER:
+        return _photo_storey(wall, _window_parts(wall))
+    upper, ground = _photo_storey(wall, _window_parts(wall)), _photo_storey(UPPER[wall], _window_parts(UPPER[wall]))
+    kick = max(1, round(KICK_M / STOREY_M * PHOTO_PX))
+    lowest = [a.copy() for a in upper]
+    lowest[0][-kick:] *= 0.55  # the cladding's shadowed lower edge, above the first floor's line (see _stack)
+    lowest[3][-kick:] *= 0.5
+    return [np.concatenate([u] * (CLAD_STOREYS - 1) + [lw, g], axis=0) for u, lw, g in zip(upper, lowest, ground)]
+
+
 @lru_cache(maxsize=None)
+def maps(name: str) -> tuple[Image.Image, Image.Image | None, Image.Image | None]:
+    """(base colour, normal map or None, occlusion-roughness-metallic or None) for a material: photographic for a
+    wall whose sets are in the cache, else the procedural base colour alone."""
+    if not is_photo(name):
+        a = _make(name).astype(np.uint8)
+        return Image.fromarray(a, "RGBA" if a.shape[-1] == 4 else "RGB"), None, None
+    base, nrm, rough, occ, metal = _photo_arrays(name)
+    to8 = lambda a: np.clip(np.round(a), 0, 255).astype(np.uint8)  # noqa: E731
+    orm = Image.fromarray(to8(np.stack([occ, rough, metal], axis=-1) * 255), "RGB")
+    out = (Image.fromarray(to8(base), "RGB"), Image.fromarray(to8(nrm * 255), "RGB"),
+           orm.resize((orm.width // 2, orm.height // 2), Image.Resampling.BOX))  # half size: finish, not detail
+    for im in out:  # trimesh writes a PNG that glb.name_images replaces with `encoded`: make it cheap
+        im.encoderinfo = {"compress_level": 0}
+    return out
+
+
+# Normal and ORM maps keep full chroma: their channels are not colour, and subsampling would blur them.
+JPEG = {"base": {"quality": 88}, "normal": {"quality": 90, "subsampling": 0}, "orm": {"quality": 88, "subsampling": 0}}
+
+
+@lru_cache(maxsize=None)
+def encoded(name: str, role: str) -> bytes | None:
+    """A photographic material's map ("base", "normal" or "orm") as stored in the glb (JPEG: a PNG of a 1K photo is
+    several times larger), or None for a procedural one (glb keeps trimesh's PNG)."""
+    if not is_photo(name):
+        return None
+    im = maps(name)[("base", "normal", "orm").index(role)]
+    out = io.BytesIO()
+    im.save(out, format="JPEG", optimize=True, **JPEG[role])
+    return out.getvalue()
+
+
 def image(name: str) -> Image.Image:
-    a = _make(name).astype(np.uint8)
-    return Image.fromarray(a, "RGBA" if a.shape[-1] == 4 else "RGB")
+    """A material's base colour."""
+    return maps(name)[0]
+
+
+def clear_caches() -> None:
+    """Forget every texture made (tests swap the photographic sets in and out)."""
+    photos.clear_caches()
+    maps.cache_clear()
+    encoded.cache_clear()

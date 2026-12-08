@@ -1,29 +1,114 @@
 """glb post-processing."""
 from __future__ import annotations
 
+import hashlib
 import json
 import struct
 
+from . import textures
+
+JSON_CHUNK, BIN_CHUNK = 0x4E4F534A, 0x004E4942
+REPEAT, MIRRORED_REPEAT = 10497, 33648
+# (where the texture reference sits, its key, the image name's suffix, textures.encoded's role)
+SLOTS = (("pbr", "baseColorTexture", "", "base"), ("material", "normalTexture", "_N", "normal"),
+         ("pbr", "metallicRoughnessTexture", "_ORM", "orm"), ("material", "occlusionTexture", "_ORM", "orm"))
+
+
+def _pad(b: bytes, fill: bytes) -> bytes:
+    return b + fill * (-len(b) % 4)
+
 
 def name_images(glb: bytes) -> bytes:
-    """Name every image after the material that uses it (M_brick_red -> T_brick_red).
+    """Name every image after the material that uses it and its role: M_brick_red -> T_brick_red (base colour),
+    T_brick_red_N (normal map), T_brick_red_ORM (occlusion, roughness, metallic: one image in both glTF slots).
 
     trimesh writes unnamed images, and Unreal's Interchange then names the textures by position
     (<file>_texture_<n>): add or remove a material and every later texture shifts, while re-imported
     materials keep pointing at the old names - walls showed the wrong textures. Stable names fix that and
-    let the in-editor check confirm each material M_x shows texture T_x."""
+    let the in-editor check confirm each material M_x shows texture T_x.
+
+    Also (D76): a photographic material's maps are stored as the JPEG textures.encoded gives (trimesh writes PNG,
+    several times larger for a photograph); normal and ORM maps with the same bytes and sampler are stored once (the
+    four door colours of a wall share its normal map), named after the first material by name that uses them, but a
+    base colour never is (the in-editor check wants M_x to show its own T_x); and a textures.MIRROR_V material's
+    textures repeat mirrored in v."""
     magic, version, _ = struct.unpack("<4sII", glb[:12])
     json_len, json_type = struct.unpack("<II", glb[12:20])
-    if magic != b"glTF" or json_type != 0x4E4F534A:
+    if magic != b"glTF" or json_type != JSON_CHUNK:
         raise ValueError("not a glb with a JSON first chunk")
     doc = json.loads(glb[20:20 + json_len])
     rest = glb[20 + json_len:]
-    for mat in doc.get("materials", []):
-        tex = mat.get("pbrMetallicRoughness", {}).get("baseColorTexture")
-        if tex is not None and mat.get("name"):
-            image = doc["images"][doc["textures"][tex["index"]]["source"]]
-            image["name"] = "T_" + mat["name"].removeprefix("M_")
-    body = json.dumps(doc, separators=(",", ":")).encode()
-    body += b" " * (-len(body) % 4)  # chunks are 4-byte aligned; JSON pads with spaces
-    head = struct.pack("<4sII", magic, version, 12 + 8 + len(body) + len(rest))
-    return head + struct.pack("<II", len(body), json_type) + body + rest
+    if not doc.get("images"):  # nothing to name: the JSON re-serialised as before, the binary as it was
+        body = _pad(json.dumps(doc, separators=(",", ":")).encode(), b" ")
+        head = struct.pack("<4sII", magic, version, 12 + 8 + len(body) + len(rest))
+        return head + struct.pack("<II", len(body), json_type) + body + rest
+    bin_len, bin_type = struct.unpack("<II", rest[:8])
+    if bin_type != BIN_CHUNK:
+        raise ValueError("a glb with images but no BIN chunk")
+    blob = rest[8:8 + bin_len]
+    views = doc["bufferViews"]
+
+    def view_bytes(i: int) -> bytes:
+        v = views[i]
+        return blob[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]]
+
+    # What each material's texture slots should hold, materials in name order (so a shared image is named after
+    # the first); the textures and images are then rebuilt from these, one per distinct (bytes, type, sampler).
+    wanted = []
+    for mat in sorted(doc.get("materials", []), key=lambda m: m.get("name", "")):
+        x = mat.get("name", "").removeprefix("M_")
+        pbr = mat.get("pbrMetallicRoughness", {})
+        known = {key for _, key, _, _ in SLOTS}
+        other = [k for k in (*mat, *pbr) if k.endswith("Texture") and k not in known] + list(mat.get("extensions", {}))
+        if other:  # the textures are rebuilt from SLOTS: any other reference would be left pointing at nothing
+            raise ValueError(f"{mat.get('name')}: texture references glb.name_images does not rebuild: {other}")
+        for holder, key, suffix, role in SLOTS:
+            ref = (pbr if holder == "pbr" else mat).get(key)
+            if ref is None:
+                continue
+            old = doc["images"][doc["textures"][ref["index"]]["source"]]
+            data = textures.encoded(x, role) if x else None
+            mime = "image/jpeg" if data is not None else old["mimeType"]
+            data = data if data is not None else view_bytes(old["bufferView"])
+            # A base colour is never shared: the in-editor check expects M_x to show T_x itself; maps may be.
+            wanted.append((ref, f"T_{x}{suffix}" if x else old.get("name", ""), data, mime, x in textures.MIRROR_V,
+                           x if role == "base" else None))
+
+    # Rebuild the binary chunk: geometry views first, as they were (renumbered), then each distinct image.
+    image_views = {img["bufferView"] for img in doc["images"]}
+    remap, new_views, out = {}, [], bytearray()
+    for i, v in enumerate(views):
+        if i in image_views:
+            continue
+        remap[i] = len(new_views)
+        new_views.append({**v, "byteOffset": len(out)})
+        out += _pad(view_bytes(i), b"\0")
+    for acc in doc.get("accessors", []):
+        if "bufferView" in acc:
+            acc["bufferView"] = remap[acc["bufferView"]]
+        for part in ("indices", "values"):
+            if part in acc.get("sparse", {}):
+                acc["sparse"][part]["bufferView"] = remap[acc["sparse"][part]["bufferView"]]
+    images, texs, index = [], [], {}
+    for ref, name, data, mime, mirror, own in wanted:
+        key = (hashlib.sha256(data).hexdigest(), mime, mirror, own)
+        if key not in index:
+            new_views.append({"buffer": 0, "byteOffset": len(out), "byteLength": len(data)})
+            out += _pad(data, b"\0")
+            images.append({"bufferView": len(new_views) - 1, "mimeType": mime, "name": name})
+            tex = {"source": len(images) - 1, "name": name}
+            if mirror:
+                tex["sampler"] = 0
+            index[key] = len(texs)
+            texs.append(tex)
+        ref["index"] = index[key]
+    doc["images"], doc["textures"], doc["bufferViews"] = images, texs, new_views
+    if any("sampler" in t for t in texs):
+        doc["samplers"] = [{"wrapS": REPEAT, "wrapT": MIRRORED_REPEAT}]
+    doc["buffers"][0]["byteLength"] = len(out)
+
+    body = _pad(json.dumps(doc, separators=(",", ":")).encode(), b" ")  # JSON pads with spaces
+    binary = bytes(out)
+    total = 12 + 8 + len(body) + 8 + len(binary)
+    return (struct.pack("<4sII", magic, version, total) + struct.pack("<II", len(body), JSON_CHUNK) + body
+            + struct.pack("<II", len(binary), BIN_CHUNK) + binary)

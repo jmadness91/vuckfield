@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "region": "nursery-lane",
   "name": "Nursery Lane to The Highlands",
-  "built_at": "2026-12-08T19:02:54+00:00",
+  "built_at": "2026-12-08T22:54:08+00:00",
   "coordinates": {
     "units": "metres",
     "convention": "glTF y-up: +x east, +y up (metres above Ordnance Datum), +z south",
@@ -48,6 +48,10 @@
       "ridgewood": {
         "dx_east_m": -1.829,
         "dy_north_m": 1.517
+      },
+      "new-barn-lane": {
+        "dx_east_m": -1.895,
+        "dy_north_m": 1.0
       }
     }
   },
@@ -99,6 +103,36 @@
       ]
     }
   },
+  "textures": {
+    "brick_buff": "ambientcg:Bricks105",
+    "brick_red": "ambientcg:Bricks085",
+    "door_brick_buff_0": "ambientcg:Bricks105",
+    "door_brick_buff_1": "ambientcg:Bricks105",
+    "door_brick_buff_2": "ambientcg:Bricks105",
+    "door_brick_buff_3": "ambientcg:Bricks105",
+    "door_brick_red_0": "ambientcg:Bricks085",
+    "door_brick_red_1": "ambientcg:Bricks085",
+    "door_brick_red_2": "ambientcg:Bricks085",
+    "door_brick_red_3": "ambientcg:Bricks085",
+    "door_render_0": "ambientcg:PaintedPlaster017",
+    "door_render_1": "ambientcg:PaintedPlaster017",
+    "door_render_2": "ambientcg:PaintedPlaster017",
+    "door_render_3": "ambientcg:PaintedPlaster017",
+    "door_render_cream_0": "ambientcg:PaintedPlaster017",
+    "door_render_cream_1": "ambientcg:PaintedPlaster017",
+    "door_render_cream_2": "ambientcg:PaintedPlaster017",
+    "door_render_cream_3": "ambientcg:PaintedPlaster017",
+    "facade_brick_buff": "ambientcg:Bricks105",
+    "facade_brick_red": "ambientcg:Bricks085",
+    "facade_render": "ambientcg:PaintedPlaster017",
+    "facade_render_cream": "ambientcg:PaintedPlaster017",
+    "facade_tile_hung": "polyhaven:roof_3+ambientcg:Bricks085",
+    "facade_weatherboard": "ambientcg:WoodSiding009+ambientcg:Bricks085",
+    "render": "ambientcg:PaintedPlaster017",
+    "render_cream": "ambientcg:PaintedPlaster017",
+    "tile_hung": "polyhaven:roof_3",
+    "weatherboard": "ambientcg:WoodSiding009"
+  },
   "counts": {
     "road_ways_drawn": 78,
     "rail_ways_drawn": 0,
@@ -109,30 +143,44 @@
       "end": 0
     },
     "buildings": 373,
-    "buildings_past_world_edge": 8,
+    "buildings_past_world_edge": 0,
     "unnamed_buildings": 368,
     "buildings_from_relations": 0,
     "shopfronts": 3,
     "with_windows": 371,
     "front_doors": 367,
+    "wall_materials": {
+      "brick_buff": 65,
+      "brick_red": 148,
+      "render": 60,
+      "render_cream": 26,
+      "tile_hung": 45,
+      "weatherboard": 28
+    },
+    "wall_pairs": {
+      "touching": 80,
+      "touching_mismatched": 3,
+      "pairs": 76,
+      "mismatched": 0
+    },
     "building_heights_from_lidar": 370,
     "roof_shapes": {
       "flat": 6,
       "gabled": 134,
-      "gabled_x": 120,
+      "gabled_x": 121,
       "hipped": 14,
       "shed": 3,
       "shed_x": 1,
-      "complex": 95
+      "complex": 94
     },
     "roof_wings": {
-      "2": 62,
-      "3": 26,
+      "2": 59,
+      "3": 28,
       "4": 4,
       "5": 2,
       "6": 1
     },
-    "roof_free_ridge_gables": 143,
+    "roof_free_ridge_gables": 144,
     "roof_materials": {
       "roof_clay": 139,
       "roof_felt": 6,
@@ -656,45 +704,8 @@
     ]
   },
   "terrain_apron": {
-    "cells": 160,
-    "boxes_bng": [
-      [
-        547392.0,
-        119502.0,
-        547400.0,
-        119534.0
-      ],
-      [
-        547394.0,
-        119892.0,
-        547400.0,
-        119910.0
-      ],
-      [
-        547392.0,
-        119930.0,
-        547400.0,
-        119948.0
-      ],
-      [
-        547392.0,
-        119966.0,
-        547400.0,
-        119980.0
-      ],
-      [
-        547394.0,
-        120024.0,
-        547400.0,
-        120036.0
-      ],
-      [
-        547392.0,
-        120118.0,
-        547400.0,
-        120136.0
-      ]
-    ]
+    "cells": 0,
+    "boxes_bng": []
   },
   "start_view": {
     "from": "nursery-lane",
@@ -3113,6 +3124,453 @@
           3606.4
         ]
       ]
+    },
+    {
+      "id": "to-farm-drive",
+      "length_m": 434.2,
+      "ways": 2,
+      "points_cm": [
+        [
+          -7043.0,
+          -23321.0,
+          5479.5
+        ],
+        [
+          -6977.6,
+          -22825.3,
+          5496.7
+        ],
+        [
+          -6933.1,
+          -22327.5,
+          5514.3
+        ],
+        [
+          -6901.2,
+          -21828.6,
+          5536.0
+        ],
+        [
+          -6889.0,
+          -21329.0,
+          5546.1
+        ],
+        [
+          -6889.0,
+          -20829.0,
+          5567.2
+        ],
+        [
+          -6889.0,
+          -20329.0,
+          5583.6
+        ],
+        [
+          -6889.0,
+          -19829.0,
+          5601.5
+        ],
+        [
+          -6889.5,
+          -19329.0,
+          5617.9
+        ],
+        [
+          -6890.0,
+          -18829.0,
+          5631.5
+        ],
+        [
+          -6890.0,
+          -18329.0,
+          5644.3
+        ],
+        [
+          -6890.0,
+          -17829.0,
+          5654.2
+        ],
+        [
+          -6890.0,
+          -17329.0,
+          5663.9
+        ],
+        [
+          -6890.0,
+          -16829.0,
+          5679.2
+        ],
+        [
+          -6890.0,
+          -16329.0,
+          5683.4
+        ],
+        [
+          -6890.2,
+          -15829.0,
+          5694.0
+        ],
+        [
+          -6890.7,
+          -15329.0,
+          5703.3
+        ],
+        [
+          -6891.0,
+          -14829.0,
+          5715.1
+        ],
+        [
+          -6891.0,
+          -14329.0,
+          5726.3
+        ],
+        [
+          -6883.1,
+          -13829.1,
+          5731.8
+        ],
+        [
+          -6870.2,
+          -13329.2,
+          5743.3
+        ],
+        [
+          -6856.8,
+          -12829.4,
+          5753.9
+        ],
+        [
+          -6843.4,
+          -12329.6,
+          5765.0
+        ],
+        [
+          -6830.5,
+          -11829.8,
+          5774.2
+        ],
+        [
+          -6817.3,
+          -11329.9,
+          5780.0
+        ],
+        [
+          -6803.8,
+          -10830.1,
+          5781.9
+        ],
+        [
+          -6786.3,
+          -10330.4,
+          5781.9
+        ],
+        [
+          -6767.8,
+          -9830.8,
+          5780.0
+        ],
+        [
+          -6748.8,
+          -9331.1,
+          5774.8
+        ],
+        [
+          -6729.8,
+          -8831.5,
+          5767.8
+        ],
+        [
+          -6711.2,
+          -8331.8,
+          5761.6
+        ],
+        [
+          -6692.7,
+          -7832.2,
+          5756.2
+        ],
+        [
+          -6673.7,
+          -7332.5,
+          5749.7
+        ],
+        [
+          -6654.7,
+          -6832.9,
+          5744.9
+        ],
+        [
+          -6636.2,
+          -6333.2,
+          5736.6
+        ],
+        [
+          -6618.7,
+          -5833.6,
+          5731.0
+        ],
+        [
+          -6614.7,
+          -5333.6,
+          5723.7
+        ],
+        [
+          -6591.5,
+          -4834.4,
+          5715.5
+        ],
+        [
+          -6554.0,
+          -4335.8,
+          5705.1
+        ],
+        [
+          -6516.9,
+          -3837.2,
+          5692.4
+        ],
+        [
+          -6479.9,
+          -3338.5,
+          5677.7
+        ],
+        [
+          -6442.3,
+          -2840.0,
+          5661.1
+        ],
+        [
+          -6404.8,
+          -2341.4,
+          5641.3
+        ],
+        [
+          -6367.3,
+          -1842.8,
+          5623.2
+        ],
+        [
+          -6329.8,
+          -1344.2,
+          5601.8
+        ],
+        [
+          -6292.2,
+          -845.6,
+          5582.4
+        ],
+        [
+          -6254.7,
+          -347.0,
+          5558.1
+        ],
+        [
+          -6223.6,
+          151.8,
+          5539.4
+        ],
+        [
+          -6221.4,
+          651.8,
+          5516.0
+        ],
+        [
+          -6219.2,
+          1151.8,
+          5495.9
+        ],
+        [
+          -6217.0,
+          1651.8,
+          5466.3
+        ],
+        [
+          -6225.1,
+          2151.7,
+          5435.5
+        ],
+        [
+          -6241.1,
+          2651.4,
+          5406.8
+        ],
+        [
+          -6257.2,
+          3151.2,
+          5380.6
+        ],
+        [
+          -6273.2,
+          3650.9,
+          5353.0
+        ],
+        [
+          -6289.2,
+          4150.6,
+          5322.2
+        ],
+        [
+          -6305.3,
+          4650.4,
+          5292.1
+        ],
+        [
+          -6321.3,
+          5150.1,
+          5263.1
+        ],
+        [
+          -6337.3,
+          5649.9,
+          5235.4
+        ],
+        [
+          -6353.4,
+          6149.6,
+          5202.0
+        ],
+        [
+          -6623.5,
+          6388.7,
+          5192.6
+        ],
+        [
+          -7123.5,
+          6391.8,
+          5183.0
+        ],
+        [
+          -7623.5,
+          6395.3,
+          5189.3
+        ],
+        [
+          -8123.5,
+          6399.0,
+          5190.7
+        ],
+        [
+          -8623.4,
+          6402.4,
+          5193.0
+        ],
+        [
+          -9123.4,
+          6405.5,
+          5195.9
+        ],
+        [
+          -9623.4,
+          6408.7,
+          5202.3
+        ],
+        [
+          -10123.4,
+          6411.9,
+          5209.8
+        ],
+        [
+          -10623.4,
+          6415.0,
+          5216.7
+        ],
+        [
+          -11123.4,
+          6418.2,
+          5221.3
+        ],
+        [
+          -11623.4,
+          6421.4,
+          5228.4
+        ],
+        [
+          -12123.4,
+          6424.6,
+          5238.9
+        ],
+        [
+          -12623.4,
+          6427.7,
+          5263.2
+        ],
+        [
+          -13122.6,
+          6444.5,
+          5288.7
+        ],
+        [
+          -13620.0,
+          6495.9,
+          5315.7
+        ],
+        [
+          -14117.3,
+          6547.5,
+          5335.8
+        ],
+        [
+          -14614.6,
+          6599.4,
+          5349.1
+        ],
+        [
+          -15111.8,
+          6651.9,
+          5364.1
+        ],
+        [
+          -15609.0,
+          6705.3,
+          5367.3
+        ],
+        [
+          -16106.1,
+          6759.1,
+          5367.8
+        ],
+        [
+          -16603.1,
+          6813.5,
+          5368.5
+        ],
+        [
+          -17100.1,
+          6867.7,
+          5364.1
+        ],
+        [
+          -17597.2,
+          6921.6,
+          5358.5
+        ],
+        [
+          -18094.3,
+          6975.8,
+          5355.9
+        ],
+        [
+          -18591.3,
+          7030.2,
+          5350.7
+        ],
+        [
+          -19088.4,
+          7084.4,
+          5346.0
+        ],
+        [
+          -19585.5,
+          7138.3,
+          5337.0
+        ],
+        [
+          -20000,
+          7148.0,
+          5331.1
+        ]
+      ]
     }
   ],
   "trees": {
@@ -3127,32 +3585,32 @@
     "prototypes": {
       "trunk": {
         "file": "tree_trunk.glb",
-        "bytes": 51776,
+        "bytes": 51788,
         "triangles": 124
       },
       "crown_0": {
         "file": "tree_crown_0.glb",
-        "bytes": 34076,
+        "bytes": 34092,
         "triangles": 152
       },
       "crown_1": {
         "file": "tree_crown_1.glb",
-        "bytes": 34076,
+        "bytes": 34092,
         "triangles": 152
       },
       "crown_2": {
         "file": "tree_crown_2.glb",
-        "bytes": 34072,
+        "bytes": 34088,
         "triangles": 152
       },
       "crown_3": {
         "file": "tree_crown_3.glb",
-        "bytes": 32816,
+        "bytes": 32836,
         "triangles": 140
       },
       "crown_4": {
         "file": "tree_crown_4.glb",
-        "bytes": 32816,
+        "bytes": 32836,
         "triangles": 140
       }
     },
@@ -3171,11 +3629,11 @@
   "files": {
     "terrain": {
       "file": "terrain.glb",
-      "triangles": 130530,
-      "bytes": 3732976,
+      "triangles": 130000,
+      "bytes": 3707380,
       "bounds_local_m": {
         "x_east": [
-          -208.0,
+          -200.0,
           200.0
         ],
         "y_north": [
@@ -3183,7 +3641,7 @@
           350.0
         ],
         "z": [
-          28.47,
+          30.55,
           63.52
         ]
       }
@@ -3228,8 +3686,8 @@
     },
     "roads": {
       "file": "roads.glb",
-      "triangles": 112619,
-      "bytes": 4748524,
+      "triangles": 112689,
+      "bytes": 4753092,
       "bounds_local_m": {
         "x_east": [
           -200.0,
@@ -3240,18 +3698,18 @@
           350.0
         ],
         "z": [
-          32.15,
+          32.22,
           63.33
         ]
       }
     },
     "buildings": {
       "file": "buildings.glb",
-      "triangles": 22055,
-      "bytes": 2095288,
+      "triangles": 22265,
+      "bytes": 16213620,
       "bounds_local_m": {
         "x_east": [
-          -207.15,
+          -207.17,
           201.9
         ],
         "y_north": [
@@ -3260,7 +3718,7 @@
         ],
         "z": [
           30.98,
-          71.72
+          71.66
         ]
       }
     }

@@ -1,0 +1,300 @@
+"""Photographic walls (D76) on a synthetic set, so they are tested in CI too (which has no texture sets), and the
+wall rule: which building gets which wall."""
+import hashlib
+import json
+import struct
+from collections import Counter
+
+import numpy as np
+import pytest
+import trimesh
+from PIL import Image
+
+from vuckfield import glb, meshes, photos, roofs, textures
+from vuckfield.osm import Way
+
+
+def _brick_set(d, courses=8, w=512, h=256):
+    """Synthetic stretcher-bond brick maps: light mortar joints, a groove for each in the normal map (OpenGL), rough
+    bricks and dark joints in AO. The image tiles, with `courses` courses."""
+    y, x = np.mgrid[0:h, 0:w]
+    hs, bl = h / courses, 3 * h / courses  # a stretcher is three courses long
+    row = (y // hs).astype(int)
+    shift = np.where(row % 2, bl / 2, 0)
+    bed = (y % hs) < 4
+    perp = ((x + shift) % bl) < 4
+    joint = bed | perp
+    rng = np.random.default_rng(5)
+    shade = rng.uniform(0.8, 1.2, (courses, int(w / bl) + 2))[row, ((x + shift) // bl).astype(int)]
+    colour = np.where(joint[..., None], [190, 182, 168], np.array([150, 70, 52]) * shade[..., None])
+    normal = np.zeros((h, w, 3)) + [128, 128, 255]
+    normal[bed & ~perp] = [128, 170, 230]
+    rough = np.where(joint, 230, 200)
+    ao = np.where(joint, 150, 245)
+    maps = {"color": colour, "normal": normal, "roughness": rough, "ao": ao}
+    d.mkdir(parents=True)
+    pins = {}
+    for role, a in maps.items():
+        im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB" if a.ndim == 3 else "L")
+        im.save(d / f"{role}.png")
+        pins[role] = hashlib.sha256((d / f"{role}.png").read_bytes()).hexdigest()
+    return pins
+
+
+@pytest.fixture
+def photo_walls(tmp_path, monkeypatch):
+    """Every wall kind made from one synthetic brick set (render and boards without its joints), as if fetched."""
+    pins = _brick_set(tmp_path / "test-bricks")
+    s = photos.PhotoSet("test-bricks", "test", "bricks", "", "CC0 1.0", "",
+                        tuple((r, f"{r}.png", pins[r]) for r in photos.ROLES))
+    monkeypatch.setattr(photos, "TEXTURES_DIR", tmp_path)
+    monkeypatch.setattr(photos, "SETS", {s.id: s})
+    kinds = {k: photos.Kind(s.id, 8, 0.075, (2.4, 1.2), None, 0.85, True) for k in ("brick_red", "brick_buff",
+                                                                                      "tile_hung")}
+    kinds |= {k: photos.Kind(s.id, None, None, (2.4, 1.2), (226, 224, 216), 0.9, False) for k in ("render",
+                                                                                                 "render_cream")}
+    kinds["weatherboard"] = photos.Kind(s.id, 8, 0.15, (2.4, 1.2), (226, 224, 214), 0.75, False)
+    monkeypatch.setattr(photos, "KINDS", kinds)
+    monkeypatch.delenv("VUCKFIELD_PHOTOS", raising=False)
+    textures.clear_caches()
+    yield s
+    textures.clear_caches()
+
+
+def _seam_ok(a):
+    """Wrapping a tile must look like an ordinary boundary inside it (test_textures_tile_seamlessly's rule)."""
+    for img in (a, a.transpose(1, 0, 2)):
+        seam = np.abs(img[0] - img[-1]).mean()
+        interior = np.abs(np.diff(img, axis=0)).mean(axis=(1, 2)).max()
+        if seam > 1.05 * interior + 1:
+            return False
+    return True
+
+
+def test_a_photographic_wall_tile_is_one_bay_by_one_storey_and_wraps(photo_walls):
+    base, normal, rough, occ = photos.wall_tile("brick_red", 3.0, 2.7, 128, 128)
+    assert base.shape == (128, 128, 3) and normal.shape == (128, 128, 3) and rough.shape == occ.shape == (128, 128)
+    assert _seam_ok(base * 255)
+    assert np.allclose(np.linalg.norm(normal * 2 - 1, axis=2), 1, atol=1e-3)  # unit normals
+    assert rough.mean() == pytest.approx(0.85, abs=0.01)                       # pulled to the kind's roughness
+    for kind in ("render", "weatherboard"):                                    # crossfaded, not cut at joints
+        assert _seam_ok(photos.wall_tile(kind, 3.0, 2.7, 128, 128)[0] * 255), kind
+    photos.wall_tile.cache_clear()
+    assert np.array_equal(base, photos.wall_tile("brick_red", 3.0, 2.7, 128, 128)[0])  # deterministic
+
+
+def test_courses_keep_their_bond_across_the_bay_edge(photo_walls):
+    """Cutting every course at a joint near the tile's edge lined all the perpend joints up there: one vertical
+    seam up the wall every 3 m. Each course keeps its own place, so a column of joints never runs a storey high."""
+    base = photos.wall_tile("brick_red", 3.0, 2.7, 256, 256)[0]
+    luma = base.mean(axis=2)
+    mortar = luma > np.percentile(luma, 75)  # the light joints
+    column = mortar.mean(axis=0)              # each column's share of mortar
+    assert column.max() < 0.75                # no column is mortar (nearly) all the way up
+
+
+def test_photographic_materials_have_normal_and_orm_maps_and_procedural_ones_do_not(photo_walls):
+    base, normal, orm = textures.maps("facade_brick_red")
+    assert base.size == normal.size == (textures.PHOTO_PX, textures.PHOTO_PX) and orm.size == (512, 512)
+    assert textures.source("facade_brick_red") == "test:bricks"
+    a, o = np.asarray(base, float), np.asarray(orm, float)
+    rows, cols = a.shape[:2]
+
+    def at(img, x_m, y_m):  # metres across the bay and up from the floor
+        h, w = img.shape[:2]
+        return img[h - 1 - int(y_m / textures.STOREY_M * h), int(x_m / textures.BAY_M * w)]
+    glass, brick = at(a, 1.2, 1.4), at(a, 0.3, 1.4)
+    assert glass.sum() < brick.sum() and glass[2] > glass[0]                 # the window is where the UVs expect it
+    assert at(o, 1.2, 1.4)[1] < 0.1 * 255 < at(o, 0.3, 1.4)[1]               # glass smooth, brick rough
+    assert textures.maps("roof_clay")[1] is None and textures.source("roof_clay") == "procedural"
+    clad = textures.maps("facade_tile_hung")[0]
+    assert clad.size == (textures.PHOTO_PX, 4 * textures.PHOTO_PX)           # three storeys of cladding over brick
+
+
+def _doc(data: bytes) -> dict:
+    n = struct.unpack("<I", data[12:16])[0]
+    return json.loads(data[20:20 + n])
+
+
+def test_the_glb_stores_photographic_maps_as_named_jpegs_once_each(photo_walls, tmp_path):
+    names = ["brick_red", "door_brick_red_0", "door_brick_red_1", "facade_tile_hung", "roof_clay"]
+    parts = [meshes._finish(trimesh.creation.box(), n, uv_m=np.zeros((8, 2))) for n in names]
+    out = glb.name_images(trimesh.Scene(parts).export(file_type="glb"))
+    doc = _doc(out)
+    images = {i["name"]: i["mimeType"] for i in doc["images"]}
+    assert images == {**{f"T_{n}{s}": "image/jpeg" for n in ("brick_red", "facade_tile_hung")
+                         for s in ("", "_N", "_ORM")},
+                      "T_door_brick_red_0": "image/jpeg", "T_door_brick_red_1": "image/jpeg",
+                      "T_door_brick_red_0_N": "image/jpeg", "T_door_brick_red_0_ORM": "image/jpeg",  # shared
+                      "T_roof_clay": "image/png"}
+    mats = {m["name"]: m for m in doc["materials"]}
+    tex = doc["textures"]
+    door = [mats[f"M_door_brick_red_{k}"] for k in (0, 1)]
+    assert door[0]["normalTexture"] == door[1]["normalTexture"]
+    for m in mats.values():  # ORM is one texture in both slots
+        if "occlusionTexture" in m:
+            assert m["occlusionTexture"]["index"] == m["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"]
+    mirrored = {tex[i]["name"] for i, t in enumerate(tex) if "sampler" in t}
+    assert mirrored == {"T_facade_tile_hung", "T_facade_tile_hung_N", "T_facade_tile_hung_ORM"}
+    assert doc["samplers"] == [{"wrapS": glb.REPEAT, "wrapT": glb.MIRRORED_REPEAT}]
+    assert struct.unpack("<I", out[8:12])[0] == len(out) and len(out) % 4 == 0
+    (tmp_path / "x.glb").write_bytes(out)
+    loaded = trimesh.load(tmp_path / "x.glb", force="scene")
+    assert len(loaded.geometry) == len(names)
+    sizes = {g.visual.material.name: g.visual.material.normalTexture.size for g in loaded.geometry.values()
+             if getattr(g.visual.material, "normalTexture", None) is not None}
+    assert sizes["M_facade_tile_hung"] == (textures.PHOTO_PX, 4 * textures.PHOTO_PX)
+
+
+def test_a_set_is_used_whole_as_pinned_or_not_at_all(photo_walls, monkeypatch):
+    (photos.TEXTURES_DIR / photo_walls.id / "ao.png").write_bytes(b"changed")
+    textures.clear_caches()
+    with pytest.raises(RuntimeError, match="pinned"):
+        textures.maps("brick_red")                                   # never a silent fallback
+    (photos.TEXTURES_DIR / photo_walls.id / "ao.png").unlink()
+    textures.clear_caches()
+    with pytest.raises(RuntimeError, match="lacks"):
+        textures.maps("brick_red")                                   # half a set: an error too
+    for f in (photos.TEXTURES_DIR / photo_walls.id).iterdir():
+        f.unlink()
+    (photos.TEXTURES_DIR / photo_walls.id).rmdir()
+    textures.clear_caches()
+    assert textures.source("brick_red") == "procedural"              # absent: procedural (CI)
+    assert textures.maps("brick_red")[1] is None
+
+
+def test_without_photos_every_wall_is_procedural(photo_walls, monkeypatch):
+    monkeypatch.setenv("VUCKFIELD_PHOTOS", "0")
+    textures.clear_caches()
+    assert set(textures.sources().values()) == {"procedural"}
+    assert textures.image("facade_weatherboard").size == (textures.SIZE, 4 * textures.SIZE)
+
+
+# --- which wall --------------------------------------------------------------------------------------------------
+
+def _house(i, kind="house", **tags):
+    return Way(i, {"building": kind, **tags}, [(40, 40), (50, 40), (50, 48), (40, 48), (40, 40)])
+
+
+PITCHED = roofs.Roof("gabled", 30.0, 5.2, 3.0, "lidar")
+
+
+def test_cladding_only_on_houses_of_two_storeys_under_a_pitched_roof():
+    clad = {"tile_hung", "weatherboard"}
+    three = roofs.Roof("gabled", 30.0, 8.5, 3.0, "lidar")
+    flat = roofs.Roof("flat", 30.0, 5.2, 0.0, "lidar")
+    got = Counter(meshes.wall_material(_house(i), PITCHED) for i in range(1, 5001))
+    assert 0.18 < (got["tile_hung"] + got["weatherboard"]) / 5000 < 0.26                     # HOUSE_WALLS: 22 %
+    for way, roof in [(_house(i, "retail"), PITCHED) for i in range(1, 400)] + \
+                     [(_house(i), three) for i in range(1, 400)] + [(_house(i), flat) for i in range(1, 400)] + \
+                     [(_house(i, shop="bakery"), PITCHED) for i in range(1, 400)]:
+        assert meshes.wall_material(way, roof) not in clad
+    others = Counter(meshes.wall_material(_house(i, "retail"), PITCHED) for i in range(1, 5001))
+    assert set(others) == {"brick_red", "brick_buff", "render", "render_cream"}
+
+
+def test_tags_win():
+    assert meshes.wall_material(_house(1, **{"building:material": "brick", "building:colour": "yellow"})) == \
+        "brick_buff"
+    assert meshes.wall_material(_house(1, **{"building:material": "render", "building:colour": "cream"})) == \
+        "render_cream"
+    assert meshes.wall_material(_house(1, **{"building:facade:material": "wood"}), PITCHED) == "weatherboard"
+    assert meshes.wall_material(_house(1, **{"building:material": "tiles"}), PITCHED) == "tile_hung"
+
+
+def test_the_halves_of_a_semi_take_one_wall():
+    """As for roofs (#63, D60): one draw for a semi or a terrace, from its lowest id; a member's tag is the group's."""
+    west = [i for i in range(1, 300) if meshes.wall_material(_house(i), PITCHED) == "tile_hung"][0]
+    east = [i for i in range(west + 1, 600) if meshes.wall_material(_house(i), PITCHED) == "render"][0]
+    ways = [Way(west, {"building": "house"}, [(40, 40), (48, 40), (48, 49), (40, 49), (40, 40)]),
+            Way(east, {"building": "house"}, [(48, 40), (56, 40), (56, 49), (48, 49), (48, 40)])]
+    assert meshes.wall_choices(ways, lambda w: PITCHED) == {west: "tile_hung", east: "tile_hung"}
+    ways[1].tags["building:material"] = "brick"
+    assert meshes.wall_choices(ways, lambda w: PITCHED) == {west: "brick_red", east: "brick_red"}
+
+
+def test_a_clad_house_has_its_door_in_the_brick_below():
+    from test_pipeline import flat, make_region
+    region = make_region()
+    surface = meshes.TerrainSurface(region, flat())
+    way = _house(7)
+    street = __import__("shapely").box(30, 30, 60, 36)  # a road 4 m south of the house
+    names = {m.visual.material.name for m in meshes.building_meshes(
+        [way], region, surface, street=street, roads=street, walls={7: "weatherboard"})}
+    assert "M_weatherboard" in names and "M_facade_weatherboard" in names
+    assert any(n.startswith("M_door_brick_red_") for n in names)
+
+
+def test_a_clad_facade_three_storeys_high_is_clad_to_its_eaves_not_mirrored():
+    """Review of #76: a clad house's facade can count three storeys (a taller wing's eave, a slope at its front), and
+    a two-storey texture mirrored past its top drew the third upside down. The texture holds CLAD_STOREYS of
+    cladding: v stays inside it."""
+    from test_pipeline import flat, make_region
+    region = make_region()
+    surface = meshes.TerrainSurface(region, flat())
+    way = _house(9)
+    tall = {9: roofs.Roof("gabled", surface.sample(45, 44).item(), 8.1, 3.0, "lidar")}  # eaves three storeys up
+    parts = {m.visual.material.name: m for m in meshes.building_meshes([way], region, surface, tall,
+                                                                         walls={9: "tile_hung"})}
+    v = parts["M_facade_tile_hung"].visual.uv[:, 1]
+    assert v.max() == pytest.approx(3 / (1 + textures.CLAD_STOREYS), abs=0.02)
+    assert v.max() <= 1.0
+
+
+@pytest.mark.parametrize("region", ["harlands", "hempstead", "new-barn-lane", "new-town", "nursery-lane", "ridgewood",
+                                    "ringles-cross", "town-centre", "west-park"])
+def test_no_built_clad_facade_reaches_past_its_texture(region):
+    """The same on the real build (the review's measure: 1,745 m2 past it before the fix): every clad facade's v is
+    within its texture's storeys, the plinth below the floor aside (v < 0, mirrored onto the ground storey's brick).
+    Each triangle by its highest corner: a facade triangle runs from the foot to the eaves, so its mean v saw only 56
+    of the 295 past it on the old harlands build."""
+    import regions
+    if not regions.built(region):
+        pytest.skip(f"{region} not built")
+    scene = trimesh.load(regions.path(region) / "buildings.glb", force="scene")
+    past = 0.0
+    for g in scene.geometry.values():
+        if g.visual.material.name in {f"M_{n}" for n in textures.MIRROR_V}:
+            v = g.visual.uv[g.faces][:, :, 1].max(axis=1)
+            past += float(g.area_faces[v > 1.0 + 1e-6].sum())
+    assert past == 0.0
+
+
+def test_a_house_with_a_three_storey_wing_is_not_clad():
+    """Coordinator's review of #76: a block with a three-storey part drew weatherboarded. A complex roof's own eave is
+    its lowest wing's: cladding goes by the highest eaves (meshes._top_eave)."""
+    frame = roofs.Frame(45.0, 44.0, 1.0, 0.0, 5.0, 4.0)
+    tall_wing = roofs.Roof("complex", 30.0, 5.0, 4.0, "lidar",
+                           wings=(roofs.Wing(frame, "gabled", 5.0, 3.0), roofs.Wing(frame, "gabled", 7.6, 3.0)))
+    assert meshes._top_eave(tall_wing) == 7.6
+    assert not any(meshes.wall_material(_house(i), tall_wing) in ("tile_hung", "weatherboard") for i in range(1, 400))
+
+
+def test_houses_of_different_heights_side_by_side_draw_their_own_walls():
+    """One wall for houses built as one (like ridges and like highest eaves), not for a two-storey house against a
+    taller part, which roof_pairs joins by their lowest eaves."""
+    ways = [Way(1, {"building": "house"}, [(40, 40), (48, 40), (48, 49), (40, 49), (40, 40)]),
+            Way(2, {"building": "house"}, [(48, 40), (56, 40), (56, 49), (48, 49), (48, 40)])]
+    low = roofs.Roof("gabled", 30.0, 5.0, 3.0, "lidar")
+    taller = roofs.Roof("gabled", 30.0, 5.4, 4.8, "lidar")  # eaves within 1 m, ridge 2.2 m higher
+    roof = {1: low, 2: taller}
+    assert len(meshes.roof_pairs(ways, lambda w: roof[w.id])) == 1   # one roof material suits them
+    assert meshes.wall_groups(ways, lambda w: roof[w.id]) == []      # but each draws its own wall
+    assert len(meshes.wall_groups(ways, lambda w: low)) == 1
+    # A semi's halves fitted as mirrored gables of different eaves, ridges level: still one house, one wall.
+    mirrored = {1: roofs.Roof("gabled", 30.0, 5.0, 3.0, "lidar"), 2: roofs.Roof("gabled_x", 30.0, 6.6, 1.4, "lidar")}
+    assert len(meshes.wall_groups(ways, lambda w: mirrored[w.id])) == 1
+
+
+def test_bricks_and_mortar_are_coloured_apart(photo_walls, monkeypatch):
+    """Coordinator's review of #76: one pull for the whole wall left Bricks085 a greyed pink from afar, its pale joints
+    a third of it. Bricks (saturated) and mortar (grey) each go to their own colour."""
+    k = photos.KINDS["brick_red"]
+    monkeypatch.setitem(photos.KINDS, "brick_red", photos.Kind(k.set_id, k.courses, k.course_m, k.size_m,
+                                                               (152, 70, 46), 0.85, True, mortar=(150, 143, 130)))
+    photos.wall_tile.cache_clear()
+    base = photos.wall_tile("brick_red", 3.0, 2.7, 512, 512)[0].reshape(-1, 3) * 255
+    sat = (base.max(axis=1) - base.min(axis=1)) / np.maximum(base.max(axis=1), 1e-6)
+    bricks, mortar = base[sat > 0.3].mean(axis=0), base[sat <= np.percentile(sat, 5)].mean(axis=0)
+    assert np.allclose(bricks, (152, 70, 46), atol=12), bricks
+    assert np.allclose(mortar, (150, 143, 130), atol=25), mortar  # the joints are thin: their pixels blend

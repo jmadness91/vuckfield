@@ -107,9 +107,9 @@ def test_short_walls_get_no_windows():
 
 def test_facade_textures_put_the_window_where_the_uvs_expect_it():
     img = np.asarray(textures.image("facade_brick_red")).astype(float)
-    size = textures.SIZE
+    rows, cols = img.shape[:2]  # 256 procedural, 1024 photographic (D76)
     def at(x_m, y_m):  # metres across the bay, metres up from the floor -> pixel (image row 0 = top)
-        return img[size - 1 - int(y_m / textures.STOREY_M * size), int(x_m / textures.BAY_M * size)]
+        return img[rows - 1 - int(y_m / textures.STOREY_M * rows), int(x_m / textures.BAY_M * cols)]
     glass, brick = at(1.2, 1.4), at(0.3, 1.4)
     assert glass.sum() < brick.sum() and glass[2] > glass[0]              # dark, bluish glass in the window
     assert at(1.2, 0.5).sum() > glass.sum()                               # wall below the sill

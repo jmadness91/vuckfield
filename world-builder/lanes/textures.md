@@ -2,28 +2,40 @@
 
 Last updated: 2026-12-08
 Folder `c:\source\vuckfield-textures`, branch `lane/textures`. Owns surface textures (D70):
-`pipeline/vuckfield/textures.py`, the texture sets, which surface gets which texture (walls by building kind and
-age, roofs' coverings, ground, roads, paving), the PBR maps in the glb materials and UV scale (shared with care:
-meshes.py, glb.py). Not owned: building geometry (buildings lane), `unreal/` (unreal lane; ask for material-graph
-changes through the coordinator). Queue: `gh issue list --label lane:textures`.
+`pipeline/vuckfield/textures.py`, `photos.py` (the CC0 sets, pinned) and `tools/fetch_textures.py`, which surface gets
+which texture (walls by building kind, roofs' coverings, ground, roads, paving), the PBR maps in the glb materials
+(`glb.name_images`) and UV scale (shared with care: meshes.py, glb.py, build.py). Not owned: building geometry
+(buildings lane), `unreal/` (unreal lane; ask for material-graph changes through the coordinator).
+Queue: `gh issue list --label lane:textures`.
 
 ## Now
-- New lane (D70, 2026-12-08). The owner chose photographic CC0 textures (ambientCG, Poly Haven) over improving the
-  procedural ones. Today every surface is one 256 px procedural tile from `textures.py`, base colour only.
+- #76 batch 1, walls (D76): photographic brick, render, tile-hanging, weatherboarding. In review / push.
+- The sets live in `data/cache/textures/` (shared). A fresh cache: `pipeline\.venv\Scripts\python -I
+  pipeline/tools/fetch_textures.py`. Without them a build is procedural (CI); `VUCKFIELD_PHOTOS=0` forces that.
 
 ## Done this session
-- (none yet)
+- Survey (2026-12-08): glTF normal and metallic-roughness maps survive Interchange as they are (UE 5.8 source:
+  TC_Normalmap with the green flipped, ORM linear, MikkTSpace tangents); no `unreal/` change. The unreal lane added a
+  check (`wip/unreal-normals`, lands before #76): a slot whose glb material has T_x_N must use it.
+- #76 batch 1 walls (D76): five CC0 sets fetched and pinned; wall tiles resynthesised per bay and storey; glb maps as
+  JPEG. Walls over 6,343 buildings: red brick 47.2 %, buff 15.4, white render 12.2, tile-hung 10.9, cream 7.7,
+  weatherboarded 6.5. Touching house pairs with two walls: 26 of 2,067 (1.3 %), 0 within a group. Cost:
+  buildings.glb 31.5 -> 159.4 MB over 9 regions (about +14 MB each), build 1,420 -> 1,598 s. Two reviewer rounds
+  (FAIL, PASS-WITH-NOTES, FAIL on semis; all fixed) and a coordinator review: four-storey clad facades, long boards,
+  warmer red brick, wall groups by ridge, cladding by highest eaves at most 6.0 m.
+- Blender previews (`tools/render_glb.py`, D71): `previews/t76c-after/pairs` (6 clad houses), `t76d-after/pairs`
+  (the unreal lane's 7 w76 cameras). Opened #80 (wall UVs at a fixed metric scale) and #83 (below-floor wall).
 
 ## Next
-1. Survey: what `textures.py` makes, where each texture is used (meshes, glb materials, UV scale), and how a
-   texture reaches Unreal (glb -> Interchange; `vuckfield_ue._measure_materials` checks every slot shows its
-   texture). Decide how normal and roughness maps go into the glb, and whether Interchange imports them.
-2. The plumbing, as a decision: download and cache (`data/cache/textures/`, `python -I`, its own directory per
-   download), resize to 1K-2K, the CI path (seed it, or keep the procedural texture as the fallback), sources.md.
-3. Batch 1, walls: red and buff brick, white and cream render, Sussex tile-hanging and weatherboarding where
-   OSM or the building's kind and age suggest them; a measure of how many walls take each. One Unreal check.
-4. Then roofs (clay tile, slate, felt), ground (grass, verges), roads and paving (tarmac wear, markings), each a
-   batch with its own check and owner pairs.
+1. Batch 1's Unreal check (unreal lane) and the owner's pairs; then close #76.
+2. #83 (p1) wall below a raised floor draws a window's top: cut facades at the floor; then #80 wall UVs at a fixed
+   metric scale. One batch; the buildings lane reviews the window and door moves.
+3. Batch 2, roofs: clay plain tiles (roof_3 is already fetched; Poly Haven roof_tiles, ceramic_roof_01 candidates),
+   slate (Poly Haven roof_slates_03), felt; ridge tiles. One issue, one check.
+4. Batch 3, ground (grass, verges); batch 4, roads and paving (tarmac wear, markings).
+5. Later: a black weatherboard for barns and outbuildings; flint; shopfronts photographic.
 
 ## Blocked / waiting on user
 - How each batch LOOKS is the owner's call, from the unreal lane's before/after pairs.
+- Wall shares (D76) are a draw by building kind: OSM has no wall or age tags in Uckfield. EPC construction age bands
+  (by UPRN, which 5,512 buildings carry) would let age decide; they need a registered download. Owner: worth it?

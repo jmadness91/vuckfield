@@ -12,7 +12,7 @@ import numpy as np
 import shapely
 import trimesh
 
-from . import aerial, align, bridges, glb, heightmap, meshes, osm, outlines, rail, roofs, routes, sources, streets, trees, viewpoints, water, world
+from . import aerial, align, bridges, glb, heightmap, meshes, osm, outlines, rail, roofs, routes, sources, streets, textures, trees, viewpoints, water, world
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -223,6 +223,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     roof_choices = meshes.roof_choices(buildings + seam_houses,
                                        lambda w: meshes.building_roof(w, surface, fitted | seam_fitted),
                                        seen | seam_seen, shops | seam_shops)
+    wall_fits = fitted | seam_fitted  # and one wall for them (D76), across the seam too
+    wall_choices = meshes.wall_choices(buildings + seam_houses, lambda w: meshes.building_roof(w, surface, wall_fits),
+                                       shops | seam_shops)
     drawn_roads = [w for w in roads if meshes.road_width(w) is not None]
     beyond = meshes.GroundBeyond(region, surface, terrain)  # past the edge: the grid carried on, not the clamped edge
     decks = bridges.find_decks(drawn_roads, surface, dsm, meshes.road_width, region, beyond)
@@ -309,7 +312,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         meshes.building_meshes([w for w in buildings if w.id not in claimed], region, beyond, fitted, shops=shops,
                                street=street_surfaces, roads=street_plan.roads_near,
                                public=street_plan.public_near, stats=door_stats, seen=seen,
-                               choices=roof_choices),
+                               choices=roof_choices, walls=wall_choices),
         out / "buildings.glb", "Buildings")
 
     roof_counts = _roof_material_counts(buildings, surface, fitted | seam_fitted, seen | seam_seen, roof_choices,
@@ -338,6 +341,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         "osm_alignment": {**alignment.as_dict(), "blend_m": align.BLEND_M, "nearby": nearby},
         # Not in `files`: the importer does not load it; the user imports it as a Landscape by hand.
         "landscape": landscape,
+        # Each wall material's texture: the CC0 photographic sets it was made from, or "procedural" (D76).
+        "textures": textures.sources(),
         "counts": {
             "road_ways_drawn": sum(1 for w in roads if meshes.road_width(w) is not None
                                    and meshes._clip_lines(w, region)),
@@ -349,6 +354,12 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             "shopfronts": sum(1 for w in buildings if meshes.has_windows(w) and meshes.is_shop(w, shops)),
             "with_windows": sum(1 for w in buildings if meshes.has_windows(w)),
             "front_doors": door_stats.get("front_doors", 0),  # drawn, not just placed
+            "wall_materials": dict(sorted(Counter(wall_choices[w.id] for w in buildings
+                                                  if w.id not in claimed).items())),  # D76
+            # every touching pair of pitched-roof houses, and those with two walls (whether wall_groups joined them)
+            "wall_pairs": meshes.mismatched_pairs(
+                buildings, lambda w: meshes.building_roof(w, surface, wall_fits), wall_choices, shops,
+                meshes.wall_groups(buildings, lambda w: meshes.building_roof(w, surface, wall_fits), shops)),
             "building_heights_from_lidar": len(fitted),
             "roof_shapes": {shape: sum(1 for w in buildings
                                        if meshes.building_roof(w, surface, fitted).shape == shape)

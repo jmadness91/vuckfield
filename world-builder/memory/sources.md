@@ -12,6 +12,21 @@ Attribution strings are also written into each region's `manifest.json`.
 | Environment Agency Vertical Aerial Photography RGB 2009, 10 cm (flown 2009-01-23) | Roof materials from roof colour (D35) | Survey tiles: POST a GeoJSON polygon (WGS84, `application/geo+json`) to `environment.data.gov.uk/tiles/collections/survey/search`, GET the result's `uri` (a zip of 1 km ECWs per 5 km OS tile; TQ4515 425 MB, TQ4520 313 MB). `pipeline/tools/aerial_photos.py` (QGIS's GDAL reads ECW) crops each region to `data/cache/<region>/aerial_rgb_2009.tif` (25 cm JPEG GeoTIFF + coverage mask), carried in the CI seed. The flight covers New Town and the south of the town centre only: roofs decided by it new-town 410 / 600 buildings, town-centre 265 / 1979, nursery-lane 8 / 373, harlands 5 / 928 | OGL v3.0 | Contains Environment Agency information (c) Environment Agency and database right |
 | Environment Agency National LIDAR Programme point cloud 2020 (flown 2020-01-20, classified, ~2.2-2.5 points/m^2) | Building outlines checked against its building class; the ones it shows wrong redrawn from it (D44, #18) | Survey tiles (as above; product `national_lidar_programme_point_cloud`, one LAZ per 5 km tile, TQ4515 248 MB, TQ4520 284 MB). `pipeline/tools/point_classes.py` (`laspy[lazrs]`) bins each region's points into `data/cache/<region>/point_classes_2020.tif` (0.5 m, points per cell: building 6; ground and low/medium vegetation 2-4; high vegetation 5; unclassified 1; 0.7-3.8 MB a region), carried in the CI seed | OGL v3.0 | Contains Environment Agency information (c) Environment Agency and database right |
 
+## Photographic textures (D76)
+CC0 1.0 texture sets: no attribution required; listed anyway. Each is fetched by `pipeline/tools/fetch_textures.py`
+(`python -I`) into its own directory `data/cache/textures/<set>/`, only its pinned maps kept (sha256 in
+`pipeline/vuckfield/photos.py`), 2K JPG, never committed; the build resynthesises 1K tiles from them (photos.py).
+Licences checked 2026-12-08: ambientCG "All ambientCG assets are provided under the Creative Commons CC0 1.0
+Universal License" (docs.ambientcg.com/license); Poly Haven "Our assets are all licensed as CC0" (polyhaven.com/license).
+
+| Set (cache directory) | Library, asset, author | Used for | Licence |
+|---|---|---|---|
+| `ambientcg-Bricks085` | ambientCG, [Bricks085](https://ambientcg.com/view?id=Bricks085) (photogrammetry, 2.4 x 1.2 m) | Red brick walls, facades, doors; the ground storey under tile-hanging and weatherboarding | CC0 1.0 |
+| `ambientcg-Bricks105` | ambientCG, [Bricks105](https://ambientcg.com/view?id=Bricks105) (photogrammetry, 2.4 x 1.2 m) | Buff brick walls | CC0 1.0 |
+| `ambientcg-PaintedPlaster017` | ambientCG, [PaintedPlaster017](https://ambientcg.com/view?id=PaintedPlaster017) (photogrammetry) | White and cream render (tinted) | CC0 1.0 |
+| `ambientcg-WoodSiding009` | ambientCG, [WoodSiding009](https://ambientcg.com/view?id=WoodSiding009) (photogrammetry) | Weatherboarding (tinted white) | CC0 1.0 |
+| `polyhaven-roof_3` | Poly Haven, [Roof 3](https://polyhaven.com/a/roof_3), Rob Tuytel (2 x 2 m) | Tile-hanging (plain clay tiles) | CC0 1.0 |
+
 Town surveys that choose regions (D33) read the same OpenStreetMap data (ODbL, same attribution) through the
 Overpass API (`overpass.kumi.systems`; `overpass-api.de` answered 502 on 2026-12-07), or the core API `/map` per box
 when Overpass is down (ringles-cross, 2026-12-07); landmark positions are looked up with Nominatim

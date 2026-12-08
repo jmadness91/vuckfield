@@ -1731,3 +1731,62 @@ built meshes against 01a4fd5's build):
 - latent: the kerbs read the street's level from before `shape_ground`, so a crossing road with pavements would
   leave its kerbs low (Hempstead Lane has none).
 UNVERIFIED in Unreal.
+
+## D76: Photographic walls: pinned CC0 sets in the cache, resynthesised into bay-by-storey tiles with normal and ORM maps; Sussex walls by a draw
+2026-12-08 (textures lane, #76). Batch 1 of D70.
+- **Sets** (`pipeline/vuckfield/photos.py`, sources.md): ambientCG Bricks085 (red: its bricks pulled to a warm
+  red-orange and its wide lime joints a little darker, apart, so the wall reads red from afar as Uckfield's stock
+  brick does, not the photograph's greyed pink: coordinator's review), Bricks105 (buff), PaintedPlaster017
+  (render, tinted white and cream), WoodSiding009 (weatherboarding, tinted white); Poly Haven roof_3 (tile-hanging).
+  `tools/fetch_textures.py` (`python -I`) puts each in its own `data/cache/textures/<set>/`, keeping only its maps,
+  each pinned by sha256. A build reads a set only as pinned (present but different: an error) and falls back to the
+  procedural texture only when it is absent (CI; `VUCKFIELD_PHOTOS=0` forces it). The manifest's `textures` says
+  which each wall material used.
+- **CI: the fallback, not the seed.** CI builds procedural walls; `tests/test_textures.py` runs the photographic path
+  on a synthetic set, so both are tested there. The seed (D19) stays OSM and EA data, not republished per batch.
+- **Tiles.** Plain walls, facades and doors share one tile per kind, one bay by one storey (3.0 x 2.7 m) at 1024 px
+  (~3 mm a pixel), so a door's brick meets the facade's as the procedural 36 x 14 did. Each is rebuilt course by
+  course from the photograph: courses scaled to UK sizes (brick 75 mm; boards 150 mm; plain tiles 123 mm, 22 a storey,
+  twice roof_3's period), each course cut between two perpend joints and kept in its place (cutting all at the edge
+  lined the joints up into one vertical seam), the change of columns crossfaded across each bed joint; boards one
+  strip each from the photograph with its vertical joint cut out, stretched over the bay (43 %: grain stretched
+  along a board shows little, unlike a brick's length), a shadow under each lap (repeating its joint read as short
+  planks: coordinator's review); render crossfaded at its edges. Windows, sills, lintels and doors are painted on as before, with their
+  relief in the normal map and their finish in the ORM (glass 0.06 rough, frames 0.35, handles metallic).
+- **glb.** Base colour, normal (OpenGL) and ORM (R occlusion, G roughness, B metallic; one image in both glTF slots,
+  half size) per photographic material, stored as JPEG (base q88, normal and ORM q90/q88 at full chroma) in place of
+  trimesh's PNG by `glb.name_images`, which names them T_x, T_x_N, T_x_ORM and stores identical maps once (a wall's
+  four door colours share one normal map). Interchange (UE 5.8 source, read): normal maps import TC_Normalmap with the
+  green channel flipped, ORM linear, tangents by MikkTSpace; no `unreal/` change.
+- **Which wall** (`meshes.wall_choices`). OSM tags first (`building:facade:material`, `building:material`,
+  `building:colour`; no Uckfield building has one, 2026-12-08, nor any age tag). Otherwise a draw per building, one
+  per semi or terrace of like houses (`wall_groups`: touching, ridges within 1 m; stricter than `roof_pairs`, which
+  joined a two-storey house to a taller part by their eaves and drew a mixed block as one; not by the highest eaves
+  too, which split 14 of 337 semis fitted as mirrored gables; a member's tag is the
+  group's, as D60 for roofs). Houses whose highest eaves, every wing's, are at most 6.0 m up (cottages and two-storey
+  houses, not three-storey blocks) under a pitched roof: red brick 44 %, tile-hung 14, weatherboarded 8, buff 14,
+  white render 12, cream render 8; every other building: red 60, buff 20, white 12, cream 8 (the old 60/20/20 rolls extended, so
+  most keep their kind). Tile-hanging and weatherboarding cover the upper storeys and gables over a red brick ground
+  storey with the door: a facade texture of the ground storey and three of cladding (a wall the geometry counts three
+  storeys on, by a slope at the front, stays clad to its eaves: the review found 1,745 m^2 of facade drawn upside
+  down past a two-storey texture; four, not three, as Interchange mips only power-of-two textures), sampled mirrored
+  in v, so the plinth below the floor shows brick.
+Why: the owner chose photographic CC0 textures (D70); this is the walls' share. Rejected: scaling a photograph to fit a
+bay (Bricks085's 2.1 m into 3 m is a 43 % stretch) or a 2-bay tile (a brick seam at every other door); seeding CI
+(republished per batch, and CI would not test the fallback); one storey of cladding per tile (the plinth would show
+it); deciding cladding by age (no open age data reached; EPC age bands need registration: an owner question).
+Consequences, measured on the final build (9 regions, 6,343 buildings):
+- Walls: red brick 47.2 %, buff 15.4, white render 12.2, tile-hung 10.9, cream render 7.7, weatherboarded 6.5.
+  Touching pitched-roof house pairs: 2,067. Of these, 26 have two walls (1.3 %), all outside a wall group; 0 within one.
+  Clad facade area past its texture: 0 (a test on every built region). OSM tags decide none: Uckfield has none.
+- Cost: buildings.glb 31.5 -> 159.4 MB over 9 regions (about +14 MB each), all region glbs 244.7 -> 373.9 MB. Every
+  region carries the same ~60 maps; the clad facades are 1024 x 4096. A cross-region texture dedupe on import would
+  pay (unreal lane). Build time 1,420 -> 1,598 s (both runs shared the PC with other lanes' work).
+- Known, not fixed here: brick changes size where two wall pieces meet. Facade UVs fit whole bays and storeys per
+  piece (`roofs._wall_bands`); fixed metric UVs are #80, with the buildings lane reviewing window and door moves.
+  And wall below a raised floor (more of it since D74) repeats a brick or render facade tile's top, a window's
+  head (#83: cut facades at the floor); clad facades are mirrored there and show brick.
+- Unverified in Unreal until the unreal lane's check. Its normal-map check lands first: every T_x_N used, mirrored
+  tiling as the glb says.
+- Roofs, ground and roads follow as batches 2-4. Revisit the shares, the brick's colour and the sets when the owner has
+  seen the pairs. Age data (EPC bands by UPRN) would let cottages, not a draw, take the cladding: an owner question.

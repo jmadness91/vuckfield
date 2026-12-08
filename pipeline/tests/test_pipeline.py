@@ -3,7 +3,7 @@ import pytest
 import trimesh
 from shapely.geometry import LineString
 
-from vuckfield import meshes
+from vuckfield import glb, meshes
 from vuckfield.osm import Way
 from vuckfield.region import REGIONS_DIR, Region, lonlat_to_bng
 from vuckfield.terrain import Terrain, _fill_gaps
@@ -190,12 +190,12 @@ def test_textures_and_uv_scale_survive_glb_round_trip(tmp_path):
     way = Way(1, {"building": "house", "building:material": "brick", "roof:material": "slate"}, square)
     walls = next(m for m in meshes.building_meshes([way], region, surface) if m.visual.material.name == "M_brick_red")
     path = tmp_path / "b.glb"
-    path.write_bytes(trimesh.Scene([walls]).export(file_type="glb"))
+    path.write_bytes(glb.name_images(trimesh.Scene([walls]).export(file_type="glb")))
     [m] = trimesh.load(path, force="scene").geometry.values()
-    assert m.visual.material.baseColorTexture.size == (textures.SIZE, textures.SIZE)
-    # Plain wall UVs (here: the gable triangles) are metres / tile, starting at 0 along each wall:
-    # the 8 m gable end, split at its ridge into two 4 m halves, spans 4 / 2 m-per-tile = 2 repeats.
-    assert m.visual.uv[:, 0].max() == pytest.approx(4 / textures.SPECS["brick_red"].tile_m, abs=1e-3)
+    assert m.visual.material.baseColorTexture.size == textures.image("brick_red").size  # 256 px, or 1K photographic
+    # Plain wall UVs (here: the gable triangles) are metres / tile, starting at 0 along each wall: the 8 m gable end,
+    # split at its ridge into two 4 m halves, spans 4 m / the tile's width (one bay, D76) along the wall.
+    assert m.visual.uv[:, 0].max() == pytest.approx(4 / textures.SPECS["brick_red"].tile_m[0], abs=1e-3)
 
 
 def test_textures_tile_seamlessly():
@@ -205,6 +205,8 @@ def test_textures_tile_seamlessly():
         for img, axis in ((a, "v"), (a.transpose(1, 0, 2), "u")):  # rows, then columns
             if textures.ONE_TILE.get(name) == axis:
                 continue  # its UVs stay inside one tile along this axis: it never wraps there
+            if axis == "v" and name in textures.MIRROR_V:
+                continue  # sampled mirrored in v (D76): each edge meets only itself
             # The wrap-around seam must look like an ordinary boundary inside the texture (e.g. a
             # mortar line), never stronger than the strongest one already there.
             seam = np.abs(img[0] - img[-1]).mean()
