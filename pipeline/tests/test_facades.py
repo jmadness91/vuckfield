@@ -214,11 +214,13 @@ class _AlongSlope:
         return GROUND + 0.15 * (np.asarray(e, dtype=float) - 40.0)
 
 
-def test_a_front_door_stands_on_the_highest_ground_across_its_bay():
+def test_a_front_door_stands_on_the_highest_ground_across_it():
     """#73: the ground floor was at the ground at the door's point, so ground rising along the front wall, or raised
-    against it by a levelled street, buried the sill (167 harlands doors by over 5 cm). Now the floor, and the door's
-    bottom with it, is at the highest ground along that wall within a bay either side of the point."""
-    way = house()
+    against it by a levelled street, buried the sill (1,291 doors by more than 5 cm, up to 0.95 m). Now the floor, and
+    the door's bottom with it, is at the highest ground across the door as the wall draws it: read from the drawn door
+    itself, since on a wall of an even number of bays the door's point lies on a bay boundary, and a span worked out
+    apart from the wall's own drawing took the other bay for 353 of harlands' 914 doors (review of #73)."""
+    way = house()  # its 12 m street wall has four bays: the door's point is on a boundary, wherever DOOR_AT puts it
     fitted = {way.id: roofs.Roof("gabled", GROUND + 1.8, 5.6, 3.0, "lidar")}
     p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), _AlongSlope(), fitted,
                                                                     street=STREET_SOUTH)}
@@ -227,10 +229,26 @@ def test_a_front_door_stands_on_the_highest_ground_across_its_bay():
     v = door.visual.uv[:, 1]
     bottom = z.min() + (0 - v.min()) / (v.max() - v.min()) * (z.max() - z.min())  # where v = 0: the floor
     span = np.linspace(e.min(), e.max(), 9)  # the door's own width along the wall
-    assert bottom >= _AlongSlope().sample(span, np.full(9, 40.0)).max() - 1e-6
+    assert bottom == pytest.approx(_AlongSlope().sample(span, np.full(9, 40.0)).max())
     front = meshes.front_door(way, None, STREET_SOUTH)
-    assert bottom == pytest.approx(meshes.door_ground(way, front, _AlongSlope()))
-    assert bottom <= _AlongSlope().sample(front[0] + textures.BAY_M, 40.0) + 1e-6  # no higher than a bay along
+    assert bottom > _AlongSlope().sample(*front) + 0.05  # over the ground at its point, where the floor stood before
+
+
+def test_a_door_is_not_lost_to_its_sill():
+    """#73: where the ground across the door stands so high over the ground at its point that a floor raised to it
+    leaves no storey under the eaves, the door stays, on the floor at its point (new-town w454072647 lost its door
+    when the ground against its wall rose 0.95 m)."""
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND + 1.8, 5.6, 3.0, "lidar")}
+
+    class _Steep:  # 1.2 m per metre along the front wall: the sill's ground is metres over the point's
+        def sample(self, e, n):
+            return GROUND + 1.2 * (np.asarray(e, dtype=float) - 40.0)
+    stats = {}
+    p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), _Steep(), fitted,
+                                                                    street=STREET_SOUTH, stats=stats)}
+    assert stats.get("front_doors") == 1 and stats.get("doors_kept_low") == 1
+    assert any(n.startswith("M_door_") for n in p)
 
 
 def test_the_front_door_faces_a_road_rather_than_a_path_at_the_back():

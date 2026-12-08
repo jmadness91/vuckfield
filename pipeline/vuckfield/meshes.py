@@ -711,21 +711,11 @@ def front_door(way: Way, roads, street=None, public=None) -> tuple[float, float]
     return float(p0[i, 0] + (p1[i, 0] - p0[i, 0]) * t), float(p0[i, 1] + (p1[i, 1] - p0[i, 1]) * t)
 
 
-def door_ground(way: Way, front: tuple[float, float], surface) -> float:
-    """The highest ground under the front door: along the front wall (the outline's edge nearest `front`), across
-    the door's span, the middle roofs.DOOR_SPAN of the bay (textures.BAY_M or so) that holds the point, as
-    roofs.building_part_groups draws it on a wall that is one piece."""
-    ring = np.asarray(orient(way.polygon(), 1.0).exterior.coords)
-    a, ab = ring[:-1], ring[1:] - ring[:-1]
-    length = np.hypot(ab[:, 0], ab[:, 1])
-    p = np.asarray(front, dtype=float)
-    t = np.clip(np.einsum("ij,ij->i", p - a, ab) / np.maximum(length ** 2, 1e-12), 0.0, 1.0)
-    i = int(np.argmin(np.hypot(*(a + t[:, None] * ab - p).T)))
-    bays = max(1, round(float(length[i]) / textures.BAY_M))
-    bw = float(length[i]) / bays
-    k = min(int(t[i] * length[i] // bw), bays - 1)
-    s = (k + np.linspace(*roofs.DOOR_SPAN, 7)) * bw
-    q = a[i] + s[:, None] * ab[i] / max(float(length[i]), 1e-9)
+def door_ground(door: roofs.Part, origin: tuple[float, float], surface) -> float:
+    """The highest ground across a drawn front door (roofs.building_part_groups' "door" part, local metres): along
+    its foot, from one jamb to the other."""
+    foot = np.asarray(door.verts)[:2, :2] + np.asarray(origin, dtype=float)
+    q = foot[0] + np.linspace(0.0, 1.0, 9)[:, None] * (foot[1] - foot[0])
     return float(np.max(surface.sample(q[:, 0], q[:, 1])))
 
 
@@ -791,16 +781,25 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         front = (front_door(way, roads, street, public) if (facade and (street is not None or roads is not None))
                  else None)
         door = None if shop else front
-        # The ground floor is at the street, not at the lowest corner: on a slope the front door would be buried. And a
-        # door's floor is at the highest ground across the door itself, not only at its point: ground sloping along the
-        # front wall, or raised against it (#73), buried sills. A shop has no door: its floor stays at the ground at the
-        # point (lifted to the top of a bank across its bay, a shopfront floated 0.9 m up, town-centre w454490368).
-        at = (door_ground(way, door, surface) if door else float(surface.sample(*front))) if front else lowest
-        floor_z = max(lowest, at)
-        g = roofs.building_part_groups(way.polygon(), roof, base, (region.origin_e, region.origin_n),
-                                       floor_z=floor_z, facade=facade,
-                                       shop_band=textures.SHOP_BAND_M if shop else None,
-                                       street_wall=street_wall if street is not None else None, door=door)
+        # The ground floor is at the street, not at the lowest corner: on a slope the front door would be buried.
+        floor_z = max(lowest, float(surface.sample(*front))) if front else lowest
+
+        def parts(floor):
+            return roofs.building_part_groups(way.polygon(), roof, base, (ox, oy), floor_z=floor, facade=facade,
+                                              shop_band=textures.SHOP_BAND_M if shop else None,
+                                              street_wall=street_wall if street is not None else None, door=door)
+        g = parts(floor_z)
+        # And a door's sill is on the highest ground across the door as drawn, not only at its point: ground sloping
+        # along the front wall, or raised against it (#73), buried 1,291 sills by more than 5 cm, up to 0.95 m. Unless
+        # the higher floor leaves no storey under the eaves for the door: then the door stays where it was.
+        if door is not None and len(g["door"].faces):
+            sill = door_ground(g["door"], (ox, oy), surface)
+            if sill > floor_z + 1e-6:
+                raised = parts(sill)
+                if len(raised["door"].faces):
+                    floor_z, g = sill, raised
+                elif stats is not None:
+                    stats["doors_kept_low"] = stats.get("doors_kept_low", 0) + 1
         wall = override or wall_material(way)
         groups.setdefault(wall, []).append(g["plain"])
         if facade:
