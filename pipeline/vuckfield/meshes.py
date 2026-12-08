@@ -711,6 +711,24 @@ def front_door(way: Way, roads, street=None, public=None) -> tuple[float, float]
     return float(p0[i, 0] + (p1[i, 0] - p0[i, 0]) * t), float(p0[i, 1] + (p1[i, 1] - p0[i, 1]) * t)
 
 
+def door_ground(way: Way, front: tuple[float, float], surface) -> float:
+    """The highest ground under the front door: along the front wall (the outline's edge nearest `front`), across
+    the door's span, the middle roofs.DOOR_SPAN of the bay (textures.BAY_M or so) that holds the point, as
+    roofs.building_part_groups draws it on a wall that is one piece."""
+    ring = np.asarray(orient(way.polygon(), 1.0).exterior.coords)
+    a, ab = ring[:-1], ring[1:] - ring[:-1]
+    length = np.hypot(ab[:, 0], ab[:, 1])
+    p = np.asarray(front, dtype=float)
+    t = np.clip(np.einsum("ij,ij->i", p - a, ab) / np.maximum(length ** 2, 1e-12), 0.0, 1.0)
+    i = int(np.argmin(np.hypot(*(a + t[:, None] * ab - p).T)))
+    bays = max(1, round(float(length[i]) / textures.BAY_M))
+    bw = float(length[i]) / bays
+    k = min(int(t[i] * length[i] // bw), bays - 1)
+    s = (k + np.linspace(*roofs.DOOR_SPAN, 7)) * bw
+    q = a[i] + s[:, None] * ab[i] / max(float(length[i]), 1e-9)
+    return float(np.max(surface.sample(q[:, 0], q[:, 1])))
+
+
 def has_windows(way: Way) -> bool:
     return way.tags.get("building", "yes") not in NO_WINDOWS
 
@@ -773,8 +791,10 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         front = (front_door(way, roads, street, public) if (facade and (street is not None or roads is not None))
                  else None)
         door = None if shop else front
-        # The ground floor is at the street, not at the lowest corner: on a slope the front door would be buried.
-        floor_z = max(lowest, float(surface.sample(*front))) if front else lowest
+        # The ground floor is at the street, not at the lowest corner: on a slope the front door would be buried. And at
+        # the highest ground across the door's bay, not only at its point: ground sloping along the front wall, or raised
+        # against it (#73), buried sills: before #73, 167 harlands doors by more than 5 cm, up to 0.49 m in new-town.
+        floor_z = max(lowest, door_ground(way, front, surface)) if front else lowest
         g = roofs.building_part_groups(way.polygon(), roof, base, (region.origin_e, region.origin_n),
                                        floor_z=floor_z, facade=facade,
                                        shop_band=textures.SHOP_BAND_M if shop else None,

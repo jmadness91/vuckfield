@@ -571,6 +571,36 @@ def test_levelling_raises_no_ground_under_a_building_or_water():
     assert (np.abs(level[1] - unbanked) > 0.1).sum() > 50
 
 
+def test_levelling_raises_the_ground_against_a_house_front_but_never_under_it():
+    """#73 (owner, 2026-12-08): where a house front stood within a cell of the pavement, the corners of the triangles
+    holding its wall were spared, so the pavement fell to the house (harlands 547890/120506: 0.81 m under the road).
+    Now only the vertices inside a footprint (`under`) are spared: the fill rises against the wall, the pavement stays
+    level with the road, and nothing under the house rises."""
+    r = region()
+    lane = road(1, [(-50, 99.3), (250, 104.1)])
+    edge = 99.3 + 2.4 - 2.75 - streets.PAVEMENT_M  # the south pavement's back edge, near e = 100
+    house = Way(9, {"building": "house"}, [(90, edge - 9), (110, edge - 9), (110, edge - 0.3), (90, edge - 0.3),
+                                           (90, edge - 9)])
+    plan = streets.plan([lane], [house], [], r)
+    grid = meshes.TerrainSurface(r, _Hillside(0.3), margin_m=20.0)
+    inside, held = streets.under(grid, house.polygon()), streets.spared(grid, house.polygon())
+    assert 0 < inside.sum() < held.sum()  # the wall's outer corners are no longer spared
+    old, new = streets.shape(grid, plan, spare=held)[1], streets.shape(grid, plan, spare=inside)[1]
+    assert (new[inside] <= grid.Z[inside] + 1e-12).all()  # nothing under the house rises
+    front = held & ~inside
+    assert (new[front] > old[front] + 0.1).any()  # the ground against the wall does
+    # The south pavement in front of the house: no lower than the road beside it (it fell to the house before).
+    pave = streets.pavements(plan).intersection(shapely.box(92, edge - 0.5, 108, edge + 3))
+    pts = np.asarray(shapely.segmentize(pave.exterior if pave.geom_type == "Polygon" else pave.convex_hull.exterior,
+                                        0.5).coords)
+    road_z = _Hillside(0.3).sample(pts[:, 0], np.full(len(pts), 99.3 + 0.016 * (pts[:, 0] + 50)))
+    surf_old, surf_new = copy.copy(grid), copy.copy(grid)
+    surf_old.Z, surf_new.Z = old, new
+    drop_old = (road_z - surf_old.sample(*pts.T)).max()
+    drop_new = (road_z - surf_new.sample(*pts.T)).max()
+    assert drop_new < drop_old - 0.1
+
+
 def _flat_street():
     """A street on level ground (10 m) and its plan: a cut 2 m deep just past the north pavement's back edge, as
     grading cuts behind a pavement under a bank, and a path off that pavement across it."""
