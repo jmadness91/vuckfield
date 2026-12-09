@@ -257,3 +257,13 @@ Append-only. Things that cost time once and must not cost it twice.
   115 glbs (+8.3). The maps added about 10 s: the DDC compiles each identical map once. And Interchange's "import
   completed" line comes before part of the work: one buildings.glb "took" 4.3 s, then 28 s passed before the next file.
   Time from one file's start to the next (`bslot.py`). Also read the total against the automation's 90-min limit.
+- **2026-12-09 (buildings, #87): when CI and Windows disagree on one result, dump the inputs at each stage and hash
+  them; don't suspect the libraries first.** CI fitted 9 Harlands Mews another roof (rms 0.19 against 0.16). The
+  seed's files and every library version matched. A probe pushed to a `wip/` branch, with ci.yml cut to the probe
+  (3 min a run), printed the digests and uploaded a pickle.
+  - The outlines differed by up to 3e-9 m, from the two platforms' lon/lat projections.
+  - GEOS's `minimum_rotated_rectangle` moved its corners 1e-5 m for that, and the wings fit rounds its cut lines to
+    0.1 mm.
+  - Fitting CI's outline on Windows reproduced CI's number exactly; from there the cause took minutes.
+  A rule that rounds or thresholds geometry must read inputs whose noise sits far below its rounding. GEOS's derived
+  shapes (rectangles, buffers) can amplify input noise by 10^4; read extents from the outline itself.
