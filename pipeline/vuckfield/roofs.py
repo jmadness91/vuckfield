@@ -906,6 +906,14 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
                                min(start + (m - 1 + wy1 / textures.STOREY_M) * h + BLANK_MARGIN_M,
                                    min(fc, z0, z1) - DOOR_HEAD_M)))
 
+    door_cell = None  # (s0, s1, top): plain wall round the door, over its bay's ground-floor window (the tile's)
+    if door is not None:
+        (wx0, wx1), (_, wy1) = textures.WINDOW_REACH["x"], textures.WINDOW_REACH["y"]
+        a_d = margin + door[0] * textures.BAY_M - s_off
+        door_cell = (max(min(a_d + wx0 - BLANK_MARGIN_M, door[1]), DOOR_EDGE_M),
+                     min(max(a_d + wx1 + BLANK_MARGIN_M, door[2]), length - DOOR_EDGE_M),
+                     min(start + wy1 / textures.STOREY_M * h + BLANK_MARGIN_M, min(fc, z0, z1) - DOOR_HEAD_M))
+
     def uv_of(role, s, z):
         u = s_off + s - margin  # metres from the run's first bay
         if role in ("plain", "ground"):
@@ -949,26 +957,46 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
                 return
         piece("plain", pts, fan)
 
-    def facade_face(ring):
-        """A facade face (a polygon in (along, up), maybe not convex), earcut."""
+    def face(role, ring):
+        """A face of the wall (a polygon in (along, up), maybe not convex), earcut."""
         v2, f = _triangulate(Polygon(ring))
         if len(f):
             a, b, c = v2[f[:, 0]], v2[f[:, 1]], v2[f[:, 2]]
             cw = ((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])) < 0
             f[cw] = f[cw][:, ::-1]  # counter-clockwise in (along, up), like every other wall piece
-            uv = np.array([uv_of("facade", sv, zv) for sv, zv in v2])
-            out.append(("facade", Part(place(v2[:, 0], v2[:, 1]), f, uv)))
+            uv = np.array([uv_of(role, sv, zv) for sv, zv in v2])
+            out.append((role, Part(place(v2[:, 0], v2[:, 1]), f, uv)))
 
-    def notches(pts, foot, rects, door_notch=None):
+    def facade_face(ring):
+        face("facade", ring)
+
+    def rings(geom):
+        """Counter-clockwise exterior rings of a polygon or of each part of a multipolygon."""
+        for poly in getattr(geom, "geoms", [geom]):
+            if poly.is_empty or poly.area < 1e-9:
+                continue
+            ring = list(poly.exterior.coords)[:-1]
+            yield ring if Polygon(ring).exterior.is_ccw else ring[::-1]
+
+    def notches(pts, foot, rects, door_notch=None, door_cell=None):
         """The facade band `pts` with rectangles (s0, s1, top) taken out from its foot: the door's (drawn by the
-        caller) and buried windows' cells (#88), which are plain wall ('ground' below ground_top on a clad house, the
-        facade's sides taking the split's corners)."""
+        caller), the plain cell round it (door_cell: its bay's ground-floor window, which the facade tile draws there,
+        gives way to plain wall at the building's storey round the door) and buried windows' cells (#88), which are
+        plain wall ('ground' below ground_top on a clad house, the facade's sides taking the split's corners)."""
         import shapely
         region = Polygon(pts)
-        face = region.difference(shapely.union_all([shapely.box(a, foot - 1.0, b, t) for a, b, t in rects]))
+        face_ = region.difference(shapely.union_all([shapely.box(a, foot - 1.0, b, t) for a, b, t in rects]))
         splits = []  # where a cell's plain wall is cut at ground_top: its sides' points, for the facade's ring too
+        if door_cell is not None:
+            a, b, t = door_cell
+            s0_, s1_, zd = door_notch
+            around = region.intersection(shapely.box(a, foot - 1.0, b, t)).difference(
+                shapely.box(s0_, foot - 1.0, s1_, zd))
+            role_ = "ground" if ground_top is not None and t <= ground_top + Z_TOL_M else "plain"
+            for ring in rings(around):
+                face(role_, _with_joins(ring, length, joins)[0])
         for a, b, t in rects:
-            if (a, b, t) == door_notch:
+            if (a, b, t) in (door_notch, door_cell):
                 continue
             cell = region.intersection(shapely.box(a, foot - 1.0, b, t))
             if cell.is_empty or cell.area < 1e-9:
@@ -980,12 +1008,7 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
             else:
                 piece("ground" if ground_top is not None and t <= ground_top + Z_TOL_M else "plain",
                       [(a, foot), (b, foot), (b, t), (a, t)])
-        for poly in getattr(face, "geoms", [face]):
-            if poly.is_empty or poly.area < 1e-9:
-                continue
-            ring = list(poly.exterior.coords)[:-1]
-            if Polygon(ring).exterior.is_ccw is False:
-                ring = ring[::-1]
+        for ring in rings(face_):
             ring = _on_edges(ring, splits)
             ring, _ = _with_joins(ring, length, joins)
             facade_face(ring)
@@ -1015,25 +1038,26 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
             # under the facade's top and the next row's sills, with its lintel whole.
             lintel = textures.DOOR_REACH["y"][1] / textures.STOREY_M
             hd = max(h, DOOR_STOREY_M)
-            sill = start + h * (1 + textures.WINDOW_REACH["y"][0] / textures.STOREY_M)
-            z_d = min(start + hd * lintel, top0 - DOOR_HEAD_M, sill - DOOR_HEAD_M)
+            z_d = min(start + hd * lintel, top0 - DOOR_HEAD_M)
             hd = (z_d - start) / lintel  # (the lintel's top at the notch's)
-            if blank_here:
-                notches(pts, foot, [(s0, s1, z_d)] + blank_here, door_notch=(s0, s1, z_d))
-            else:
-                notched = [(0, foot), (s0, foot), (s0, z_d), (s1, z_d), (s1, foot), (length, foot), (length, top1),
-                           (0, top0)]
-                notched, _ = _with_joins(notched, length, joins)
-                facade_face(notched)
-            k_door = [(s0, foot), (s1, foot), (s1, z_d), (s0, z_d)]
+            cx0, cx1, ct = door_cell
+            notches(pts, foot, [door_cell, (s0, s1, z_d)] + blank_here, door_notch=(s0, s1, z_d),
+                    door_cell=door_cell)
+            # the door: its foot's two corners first (meshes.door_ground reads them), then up its sides, taking the
+            # plain cell's top where the door stands taller than it; fanned from its middle
+            k_door = [(s0, foot), (s1, foot)] + ([(s1, ct)] if ct < z_d - EPS_M else []) + [(s1, z_d), (s0, z_d)] \
+                + ([(s0, ct)] if ct < z_d - EPS_M else [])
+            k_door.append((sum(x for x, _ in k_door) / len(k_door), sum(z for _, z in k_door) / len(k_door)))
+            n = len(k_door) - 1
+            f = np.array([[n, i, (i + 1) % n] for i in range(n)])
             uv = np.array([[uv_of("facade", sv, zv)[0] - j, (zv - start) / hd] for sv, zv in k_door])
-            out.append(("door", Part(place(*np.array(k_door).T), np.array([[0, 1, 2], [0, 2, 3]]), uv)))
+            out.append(("door", Part(place(*np.array(k_door).T), f, uv)))
             return
         if role != "plain":
             return piece(role, pts)
         fan = False
-        feet = ([door[1], door[2]] if door is not None and abs(hi - floor_z) < Z_TOL_M else []) if hi is not None \
-            else []
+        feet = ([door[1], door[2], door_cell[0], door_cell[1]] if door is not None and abs(hi - floor_z) < Z_TOL_M
+                else []) if hi is not None else []
         if hi is not None and abs(hi - start) < Z_TOL_M:
             feet += [x for a, b, t in blanks for x in (a, b) if EPS_M < x < length - EPS_M]
         if feet:
@@ -1492,8 +1516,8 @@ def _buried_windows(walls: list, frames: list, door_at, wall_ground, joins: dict
             so, length = frames[i].s_off, walls[i][2]
             for r0, r1, t in tops:
                 a, b = max(r0, so) - so, min(r1, so + length) - so
-                if b - a < 2 * DOOR_EDGE_M or t <= start + Z_TOL_M:
-                    continue
+                if b - a <= EPS_M or t <= start + Z_TOL_M:
+                    continue  # (every share holding any of the window is drawn: a 2 cm one left it showing, review)
                 for s_end, pt in ((0.0, walls[i][0]), (length, walls[i][1])):
                     if abs((a if s_end == 0.0 else b) - s_end) < DOOR_EDGE_M:  # to a joint: exactly, and its height
                         if s_end == 0.0:
@@ -1501,7 +1525,8 @@ def _buried_windows(walls: list, frames: list, door_at, wall_ground, joins: dict
                         else:
                             b = length
                         joins.setdefault(_key(pt), set()).add(t)
-                out.setdefault(i, []).append((a, b, t))
+                if b - a > EPS_M:
+                    out.setdefault(i, []).append((a, b, t))
     return out
 
 

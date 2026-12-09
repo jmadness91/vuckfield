@@ -355,8 +355,14 @@ def test_a_house_gets_one_front_door_in_the_ground_storey_of_the_wall_facing_the
     uv = doors[0].visual.uv
     assert [uv[:, 0].min(), uv[:, 0].max()] == pytest.approx([x0 / textures.BAY_M, x1 / textures.BAY_M])  # the tile's
     assert [uv[:, 1].min(), uv[:, 1].max()] == pytest.approx([0.0, y1 / textures.STOREY_M])             # door alone
-    plain = parts(house())["M_facade_brick_red"]
-    assert p["M_facade_brick_red"].area + doors[0].area == pytest.approx(plain.area)  # no hole, no overlap
+    without = parts(house())
+    cell = p["M_brick_red"].area - without["M_brick_red"].area  # plain wall round the door, over its bay's window
+    assert cell > 0.5
+    assert p["M_facade_brick_red"].area + doors[0].area + cell == pytest.approx(without["M_facade_brick_red"].area)
+    # (review of #80 batch 2: a door narrower than its bay's ground-floor window left that window's sill and lintel
+    # showing round it: the facade draws nothing of that window now)
+    assert _window_area_under(p["M_facade_brick_red"], 40.0, [0]) == pytest.approx(
+        _window_area_under(without["M_facade_brick_red"], 40.0, [0]) - (2.2 - 0.8) / 3 * (2.41 - 0.83) / 2.7, abs=1e-6)
 
 
 def test_the_door_adds_no_vertex_on_the_buildings_corners():
@@ -490,8 +496,9 @@ class _Bank:
         return GROUND + 1.5 * np.clip((np.asarray(n, dtype=float) - 44.0) / 4.0, 0.0, 1.0) + 0 * np.asarray(e, float)
 
 
-def _window_area_under(f, n_wall, rows):
-    """UV area of a facade mesh's triangles on the wall at northing n_wall that falls in the windows of `rows`."""
+def _window_area_under(f, n_wall, rows, bays=None):
+    """UV area of a facade mesh's triangles on the wall at northing n_wall that falls in the windows of `rows` (and of
+    `bays`, counted along the wall's run, if given)."""
     from shapely.geometry import Polygon as P, box
     e, n, _ = _bng(f)
     on = np.isclose(n[f.faces], n_wall).all(axis=1)
@@ -502,6 +509,8 @@ def _window_area_under(f, n_wall, rows):
     for tri in f.visual.uv[f.faces[on]] * tile:  # (a clad facade's texture is four storeys tall)
         t = P(tri)
         for j in range(int(np.floor(tri[:, 0].min())) - 1, int(np.ceil(tri[:, 0].max())) + 1):
+            if bays is not None and j not in bays:
+                continue
             for k in rows:
                 area += t.intersection(box(j + x0 / textures.BAY_M, k + y0 / textures.STOREY_M,
                                            j + x1 / textures.BAY_M, k + y1 / textures.STOREY_M)).area
@@ -525,6 +534,48 @@ def test_no_window_is_drawn_under_the_ground(wall):
     e, n, z = _bng(brick)
     north = np.isclose(n[brick.faces], 48.0).all(axis=1)
     assert z[brick.faces[north]].max() > GROUND + 2.0                    # the cells are brick, up past the windows
+
+
+class _BankEast:
+    """Ground rising behind the house to `rise` over it at its north wall, but only east of e = 48.5: the north wall's
+    east bay is in the bank, its next bay west is not."""
+
+    def __init__(self, rise):
+        self.rise = rise
+
+    def sample(self, e, n):
+        e, n = np.asarray(e, float), np.asarray(n, float)
+        return GROUND + self.rise * np.clip((n - 44.0) / 4.0, 0.0, 1.0) * (e > 48.5)
+
+
+@pytest.mark.parametrize("wall", ["brick_red", "tile_hung"])
+@pytest.mark.parametrize("rise, rows", [(0.97, [0]), (1.5, [0]), (4.0, [0, 1])])
+def test_a_buried_window_across_a_joint_is_plain_on_both_pieces(rise, rows, wall):
+    """Review of #88: the north wall has a node 3 cm inside its east bay's window (a joint of two pieces of one wall);
+    the window was judged on the run but its 8 cm share of the next piece dropped, so a strip of it stayed in the bank.
+    Its share is drawn plain too; the bank's east end only (each window's ground read where it stands along the run);
+    and from just over the sill (0.97 m: the sill is 0.86 m up) to two rows deep (4 m: a clad house's cell is then cut
+    at its first floor, the cladding above it)."""
+    square = ((40, 40), (52, 40), (52, 48), (49.83, 48), (40, 48), (40, 40))
+    way = house(square=square)
+    fitted = {way.id: roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar")}
+    p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), _BankEast(rise), fitted,
+                                                                    street=STREET_SOUTH, walls={way.id: wall})}
+    f = p[f"M_facade_{wall}"]
+    assert _window_area_under(f, 48.0, rows, bays=[0]) == 0.0           # the east bay's buried windows: none
+    assert _window_area_under(f, 48.0, [0], bays=[1]) > 0.1             # the next bay's, out of the bank: drawn
+    assert _window_area_under(f, 48.0, [2], bays=[0]) == 0.0 or rows != [0, 1]  # (no third row: eaves at 5.6 m)
+    if wall == "tile_hung":
+        clad = p["M_tile_hung"]
+        e, n, z = _bng(clad)
+        north = np.isclose(n[clad.faces], 48.0).all(axis=1)
+        assert not north.any() or z[clad.faces[north]].min() >= GROUND + 2.8 - 1e-6  # brick below the first floor
+    g = roofs.building_part_groups(Polygon(square), fitted[way.id], GROUND - 1.2, (0.0, 0.0), floor_z=GROUND,
+                                   facade=True, door=(46.0, 40.0), clad=wall == "tile_hung",
+                                   wall_ground=lambda x, y: _BankEast(rise).sample(np.asarray(x), np.asarray(y)))
+    m = trimesh.Trimesh(*_geometry(roofs.Part.join(list(g.values()))), process=False)
+    m.merge_vertices(digits_vertex=5)
+    assert m.is_watertight
 
 
 @pytest.mark.parametrize("axis", [0, 1])
