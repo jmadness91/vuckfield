@@ -229,6 +229,35 @@ def test_committed_manifest_fixture_matches_a_fresh_build():
     assert set(fixture) == set(built) and set(fixture["files"]) == set(built["files"])
 
 
+def test_bounds_are_those_of_the_drawn_triangles():
+    """A file's bounds_local_m are what Unreal draws: the vertices a triangle uses. landmark_forge-close.glb held 28
+    vertices no triangle used, out to x_east 87.43 m, while its triangles start at 92.05 m, and the Unreal check of
+    5886c88 measured it 234.5 cm off its manifest."""
+    from vuckfield import build
+    drawn = trimesh.Trimesh([[92.0, 1.0, -3.0], [95.0, 2.0, -3.0], [92.0, 1.5, -6.0]], [[0, 1, 2]], process=False)
+    stray = trimesh.Trimesh(np.vstack([drawn.vertices, [[87.4, -5.0, 20.0]]]), drawn.faces, process=False)
+    assert build._bounds_local([stray]) == build._bounds_local([drawn])
+    assert build._bounds_local([stray, drawn])["x_east"] == [92.0, 95.0]
+
+
+@pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
+def test_every_files_bounds_are_its_drawn_triangles(region_id):
+    """The manifest's bounds_local_m of every glb a region builds match the extent of the triangles in it, as Unreal
+    measures it (vuckfield_ue's placement check, 25 cm), within the manifest's rounding."""
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    folder = regions.path(region_id)
+    for key, f in regions.manifest(region_id)["files"].items():
+        if "bounds_local_m" not in f or not f["file"].endswith(".glb"):
+            continue
+        meshes_ = trimesh.load(folder / f["file"], force="scene", process=False).dump(concatenate=False)
+        v = np.vstack([m.vertices[np.unique(np.asarray(m.faces).ravel())] for m in meshes_ if len(m.faces)])
+        got = {"x_east": (v[:, 0].min(), v[:, 0].max()), "y_north": (-v[:, 2].max(), -v[:, 2].min()),
+               "z": (v[:, 1].min(), v[:, 1].max())}
+        for axis, (lo, hi) in got.items():
+            assert f["bounds_local_m"][axis] == pytest.approx([lo, hi], abs=0.011), (key, axis)
+
+
 def test_a_landmark_named_only_on_its_site_draws_the_buildings_on_it():
     """Uckfield Community Hospital and Harlands school: OSM names the grounds (amenity=hospital), not the
     buildings on them. A named building still wins; a building off the site is not drawn as the landmark."""

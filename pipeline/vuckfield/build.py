@@ -57,8 +57,11 @@ def _export(parts: list[trimesh.Trimesh], path: Path, node_prefix: str) -> dict:
 
 
 def _bounds_local(parts: list[trimesh.Trimesh]) -> dict:
-    """AABB in local metres. Parts are already glTF y-up: east = x, up = y, north = -z."""
-    v = np.vstack([m.vertices for m in parts])
+    """AABB in local metres of what is drawn: the vertices a triangle uses. Parts are already glTF y-up: east = x,
+    up = y, north = -z. A glb may hold vertices no triangle uses (landmark_forge-close.glb: 28, out to x_east 87.43 m,
+    its triangles from 92.05 m); Unreal measures what it draws, and the check failed 2.3 m off (5886c88)."""
+    used = [m.vertices[np.unique(np.asarray(m.faces).ravel())] for m in parts if len(m.faces)]
+    v = np.vstack(used) if used else np.vstack([m.vertices for m in parts])
     east, up, north = v[:, 0], v[:, 1], -v[:, 2]
     r = lambda a: [round(float(a.min()), 2), round(float(a.max()), 2)]  # noqa: E731
     return {"x_east": r(east), "y_north": r(north), "z": r(up)}
