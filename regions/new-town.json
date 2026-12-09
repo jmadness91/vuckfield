@@ -1,7 +1,7 @@
 {
   "id": "new-town",
   "name": "New Town: Ridgewood roundabout to Framfield Road",
-  "description": "Region 3. Joins nursery-lane (south) to town-centre (north): New Town from the five-arm Ridgewood roundabout (Lewes Road, Eastbourne Road, New Barn Lane, Mallard Drive) north and downhill (~51 m to ~30 m AOD) to just short of the Framfield Road junction, with the New Town estate streets either side.",
+  "description": "Region 3. Joins nursery-lane (south) to town-centre (north), with new-barn-lane (south, west of E 547400) and forge-rise (west, along E 547200): New Town from the five-arm Ridgewood roundabout (Lewes Road, Eastbourne Road, New Barn Lane, Mallard Drive) north and downhill (~51 m to ~30 m AOD) to just short of the Framfield Road junction, with the New Town estate streets either side.",
   "crs": "EPSG:27700",
   "bbox_bng": { "min_e": 547200, "min_n": 120150, "max_e": 547800, "max_n": 120700 },
   "origin_bng": { "e": 547500, "n": 120430 },
@@ -22,7 +22,8 @@
   "walks": [
     {"id": "ridgewood-to-town", "from": [547505.2, 120150.0], "to": [547313.2, 120700.0], "note": "World walk leg 2: roundabout seam to the New Town seam"},
     {"id": "to-harlands", "from": [547505.2, 120150.0], "to": [547800.0, 120256.0], "note": "World walk leg 2 of roundabout-to-harlands: roundabout seam round the ring and along Mallard Drive to the harlands seam (E 547800)"},
-    {"id": "to-new-barn-lane", "from": [547378.1, 120200.8], "to": [547304.9, 120150.0], "note": "World walk leg 1 of shepherds-way-to-new-barn-lane: from the north end of Shepherds Way along the footway (w400632237) south-west to the new-barn-lane seam (N 120150)"}
+    {"id": "to-new-barn-lane", "from": [547378.1, 120200.8], "to": [547304.9, 120150.0], "note": "World walk leg 1 of shepherds-way-to-new-barn-lane: from the north end of Shepherds Way along the footway (w400632237) south-west to the new-barn-lane seam (N 120150)"},
+    {"id": "from-forge-rise", "from": [547200.0, 120443.9], "to": [547346.2, 120559.2], "note": "World walk leg 2 of pleasure-ground-to-new-town: the forge-rise seam (E 547200) on the footway (w424502995) past the Pavilion, north-east to New Town at Old Timbers Lane"}
   ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",

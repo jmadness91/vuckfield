@@ -15,7 +15,8 @@
     "ringles-cross",
     "hempstead",
     "ridgewood",
-    "new-barn-lane"
+    "new-barn-lane",
+    "forge-rise"
   ],
   "start_region": "nursery-lane",
   "walks": [
@@ -216,6 +217,49 @@
           "from-new-town"
         ]
       ]
+    },
+    {
+      "id": "forge-rise-to-high-street",
+      "legs": [
+        [
+          "forge-rise",
+          "forge-rise"
+        ],
+        [
+          "town-centre",
+          "from-forge-rise"
+        ]
+      ]
+    },
+    {
+      "id": "pleasure-ground-to-new-town",
+      "legs": [
+        [
+          "forge-rise",
+          "to-new-town"
+        ],
+        [
+          "new-town",
+          "from-forge-rise"
+        ]
+      ]
+    },
+    {
+      "id": "shepherds-way-to-pleasure-ground",
+      "legs": [
+        [
+          "new-town",
+          "to-new-barn-lane"
+        ],
+        [
+          "new-barn-lane",
+          "to-forge-rise"
+        ],
+        [
+          "forge-rise",
+          "from-new-barn-lane"
+        ]
+      ]
     }
   ],
   "viewpoints": [
@@ -337,6 +381,38 @@
     ],
     [
       "new-barn-lane",
+      "aerial"
+    ],
+    [
+      "forge-rise",
+      "forge-rise"
+    ],
+    [
+      "forge-rise",
+      "seam-north-the-smithy"
+    ],
+    [
+      "forge-rise",
+      "seam-north-bridge-farm-road"
+    ],
+    [
+      "forge-rise",
+      "seam-north-forge-rise"
+    ],
+    [
+      "forge-rise",
+      "seam-east-forge-close"
+    ],
+    [
+      "forge-rise",
+      "seam-east-footway"
+    ],
+    [
+      "forge-rise",
+      "seam-south-boothland-wood"
+    ],
+    [
+      "forge-rise",
       "aerial"
     ]
   ]

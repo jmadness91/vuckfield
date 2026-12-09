@@ -31,7 +31,8 @@
     {"id": "high-street", "from": [547275, 120880], "to": [547515, 121845], "note": "The High Street end to end, over the River Uck bridge, to the London Road junction"},
     {"id": "to-west-park", "from": [547320, 121290], "to": [546900.0, 121540.0], "note": "World walk leg 1 of high-street-to-west-park: the High Street at Church Street, along Church Street and Rocks Road to the west-park seam (E 546900)"},
     {"id": "to-ringles-cross", "from": [547515, 121845], "to": [547543.2, 122000.0], "note": "World walk leg 1 of high-street-to-ringles-cross: the London Road junction north up London Road to the ringles-cross seam (N 122000)"},
-    {"id": "to-hempstead", "from": [547515, 121845], "to": [547900.0, 121657.9], "note": "World walk leg 1 of high-street-to-hempstead: the London Road junction by the High Street, Southview Drive and Downsview Crescent to the hempstead seam (E 547900)"}
+    {"id": "to-hempstead", "from": [547515, 121845], "to": [547900.0, 121657.9], "note": "World walk leg 1 of high-street-to-hempstead: the London Road junction by the High Street, Southview Drive and Downsview Crescent to the hempstead seam (E 547900)"},
+    {"id": "from-forge-rise", "from": [547126.6, 120700.0], "to": [547283, 120873], "note": "World walk leg 2 of forge-rise-to-high-street: the forge-rise seam (N 120700) on Forge Rise (w186666642) north down to Farriers Way and Bridge Farm Road, then to the High Street's south end at Mill Lane"}
   ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",
