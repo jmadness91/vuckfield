@@ -1799,22 +1799,22 @@ ways onto every region's lines right after the warp (`floors.snap`): a vertex wi
 to its nearest point on it, the line's points are added between such vertices, and any other way's vertex at a moved
 vertex's place (a junction) moves with it. Each line runs along the floor's centre and leaves it for the road as
 drawn at each end (`floors.TAPER_M` 10 m, no steeper than 1:8), so the road joins it without a step.
-- A stretch's core: 16 m or more (one miss) of a floor at least 4 m wide, banks over 1 m on both sides within 4 m,
+- A stretch's core: 16 m or more (one miss) of a floor 4-9 m wide, banks over 1 m on both sides within 4 m,
   its centre 1-5 m off the drawn centre, the drawn road's near edge on it (within 0.2 m) and its far edge over 0.5 m
   up the bank. From there it runs on while the floor stays plain (3-9 m wide, a bank over 0.5 m, its offset within
   1 m of the last five taken; up to 12 m of lost floor, a driveway's mouth, is bridged) to where the offset falls under
   1 m. The offset is median-filtered over 14 m and averaged over 6 m.
-- Taken, all seven the tool finds inside the world: west-park Rocks Road W (82 m, the #19 spot 546636/121727, up to
+- Taken, all six the tool finds inside the world: west-park Rocks Road W (82 m, the #19 spot 546636/121727, up to
   3.9 m off, its far edge up to 4.1 m up the bank), Rocks Road E past the school (167 m, up to 4.0 m), Snatts Road
   (90 m, up to 3.4 m); harlands Eastbourne Road S (182 m, the #19 spot 548406/119532, up to 3.5 m; it runs 24 m into
-  ridgewood) and N (68 m, up to 2.1 m, by #75's N spot); hempstead Bird in Eye Hill and Hammonds Green (B2102, 101 m,
-  the #19 spot 548673/120973, up to 4.0 m); ringles-cross London Road (117 m, 3.0 m off a 9.2 m floor, its far edge up
-  to 1.4 m up). Left: Hammonds Green at 548811/120891 (outside every region).
+  ridgewood and crosses the seam at E 548455.8, not 548451.6) and N (68 m, up to 2.1 m, by #75's N spot); hempstead
+  Bird in Eye Hill and Hammonds Green (B2102, 101 m, the #19 spot 548673/120973, up to 4.0 m). Left: Hammonds Green at
+  548811/120891 (outside every region).
 Why: OSM draws these roads 2-4.6 m to one side of the floor the LIDAR shows, one edge up the bank, and levelling
 across (D66, at most 1 m) cannot put that right. The offsets run smoothly for 60-180 m, not as isolated faults.
 Rejected:
 - the rule run in each build from its own DTM: neighbours decide differently near a seam (Eastbourne Road S: harlands
-  proposes 146 m from 548338/119584, ridgewood, whose DTM ends 64 m past its edge, 121 m from 548358/119570), and a
+  proposes 182 m from 548338/119584, ridgewood, whose DTM ends 64 m past its edge, 168 m from 548349/119576), and a
   road drawn twice at a seam would come apart; a kept line is read alike by both;
 - runs of the core alone, with a taper at their ends: the core often ends mid-lane with the road 3-4 m off (Eastbourne
   Road S's ended where one bank falls under 1 m, B2102's where both do), and a taper there runs the road up the bank on
@@ -1822,24 +1822,39 @@ Rejected:
 - the running offset read over every section, kept or not: a driveway's 16 m floor (offset +7 m) stopped Eastbourne
   Road S 25 m short of its natural end at 548478/119481;
 - carrying a junction's move only to ways no line lists (the first version): Snatts Road, listed in its own line, came
-  apart from Rocks Road at 546761/121642 in town-centre's build; each line's moves now reach every other way at once.
-Consequences (all nine regions at c66d47e's code with and without the snap; `tools/street_ground.py` on the seven it
-touches, captured both ways; built meshes within 25 m of each line, `scratchpad\t10\local19.py`):
-- carriageway steeper than 15 / 25 deg (seven regions): 1,131 / 221 -> 783 / 127 m^2; as it was before any shaping
-  7,034 / 2,228 -> 6,196 / 1,672; kerbs off by more than 0.1 m 1,324 -> 1,041 m, more than 0.4 m over the road 170 ->
-  79 m; paving under the ground 281 -> 251 m^2; vertices lowered more than 1.5 m 975 -> 856;
+  apart from Rocks Road at 546761/121642 in town-centre's build; each line's moves now reach every other way at once;
+- London Road at Ringles Cross (ringles-cross 547424/123000-547476/122895, taken in the first version, review): a road
+  cutting with a 9-13 m flat bottom (51 of 59 sections wider than 9 m), where the road may lie anywhere across it; its
+  line was a 72 m core and two 24 m tapers ending 2.3-4.4 m off the floor, the shape rejected above. It harmed nothing
+  (carriageway over 15 deg within 25 m 27 -> 13 m^2) but is #19's general offset, not a sunken lane: the core now
+  needs a floor no wider than 9 m.
+Consequences (all nine regions at c66d47e's code with and without the snap; `tools/street_ground.py` on the seven
+regions near the lines, captured both ways; built meshes within 25 m of each line, `scratchpad\t10\local19.py`; the
+review's own scripts in `scratchpad\rv19a`):
+- carriageway steeper than 15 / 25 deg (seven regions): 1,131 / 221 -> 797 / 127 m^2; as it was before any shaping
+  7,034 / 2,228 -> 6,308 / 1,734; kerbs off by more than 0.1 m 1,324 -> 1,082 m, more than 0.4 m over the road 170 ->
+  81 m; paving under the ground 281 -> 252 m^2; vertices lowered more than 1.5 m 975 -> 903;
 - per line, carriageway over 15 deg within 25 m: Rocks Road W 122 -> 7 m^2 (over 25 deg 55 -> 0.3), Eastbourne Road S
-  87 -> 0, N 20 -> 0, B2102 73 -> 7 (25 deg 39 -> 3), Rocks Road E 100 -> 53, London Road 27 -> 13, Snatts Road 22 ->
-  22. On the floor, the carriageway drawn covers every point of each line within its region (before 61-94 %), at most
-  0.17 m over the floor (before up to 0.88 m; `test_each_moved_road_lies_on_its_floor`);
+  87 -> 0, N 20 -> 0, B2102 73 -> 7 (25 deg 39 -> 3), Rocks Road E 100 -> 53, Snatts Road 22 -> 22 (25 deg 1.8 ->
+  3.8). On the floor, the carriageway drawn covers every point of each line within its region, at most 0.17 m over it
+  (before: five lines 61-94 %, up to 0.88 m over; Eastbourne Road N's 100 %, 0.16 m;
+  `test_each_moved_road_lies_on_its_floor`, which so does not pin Eastbourne Road N);
 - the cost, west-park: both default pavements (OSM tags none) now cut into the banks of floors narrower than road and
   pavements: Rocks Road W's paving under the ground 11 -> 32 m^2 (deeper than 0.1 m 4 -> 19, the deepest 0.42 -> 0.68 m
-  at 546634/121730); Rocks Road E's paving steeper than 1:2 2 -> 10 m^2; paths newly over 1:2 96 -> 104 m^2 and over
-  30 deg 82 -> 89 m^2; terrain newly over 45 deg 158 -> 162 m^2. Where a floor leaves no room for a pavement, there is
-  likely none (a follow-up: no band there, or one on the bank);
-- every manifest count as before (front doors 6,091) but one tree on Rocks Road E (west-park 4,347 -> 4,346); one
-  harlands house (547898/119830) turns its front door to the moved Eastbourne Road N; a west-park house's door
-  (546834/121615) 0.2 m higher; ridgewood's Hereford Way landmark meets the moved Eastbourne Road; walks within 3.7 m
-  of their lengths; ridgewood's viewpoint the-health-boutique snaps 1.8 m onto the moved road;
-- glbs changed: west-park, harlands, hempstead, ridgewood, ringles-cross (town-centre, nursery-lane: none).
+  at 546634/121730; west-park's paving under the ground 40 -> 59 m^2, harlands' 103 -> 60); Rocks Road E's paving
+  steeper than 1:2 2 -> 10 m^2; paths newly over 1:2 96 -> 104 m^2 and over 30 deg 82 -> 89 m^2. Where a floor leaves
+  no room for a pavement, there is likely none (a follow-up: no band there, or one on the bank). Elsewhere: terrain
+  newly over 45 deg 158 -> 162 m^2 (harlands 30 -> 32, hempstead 18 -> 20; Eastbourne Road N's south bank);
+- every manifest count as before (front doors 6,091) but one tree on Rocks Road E (west-park 4,347 -> 4,346; 119
+  trees moved a little, all on the terrain); two harlands houses (w491954576, w491954578) turn their front doors away
+  from Eastbourne Road N, now 22.3 m in front instead of 20.2, to Castle Rise behind (21.1 m): from 547898-547903/
+  119833-119836 to 547892-547898/119824-119827; a west-park door (546834/121615) 0.20 m taller, its sill 0.01 m higher;
+  ridgewood's Hereford Way landmark triangulated anew, its surface as before (no sample of 8,803 over 1 cm); walks
+  within 3.7 m of their lengths; ridgewood's viewpoint the-health-boutique snaps 1.8 m onto the moved road; the walk
+  legs' seam point on Eastbourne Road and ridgewood's acceptance follow it to E 548455.8; water, rail, decks as before;
+  all 15 seams meet exactly (terrain and road tops);
+- glbs changed: west-park, harlands, hempstead, ridgewood (town-centre, nursery-lane, ringles-cross: none);
+- a kept line is in the frame its ways are drawn in: after an OSM refresh or a new alignment its ends would step off
+  the road. `test_each_kept_line_still_fits_its_ways` holds them within 0.05 m (1-6 mm as kept); if it fails, re-run
+  `tools/road_floors.py` for that region.
 UNVERIFIED in Unreal. Revisit where a shot shows a moved road wrong, and for pavements in a narrow floor.

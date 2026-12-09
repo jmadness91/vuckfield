@@ -77,7 +77,10 @@ def test_a_junction_with_a_way_another_floor_lists_still_joins():
 
 
 def test_neighbours_holding_different_ways_move_the_shared_ones_alike():
-    """Both regions at a seam warp the same ways alike (D22); whatever else each holds, the snap moves those the same."""
+    """Both regions at a seam warp the same ways alike (D22); whatever else each holds, the snap moves the ways both
+    hold the same, as long as each holds the ways a moved junction joins. (One that lacks a listed way leaves the far
+    end of a way joined to it unmoved: ringles-cross, without Rocks Road, keeps Snatts Road's south end 2 m off
+    west-park's, where it draws none of it.)"""
     road = _road(1, [(x, 0.0) for x in range(-40, 141, 10)])
     side = _road(2, [(50.0, 0.0), (50.0, -40.0)])
     fl = [{"ways": [1, 9], "floor": _line()}]
@@ -162,8 +165,9 @@ def _height(tris, tree, e, n):
 def test_each_moved_road_lies_on_its_floor():
     """On the built world (#19 step (a)): each kept floor line runs on the DTM's floor for most of its length (the
     rest leaves it for the road as drawn), and there the carriageway drawn is on the floor, not up the bank beside it.
-    Before (main at c66d47e) the carriageway covered 61-94 % of the floor lines' points on the floor, up to 0.88 m over
-    it (Rocks Road); after, all of them, at most 0.17 m over."""
+    Before (main at c66d47e) the carriageway covered 61-94 % of the points on the floor of five of the six lines, up to
+    0.88 m over it (Rocks Road W); Eastbourne Road N's it already covered, at most 0.16 m over, so this does not pin
+    that one. After, all of them, at most 0.17 m over."""
     import regions
     from vuckfield import sources
     from vuckfield.terrain import Terrain
@@ -188,3 +192,31 @@ def test_each_moved_road_lies_on_its_floor():
         assert over.max() <= ROAD_OVER_FLOOR_M, (
             f"{f['road']} ({rid}): the carriageway up to {over.max():.2f} m over its floor "
             f"(at {s['qx'][on][drawn][over.argmax()]:.0f}/{s['qy'][on][drawn][over.argmax()]:.0f})")
+
+
+FIT_M = 0.05  # a kept line's ends lie this close to its ways as drawn (the tool put them there; 1-6 mm as kept)
+
+
+def test_each_kept_line_still_fits_its_ways():
+    """A floor line is kept in the shifted frame its ways are drawn in, and its ends join the road as drawn there. An
+    OSM refresh that redraws a way, or a new alignment for its region, would leave a step at each end, and floors.snap
+    would quietly skip a way gone from the map: re-run tools/road_floors.py for that region then (D77)."""
+    import regions
+    from vuckfield import align, osm, rail
+    d = json.loads((regions.ROOT / "world.json").read_text())
+    kept = [(rid, f) for rid in d["regions"] for f in Region.load(rid).road_floors]
+    for rid, f in kept:
+        if not regions.built(rid):
+            pytest.skip(f"{rid} not built")
+        r = Region.load(rid)
+        a = regions.manifest(rid)["osm_alignment"]
+        field = align.ShiftField([(r, (a["dx_east_m"], a["dy_north_m"]))] + [
+            (Region.load(o), (v["dx_east_m"], v["dy_north_m"])) for o, v in a.get("nearby", {}).items()])
+        ways = {w.id: w for w in align.warp_ways(osm.read_ways(r.cache_dir / "map.osm"), field,
+                                                 densify_if=lambda w: "highway" in w.tags or rail.is_line(w))
+                if w.id in f["ways"]}
+        assert set(ways) == set(f["ways"]), f"{f['road']}: ways {set(f['ways']) - set(ways)} gone from {rid}'s map"
+        road = shapely.union_all([w.line() for w in ways.values()])
+        for end in (f["floor"][0], f["floor"][-1]):
+            gap = road.distance(shapely.Point(end))
+            assert gap <= FIT_M, f"{f['road']} ({rid}): its line's end {end} lies {gap:.3f} m off the road as drawn"

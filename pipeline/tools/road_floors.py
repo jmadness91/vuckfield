@@ -2,7 +2,8 @@
 
 For each drawn road near a region (same-named ways joined), reads the 1 m DTM across it every FLOOR_STEP_M
 (floors.sections) and finds where it runs beside a plain floor:
-- a core: at least CORE_RUN_M of sections in a row (one miss allowed) with a floor at least MIN_FLOOR_M wide, banks
+- a core: at least CORE_RUN_M of sections in a row (one miss allowed) with a floor MIN_FLOOR_M to MAX_FLOOR_M wide (a
+  sunken lane's, not a cutting's wide bottom, where the road may lie anywhere across it), banks
   over MIN_BANK_M on both sides, the floor's centre 1-5 m off the drawn centre, the drawn road's near edge on the
   floor (within NEAR_EDGE_M) and its far edge up the bank (over FAR_EDGE_M);
 - extended both ways while the floor stays plain and its offset carries on (within STEP_JUMP_M of the last few),
@@ -91,7 +92,8 @@ def propose(region: Region, ways, dtm) -> list[dict]:
         edge_r = Z[:, np.argmin(np.abs(offs + width / 2))] - s["z"]
         near = np.where(d > 0, edge_l, edge_r)  # the drawn edge on the floor's side
         far = np.where(d > 0, edge_r, edge_l)
-        core = ((s["width"] >= MIN_FLOOR_M) & (s["bank_left"] > MIN_BANK_M) & (s["bank_right"] > MIN_BANK_M)
+        core = ((s["width"] >= MIN_FLOOR_M) & (s["width"] <= MAX_FLOOR_M) & (s["bank_left"] > MIN_BANK_M)
+                & (s["bank_right"] > MIN_BANK_M)
                 & (np.abs(d) >= MIN_OFF_M) & (np.abs(d) <= MAX_OFF_M) & (near <= NEAR_EDGE_M) & (far > FAR_EDGE_M))
         keep = (s["width"] >= KEEP_FLOOR_M) & (s["width"] <= MAX_FLOOR_M) & (
             np.maximum(s["bank_left"], s["bank_right"]) > KEEP_BANK_M) & (np.abs(d) <= MAX_OFF_M + 1.0)
