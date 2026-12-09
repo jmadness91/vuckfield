@@ -488,7 +488,9 @@ def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint", q
     world_changed = world is not None and (
         bool(recheck) or was is None or was["fingerprint"] != world["fingerprint"] or not level_exists(world["id"])
         or was["regions"] != {r: prints[r]["fingerprint"] for r in world["regions"] if r in prints}
-        or any(w.get("pace") != pace for w in was["walks"]))  # walked at another pace: walk again (D57)
+        or any(w.get("pace") != pace for w in was["walks"])  # walked at another pace: walk again (D57)
+        # a quick run (#103) rebuilt the level since D57's record, or a run voided it: it holds something else
+        or ("level" in rec and (rec["level"] is None or rec["level"].get("mode") == "quick")))
     mode = "full" if why else "changed" if recheck or world_changed else "nothing"
     # Import folders (content path -> its meshes) that passing runs made and the record still vouches for.
     reuse = {} if why else vouched_folders(rec)
@@ -692,7 +694,8 @@ def prestart(full: bool, engine: str | None, quick: bool = False) -> int:
         kept = befores_kept(stem, sha)
         if kept:
             cams[stem] = {**{k: kept.get(k) for k in ("issue", "lane", "what")}, "sha1": sha, "befores": "kept",
-                          "level_commit": kept.get("level_commit"), "cameras": kept["cameras"]}
+                          "level_commit": kept.get("level_commit"), "cameras": kept["cameras"],
+                          "incomplete": bool(kept.get("incomplete"))}
             continue
         f = placed.get(stem)
         if not f or f.get("error") and not f.get("cameras"):

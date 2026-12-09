@@ -671,3 +671,19 @@ def test_a_camera_file_with_a_camera_that_could_not_be_placed_is_never_done(cp, 
 def test_go_is_written_whole(cp):
     cp.go("why")
     assert json.loads(cp.GO.read_text())["abort"] == "why" and not list(cp.OUT.glob("*.tmp"))
+
+
+@pytest.mark.parametrize("quick_verdict", ["PASS", "FAIL"])
+def test_a_changed_run_after_a_quick_one_rebuilds_the_world_even_if_the_change_was_reverted(cp, tmp_path, quick_verdict):
+    """Re-review of #103: the quick run rebuilt L_uckfield with a's change; reverted, every fingerprint matched D57's
+    record again and a -Changed run said nothing changed while the level held the change (or a failed half-build)."""
+    world(tmp_path, views=VIEWS)
+    run(cp, plan(cp))
+    region(tmp_path, "a", b"terrain A2")
+    run(cp, plan(cp, quick=True), verdict=quick_verdict)
+    region(tmp_path, "a", b"terrain A1")
+    p = plan(cp)
+    assert p["mode"] == "changed" and p["world_rebuilt"] and p["recheck"] == []
+    assert p["world_walks"] == []  # nothing near a changed region since D57's record: walks carried, as D57 does
+    assert run(cp, p) == 0 and recorded(cp)["level"]["mode"] == "changed"
+    assert plan(cp)["mode"] == "nothing"
