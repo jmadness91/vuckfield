@@ -1,48 +1,44 @@
 # Lane: town
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 Folder `c:\source\vuckfield-town`, branch `lane/town`. Owns regions, terrain, roads and streets, water, bridges,
-seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, streets, align, world, region, sources,
-rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `gh issue list --label lane:town`.
+seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, streets, align, floors, world, region,
+sources, rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `gh issue list --label lane:town`.
 
 ## Now
-- M5 "the whole town": 9 regions joined (new-barn-lane Unreal PASS on bfc138a).
-- **UNVERIFIED in Unreal:** #73 (D74, 01a4fd5: every region) and #51/#64 (D75, ada10cd: hempstead, town-centre).
-  Befores: the unreal lane's `experiments\before-72-73-74-76-bfc138a\`; Blender pairs of #73 in
-  `c:\source\vuckfield-town\previews\t73-after*\pairs\`.
+- Paused (owner's call) after #19 step (a). M5 "the whole town": 9 regions joined.
+- **UNVERIFIED in Unreal:** #51/#64 (D75, ada10cd: hempstead, town-centre) and #19 step (a) (D77, 9e09af0, review fixes 75a278f: west-park,
+  harlands, hempstead, ridgewood). Befores of both: the unreal lane's (#19(a)'s shot on its current level).
+- Unreal PASS: #73 (D74, 01a4fd5; pairs `house-fronts-73-01a4fd5\`, judged on #73: item 1 done at its spots).
 
-## Done this session (ninth town session, 2026-12-08)
-- **#73 part 1 (D74, 01a4fd5):** the ground may rise against a building's wall, by at most 0.5 m
-  (`streets.WALL_RISE_M`), never inside its footprint; a door's sill on the highest ground across the door as drawn
-  (`meshes.door_ground` reads the drawn door; the building is redrawn on that floor; a door that would be lost stays
-  low; shops keep the floor at their point). Nine regions: pavement > 0.1 m under its street 3,329 -> 1,381 m^2, kerb
-  below the road 473 -> 228 m; doors 6,091 kept; sills buried > 5 cm 1,286 -> 0. Cost: doors standing over steep
-  ground (#81). Review FAIL (the first door rule read the wrong bay), fixed; re-review PASS-WITH-UNVERIFIED.
-- **#51 + #64 (D75, ada10cd):** `rail.shape_ground`. Hempstead Lane's rails flush (RAIL_FLUSH_M 8 mm; the low one
-  stood +0.03..+0.05 m proud); the station's 10 m rise-and-fall over 0.05 m: 7 places -> 2 (E 547504's 0.24 m
-  gone; E 547334 a deck's end as before); no ditch behind the platform (review FAIL of the first version, fixed);
-  re-review PASS-WITH-UNVERIFIED. #64 stays open: E 547302 rises and falls 0.075 m (the centreline DTM's own dip).
-- **#19 step (a) measured** (comment on #19): Rocks Road, Eastbourne Road S and Bird in Eye Hill run in sunken lanes
-  (a 5-6.5 m floor between 2-4 m banks), drawn 2-4.6 m to one side of the floor with one edge up the bank.
-- 3 Shepherds Way (coordinator's question): the D22 blend moves its outline near-rigidly (3 mm x 3 cm); the roof
-  ledge and the wall line are the roof refit's (buildings).
-- Scratch: `C:\Users\jnutk\AppData\Local\Temp\claude\e5e76f4691bb8aea\1965774a-332c-4802-989b-d025841a437e\scratchpad\t9\`
-  (exp73c.py sweep, railglb.py, xsec19.py, proto3.py); `wip/town-73` keeps `wip-town-scripts/`.
+## Done this session (tenth town session, 2026-12-08/09)
+- **#73's pairs judged** (comment on #73): item 1 reads right at its three spots; the crease (04-06), path ramps and
+  the test gaps stay open. View 11 (hempstead terrace's zig-zag paving) added to #81: it predates D74 (a pre-#73 build
+  has the same paving and sills to the mm); it is the street shaping's cut on the 2 m grid, #75's family.
+- **#64's E 547302: no change, left to its Unreal pair** (c66d47e; table on #64; D75's note). The reviewer's "highest
+  DTM across the track" reads the platform's edge and brings back E 547504 (0.186 m); ten other targets trade
+  E 547302 against E 547428; both are deck ends (the Uck bridges). 0.047 there with no rail shaping at all.
+- **#19 step (a) (D77, 9e09af0, review fixes 75a278f):** `floors.snap` moves a road OSM draws beside its sunken lane's floor onto a floor line
+  its region keeps (`road_floors` in the region JSON; `tools/road_floors.py` proposes them from the DTM). Six taken:
+  Rocks Road W and E, Snatts Road (west-park), Eastbourne Road S and N (harlands; S runs into ridgewood), Bird in Eye
+  Hill/Hammonds Green (hempstead). Carriageway over 15 / 25 deg (seven regions) 1,131 / 221 -> 797 / 127 m^2; within
+  25 m of the lines: Rocks Road W 122 -> 7, Eastbourne Road S 87 -> 0, B2102 73 -> 7. Cost: Rocks Road W's default
+  pavements cut into its banks (paving under the ground 11 -> 32 m^2; #85). Review PASS-WITH-UNVERIFIED; its
+  fixes in: London Road (ringles-cross, a 9-13 m cutting) dropped, D77's numbers corrected, Eastbourne Road's seam
+  point 548451.6 -> 548455.8 (ridgewood's acceptance, two walk legs), a test that each line still fits its ways.
+- Scratch: `C:\Users\jnutk\AppData\Local\Temp\claude\e5e76f4691bb8aea\1965774a-332c-4802-989b-d025841a437e\scratchpad\t10\`
+  (p64.py variants; troughs.py, ext19.py, checkprop.py, local19.py, sgcap.py/sgrun.py with street captures sg_off/
+  sg_on; before_build/after_build: all nine regions at c66d47e's code without/with the snap); reviewer's `rv19a\`.
 
 ## Next
-1. **#64's rest (E 547302):** lower to the DTM's highest ground across the track, TrackLevel-smoothed, instead of
-   the centreline (0.045 there on the captured DTM, reviewer); then close #64 and #51 on their Unreal pairs.
-2. **#19 step (a):** snap a road's centreline onto the DTM's floor where it runs in a clear trough (at least 4 m
-   wide, banks over 1 m) a few metres off (`xsec19.py` finds it); the three spots first, measured with
-   `tools/street_ground.py`; likely fixes #75's zigzag kerbs at the same streets (re-measure #75 after).
-3. #73's rest: the nursery-lane crease (547539/119639), path ramps (a path leaving a levelled street no steeper than
-   the banks), the four test gaps. Then #68, #81 after the owner sees the doors.
-4. Coordinator, low priority: vertex normals against their faces in roads (55), water (43), rail (1) (the unreal
-   lane's `experiments\pending-scripts\flipped78.py`): check for #78's causes (a clip crossing just past an edge,
-   zero-area triangles from fans/earcut over collinear points); open an issue if real.
-5. The next region by D33's order (the fringes), `add-region`, CI seed first; then #42, #43, #60, #35 (partly by
-   D75: the platform's east end +0.46 -> +0.33 m over the DSM), #36, #27, #67.
+1. When the owner resumes: judge #19(a) and #51/#64 on the unreal lane's pairs (next full check); close #51 on its
+   crossing pair, #64 if E 547302 reads level (else a deck-end rule, a new issue), #19 step (a)'s three spots.
+2. #85 (no pavement band where a sunken lane's floor leaves no room, Rocks Road W first); re-measure #75's kerb
+   swing along Eastbourne Road S/N and Rocks Road on the moved roads (#75's done-when: under 5 cm within 2 m).
+3. #73's rest: the nursery-lane crease (547539/119639), path ramps, the four test gaps. Then the normals check
+   (roads 55, water 43, rail 1; the unreal lane's `experiments\pending-scripts\flipped78.py`), then the next region
+   by D33 (`add-region`, CI seed first; run `tools/road_floors.py` on it), then #68, #42, #43, #60, #35, #36, #27, #67.
 
 ## Blocked / waiting on user
 - The owner's walks in STATE.md (Owner asks). #10 and #35 wait on the owner.
-- #81: do doors standing over steep ground read right (after the Unreal check of 01a4fd5)?
+- #81: do doors standing over steep ground read right (pairs `house-fronts-73-01a4fd5\` 11)?

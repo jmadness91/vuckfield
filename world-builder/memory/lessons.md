@@ -242,3 +242,12 @@ Append-only. Things that cost time once and must not cost it twice.
     false 2 m ledges (the median of 0, 0, 4, 4).
   - A run-on accepted because "the count fell" can lower the count without closing the ledge counted.
   Give the rule and the measure one ray reader, and check that the thing counted is the thing changed.
+- **2026-12-09 (town, #19 step (a), D77): a rule each region runs on its own DTM decides differently near a seam.**
+  The first plan snapped sunken-lane roads from the DTM in every build; harlands and ridgewood proposed Eastbourne Road
+  S's stretch from 548338/119584 and from 548349/119576, because a region's DTM ends 64 m past its edge and a stretch is
+  read along its whole length. A road both draw would have come apart at the seam. When a decision reads data along a
+  whole stretch, take it once and keep it where every region reads the same copy (`road_floors` in the owning region's
+  JSON); and test that what is kept still fits the data it was taken from.
+- 2026-12-09 (town): a commit whose subject starts with `#` (an issue number) loses that line when git opens an editor
+  for it (`rebase --continue` after a conflict, with GIT_EDITOR=true): the default cleanup strips `#` lines as comments,
+  and the body became the subject. Restore it with `git commit --amend --cleanup=verbatim -F <file>` before pushing.
