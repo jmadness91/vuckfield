@@ -48,6 +48,8 @@ class Region:
     viewpoints: list[dict] = field(default_factory=list)
     # Walking routes for the in-editor walk test; see routes.py
     walks: list[dict] = field(default_factory=list)
+    # Roads moved onto the floor of the sunken lane they run in (#19 step (a)); see floors.py
+    road_floors: list[dict] = field(default_factory=list)
 
     @classmethod
     def load(cls, region_id: str) -> "Region":
@@ -69,6 +71,7 @@ class Region:
             start_view=raw.get("start_view"),
             viewpoints=raw.get("viewpoints", []),
             walks=raw.get("walks", []),
+            road_floors=raw.get("road_floors", []),
         )
         region.validate()
         return region
@@ -101,6 +104,15 @@ class Region:
             e, n = v["from"]
             if not (self.min_e <= e <= self.max_e and self.min_n <= n <= self.max_n):
                 raise ValueError(f"{self.id}: viewpoint {v['id']!r} from lies outside bbox")
+
+        for f in self.road_floors:  # a stretch belongs to the region whose box holds its line's middle
+            pts = f.get("floor") or []
+            ways = f.get("ways") or []
+            if len(pts) < 2 or not ways or not all(isinstance(i, int) for i in ways):
+                raise ValueError(f"{self.id}: road_floors entry {f.get('road')!r} needs ways (OSM ids) and a floor line")
+            e, n = pts[len(pts) // 2]
+            if not (self.min_e <= e <= self.max_e and self.min_n <= n <= self.max_n):
+                raise ValueError(f"{self.id}: road_floors entry {f.get('road')!r} lies outside bbox")
 
         walk_ids = [w.get("id") for w in self.walks]
         if len(set(walk_ids)) != len(walk_ids) or not all(isinstance(i, str) and i for i in walk_ids):

@@ -12,7 +12,7 @@ import numpy as np
 import shapely
 import trimesh
 
-from . import aerial, align, bridges, glb, heightmap, meshes, osm, outlines, rail, roofs, routes, sources, streets, textures, trees, viewpoints, water, world
+from . import aerial, align, bridges, floors, glb, heightmap, meshes, osm, outlines, rail, roofs, routes, sources, streets, textures, trees, viewpoints, water, world
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -180,6 +180,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     field, nearby = shift_field(region, alignment)
     # Lines that may cross a seam are densified so both sides warp them alike (D22): roads, railways, platforms.
     ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags or rail.is_line(w) or rail.is_platform(w))
+    # A road OSM draws beside the floor of the sunken lane it runs in goes onto it (#19 step (a)), on the lines this
+    # region and its neighbours keep, so both sides of a seam move it alike.
+    ways = floors.snap(ways, floors.stretches(region, world.nearby_regions(region, floors.NEARBY_M)))
     # Outlines the 2020 point cloud shows are wrong are redrawn from it (D44, #18); every building, owned or not, so
     # pavements stop at the same walls in both regions at a seam. Ownership stays with the raw OSM centroid (D21).
     bbox = (region.min_e, region.min_n, region.max_e, region.max_n)

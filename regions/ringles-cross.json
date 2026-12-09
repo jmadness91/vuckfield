@@ -36,5 +36,16 @@
     "The 6 buildings this region owns that cross N 122000 east of E 547900 (Senlac Green, Nevill Road, Cuckmere Path; the world's edge until the region east of the centre lands) stand whole on its apron (D41)",
     "In Unreal, the level opens and a camera can fly from Margaret House up London Road to the Ringles Cross pub",
     "In the joined world, a walker goes from the top of the High Street up London Road across the town-centre seam (N 122000) to the Ringles Cross pub with no visible step at the seam"
+  ],
+  "road_floors": [
+    {"road": "London Road", "ways": [27362706],
+     "why": "#19 step (a): floor 9.2 m wide between banks 2.5/1.5 m; drawn 3.0 m off it (up to 3.0), its far edge 0.9 m up the bank (up to 1.4); 117 m from E547424/123000 to E547476/122895 (tools/road_floors.py)",
+     "floor": [
+      [547424.14, 122999.61], [547425.41, 122995.79], [547426.68, 122991.96], [547427.95, 122988.14], [547429.22, 122984.31], [547430.49, 122980.48],
+      [547431.88, 122976.71], [547433.60, 122973.10], [547435.35, 122969.51], [547437.12, 122965.92], [547438.84, 122962.31], [547440.53, 122958.68],
+      [547442.33, 122955.00], [547444.11, 122951.42], [547445.92, 122947.85], [547447.75, 122944.30], [547449.59, 122940.75], [547451.43, 122937.20],
+      [547453.27, 122933.64], [547455.11, 122930.09], [547456.96, 122926.54], [547458.80, 122922.99], [547460.64, 122919.44], [547462.48, 122915.89],
+      [547464.65, 122912.51], [547466.94, 122909.19], [547469.22, 122905.87], [547471.42, 122902.55], [547473.59, 122899.15], [547475.76, 122895.75],
+      [547476.31, 122894.90]]}
   ]
 }

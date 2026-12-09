@@ -44,5 +44,15 @@
     "The River Uck and Framfield Stream have water surfaces, level with town-centre's where they cross E 547900 (River Uck at N 121047.5; Framfield Stream at N 120884, 120952.7 and 121045.5) and with harlands' where Framfield Stream crosses N 120700 (E 548144.2 and 548187.8)",
     "In Unreal, the level opens and a camera can fly from Manor Primary School along Downsview Crescent, Browns Lane and Hempstead Lane to the water tower",
     "In the joined world, a walker goes from the top of the High Street along Downsview Crescent across the town-centre seam (E 547900) to the Hempstead Lane water tower, from the Ringles Cross pub through Manor Park across the ringles-cross seam (N 122000) to the same tower, and from Uckfield Community Hospital up its service road across the harlands seam (N 120700) to Bird in Eye Farm Butchers, with no visible step at any seam"
+  ],
+  "road_floors": [
+    {"road": "Bird in Eye Hill and Hammonds Green (B2102)", "ways": [106704686, 446640446],
+     "why": "#19 step (a): floor 5.2 m wide between banks 2.0/2.1 m; drawn 2.5 m off it (up to 4.0), its far edge 2.0 m up the bank (up to 2.4); 101 m from E548740/120979 to E548645/120960 (tools/road_floors.py)",
+     "floor": [
+      [548739.88, 120978.80], [548736.20, 120980.45], [548732.52, 120982.09], [548729.07, 120982.83], [548725.04, 120983.07], [548721.12, 120983.30],
+      [548717.76, 120982.54], [548713.81, 120981.74], [548710.34, 120980.88], [548706.46, 120979.92], [548703.34, 120979.15], [548699.55, 120977.85],
+      [548695.74, 120976.58], [548691.89, 120975.42], [548688.10, 120974.11], [548684.37, 120972.66], [548680.63, 120971.24], [548676.89, 120969.81],
+      [548673.14, 120968.40], [548669.39, 120967.00], [548665.67, 120965.53], [548661.91, 120964.16], [548658.09, 120962.91], [548654.27, 120961.67],
+      [548650.43, 120960.48], [548646.40, 120959.82], [548645.41, 120959.68]]}
   ]
 }
