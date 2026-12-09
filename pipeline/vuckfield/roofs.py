@@ -639,6 +639,7 @@ STOREY_RANGE_M = (2.0, 3.4)  # a building's storey: its main wing's eaves over w
 RUN_TURN_DEG = 5.0  # outline pieces that turn by less than this where they meet are one wall to the texture
 DOOR_EDGE_M = 0.05  # wall kept between a door's notch and its wall piece's end
 DOOR_HEAD_M = 0.05  # and between its top and its facade's top (a notch up to the eaves is no polygon)
+STOREY_GIVE = 0.15  # a building's storey may come down (below STOREY_M) by this share for a lower wing's windows (#80)
 
 
 def building_parts(footprint: Polygon, roof: Roof, base: float, origin: tuple[float, float]) -> tuple[Part, Part]:
@@ -650,11 +651,14 @@ def building_parts(footprint: Polygon, roof: Roof, base: float, origin: tuple[fl
 @dataclass(frozen=True)
 class WallFrame:
     """Where the texture lies on one wall piece (#80): metres along its run (collinear pieces laid out as one wall,
-    _frames) from the run's start, the run's length (None: the piece alone), and the building's storey height (None:
-    textures.STOREY_M)."""
+    _frames) from the run's start, the run's length (None: the piece alone), the building's storey height (None:
+    textures.STOREY_M) and where its wing's storeys start (None: the floor, or above a shop band its top), so a plain
+    wall's courses run on from its facade's, and from a shop wing's facade round to its walls on a lower roof."""
     s_off: float = 0.0
     run: float | None = None
     storey: float | None = None
+    origin: float | None = None
+    chain: int | None = None  # which run (its first piece's index), when it is one
 
 
 def _bays(length: float) -> tuple[int, float]:
@@ -712,6 +716,29 @@ def _door_bay(door_s: float, length: float, s_off: float, bays: int, margin: flo
         if best is None or d <= best[0] + EPS_M:  # a point on a bay boundary: the later bay, as before #80
             best = (d, j, max(a + DOOR_SPAN[0] * bay, DOOR_EDGE_M), min(a + DOOR_SPAN[1] * bay, length - DOOR_EDGE_M))
     return None if best is None else best[1:]
+
+
+def _door_run(walls: list, frames: list, i: int, door_s: float) -> tuple[int, float]:
+    """(piece, point along it) for the front door (#80): where it is (`door_s` along wall piece i), if a bay of its run
+    holds the door whole on that piece; else the run's bay nearest it that does, on another piece of the run (a short
+    piece of a long wall holds none; laid out alone, it would cut its neighbours' windows)."""
+    f = frames[i]
+    if f.chain is None:
+        return i, door_s
+    bays, margin = _bays(f.run)
+    if _door_bay(door_s, walls[i][2], f.s_off, bays, margin) is not None:
+        return i, door_s
+    from . import textures
+    at, best = f.s_off + door_s, None  # the door's point along the run
+    for j, g in enumerate(frames):
+        if g.chain != f.chain:
+            continue
+        hit = _door_bay(at - g.s_off, walls[j][2], g.s_off, bays, margin)
+        if hit is not None:
+            mid = margin + (hit[0] + 0.5) * textures.BAY_M  # that bay's middle along the run
+            if best is None or abs(mid - at) < best[0]:
+                best = (abs(mid - at), j, mid - g.s_off)
+    return (i, door_s) if best is None else best[1:]
 
 
 def _clip_band(pts: list, lo: float | None, hi: float | None) -> list:
@@ -788,6 +815,7 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
     windows = run >= FACADE_MIN_M
     s_off, (bays, margin) = frame.s_off, _bays(run)
     start = shop_top if shop_top is not None else floor_z
+    origin = start if frame.origin is None else frame.origin
     zb0, zb1 = bottom if bottom is not None else (base, base)
     wall = [(0.0, zb0), (length, zb1), (length, z1), (0.0, z0)]
 
@@ -806,7 +834,7 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
     def uv_of(role, s, z):
         u = s_off + s - margin  # metres from the run's first bay
         if role in ("plain", "ground"):
-            return [u, (z - floor_z) * textures.STOREY_M / h]
+            return [u, (z - origin) * textures.STOREY_M / h]
         if role == "shopfront":
             return [u / textures.BAY_M, (z - floor_z) / textures.SHOP_BAND_M]
         return [u / textures.BAY_M, (z - start) / h]
@@ -1118,8 +1146,9 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
         return floor_z if st is None else st
 
     faces = _roof_faces(local if len(wings) == 1 else raw, wings, roof.ground)
-    # One storey height for the building (#80), from its main wing (the most roof), so storeys and courses keep their
-    # size from wing to wing.
+    # One storey height for the building (#80), so storeys and courses keep their size from wing to wing: its main
+    # wing's (the most roof), lowered for a lower wing's row of windows to fit under its eaves: to STOREY_M, and by
+    # STOREY_GIVE below the lesser of the two at most.
     storey = textures.STOREY_M
     if facade and faces:
         area: dict[int, float] = {}
@@ -1127,14 +1156,26 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
             area[k] = area.get(k, 0.0) + face.area
         main = max(area, key=lambda k: (area[k], -k))
         storey = _storey_height(eaves[main] - start_of(main))
+        lowest = max(STOREY_RANGE_M[0], min(storey, textures.STOREY_M) * (1 - STOREY_GIVE))
+        lintel = textures.WINDOW_REACH["y"][1] / textures.STOREY_M
+        storey = min([storey] + [e / lintel for e in (eaves[k] - start_of(k) for k in area)
+                                 if e >= textures.STOREY_M / 2 and lowest <= e / lintel < storey])
     ground_top = floor_z + storey if clad else None
 
     def storey_of(k):
-        """A wing's storey: the building's, unless its eaves are too low for one row of its windows (a porch, a
-        single-storey front): then one storey of its own up to them, as every wing had before #80, so it keeps its
-        windows and door."""
+        """A wing's storey: the building's, unless its eaves are too low for one row of its windows even so (a porch):
+        then one storey of its own up to them, as every wing had before #80, so it keeps its windows and door."""
         e = eaves[k] - start_of(k)
         return storey if _storeys(e, storey) or e < textures.STOREY_M / 2 else e
+
+    def layout_of(k):
+        """What the pieces of one run share (#80, _frames): the shop band's top, the storey and the rows of windows.
+        Their cut heights may differ: two wings' eaves a little apart hold the same windows."""
+        if not facade:
+            return None, storey, 0
+        s = storey_of(k)
+        top = _facade_top(start_of(k), eaves[k], s)
+        return shop_top_of(k), s, 0 if top is None else _storeys(top - start_of(k), s)
 
     def cuts_of(k):
         if not facade:
@@ -1235,7 +1276,9 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
                 hs.add(ground_top)
 
     door_at = _door_piece(walls, door_xy) if door_xy is not None else None
-    frames = _frames(walls, cuts_of, [storey_of(w[6]) for w in walls])
+    frames = _frames(walls, layout_of, [storey_of(w[6]) for w in walls], [start_of(w[6]) for w in walls])
+    if door_at is not None:
+        door_at = _door_run(walls, frames, *door_at)
     for i, (p0, p1, length, z0, z1, bottom, k, outer) in enumerate(walls):
         door_s = door_at[1] if door_at is not None and door_at[0] == i else None
         shop_top = shop_top_of(k) if outer else None
@@ -1255,21 +1298,24 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
             "roof_flat": Part.join(groups["roof_flat"]).without_slivers(plan=True)}
 
 
-def _frames(walls: list, cuts_of, storeys: list[float]) -> list[WallFrame]:
+def _frames(walls: list, layout_of, storeys: list[float], origins: list[float]) -> list[WallFrame]:
     """Each wall's texture frame (#80). Outer wall pieces that carry on one another (the next starts where one ends,
-    turning by less than RUN_TURN_DEG: a gable end split at its ridge, an outline's extra nodes along a straight wall)
-    and are cut alike (the same wing heights) make one run, laid out in bays as one wall, so brick and windows run on
-    across the joint; a step to another wing's eaves starts a run of its own. storeys: each wall's storey height."""
+    turning by less than RUN_TURN_DEG: a gable end split at its ridge, an outline's extra nodes along a straight wall,
+    two wings' fronts in line) and are laid out alike (layout_of their wings: the same shop band, storey and rows of
+    windows) make one run, laid out in bays as one wall, so brick and windows run on across the joint; a wing with
+    fewer rows of windows starts a run of its own (a window across the joint would be cut by its eaves). storeys: each
+    wall's storey height, origins: where its storeys start."""
     cos = math.cos(math.radians(RUN_TURN_DEG))
-    frames = [WallFrame(storey=h) for h in storeys]
+    frames = [WallFrame(storey=h, origin=o) for h, o in zip(storeys, origins)]
     outer = [i for i, w in enumerate(walls) if w[7]]
     starting: dict[tuple[float, float], list[int]] = {}
     for i in outer:
         starting.setdefault(_key(walls[i][0]), []).append(i)
 
     def alike(a, b):
-        ca, cb = cuts_of(walls[a][6]), cuts_of(walls[b][6])
-        return len(ca) == len(cb) and all(ra == rb and abs(za - zb) < Z_TOL_M for (za, ra), (zb, rb) in zip(ca, cb))
+        (sa, ha, na), (sb, hb, nb) = layout_of(walls[a][6]), layout_of(walls[b][6])
+        return ((sa is None) == (sb is None) and (sa is None or abs(sa - sb) < Z_TOL_M) and abs(ha - hb) < Z_TOL_M
+                and na == nb)
 
     after, before = {}, {}
     for i in outer:
@@ -1287,6 +1333,6 @@ def _frames(walls: list, cuts_of, storeys: list[float]) -> list[WallFrame]:
             chain.append(after[chain[-1]])
         run, s = sum(walls[j][2] for j in chain), 0.0
         for j in chain:
-            frames[j] = WallFrame(s, run, storeys[j])
+            frames[j] = WallFrame(s, run, storeys[j], origins[j], i)
             s += walls[j][2]
     return frames
