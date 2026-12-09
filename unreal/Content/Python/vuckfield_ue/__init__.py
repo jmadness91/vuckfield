@@ -161,20 +161,39 @@ def _open_or_create_level(level_path):
     return les, actors
 
 
-def _prepare_mesh(mesh):
-    """Draw and collide with exactly the triangles the pipeline made.
+def _prepare_mesh(mesh, wide=False):
+    """Draw and collide with exactly the triangles the pipeline made, textured as the pipeline mapped them.
 
     Nanite off: UE 5.8 enables it on import, and this project renders at SM5, where Nanite meshes draw
     their fallback - town-centre's 650,000-triangle terrain became 1,046 triangles, burying roads and
     walls. Collision is cooked from that same LOD0, so it was wrong too.
+    Full-precision UVs (#102): Interchange stores UVs as float16 by default. Region UVs run to ~800 tiles, where
+    float16 steps by 0.5 of a tile (paving joints up to 45 cm off), and the surround's ran past float16's range.
+    wide (verify.wide_files, the surround): no distance field at all (resolution scale 0). Such meshes are kept
+    out of distance-field lighting (#29, D36), so theirs was never used, and each build of it took seconds.
     Complex-as-simple: the default simple collision is one hull around the whole file - for terrain it
     fills the valleys, and all of a region's buildings import as one mesh, so their hull is an invisible
     lid over the town (both found by the in-editor checks)."""
     changed = False
+    sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    build = sms.get_lod_build_settings(mesh, 0)  # a copy: set back below
+    rebuild = False
+    if not build.get_editor_property("use_full_precision_u_vs"):
+        build.set_editor_property("use_full_precision_u_vs", True)
+        rebuild = True
+    if wide and build.get_editor_property("distance_field_resolution_scale") != 0.0:
+        build.set_editor_property("distance_field_resolution_scale", 0.0)
+        rebuild = True
     nanite = mesh.get_editor_property("nanite_settings")
     if nanite.get_editor_property("enabled"):
         nanite.set_editor_property("enabled", False)
-        mesh.set_editor_property("nanite_settings", nanite)  # PostEditChange rebuilds the mesh at full detail
+        if rebuild:  # set without a rebuild: set_lod_build_settings below rebuilds once for both
+            sms.set_nanite_settings(mesh, nanite, apply_changes=False)
+        else:
+            mesh.set_editor_property("nanite_settings", nanite)  # PostEditChange rebuilds the mesh at full detail
+        changed = True
+    if rebuild:
+        sms.set_lod_build_settings(mesh, 0, build)  # PostEditChange: one rebuild
         changed = True
     body = mesh.get_editor_property("body_setup")
     complex_as_simple = unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE
@@ -183,6 +202,24 @@ def _prepare_mesh(mesh):
         changed = True
     if changed:  # a reused import (D47) was prepared when it was made: not saved again
         unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+
+
+def _half_precision_uvs(meshes):
+    """How many of the meshes still store UVs as float16 (read back from LOD0's build settings: 0 expected, #102)."""
+    sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    return sum(1 for m in meshes if not sms.get_lod_build_settings(m, 0).get_editor_property("use_full_precision_u_vs"))
+
+
+def _colours_lost(meshes, path):
+    """How many of the meshes lack the vertex colours (COLOR_0) their glb gives (the textures lane tints ground with
+    them; M_Default multiplies base colour by them): 0 expected. A glb without COLOR_0 has nothing to lose."""
+    has = _glb_has_colours(path)
+    if not has:
+        return 0
+    sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    lacking = sum(1 for m in meshes if not sms.has_vertex_colors(m))
+    # every primitive coloured: every mesh must be; some: Interchange may have split them out, so at least one
+    return lacking if has == "all" else int(lacking == len(meshes))
 
 
 def _save_level(les):
@@ -334,19 +371,21 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
     its BNG delta from the world origin in the joined world). Returns what the verifier needs."""
     location = unreal.Vector(*offset)
     spawned, imported, materials, triangles, distance_fields = {}, {}, {}, {}, {}
+    uvs, colours = {}, {}
     wide = verify.wide_files(manifest)
     for key, info in manifest["files"].items():
         if task:
             task.enter_progress_frame(1, f"Importing {info['file']}")
-        meshes = report.step(f"{prefix}import {info['file']}",
-                             lambda: _import_glb(os.path.join(src, info["file"]), f"{content}/{key}"))
+        path = os.path.join(src, info["file"])
+        meshes = report.step(f"{prefix}import {info['file']}", lambda: _import_glb(path, f"{content}/{key}"))
         if not meshes:
             continue
         imported[key] = [m.get_path_name() for m in meshes]
-        materials[key] = report.step(f"{prefix}materials {key}", lambda: _measure_materials(
-            meshes, _glb_maps(os.path.join(src, info["file"]))))
-        report.step(f"{prefix}{key} full detail and collision", lambda: [_prepare_mesh(m) for m in meshes])
+        materials[key] = report.step(f"{prefix}materials {key}", lambda: _measure_materials(meshes, _glb_maps(path)))
+        report.step(f"{prefix}{key} full detail and collision", lambda: [_prepare_mesh(m, key in wide) for m in meshes])
         triangles[key] = report.step(f"{prefix}count {key} triangles", lambda: sum(m.get_num_triangles(0) for m in meshes))
+        uvs[key] = report.step(f"{prefix}{key} UV precision", lambda: _half_precision_uvs(meshes))
+        colours[key] = report.step(f"{prefix}{key} vertex colours", lambda: _colours_lost(meshes, path))
         folder = prefix + ("Landmarks" if key.startswith("landmark_") else key.capitalize())
         placed = report.step(f"{prefix}place {key}", lambda: [
             _spawn(actors, m, f"{prefix}{key}_{i}", folder, location=location) for i, m in enumerate(meshes)])
@@ -362,7 +401,7 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
     if manifest.get("trees"):
         trees = report.step(f"{prefix}trees", lambda: _place_trees(manifest["trees"], src, content, actors, offset, prefix))
     return {"spawned": spawned, "imported": imported, "materials": materials, "triangles": triangles, "trees": trees,
-            "distance_fields": distance_fields}
+            "distance_fields": distance_fields, "half_uvs": uvs, "colours_lost": colours}
 
 
 def _no_distance_field_lighting(placed):
@@ -386,9 +425,11 @@ def _verify_region(manifest, placed, ground, offset, data):
     if placed["trees"] is not None:
         data["trees"] = placed["trees"]
     data["distance_fields"] = placed["distance_fields"]
+    data["half_uvs"], data["colours_lost"] = placed["half_uvs"], placed["colours_lost"]
     return verify.evaluate(manifest, measured, {k: m for k, m in placed["materials"].items() if m is not None}, ground,
                            {k: n for k, n in placed["triangles"].items() if n is not None}, placed["trees"],
-                           {k: n for k, n in placed["distance_fields"].items() if n is not None})
+                           {k: n for k, n in placed["distance_fields"].items() if n is not None},
+                           half_uvs=placed["half_uvs"], colours_lost=placed["colours_lost"])
 
 
 def _world_manifest():
@@ -494,7 +535,9 @@ def _place_surround(actors, wm):
     src = os.path.join(os.path.dirname(path), info["file"])
     meshes = _import_glb(src, SURROUND_CONTENT)
     for m in meshes:
-        _prepare_mesh(m)
+        _prepare_mesh(m, wide=True)
+    if _half_precision_uvs(meshes):  # its UVs run to ~2,500 tiles (from the world origin): float16 draws one colour
+        raise RuntimeError(f"surround: {_half_precision_uvs(meshes)} of {len(meshes)} meshes keep float16 UVs (#102)")
     placed = [_spawn(actors, m, f"surround_{i}", "Surround") for i, m in enumerate(meshes)]
     for a in placed:
         comp = a.static_mesh_component
@@ -547,7 +590,8 @@ def _place_trees(trees, src, content, actors, offset=(0.0, 0.0, 0.0), prefix="")
                                 unreal.Vector(r, r, h))
 
     counts = {"expected": len(rows),
-              "foliage": sum(1 for k, m in protos.items() if k.startswith("crown_") and _on_foliage(m))}
+              "foliage": sum(1 for k, m in protos.items() if k.startswith("crown_") and _on_foliage(m)),
+              "half_uvs": _half_precision_uvs(list(protos.values()))}
     trunk = component(protos["trunk"], True)
     trunk.add_instances([transform(t) for t in rows], False, True)
     counts["trunk"] = trunk.get_instance_count()
@@ -640,17 +684,31 @@ GLTF_MAPS = {"baseColorTexture": "BaseColorTexture", "metallicRoughnessTexture":
 GLTF_WRAP = {10497: 0, 33071: 1, 33648: 2}
 
 
+def _glb_json(path):
+    """A glb's JSON chunk, or None (no file, not a glb)."""
+    if not os.path.exists(path):
+        return None
+    with open(path, "rb") as f:
+        magic, _, _, json_len, json_type = struct.unpack("<4sIIII", f.read(20))
+        if magic != b"glTF" or json_type != 0x4E4F534A:
+            return None
+        return json.loads(f.read(json_len))
+
+
+def _glb_has_colours(path):
+    """"all" if every primitive of the glb has vertex colours (COLOR_0), "some", or None."""
+    prims = [p for m in (_glb_json(path) or {}).get("meshes", []) for p in m.get("primitives", [])]
+    coloured = sum(1 for p in prims if "COLOR_0" in p.get("attributes", {}))
+    return None if not coloured else "all" if coloured == len(prims) else "some"
+
+
 def _glb_maps(path):
     """{material name: {parameter: (image name, (u, v) tiling)}} for each of a glb's materials with a texture.
     A name that cannot be followed fails the check rather than passing unseen: an unnamed image is "" (Interchange
     names those by position) and an unnamed material "#<index>" (no Unreal material is called that)."""
-    if not os.path.exists(path):
+    doc = _glb_json(path)
+    if doc is None:
         return {}
-    with open(path, "rb") as f:
-        magic, _, _, json_len, json_type = struct.unpack("<4sIIII", f.read(20))
-        if magic != b"glTF" or json_type != 0x4E4F534A:
-            return {}
-        doc = json.loads(f.read(json_len))
     out = {}
     for i, mat in enumerate(doc.get("materials", [])):
         refs = {**mat, **mat.get("pbrMetallicRoughness", {})}

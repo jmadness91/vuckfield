@@ -168,6 +168,21 @@ def test_mesh_faces_up_and_skirts_face_out():
     assert shapely.contains_xy(UNION, back[:, 0], back[:, 1]).all()       # and a step back lands inside it
 
 
+def test_texture_coordinates_are_from_the_world_origin_and_keep_the_grass_tiling():
+    """#102: absolute BNG metres are ~94,000 tiles, past Unreal's float16 UVs and coarse in float32. From the world
+    origin they stay within the contract's limit (test_unreal_contract.UV_MAX), and one metre is still 1/tile."""
+    from vuckfield import meshes
+    terrain_for, surface_for = sources_for(rough)
+    for layer in surround.layers(REGIONS, terrain_for, surface_for):
+        mesh = surround.ring_mesh(layer, (547400, 120750))
+        uv = np.asarray(mesh.visual.uv)
+        assert np.abs(uv).max() < 8192
+        ground = np.flatnonzero(mesh.face_normals[:, 1] > 0.5)[:50]
+        for f in mesh.faces[ground]:  # ground cells: uv = (east, north) metres from the origin / tile
+            east, north = mesh.vertices[f, 0], -mesh.vertices[f, 2]
+            assert np.allclose(uv[f] * meshes._tile("grass"), np.column_stack([east, north]), atol=1e-6)
+
+
 def test_build_writes_glb_and_manifest(tmp_path):
     terrain_for, surface_for = sources_for(rough)
     out = surround.build(WORLD, out_dir=tmp_path, terrain_for=terrain_for, surface_for=surface_for, aprons=APRON)

@@ -116,6 +116,31 @@ def fake_unreal(saved_dir, fail_import=None):
     imported = {}  # import folder -> the mesh imported there
     meshes_at = {}  # object path -> mesh
     u.saved = []  # meshes saved by save_loaded_asset
+    u.rebuilds = []  # meshes rebuilt (a PostEditChange), once per call that rebuilds
+
+    class MeshEditor:
+        """StaticMeshEditorSubsystem: LOD build settings come out as a copy; only set_lod_build_settings stores them."""
+        ignore = ()  # build-setting names whose writes are lost (an injected bug)
+
+        def get_lod_build_settings(self, mesh, lod):
+            assert lod == 0
+            return FakeSettings(**mesh.build.props)
+
+        def set_lod_build_settings(self, mesh, lod, settings):
+            assert lod == 0
+            mesh.build = FakeSettings(**{k: v for k, v in settings.props.items() if k not in self.ignore},
+                                      **{k: v for k, v in mesh.build.props.items() if k in self.ignore})
+            u.rebuilds.append(mesh)
+
+        def set_nanite_settings(self, mesh, settings, apply_changes=True):
+            mesh.nanite_settings = settings
+            if apply_changes:
+                u.rebuilds.append(mesh)
+
+        def has_vertex_colors(self, mesh):
+            return mesh.colours
+
+    u.mesh_editor = MeshEditor()
 
     class Task:
         objects = ()
@@ -140,8 +165,17 @@ def fake_unreal(saved_dir, fail_import=None):
                                        get_name=lambda: "MI_0")
             mesh.static_materials = [types.SimpleNamespace(get_editor_property=lambda n, mi=mi: mi)]
             mesh.get_editor_property = lambda name, mesh=mesh: getattr(mesh, name)
-            mesh.set_editor_property = lambda name, value, mesh=mesh: setattr(mesh, name, value)
+
+            def set_prop(name, value, mesh=mesh):
+                setattr(mesh, name, value)
+                if name == "nanite_settings":  # set_editor_property notifies: PostEditChange rebuilds
+                    u.rebuilds.append(mesh)
+
+            mesh.set_editor_property = set_prop
             mesh.nanite_settings = FakeSettings(enabled=True)  # as UE 5.8 imports
+            # as Interchange imports: float16 UVs, a distance field at the project's scale; vertex colours if any
+            mesh.build = FakeSettings(use_full_precision_u_vs=False, distance_field_resolution_scale=1.0)
+            mesh.colours = True
             mesh.get_num_triangles = lambda lod, key=key: MANIFEST["files"].get(key, {}).get("triangles", 0)
             imported[t.destination_path] = meshes_at[path] = mesh
             t.objects = (mesh, object())  # plus a non-mesh (material) the importer must ignore
@@ -175,7 +209,8 @@ def fake_unreal(saved_dir, fail_import=None):
     les = types.SimpleNamespace(new_level=lambda p: True, load_level=lambda p: True,
                                 save_current_level=lambda: True)
     subsystems = {"LevelEditorSubsystem": les, "EditorActorSubsystem": actors,
-                  "UnrealEditorSubsystem": mock.MagicMock()}  # get_editor_world() -> a MagicMock world
+                  "UnrealEditorSubsystem": mock.MagicMock(),  # get_editor_world() -> a MagicMock world
+                  "StaticMeshEditorSubsystem": u.mesh_editor}
     for n in subsystems:
         setattr(u, n, n)
     u.get_editor_subsystem = lambda n: subsystems[n]
@@ -600,6 +635,73 @@ def test_a_fresh_import_is_prepared_and_saved(tmp_path):
     assert len(u.saved) == len(MANIFEST["files"])
     assert all(m.nanite_settings.get_editor_property("enabled") is False for m in u.saved)
     assert all(m.body_setup.get_editor_property("collision_trace_flag") == "complex_as_simple" for m in u.saved)
+    # #102: full-precision UVs on every mesh; wide meshes (out of distance-field lighting, D36) build no distance field
+    assert all(m.build.get_editor_property("use_full_precision_u_vs") is True for m in u.saved)
+    wide = {k for k, f in MANIFEST["files"].items()
+            if max(f["bounds_local_m"]["x_east"][1] - f["bounds_local_m"]["x_east"][0],
+                   f["bounds_local_m"]["y_north"][1] - f["bounds_local_m"]["y_north"][0]) > 100}
+    assert {"terrain", "roads", "buildings"} <= wide < set(MANIFEST["files"])
+    assert {m.key for m in u.saved if m.build.get_editor_property("distance_field_resolution_scale") == 0.0} == wide
+    # Nanite off and the build settings in ONE rebuild per mesh (each rebuild of a region's terrain takes seconds)
+    assert sorted(id(m) for m in u.rebuilds) == sorted(id(m) for m in u.saved)
+
+
+def test_a_reused_import_is_not_rebuilt_or_saved_again(tmp_path):
+    u = fake_unreal(tmp_path)
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        try:
+            ue = session(tmp_path, u)
+            assert ue.build_level("nursery-lane") == "PASS"
+            saved, rebuilds = len(u.saved), len(u.rebuilds)
+            assert ue.build_level("nursery-lane") == "PASS"  # the same session: every file reused, prepared already
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert (len(u.saved), len(u.rebuilds)) == (saved, rebuilds)
+
+
+def test_uvs_left_in_float16_fail_the_map_check(tmp_path, monkeypatch):
+    """#102: the editor kept dropping the setting would leave paving joints up to 45 cm off; the check reads it back."""
+    u = fake_unreal(tmp_path)
+    u.mesh_editor.ignore = ("use_full_precision_u_vs",)
+    verdict, report, _ = run(tmp_path, unreal_module=u)
+    assert verdict == "FAIL"
+    assert any(c["name"].startswith("full-precision UVs") and not c["ok"] for c in report["checks"])
+    assert set(report["half_uvs"]) == set(MANIFEST["files"]) and all(n == 1 for n in report["half_uvs"].values())
+
+
+@pytest.mark.parametrize("glb_colours,mesh_colours,ok", [("all", False, False), ("all", True, True),
+                                                          (None, False, True), ("some", False, False)])
+def test_vertex_colours_the_glb_gives_must_arrive(tmp_path, glb_colours, mesh_colours, ok):
+    u = fake_unreal(tmp_path)
+    real_import = u.AssetToolsHelpers.get_asset_tools().import_asset_tasks
+
+    def import_asset_tasks(tasks):
+        real_import(tasks)
+        for t in tasks:
+            t.objects[0].colours = mesh_colours
+
+    u.AssetToolsHelpers = types.SimpleNamespace(
+        get_asset_tools=lambda: types.SimpleNamespace(import_asset_tasks=import_asset_tasks))
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        try:
+            ue = session(tmp_path, u)
+            ue._glb_has_colours = lambda path: glb_colours
+            verdict = ue.build_level("nursery-lane")
+        finally:
+            sys.path.remove(str(UE_PY))
+    report = json.loads((tmp_path / "Vuckfield" / "report_nursery-lane.json").read_text())
+    assert (verdict == "PASS") is ok
+    assert any(c["name"].startswith("vertex colours") and c["ok"] is ok for c in report["checks"])
+
+
+def test_the_glb_says_whether_its_primitives_carry_vertex_colours(tmp_path):
+    ue = _import_ue(fake_unreal(tmp_path))
+    prim = lambda *attrs: {"attributes": {a: 0 for a in ("POSITION", *attrs)}}  # noqa: E731
+    cases = {"all": [prim("COLOR_0"), prim("COLOR_0")], "some": [prim("COLOR_0"), prim()], None: [prim(), prim()]}
+    for want, prims in cases.items():
+        path = _glb(tmp_path / f"{want}.glb", {"asset": {"version": "2.0"}, "meshes": [{"primitives": prims}]})
+        assert ue._glb_has_colours(path) == want
+    assert ue._glb_has_colours(str(tmp_path / "missing.glb")) is None
 
 
 def test_the_world_reuses_what_the_region_levels_imported_in_the_same_session(tmp_path):

@@ -105,7 +105,8 @@ def _centre_m(bounds):
     return {k: (v[0] + v[1]) / 2.0 for k, v in bounds.items()}
 
 
-def evaluate(manifest, measured, materials=None, ground=None, triangles=None, trees=None, distance_fields=None):
+def evaluate(manifest, measured, materials=None, ground=None, triangles=None, trees=None, distance_fields=None,
+             half_uvs=None, colours_lost=None):
     """manifest: parsed manifest.json (v2). measured: {file_key: {"centre": xyz_cm, "extent": xyz_cm}}.
     materials (optional): {file_key: {"slots": n, "textured": n, "default": n[, "mismatched": n, "unmapped": n,
     "untiled": n, "problems": [...]]}} from the imported meshes.
@@ -113,6 +114,8 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
     triangles (optional): {file_key: LOD0 triangles in Unreal}; must equal the glb's (no simplification).
     trees (optional): {"expected": n, "trunk": n, "crown_<k>": n} instance counts from the level.
     distance_fields (optional): {file_key: placed actors still affecting distance-field lighting}, for wide files.
+    half_uvs (optional): {file_key: meshes storing UVs as float16} (#102: 0 expected; None, unreported, fails).
+    colours_lost (optional): {file_key: meshes lacking the vertex colours their glb gives} (0 expected).
     Returns {"verdict": "PASS"|"FAIL", "checks": [...], "fit": {...}}."""
     checks = []
 
@@ -192,6 +195,18 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
         check("wide meshes out of distance-field lighting (no dark smudges by walls, #29)", not bad,
               f"still in it: {bad}" if bad else f"{len(wide)} files wider than {MAX_DISTANCE_FIELD_SPAN_M:.0f} m: "
                                                 f"{', '.join(wide)}")
+
+    if half_uvs is not None:
+        bad = {k: half_uvs.get(k, "unreported") for k in measured if half_uvs.get(k) != 0}
+        if trees is not None and trees.get("half_uvs", 0) != 0:
+            bad["trees"] = trees.get("half_uvs")
+        check("full-precision UVs on every mesh (float16 shifts tile joints by tens of cm, #102)", not bad,
+              f"float16: {bad}" if bad else f"{len(half_uvs)} files")
+
+    if colours_lost is not None:
+        bad = {k: colours_lost.get(k, "unreported") for k in measured if colours_lost.get(k) != 0}
+        check("vertex colours imported wherever the glb has them (COLOR_0)", not bad,
+              f"lost: {bad}" if bad else f"{len(colours_lost)} files")
 
     if ground is not None:
         bad = [g for g in ground if not g["hit"] or abs(g["distance_m"] - g["eye_m"]) > MAX_GROUND_ERROR_M]

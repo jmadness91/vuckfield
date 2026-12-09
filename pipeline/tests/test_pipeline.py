@@ -241,22 +241,7 @@ def test_bounds_are_those_of_the_drawn_triangles():
     assert build._bounds_local([stray, drawn])["x_east"] == [92.0, 95.0]
 
 
-@pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
-def test_every_files_bounds_are_its_drawn_triangles(region_id):
-    """The manifest's bounds_local_m of every glb a region builds match the extent of the triangles in it, as Unreal
-    measures it (vuckfield_ue's placement check, 25 cm), within the manifest's rounding."""
-    if not regions.built(region_id):
-        pytest.skip(f"{region_id} not built")
-    folder = regions.path(region_id)
-    for key, f in regions.manifest(region_id)["files"].items():
-        if "bounds_local_m" not in f or not f["file"].endswith(".glb"):
-            continue
-        meshes_ = trimesh.load(folder / f["file"], force="scene", process=False).dump(concatenate=False)
-        v = np.vstack([m.vertices[np.unique(np.asarray(m.faces).ravel())] for m in meshes_ if len(m.faces)])
-        got = {"x_east": (v[:, 0].min(), v[:, 0].max()), "y_north": (-v[:, 2].max(), -v[:, 2].min()),
-               "z": (v[:, 1].min(), v[:, 1].max())}
-        for axis, (lo, hi) in got.items():
-            assert f["bounds_local_m"][axis] == pytest.approx([lo, hi], abs=0.011), (key, axis)
+# Every built file's bounds against its drawn triangles: test_unreal_contract.py (tier 1 of the checks, #103).
 
 
 def test_a_landmark_named_only_on_its_site_draws_the_buildings_on_it():

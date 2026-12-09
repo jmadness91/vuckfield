@@ -178,12 +178,15 @@ def ring_mesh(layer: Layer, origin: tuple[float, float]) -> trimesh.Trimesh:
     used, faces = np.unique(faces, return_inverse=True)
     faces = faces.reshape(-1, 3)
     verts = [np.column_stack([g.E.ravel()[used], g.N.ravel()[used], g.Z.ravel()[used]])]
-    uv = [verts[0][:, :2]]
+    # In metres from the world origin, not BNG: BNG metres are ~94,000 grass tiles, past float16 (Unreal's default
+    # UV store, #102) and coarse even in float32 for sampling (a 1/90 tile step at 94,000).
+    uv = [verts[0][:, :2] - np.asarray(origin, dtype=np.float64)]
     n = len(verts[0])
     for pts, top, bottom in layer.skirts:  # vertical strips facing out (the layer is on the loop's left)
         k = len(pts)
         verts.append(np.vstack([np.column_stack([pts, top]), np.column_stack([pts, bottom])]))
         along = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
+        along -= along[-1] / 2  # from the skirt's middle: an outline runs tens of km (#102, as the ground's uv)
         uv.append(np.vstack([np.column_stack([along, top]), np.column_stack([along, bottom])]))
         i = np.arange(k - 1) + n
         faces = np.vstack([faces, np.column_stack([i, i + k, i + 1]), np.column_stack([i + 1, i + k, i + k + 1])])

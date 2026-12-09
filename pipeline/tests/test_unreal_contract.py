@@ -1,0 +1,327 @@
+"""The Unreal contract (tier 1 of the checks, #103): what the editor's checks would catch, predicted from the built glbs.
+
+Runs on every push, without Unreal, in seconds: each glb is read once (its JSON and the accessors these tests need, no
+trimesh) and summed up per primitive. What it predicts:
+- placement (vuckfield_ue.verify, 25 cm): a file's manifest bounds are the box of the triangles it draws (57152eb);
+- full detail (0.5 %): the manifest's triangle count is the glb's, and Unreal's degenerate-triangle pass would drop
+  few of them;
+- the map check (_measure_materials): every material and map named as the check follows them (M_x shows T_x, normal
+  maps T_*_N, occlusion and metallic-roughness one T_*_ORM image), one wrap per material, images Unreal mips
+  (power-of-two PNG or JPEG);
+- UVs Unreal can hold (#102): finite and within UV_MAX tiles, where float32 still resolves ~1/1024 of a tile;
+- normals: unit length wherever a triangle 1 mm high or more uses them, and no more than a few such triangles' corners
+  facing against the triangle (a black line along a wall, #78), except on two-sided materials (leaf cards);
+- vertex colours (COLOR_0, the textures lane's ground tints): within 0..1.
+Skips when VUCKFIELD_TEST_BUILD=0 (docs-only pushes) and on a stale build/ (a pipeline input changed since it was
+built). KNOWN lists faults already filed: each must still be there (strict), so a fix is noticed and its entry goes.
+"""
+from __future__ import annotations
+
+import functools
+import importlib.util
+import json
+import os
+import re
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import regions
+
+ROOT = Path(__file__).resolve().parents[2]
+WORLD = ROOT / "build" / "world"
+INPUTS = ["pipeline/vuckfield", "pipeline/pyproject.toml", "regions", "world.json"]
+
+BOUNDS_TOL_M = 0.011          # the manifest rounds bounds to 1 cm
+MAX_TRIANGLE_LOSS = 0.005     # vuckfield_ue.verify.MAX_TRIANGLE_LOSS
+SAME_POINT_M = 1e-6           # two corners this close: Unreal's degenerate pass drops the triangle
+UV_MAX = 8192.0               # tiles; float32 resolves 2**-10 of a tile up to here
+NORMAL_LENGTH_TOL = 1e-3
+FLIPPED_DOT = -0.5            # a vertex normal this far against its triangle's own normal is flipped
+FLIPPED_PER_10K = 2.0         # flipped corners allowed per 10,000 of a (file, material) on one-sided materials,
+FLIPPED_MIN = 12              # or this many (four triangles), whichever is more
+SLIVER_M = 1e-3               # a triangle thinner than 1 mm draws nothing, and its own normal is noise (#78)
+NAME = re.compile(r"^[A-Za-z0-9_-]+$")  # what Interchange keeps as it is (it replaces . , space and the like)
+MAPS = {"baseColorTexture": "", "normalTexture": "_N", "metallicRoughnessTexture": "_ORM", "occlusionTexture": "_ORM"}
+REPEAT = 10497
+
+# Faults already filed, as (region or "world", file, material, kind) -> the issue. Each must still occur (strict).
+KNOWN = {
+    ("town-centre", "rail.glb", "M_platform_wall", "uv"): "#104",
+}
+
+needs_build = pytest.mark.skipif(os.environ.get("VUCKFIELD_TEST_BUILD", "1") == "0",
+                                 reason="VUCKFIELD_TEST_BUILD=0: no fresh build/ to read")
+
+# --- reading a glb ---------------------------------------------------------------------------------------------------
+
+_spec = importlib.util.spec_from_file_location("glbs", ROOT / "unreal" / "Scripts" / "glbs.py")
+glbs = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(glbs)
+read_glb, accessor, image_size = glbs.read_glb, glbs.accessor, glbs.image_size
+
+
+@functools.lru_cache(maxsize=None)
+def summary(path: Path) -> dict:
+    """Everything the tests ask of one glb, read once: per primitive its material and measures; the materials' maps;
+    the images' sizes."""
+    doc, binary = read_glb(path)
+    mats = doc.get("materials", [])
+    prims, used_lo, used_hi = [], np.full(3, np.inf), np.full(3, -np.inf)
+    for mesh in doc.get("meshes", []):
+        for p in mesh["primitives"]:
+            at = p["attributes"]
+            pos = accessor(doc, binary, at["POSITION"]).astype(np.float64)
+            idx = (accessor(doc, binary, p["indices"]).astype(np.int64) if "indices" in p
+                   else np.arange(len(pos))).reshape(-1, 3)
+            mat = mats[p["material"]] if "material" in p else {}
+            out = {"material": mat.get("name"), "double_sided": bool(mat.get("doubleSided")), "triangles": len(idx),
+                   "mode": p.get("mode", 4)}
+            if len(idx):
+                used = pos[np.unique(idx)]
+                used_lo, used_hi = np.minimum(used_lo, used.min(0)), np.maximum(used_hi, used.max(0))
+            T = pos[idx]
+            same = lambda a, b: np.linalg.norm(T[:, a] - T[:, b], axis=1) < SAME_POINT_M  # noqa: E731
+            out["degenerate"] = int((same(0, 1) | same(1, 2) | same(0, 2)).sum())
+            uv = accessor(doc, binary, at["TEXCOORD_0"]) if "TEXCOORD_0" in at else None
+            out["uv_max"] = float(np.abs(uv).max()) if uv is not None and len(uv) else 0.0
+            out["uv_finite"] = bool(uv is None or np.isfinite(uv).all())
+            if "NORMAL" in at:
+                nrm = accessor(doc, binary, at["NORMAL"]).astype(np.float64)
+                face = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+                area2 = np.linalg.norm(face, axis=1)
+                longest = np.max([np.linalg.norm(T[:, a] - T[:, b], axis=1) for a, b in ((0, 1), (1, 2), (2, 0))], 0)
+                real = area2 > SLIVER_M * np.maximum(longest, 1e-12)  # height = 2 area / longest side
+                corners = idx[real]
+                length = np.linalg.norm(nrm[np.unique(corners)], axis=1)
+                out["normal_length_off"] = float(np.abs(length - 1).max()) if len(length) else 0.0
+                unit = face[real] / area2[real, None]
+                cn = nrm[corners]
+                dot = np.einsum("tij,tj->ti", cn, unit) / np.maximum(np.linalg.norm(cn, axis=2), 1e-12)
+                out["flipped"], out["corners"] = int((dot < FLIPPED_DOT).sum()), int(dot.size)
+            else:
+                out["normal_length_off"], out["flipped"], out["corners"] = None, 0, 0
+            if "COLOR_0" in at:
+                c = accessor(doc, binary, at["COLOR_0"]).astype(np.float64)
+                out["colour_range"] = (float(c.min()), float(c.max())) if len(c) else (0.0, 1.0)
+                out["colour_width"] = c.shape[1] if c.ndim == 2 else 1
+            prims.append(out)
+    textures, images, samplers = doc.get("textures", []), doc.get("images", []), doc.get("samplers", [])
+    materials = []
+    for i, m in enumerate(mats):
+        refs = {**m, **m.get("pbrMetallicRoughness", {})}
+        maps = {}
+        for key in MAPS:
+            if refs.get(key) is not None:
+                tex = textures[refs[key]["index"]]
+                src = tex.get("source")
+                name = tex.get("name") or ((images[src].get("name") or "") if src is not None else "")
+                s = samplers[tex["sampler"]] if "sampler" in tex else {}
+                maps[key] = {"image": name, "source": src, "wrap": (s.get("wrapS", REPEAT), s.get("wrapT", REPEAT))}
+        materials.append({"name": m.get("name"), "index": i, "maps": maps})
+    sizes = []
+    for i, im in enumerate(images):
+        view = doc["bufferViews"][im["bufferView"]] if "bufferView" in im else None
+        head = bytes(binary[view.get("byteOffset", 0): view.get("byteOffset", 0) + min(view["byteLength"], 65536)]) \
+            if view else b""
+        sizes.append({"name": im.get("name"), "index": i, "mime": im.get("mimeType"), "size": image_size(head)})
+    return {"prims": prims, "materials": materials, "images": sizes,
+            "drawn_box": None if not np.isfinite(used_lo).all() else (used_lo.tolist(), used_hi.tolist())}
+
+
+# --- which builds ----------------------------------------------------------------------------------------------------
+
+@functools.lru_cache(maxsize=None)
+def newest_input() -> float:
+    """The newest modification time of anything a build reads from the repo. Git rewrites only the files a commit,
+    checkout or rebase changes, so a build made after an edit is fresh until someone pulls new pipeline code."""
+    newest = 0.0
+    for rel in INPUTS:
+        p = ROOT / rel
+        files = [f for f in p.rglob("*") if f.is_file() and "__pycache__" not in f.parts] if p.is_dir() else [p]
+        newest = max([newest] + [f.stat().st_mtime for f in files if f.exists()])
+    return newest
+
+
+def _stale(made: float) -> bool:
+    return made + 1.0 < newest_input()  # a second's grace: filesystems round times
+
+
+def _built_at(manifest: dict) -> float:
+    from datetime import datetime
+    return datetime.fromisoformat(manifest["built_at"]).timestamp()
+
+
+def built_regions() -> list[str]:
+    return sorted(p.parent.name for p in (ROOT / "build" / "regions").glob("*/manifest.json"))
+
+
+def region_files(region_id: str) -> list[tuple[str, Path, dict]]:
+    """(file name, path, manifest entry) of every glb the region's manifest lists, trees' prototypes too; skips the
+    test when the region is not built or its build is stale."""
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    m = regions.manifest(region_id)
+    if _stale(_built_at(m)):
+        pytest.skip(f"{region_id}: build/ is older than the pipeline's inputs (rebuild: python -m vuckfield build all)")
+    folder = regions.path(region_id)
+    out = [(f["file"], folder / f["file"], f) for f in m["files"].values() if f["file"].endswith(".glb")]
+    out += [(p["file"], folder / p["file"], {}) for p in (m.get("trees") or {}).get("prototypes", {}).values()]
+    return out
+
+
+def world_files() -> list[tuple[str, Path, dict]]:
+    info = WORLD / "surround.json"
+    if not info.exists():
+        pytest.skip("no surround built (python -m vuckfield surround)")
+    glb = WORLD / json.loads(info.read_text())["file"]
+    if _stale(glb.stat().st_mtime):
+        pytest.skip("the surround is older than the pipeline's inputs (python -m vuckfield surround)")
+    return [(glb.name, glb, {})]
+
+
+PARTS = built_regions() + ["world"]
+
+
+def files(part: str):
+    return world_files() if part == "world" else region_files(part)
+
+
+def judge(part: str, faults: dict, kinds: set[str]) -> None:
+    """faults: {(file, material, kind): detail} of the kinds a test judges. Known ones (KNOWN) must still be there;
+    no others may be."""
+    known = {k[1:]: v for k, v in KNOWN.items() if k[0] == part and k[3] in kinds}
+    new = {k: v for k, v in faults.items() if k not in known}
+    gone = {k: v for k, v in known.items() if k not in faults}
+    assert not new, f"{part}: {new}"
+    assert not gone, f"{part}: fixed, so drop from KNOWN: {gone}"
+
+
+# --- the contract ----------------------------------------------------------------------------------------------------
+
+@needs_build
+@pytest.mark.parametrize("part", [p for p in PARTS if p != "world"])
+def test_each_file_draws_the_triangles_and_box_its_manifest_gives(part):
+    """vuckfield_ue's placement check compares Unreal's bounds (what it draws) with bounds_local_m, 25 cm; and its
+    full-detail check Unreal's LOD0 triangles with `triangles`, 0.5 %, after Unreal drops degenerate triangles."""
+    for name, path, entry in files(part):
+        s = summary(path)
+        if "bounds_local_m" in entry and s["drawn_box"]:
+            (x0, y0, z0), (x1, y1, z1) = s["drawn_box"]  # glTF: x east, y up, z south
+            got = {"x_east": (x0, x1), "y_north": (-z1, -z0), "z": (y0, y1)}
+            for axis, (lo, hi) in got.items():
+                assert entry["bounds_local_m"][axis] == pytest.approx([lo, hi], abs=BOUNDS_TOL_M), (part, name, axis)
+        tris = sum(p["triangles"] for p in s["prims"])
+        if "triangles" in entry:
+            assert tris == entry["triangles"], (part, name)
+        assert all(p["mode"] == 4 for p in s["prims"]), (part, name, "triangles only")
+        dropped = sum(p["degenerate"] for p in s["prims"])
+        assert dropped <= MAX_TRIANGLE_LOSS * max(tris, 1), (part, name, f"{dropped} of {tris} degenerate")
+
+
+@needs_build
+@pytest.mark.parametrize("part", PARTS)
+def test_materials_and_maps_are_named_as_the_map_check_follows_them(part):
+    for name, path, _ in files(part):
+        s = summary(path)
+        mats = [m["name"] for m in s["materials"]]
+        assert all(m and NAME.match(m) for m in mats), (part, name, mats)
+        assert len(set(mats)) == len(mats), (part, name, "a material named twice")
+        named = {}
+        for im in s["images"]:
+            assert im["name"] and NAME.match(im["name"]), (part, name, im)
+            assert named.setdefault(im["name"], im["index"]) == im["index"], (part, name, f"two images {im['name']}")
+        for m in s["materials"]:
+            maps = m["maps"]
+            for key, suffix in MAPS.items():
+                if key in maps:
+                    image = maps[key]["image"]
+                    want = f"T_{m['name'][2:]}" if key == "baseColorTexture" else None
+                    ok = (image == want) if want else (image.startswith("T_") and image.endswith(suffix))
+                    assert ok, (part, name, m["name"], key, image)
+            if "metallicRoughnessTexture" in maps and "occlusionTexture" in maps:
+                assert maps["metallicRoughnessTexture"]["source"] == maps["occlusionTexture"]["source"], (part, name)
+            assert len({v["wrap"] for v in maps.values()}) <= 1, (part, name, m["name"], "maps tile differently")
+            if maps:
+                assert m["name"].startswith("M_"), (part, name, m["name"])
+
+
+@needs_build
+@pytest.mark.parametrize("part", PARTS)
+def test_every_image_is_one_unreal_can_mip(part):
+    """Unreal gives a texture that is not a power of two on each side no mipmaps: it shimmers at a distance."""
+    for name, path, _ in files(part):
+        for im in summary(path)["images"]:
+            size = im["size"]
+            assert size, (part, name, im["name"], "not a PNG or JPEG")
+            assert all(v and not v & (v - 1) for v in size), (part, name, im["name"], size)
+
+
+@needs_build
+@pytest.mark.parametrize("part", PARTS)
+def test_uvs_stay_where_unreal_can_hold_them(part):
+    """#102: float16 rounded region UVs (~800 tiles) by up to half a tile; even float32 is coarse past UV_MAX."""
+    faults = {}
+    for name, path, _ in files(part):
+        for p in summary(path)["prims"]:
+            if not p["uv_finite"] or p["uv_max"] > UV_MAX:
+                key = (name, p["material"], "uv")
+                faults[key] = max(faults.get(key, 0.0), p["uv_max"])
+    judge(part, faults, {"uv"})
+
+
+@needs_build
+@pytest.mark.parametrize("part", PARTS)
+def test_normals_are_unit_and_face_their_triangles(part):
+    """#78: a vertex normal facing into the house drew a black line along 3 Shepherds Way's eaves in Unreal."""
+    flips, faults = {}, {}
+    for name, path, _ in files(part):
+        for p in summary(path)["prims"]:
+            if p["normal_length_off"] is None or p["normal_length_off"] > NORMAL_LENGTH_TOL:
+                faults[(name, p["material"], "normal")] = p["normal_length_off"]
+            if not p["double_sided"]:
+                f = flips.setdefault((name, p["material"]), [0, 0])
+                f[0], f[1] = f[0] + p["flipped"], f[1] + p["corners"]
+    for (name, mat), (bad, corners) in flips.items():
+        if bad > max(FLIPPED_MIN, FLIPPED_PER_10K * corners / 1e4):
+            faults[(name, mat, "flipped")] = f"{bad} of {corners} corners"
+    judge(part, faults, {"flipped", "normal"})
+
+
+@needs_build
+@pytest.mark.parametrize("part", PARTS)
+def test_vertex_colours_are_colours(part):
+    for name, path, _ in files(part):
+        for p in summary(path)["prims"]:
+            if "colour_range" in p:
+                lo, hi = p["colour_range"]
+                assert p["colour_width"] in (3, 4) and -1e-6 <= lo and hi <= 1 + 1e-6, (part, name, p["material"], lo, hi)
+
+
+def test_known_faults_name_their_issue():
+    assert all(re.fullmatch(r"#\d+", v) for v in KNOWN.values())
+    assert all(k[3] in ("uv", "flipped", "normal") for k in KNOWN)
+
+
+def test_a_stray_flip_and_a_huge_uv_are_caught(tmp_path):
+    """The reader on a glb made here: one triangle's normals flipped, its UVs at 100,000 tiles."""
+    import trimesh
+    m = trimesh.Trimesh([[0, 0, 0], [1, 0, 0], [0, 0, -1], [1, 0, -1]], [[0, 1, 2], [1, 3, 2]], process=False)
+    m.visual = trimesh.visual.TextureVisuals(uv=[[0, 0], [1, 0], [0, 1], [100000, 1]],
+                                             material=trimesh.visual.material.PBRMaterial(name="M_x"))
+    normals = np.tile([0.0, 1.0, 0.0], (4, 1))
+    normals[3] = [0.0, -1.0, 0.0]
+    m.vertex_normals = normals
+    path = tmp_path / "x.glb"
+    m.export(path, include_normals=True)
+    s = summary.__wrapped__(path)
+    (p,) = s["prims"]
+    assert p["uv_max"] == pytest.approx(100000) and p["flipped"] == 1 and p["corners"] == 6
+    assert p["normal_length_off"] < 1e-6 and p["degenerate"] == 0 and p["triangles"] == 2
+    assert s["materials"][0]["name"] == "M_x"
+
+
+def test_staleness_follows_the_newest_input():
+    newest = newest_input()
+    assert newest > 0 and not _stale(newest) and _stale(newest - 60)
