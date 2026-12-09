@@ -1,16 +1,15 @@
 # Lane: unreal
 
-Last updated: 2026-12-09 (session 9, paused by the owner)
+Last updated: 2026-12-09 (session 10)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/build_headless.ps1`, `Scripts/check_plan.py`, `Scripts/experiment.ps1`,
 `Scripts/compare_shots.py`; and `pipeline/vuckfield/surround.py` (#17). Runs the Unreal check for every lane: the
 only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- PAUSED (owner, 2026-12-09): no check runs until the next session. Main is verified in Unreal up to 3069c77 (#76,
-  #51, #64, the map check; STATE.md, "Unreal check"). UNVERIFIED after it: buildings' #78 (212610c..f458d11), town's
-  #19 step (a) (9e09af0, 75a278f, D77), and anything pushed during the pause. The next check is full anyway after
-  23:43 on 2026-12-09 (24 h, D57).
+- Main is verified in Unreal up to d01a57c (#78, #19 step (a); STATE.md, "Unreal check"). The coordinator batches
+  the next pushes (buildings #87 #79 #81, town #85 #75, textures #83 #80 #84) and says go; no editor run until then.
+  The next check is full after 23:43 on 2026-12-09 (24 h, D57).
 - How to run and record a check: `unreal\Scripts\build_headless.ps1 -Changed` after rebasing. Launched from Claude
   Code as a background command, give it a timeout over the run's length (6000000 ms), not the 10-minute default.
   Message the coordinator before launching: the textures lane's previews and a Blender renderer share the PC.

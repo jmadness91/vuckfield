@@ -1,6 +1,6 @@
 # Vuckfield state
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 Shared index (D31). Four lanes (D70) build in parallel, one Claude Code session each in its own worktree; each lane's
 own state (Now / Done / Next / Blocked) is in `world-builder/lanes/<lane>.md`, printed at session start with this
@@ -30,22 +30,19 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-08 23:34 to 00:46 on 3069c77 (textures' #76 D76 walls; town's ada10cd #51/#64 D75, c66d47e; the
-  map check 91b0801; `-Changed`, full: the Unreal side changed): **AUTOMATION PASS**. All 9 regions re-checked, none
-  carried, their 31 walks; world all 30 viewpoints and 14 walks, every walk as long as on 01a4fd5. The map check's first
-  run: in every region each glb material's normal and ORM maps are used and tiled as in the glb (clad facades mirrored
-  in v); no unmapped, untiled or mismatched slot. 115 imported, 114 reused. 71.6 min (pipeline 9.2, Unreal 62.4 of the
-  90-min limit: +8.3 re-importing every glb once, +13.8 the full mode's region walks; the maps add ~10 s of import, the
-  DDC compiles each shared map once). Pairs `walls-76-3069c77\` (13), `crossing-station-51-64-3069c77\` (5). Befores
-  on its level for town's #19 step (a): `experiments\before-19a-3069c77\` (12 cameras).
+- Last run: 2026-12-09 11:42 to 12:20 on d01a57c (buildings' #78 212610c..f458d11, no wall normal facing in; town's
+  #19 step (a) 9e09af0, 75a278f, D77; `-Changed`, changed mode): **AUTOMATION PASS**. All 9 regions re-checked, none
+  carried; world all 30 viewpoints and 14 walks, each within 2 m of its last recorded reach (high-street-to-west-park's
+  route 949 -> 947 m with #19 (a), reached 945; nursery-lane-to-health-boutique 1346 of 1360, was 1348). 32 imported,
+  197 reused. 37.8 min (pipeline 0.1: build/ was already d01a57c's; Unreal 37.7).
+- 3069c77 (2026-12-08 23:34 to 00:46; #76 D76, #51/#64 D75, the map check): PASS, full, all 9 and the world; 71.6 min
+  (Unreal 62.4 of 90: +8.3 re-importing every glb, +13.8 the full mode's region walks); the map check's first run clean.
 - Earlier, all PASS (each run's detail, the world walks' lengths and pairs: this file at 0eb56c7, 1207d0c, c404b21,
-  7883952; `unreal\Saved\Vuckfield\verified.json`): 01a4fd5, bfc138a, f13abb8, ba08aa9, 5956fe6, b5f391e (D57's first
-  partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4 (full), 20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253, 7a8b4ef,
+  7883952, d01a57c; `unreal\Saved\Vuckfield\verified.json`): 01a4fd5, bfc138a, f13abb8, ba08aa9, 5956fe6, b5f391e
+  (D57's first partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4 (full), 20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253, 7a8b4ef,
   33479c1, 29615e0, 316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9. Still unverified: the world spawn
   check when no world walk is due. Unchecked (no viewpoint shows them): Buckswood Grange, town-centre way 424171404 (#18).
-- **Main is verified up to 3069c77** (#76, #51, #64, the map check). Pushed after it, UNVERIFIED in Unreal: buildings'
-  #78 (212610c..f458d11, normals) and town's #19 step (a) (9e09af0, 75a278f, D77). Lanes paused (owner, 2026-12-09):
-  no check runs until the next session.
+- **Main is verified up to d01a57c** (#78, #19 step (a)). The next check is full after 23:43 on 2026-12-09 (24 h, D57).
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
