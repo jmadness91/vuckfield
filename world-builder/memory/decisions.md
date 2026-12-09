@@ -1970,3 +1970,70 @@ change alone, and with both; `scratchpad\b10\fit_f87.json`, `fit_c79d.json`, `fi
 - 3 Shepherds Way's dark line down its gable wall (#79's other part) was #78's inward normals, fixed and confirmed in
   Unreal (d01a57c).
 - UNVERIFIED in Unreal.
+
+## D80: A front door over its ground stands on a flight of steps or a landing block, not on ground graded up
+2026-12-09. #81, the owner's call (2026-12-09): where a door's sill stands over its ground, draw front steps or a
+landing under it rather than grading the ground up. D74's sill (the highest ground across the drawn door) stands.
+A door whose sill stands more than `steps.STEP_MIN_M` (0.15 m) over the lowest ground across its drawn foot (the
+issue's measure) gets a flight (`pipeline/vuckfield/steps.py`, called from `meshes.building_meshes`):
+- read from the drawn "door" part (its first two corners are the sill's ends, as `meshes.door_ground` reads them),
+  so it follows the door wherever the wall draws it; it runs straight out from the wall, 1.3 m wide on the door's
+  middle whatever the door quad's width (the 1 m leaf and 0.15 m each side: a UK front step is rarely much wider than
+  the door; textures' batch 2 narrows the quad to 1.2 m);
+- a landing level with the sill, 0.6 m deep, then treads 0.28 m deep and equal risers of at most 0.18 m (Building
+  Regulations Part M approach steps: rises 150-170 mm, goings 280 mm or more) down to the terrain at the flight's
+  foot, as many as it takes the ground falling away from the wall to meet it, at most 8 (1.44 m; the highest sill
+  stands 1.12 m over its ground). A pavement or road drawn there lies over the terrain (a kerb's 0.15 m at most, less
+  where the kerb caps it), so it buries the bottom tread a little rather than leave a taller last riser;
+- level treads; one closed solid, the side profile drawn a tread's column at a time, down to 0.5 m under the lowest
+  ground beneath it (`BUILDING_SINK_M`, as walls do): on ground falling across it the low side shows as a plinth;
+- hard limits, read on five lines across it: 0.3 m off a carriageway, 0.05 m off any building, its own included. A
+  door with no room for even a 0.15 m doorstep before one of them gets none (`front_steps_none`: a door on a party
+  wall, or at a carriageway's edge);
+- a soft limit, read on each line on its own: 1.2 m of a footway left clear (the world walks run along footways).
+  Where the flight does not fit, it is drawn as steep as a private stair may be (Part K: rises up to 0.22 m, goings
+  0.22 m, a 0.3 m landing); where even that does not fit, it stops where it must and its last riser takes the rest
+  (`front_steps_short`); a door keeps a 0.3 m doorstep (or what the hard limits leave) even where a footway has no
+  room for it;
+- two flights side by side that would touch (facing within 18 degrees: the doors of semis, a terrace) are each trimmed
+  on its own wall at the line midway between the doors, 0.02 m apart, each at its own sill (merging them would move
+  one sill, D74's); any pair still touching is counted (`front_steps_touching`);
+- material: the street's "paving" (600 mm slabs), in buildings.glb; the textures lane may give steps a stone of their
+  own.
+Manifest counts: `front_doors_over_ground`, `front_steps`, `front_steps_short`, `front_steps_none`,
+`front_steps_trimmed`, `front_steps_touching`.
+Why: D74 stands a sill on the highest ground across the door, so where the ground falls across it, or away from the
+wall, the door floated (154 more than 0.3 m over the lowest ground across it, 31 more than 0.5 m, up to 1.12 m), and
+the facade's texture tiled on below the floor.
+Rejected:
+- grading the ground up to the sill on the low side (town: a fill against the wall, within D74's cap): the owner's
+  call; it would also raise pavements against house fronts that D61/D74 balance;
+- steps the door quad's whole width (1.8 m): reads as a platform, and next-door flights collide more (coordinator);
+- one shared flight for a pair at the higher sill: it moves the lower door's sill (D74's);
+- the first version (review FAIL): the footway read on its widest line (4 flights left under 1.2 m); a doorstep forced
+  0.15 m deep onto a carriageway; doorsteps drawn inside the next house where front_door put the door on a party wall;
+  earcut's needles along the treads' corners (8 flights, 6 not wound alike); a flight's foot on the paving's height
+  (drawn lower where the kerb caps it: last risers up to 0.05 m taller than planned); flights at an angle trimmed on
+  one's axis alone.
+Consequences (nine regions; building_meshes on its inputs captured from af1b8bc's build (main and #79), every door
+drawn and every flight, `scratchpad\b10\measure81.py` on `cap79f\`; Blender pairs `previews\b81\`):
+- doors 6,092; standing over the lowest ground across them by more than 0.15 / 0.3 / 0.5 m: 798 / 160 / 30, up to
+  1.12 m. 785 flights drawn: 569 a landing block alone, 143 two risers, 33 three, 13 four, 9 five, 8 six, 4 seven, 6
+  eight; 10 deeper than 2 m (2.56 m at most); 17 run three or more risers further than their door's own drop (the
+  ground falls away from the wall);
+- 13 doors get none: 10 on a party wall or with a building within 0.2 m in front, 3 at a carriageway's edge;
+- 24 short: 18 doorsteps where a footway leaves no room (0.3-1.16 m of it left), 1 by a building in front, 5 where
+  the ground falls away faster than steps (new-barn-lane 1355275717; town-centre 461934044, 473886971, 515082606,
+  522971032): 8 risers and a taller last one, a block standing out of the bank (the owner's call is asked);
+- 105 flights reach onto a footway; on every line of every one that fits, 1.22 m or more of it is left clear;
+- every flight is at least 0.317 m off a carriageway; no two flights touch, so none is trimmed;
+- #81's worst doors: hempstead 547903/120761 (1.12 m) 4 risers, among the paving's peaks (#75's); new-town
+  547394.7/120458.0 (1.01 m) 3 risers; harlands w431989821 3 risers. new-barn-lane 547380.5/120032.3's door now
+  stands 0.06 m over its ground (it has moved since #73's measure): no step;
+- 10 doors front_door puts on a party wall (harlands 457748969, hempstead 438332797, 464337217, town-centre 618073233
+  and 6 more): a door placement fault of its own (#91), not drawn over;
+- the manifest's other counts as before (front doors 6,092).
+- Left (#92, the re-review): steps read the terrain, and paving is drawn up to 0.15 m over it, so a landing block
+  can lie within a centimetre of the drawn paving (14 of 194 checked), a z-fight risk; the fix is to read the drawn
+  ground.
+- UNVERIFIED in Unreal.

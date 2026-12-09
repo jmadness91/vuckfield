@@ -16,7 +16,7 @@ import trimesh
 from shapely.geometry import LineString, MultiLineString, Polygon, box
 from shapely.geometry.polygon import orient
 
-from . import aerial, bridges, roofs, textures
+from . import aerial, bridges, roofs, steps, textures
 from .osm import Way
 from .region import Region
 from .terrain import Terrain
@@ -862,7 +862,10 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         a, b = np.array([[p0[0] + ox, p0[1] + oy]]), np.array([[p1[0] + ox, p1[1] + oy]])
         return bool(np.isfinite(_facing(a, b, street, SHOP_REACH_M)[0]))
 
-    for way in ways:
+    outlines = [w.polygon() for w in ways]
+    near_tree, flights = shapely.STRtree(outlines), []
+
+    for k, way in enumerate(ways):
         # The ground along every wall, not just at the corners: it dips between them (a 0.5 m gap under the Police
         # Station's wall at the town-centre|new-town seam).
         ring = np.asarray(way.polygon().exterior.segmentize(WALL_STEP_M).coords)
@@ -901,9 +904,26 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
             groups.setdefault(f"door_{textures.ground_wall(wall)}_{_pick(way, 17, DOOR_MIX)}", []).append(g["door"])
             if stats is not None and len(g["door"].faces):
                 stats["front_doors"] = stats.get("front_doors", 0) + 1
+            foot = g["door"].verts[:2, :2] + (ox, oy) if len(g["door"].faces) else None
+            if foot is not None and steps.needed(foot, floor_z, surface):  # #81: a flight under a door over its ground
+                if stats is not None:
+                    stats["front_doors_over_ground"] = stats.get("front_doors_over_ground", 0) + 1
+                reach = shapely.box(*foot.min(0), *foot.max(0)).buffer(steps.REACH_M)
+                near = [outlines[j] for j in near_tree.query(reach) if j != k]  # other buildings a flight could meet
+                flights.append(steps.plan(way.id, foot, floor_z, outlines[k], surface, roads, street,
+                                          shapely.union_all(near) if near else None, BUILDING_SINK_M))
         material = choices[way.id][0] if way.id in choices else roof_material(way, roof, seen.get(way.id))
         groups.setdefault(override or material, []).append(g["roof"])
         groups.setdefault(override or "roof_felt", []).append(g["roof_flat"])  # flat parts of any roof: felt
+    flights, trimmed, touching = steps.apart([f for f in flights if f is not None])
+    groups.setdefault("paving", []).extend(steps.part(f, (ox, oy)) for f in flights if f.treads)
+    if stats is not None:  # drawn; short of the ground; none (no room for even a doorstep)
+        counts = {"front_steps": sum(bool(f.treads) for f in flights),
+                  "front_steps_short": sum(bool(f.short and f.treads) for f in flights),
+                  "front_steps_none": sum(not f.treads for f in flights),
+                  "front_steps_trimmed": trimmed, "front_steps_touching": touching}
+        for key, n in counts.items():
+            stats[key] = stats.get(key, 0) + n
     out = []
     for material in sorted(groups):
         joined = roofs.Part.join(groups[material])

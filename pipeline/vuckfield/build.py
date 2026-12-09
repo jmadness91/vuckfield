@@ -360,6 +360,11 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             "shopfronts": sum(1 for w in buildings if meshes.has_windows(w) and meshes.is_shop(w, shops)),
             "with_windows": sum(1 for w in buildings if meshes.has_windows(w)),
             "front_doors": door_stats.get("front_doors", 0),  # drawn, not just placed
+            # #81: doors whose sill stands over the lowest ground across them by more than steps.STEP_MIN_M; the
+            # flights drawn under them, those that could not reach the ground in the room in front, and the doors with
+            # no room for even a doorstep (on a party wall, at a carriageway's edge)
+            **{k: door_stats.get(k, 0) for k in ("front_doors_over_ground", "front_steps", "front_steps_short",
+                                                  "front_steps_none", "front_steps_trimmed", "front_steps_touching")},
             "wall_materials": dict(sorted(Counter(wall_choices[w.id] for w in buildings
                                                   if w.id not in claimed).items())),  # D76
             # every touching pair of pitched-roof houses, and those with two walls (whether wall_groups joined them)

@@ -1,0 +1,257 @@
+"""Front steps (#81): steps.py on synthetic ground, at a real origin and turned (lessons: rotated, not at (0, 0)).
+Clearances are written out here (0.3 m, 1.2 m, 0.05 m), not read from steps, so a changed constant fails."""
+import math
+
+import numpy as np
+import pytest
+import shapely
+import trimesh
+from shapely import affinity
+from shapely.geometry import Polygon, box
+
+from vuckfield import roofs, steps
+
+ORIGIN = (547900.0, 120700.0)
+
+
+class Ground:
+    """A plane: z = z0 + gx * (e - E0) + gy * (n - N0)."""
+
+    def __init__(self, z0=20.0, gx=0.0, gy=0.0):
+        self.z0, self.gx, self.gy = z0, gx, gy
+
+    def sample(self, e, n):
+        return self.z0 + self.gx * (np.asarray(e) - ORIGIN[0]) + self.gy * (np.asarray(n) - ORIGIN[1])
+
+
+def _house(deg=0.0, quad=1.8):
+    """A 10 x 8 m house south of its front wall (n = ORIGIN's), its door's sill `quad` wide on the middle, all turned
+    by deg about the door's middle. rot turns any other shape the same way."""
+    rot = lambda g: affinity.rotate(g, deg, origin=ORIGIN)  # noqa: E731
+    house = rot(box(ORIGIN[0] - 5, ORIGIN[1] - 8, ORIGIN[0] + 5, ORIGIN[1]))
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    foot = np.array([[-quad / 2, 0.0], [quad / 2, 0.0]]) @ np.array([[c, s], [-s, c]]) + ORIGIN
+    return house, foot, rot
+
+
+@pytest.mark.parametrize("deg", [0.0, 23.0, 151.0])
+@pytest.mark.parametrize("over", [0.4, 1.0, 1.12])
+def test_a_flight_reaches_its_ground_on_equal_risers(deg, over):
+    house, foot, _ = _house(deg)
+    f = steps.plan(1, foot, 20.0 + over, house, Ground())
+    tops = [z for _, _, z in f.treads]
+    n = math.ceil(over / 0.18 - 1e-9)
+    assert len(f.treads) == n and not f.short
+    rises = -np.diff(tops + [20.0])
+    assert rises == pytest.approx(np.full(n, over / n)) and rises.max() <= 0.18 + 1e-9
+    assert f.treads[0][:2] == pytest.approx((0.0, 0.6)) and tops[0] == 20.0 + over
+    assert f.depth == pytest.approx(0.6 + (n - 1) * 0.28)
+    assert f.hi - f.lo == pytest.approx(1.3) and f.bottom <= 20.0 - 0.5 + 1e-9
+    # it stands out from the wall, not into the house
+    assert f.footprint().intersection(house).area < 1e-6 and f.footprint().distance(house) < 1e-6
+
+
+@pytest.mark.parametrize("quad", [1.8, 1.2])
+def test_a_flight_is_as_wide_whatever_its_door_quad(quad):
+    # textures' batch 2 draws a door quad 1.2 m wide: the flight stays 1.3 m, on its middle
+    _, foot, _ = _house(quad=quad)
+    house = box(ORIGIN[0] - 5, ORIGIN[1] - 8, ORIGIN[0] + 5, ORIGIN[1])
+    f = steps.plan(1, foot, 20.5, house, Ground())
+    assert (f.lo, f.hi) == pytest.approx((-0.65, 0.65)) and f.mid == pytest.approx(ORIGIN)
+
+
+def test_no_step_under_a_sill_within_step_min_of_its_ground():
+    house, foot, _ = _house()
+    assert steps.plan(1, foot, 0.15, house, Ground(z0=0.0)) is None  # 0.15 m over: no step (exactly)
+    f = steps.plan(1, foot, 0.16, house, Ground(z0=0.0))
+    assert len(f.treads) == 1 and f.treads[0][2] == pytest.approx(0.16)  # a landing block
+
+
+def test_ground_falling_across_the_door():
+    # the sill on the high end (D74); the flight's solid reaches under the low end, its treads level
+    house, foot, _ = _house()
+    g = Ground(gx=-0.2)  # falling 0.36 m across the 1.8 m door
+    sill = float(np.max(g.sample(foot[:, 0], foot[:, 1])))
+    f = steps.plan(1, foot, sill, house, g)
+    assert f is not None and f.bottom < float(np.min(g.sample(foot[:, 0], foot[:, 1]))) - 0.5 + 1e-9
+
+
+def test_a_flight_follows_ground_falling_away_to_meet_it():
+    # ground falling 0.2 m a metre from the wall: the flight runs on until its last tread is a riser over the ground
+    house, foot, _ = _house()
+    g = Ground(gy=-0.2)
+    f = steps.plan(1, foot, 20.4, house, g)
+    k = len(f.treads)
+    rise = (f.sill - f.treads[-1][2]) / (k - 1)
+    ground = float(g.sample(ORIGIN[0], ORIGIN[1] + f.depth))
+    assert not f.short and f.treads[-1][2] - ground == pytest.approx(rise) and rise <= 0.18 + 1e-9 and k > 3
+
+
+@pytest.mark.parametrize("deg", [0.0, 23.0])
+@pytest.mark.parametrize("over", [0.16, 0.5, 1.12])
+def test_a_flight_is_a_closed_solid_with_no_needles(deg, over):
+    # review of #81: earcut laid zero-area needles along the treads' corners, which stand in a line
+    house, foot, _ = _house(deg)
+    f = steps.plan(1, foot, 20.0 + over, house, Ground())
+    p = steps.part(f, ORIGIN)
+    tri = p.verts[p.faces]
+    area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1) / 2
+    assert area.min() > 1e-3
+    mesh = trimesh.Trimesh(p.verts, p.faces, process=True)
+    assert mesh.is_watertight and mesh.is_winding_consistent and mesh.volume > 0
+    expect = (f.hi - f.lo) * sum((d1 - d0) * (z - f.bottom) for d0, d1, z in f.treads)
+    assert mesh.volume == pytest.approx(expect, rel=1e-9)
+    assert len(p.uv) == len(p.verts)
+    up = mesh.face_normals[:, 2] > 0.99  # tread tops face up
+    assert np.allclose(np.unique(np.round(mesh.triangles_center[up, 2], 6)),
+                       sorted(np.round(np.array([z for _, _, z in f.treads]), 6)))
+    # and each vertex normal, area-weighted as meshes draws them, agrees with its own face (#78)
+    m = trimesh.Trimesh(p.verts, p.faces, process=False)
+    n = trimesh.geometry.weighted_vertex_normals(len(m.vertices), m.faces, m.face_normals,
+                                                 np.repeat(m.area_faces[:, None], 3, axis=1))
+    assert np.einsum("fij,fj->fi", n[m.faces], m.face_normals).min() > 0.999
+
+
+@pytest.mark.parametrize("deg", [0.0, 151.0])
+def test_a_flight_keeps_off_a_carriageway(deg):
+    house, foot, rot = _house(deg)
+    road = rot(box(ORIGIN[0] - 20, ORIGIN[1] + 1.53, ORIGIN[0] + 20, ORIGIN[1] + 8))
+    f = steps.plan(1, foot, 21.0, house, Ground(), roads=road)  # 2.0 m deep as it would be: steeper, 1.18 m
+    assert not f.short and f.footprint().distance(road) >= 0.3 - 1e-6
+    assert len(f.treads) == 5 and f.treads[0][1] == pytest.approx(0.3)
+    near = rot(box(ORIGIN[0] - 20, ORIGIN[1] + 0.9, ORIGIN[0] + 20, ORIGIN[1] + 8))
+    f = steps.plan(1, foot, 21.0, house, Ground(), roads=near)
+    assert f.short and f.footprint().distance(near) >= 0.3 - 1e-6
+
+
+@pytest.mark.parametrize("gap, depth", [(0.55, 0.25), (0.4, None), (0.0, None)])
+def test_a_doorstep_by_a_carriageway_keeps_its_clearance_or_is_not_drawn(gap, depth):
+    # review of #81: a doorstep was forced 0.15 m deep even on the carriageway itself. A carriageway is a hard limit:
+    # a doorstep as deep as its 0.3 m clearance leaves, at least 0.15 m; with less room, none (counted)
+    house, foot, _ = _house()
+    road = box(ORIGIN[0] - 20, ORIGIN[1] + gap, ORIGIN[0] + 20, ORIGIN[1] + 8)
+    f = steps.plan(1, foot, 20.4, house, Ground(), roads=road)
+    assert f.short
+    if depth is None:
+        assert f.treads == () and steps.part(f, ORIGIN).faces.size == 0
+    else:
+        assert len(f.treads) == 1 and f.depth == pytest.approx(depth, abs=0.05)
+        assert f.footprint().distance(road) >= 0.3 - 1e-6
+
+
+def test_a_door_on_a_party_wall_gets_no_step():
+    # review of #81: doors front_door put on a wall shared with the next house drew a doorstep inside it
+    house, foot, _ = _house()
+    neighbour = box(ORIGIN[0] - 5, ORIGIN[1], ORIGIN[0] + 5, ORIGIN[1] + 8)
+    f = steps.plan(1, foot, 20.5, house, Ground(), others=neighbour)
+    assert f.short and f.treads == ()
+
+
+@pytest.mark.parametrize("deg", [0.0, 151.0])
+def test_a_flight_stops_short_of_a_building_its_own_or_another(deg):
+    house, foot, rot = _house(deg)
+    shed = rot(box(ORIGIN[0] + 0.4, ORIGIN[1] + 1.2, ORIGIN[0] + 3, ORIGIN[1] + 4))  # covers one edge of the flight
+    f = steps.plan(1, foot, 21.0, house, Ground(), others=shed)
+    assert f.footprint().distance(shed) >= 0.05 - 1e-6 and f.depth > 0.3
+    # a courtyard 1.5 m deep in front of a door on its wall (the house's own outline)
+    court = rot(Polygon(box(ORIGIN[0] - 10, ORIGIN[1] - 8, ORIGIN[0] + 10, ORIGIN[1] + 6).exterior.coords,
+                        [box(ORIGIN[0] - 3, ORIGIN[1], ORIGIN[0] + 3, ORIGIN[1] + 1.5).exterior.coords]))
+    f = steps.plan(1, foot, 21.0, court, Ground())
+    assert f.footprint().intersection(court).area < 1e-6 and f.depth <= 1.5 - 0.05 + 1e-6
+
+
+def test_a_flight_leaves_a_footway_clear_on_every_line():
+    # review of #81: the footway was read on its widest line; a kerb at an angle to the wall leaves less on the others
+    house, foot, _ = _house()
+    paved = box(ORIGIN[0] - 20, ORIGIN[1], ORIGIN[0] + 20, ORIGIN[1] + 3.5)  # a 3.5 m pavement against the wall
+    f = steps.plan(1, foot, 21.0, house, Ground(), paved=paved)
+    assert 3.5 - f.depth >= 1.2 - 1e-6 and len(f.treads) == math.ceil(1.0 / 0.18)  # to the ground under the paving
+    kerb = Polygon([(ORIGIN[0] - 20, ORIGIN[1] + 1.2), (ORIGIN[0] + 20, ORIGIN[1] + 5.2), (ORIGIN[0] + 20, ORIGIN[1] + 9),
+                    (ORIGIN[0] - 20, ORIGIN[1] + 9)])  # its far side 3.0 m out at the door's middle, 2.95 at its west end
+    pavement = Polygon([(ORIGIN[0] - 20, ORIGIN[1]), (ORIGIN[0] + 20, ORIGIN[1]), *list(kerb.exterior.coords)[1::-1]])
+    f = steps.plan(1, foot, 21.0, house, Ground(), roads=kerb, paved=pavement)
+    for s in (f.lo, 0.0, f.hi):
+        p = np.asarray(f.mid) + np.asarray(f.along) * s + np.asarray(f.out) * f.depth
+        line = shapely.LineString([p, p + np.asarray(f.out) * 9])
+        assert line.intersection(pavement).length >= 1.2 - 0.06  # (read every 0.05 m)
+
+
+def test_a_flight_stops_where_the_ground_falls_away_faster_than_steps():
+    # ground falling 0.8 m a metre away from the wall (a bank): no flight runs on down it; RISERS_MAX, counted short
+    house, foot, _ = _house()
+    f = steps.plan(1, foot, 20.5, house, Ground(gy=-0.8))
+    assert len(f.treads) == 8 and f.short
+    assert -np.diff([z for _, _, z in f.treads]) == pytest.approx(np.full(7, 0.18))
+    assert f.depth <= 0.6 + 7 * 0.28 + 1e-9
+
+
+def test_flights_side_by_side_are_trimmed_apart():
+    house, foot, _ = _house()
+    a = steps.plan(1, foot, 21.0, house, Ground())
+    b = steps.plan(2, foot + [1.0, 0.0], 21.0, house, Ground())  # next door's, 1 m along the same wall
+    assert a.footprint().intersects(b.footprint())
+    (a2, b2), trimmed, left = steps.apart([a, b])
+    assert trimmed == 1 and left == 0
+    assert a2.footprint().distance(b2.footprint()) == pytest.approx(0.02)
+    assert a2.hi == pytest.approx(0.5 - 0.01) and b2.lo == pytest.approx(-0.5 + 0.01)
+    # and three in a row: the middle one trimmed on both sides
+    c = steps.plan(3, foot + [2.0, 0.0], 21.0, house, Ground())
+    out, trimmed, left = steps.apart([a, b, c])
+    assert trimmed == 2 and left == 0 and (out[1].lo, out[1].hi) == pytest.approx((-0.49, 0.49))
+
+
+@pytest.mark.parametrize("turn", [5.0, 12.0, -12.0])
+def test_flights_at_an_angle_are_trimmed_apart_or_counted(turn):
+    # review of #81: b's wall turned towards a's; a trim on a's axis alone left them overlapping, counted as apart
+    house, foot, _ = _house()
+    a = steps.plan(1, foot, 21.0, house, Ground())
+    house_b, foot_b, _ = _house(turn)
+    b = steps.plan(2, foot_b + [1.1, 0.0], 21.0, affinity.translate(house_b, 1.1, 0.0), Ground())
+    out, trimmed, left = steps.apart([a, b])
+    assert left == 1 or out[0].footprint().distance(out[1].footprint()) >= 0.01 - 1e-9
+    assert steps.apart([a, b])[1] == trimmed  # and nothing counted trimmed unless trimmed: apart twice changes none
+    again, trimmed2, _ = steps.apart(out)
+    assert trimmed2 == 0 or again != out
+
+
+REGIONS_DIR = __import__("pathlib").Path(__file__).resolve().parents[2] / "regions"
+
+
+@pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
+def test_built_doors_over_their_ground_stand_on_steps(region_id):
+    """#81 on the built regions: every drawn door whose sill stands more than STEP_MIN_M over the lowest ground across
+    it has a flight under it, or is counted as having no room for one; buildings.glb draws as many closed solids, each
+    with its highest face against a drawn door, and no two touching. (The counts are the build's own; the glb is what is
+    drawn. Once the door quad starts at the floor, textures' batch 2, the sills can be read from the glb too.)"""
+    import regions
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    counts = regions.manifest(region_id)["counts"]
+    assert counts["front_steps"] + counts["front_steps_none"] == counts["front_doors_over_ground"]
+    assert counts["front_steps_short"] <= counts["front_steps"] and counts["front_steps_touching"] == 0
+    scene = trimesh.load(regions.path(region_id) / "buildings.glb", force="scene", process=False)
+    paving = [g for g in scene.geometry.values() if g.visual.material.name == "M_paving"]
+    doors = [g for g in scene.geometry.values() if g.visual.material.name.startswith("M_door_")]
+    if not counts["front_steps"]:
+        assert not paving
+        return
+    solids = trimesh.util.concatenate(paving)
+    solids.merge_vertices(merge_tex=True, merge_norm=True)
+    solids = solids.split(only_watertight=False)
+    assert len(solids) == counts["front_steps"]
+    assert all(s.is_watertight and s.is_winding_consistent and s.volume > 0 for s in solids)
+    # y-up in the glb: plan is (x, -z). A door is an upright quad on its wall, so its edges in plan lie along the wall
+    # under it; a flight's landing (its highest face) must touch one
+    lines = []
+    for g in doors:
+        e = g.vertices[g.edges_unique][:, :, [0, 2]] * [1, -1]
+        lines += [shapely.LineString(seg) for seg in e if np.hypot(*(seg[1] - seg[0])) > 0.1]
+    tree = shapely.STRtree(lines)
+    plans = []
+    for s in solids:
+        top = s.vertices[np.isclose(s.vertices[:, 1], s.vertices[:, 1].max())]
+        landing = shapely.MultiPoint(top[:, [0, 2]] * [1, -1]).convex_hull
+        assert len(tree.query(landing, predicate="dwithin", distance=0.02)), f"{region_id}: a flight by no door"
+        plans.append(shapely.MultiPoint(s.vertices[:, [0, 2]] * [1, -1]).convex_hull)
+    near = shapely.STRtree(plans)
+    assert not [(i, j) for i, j in zip(*near.query(plans, predicate="intersects")) if i < j]
