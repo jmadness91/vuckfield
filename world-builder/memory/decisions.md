@@ -1715,14 +1715,9 @@ built meshes against 01a4fd5's build):
   E 547334, the east end of the bridge deck w403865117 (River Uck), 0.072 as before; and E 547302, on w3590857 west
   of that bridge, 0.044 -> 0.075: the centreline DTM's own dip (19.876 at E 547297, 19.807 at E 547301, 19.898 at
   E 547307), which the smear had masked, deepened where the buffer-stop end, held by open ground, keeps the higher
-  ground across the track. #64's done-when (0.05 m) is not met there; #64 stays open. Tried after (town session
-  10, inputs captured at d0a7f03, `scratchpad\t10\p64.py`; #64's comment has the table): the DTM's highest ground
-  across the track, smoothed as TrackLevel does, reads the platform's edge 1.45 m out and brings back E 547504
-  (0.186 m); ten other targets (longer or max-then-mean smoothing, an offset, lowering only ground more than 0.1 or
-  0.2 m over) trade E 547302 against E 547428, the other deck's end, and none gets both under 0.05 m. What is left
-  is the line meeting the Uck bridge's deck (the DTM dips 8 cm, then climbs 0.25 m onto the abutment 4 m before the
-  deck's end; 0.047 m there with no rail shaping at all). Left to the Unreal pair; a fix would be a rule for where a
-  line meets a deck, not this one;
+  ground across the track. #64's done-when (0.05 m) is not met there; #64 stays open. Untried: lowering to the
+  DTM's highest ground across the track, smoothed as TrackLevel does, not its centreline (0.045 there on the
+  captured DTM);
 - the east 4 m of the other bridge deck, w798097484 (River Uck), no longer climb onto the old hump: heads at E 547419 20.70 -> 20.59 m,
   the bed 20.50 -> 20.43; the decks themselves (ends, heights) as before;
 - the platform's track edge over the nearest head 0.868-0.906 -> 0.885-0.896 m (UK 0.865-0.915); its top's median
