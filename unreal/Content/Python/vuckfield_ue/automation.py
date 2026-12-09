@@ -26,7 +26,7 @@ import unreal
 
 from . import _full, _load_manifest, _asset_name, _world_manifest, CONTENT_ROOT, available_regions, build_level
 from . import build_world, world_level_path, IMPORTED, IMPORTS, REUSE
-from . import _import_glb, _prepare_mesh, _region_content, _regions_build_dir
+from . import _import_glb, _open_or_create_level, _prepare_mesh, _region_content, _regions_build_dir, FROM_RECORD
 from . import player, verify
 from . import walk as walk_mod
 
@@ -43,6 +43,7 @@ SMOKE_WALK_M = 150.0         # a quick check plays the world and walks this far 
 WALK_SPAWN_LIFT_CM = 120.0   # teleport the capsule centre this far above the route's first point
 WALKER_CLASS = "BP_Walker_C"
 GO_WAIT_S = 2.0              # how often the editor looks for go.json while it pre-imports (#103)
+QUIET_LEVEL = f"{CONTENT_ROOT}/Maps/L_empty"  # where the editor waits for the pipeline: nothing loaded, nothing drawn
 
 
 def _out_dir():
@@ -185,11 +186,12 @@ def _take(ues, location_cm, rotation, path, found):
     found["file"] = _find_shot(path, since)
 
 
-def _preimport(region):
+def _preimport(region, stop=lambda: False):
     """While the pipeline still builds other regions (#103): import a finished region's files and prepare them, so
     its level and the world place them without importing (they reuse this session's imports, D47). The folder is
     named by the file's content, so a file changed after this is simply imported again later. Never fatal: a failure
-    here is met again, and reported, where the file is placed."""
+    here is met again, and reported, where the file is placed. stop(): go.json is there; the rest can wait (an abort
+    must not wait for ten regions' imports)."""
     try:
         manifest = _load_manifest(region)
     except Exception as exc:  # noqa: BLE001
@@ -198,6 +200,8 @@ def _preimport(region):
     wide = verify.wide_files(manifest)
     src, content = os.path.join(_regions_build_dir(), region), _region_content(region)
     for key, info in manifest["files"].items():
+        if stop():
+            return
         try:
             for m in _import_glb(os.path.join(src, info["file"]), f"{content}/{key}"):
                 _prepare_mesh(m, key in wide)
@@ -356,13 +360,19 @@ def _walk_once(world, pawn, pc, route, speed_m_s, dilation, out):
 
 def _planned(plan, summary, ctx, screenshots, walks, pace, cameras=None):
     """The steps a check_plan.py plan asks for (D47, D57; #103's quick mode and afters)."""
-    REUSE.update(plan["reuse"])
+    if not plan.get("why_full"):
+        REUSE.update(plan["reuse"])
     quick = plan.get("mode") == "quick"
     regions = ctx["regions"] = [] if quick else list(plan["recheck"])  # a quick run builds no region level
     in_world = frozenset(tuple(leg) for leg in plan["skip_walks"])
     world_only = {"shots": plan.get("world_shots"), "walks": plan.get("world_walks")}
-    summary["plan"] = {k: plan.get(k) for k in ("mode", "why_full", "commit", "recheck", "carry", "world_shots",
-                                                "world_walks", "smoke_walk")}
+    summary["plan"] = {k: plan.get(k) for k in ("made", "mode", "why_full", "commit", "recheck", "carry",
+                                                "world_shots", "world_walks", "smoke_walk")}  # made: record() matches it
+    if plan.get("why_full"):  # a full check imports afresh: nothing an earlier run made, even if pre-imported from it
+        for d in FROM_RECORD:
+            IMPORTED.pop(d, None)
+        FROM_RECORD.clear()
+        REUSE.clear()
     yield from _steps(regions, screenshots, walks, summary, pace, in_world, world_only, plan.get("mode"), cameras,
                       plan.get("smoke_walk") if quick else None)
 
@@ -372,10 +382,41 @@ def _ready():
     return set(os.listdir(d)) if os.path.isdir(d) else set()
 
 
-def _streamed(prestart, summary, ctx, screenshots, walks, pace):
+def _alive(pid):
+    """Is process `pid` still running? (Windows: never os.kill, which TERMINATES a process for any signal but two.)"""
+    if not pid:
+        return True
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+        k.CloseHandle(h)
+        return not ok or code.value == 259  # STILL_ACTIVE
+    except (AttributeError, OSError, ValueError):  # not Windows: assume so
+        return True
+
+
+def _quiet():
+    """Leave the world level for an empty one and stop drawing: the editor waits beside the pipeline's builds, and
+    imports while it waits; the world's actors would otherwise hold meshes being re-imported and keep rendering."""
+    les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    try:
+        les.editor_set_viewport_realtime(False)
+        _open_or_create_level(QUIET_LEVEL)
+        les.save_current_level()  # empty; saved, so leaving it for the next level asks nothing
+    except Exception as exc:  # noqa: BLE001 - a comfort, not a step: the run goes on in whatever level is open
+        unreal.log_warning(f"VUCKFIELD: could not open {QUIET_LEVEL} ({exc}); waiting in the current level")
+
+
+def _streamed(prestart, summary, ctx, screenshots, walks, pace, parent=None):
     """#103: started before the pipeline. Shoot the due camera files' befores on the world level as it stands (as
     last verified: nothing is imported yet), pre-import each region the pipeline has finished, and wait for go.json;
-    then run as plan.json says, with the cameras' afters."""
+    then run as plan.json says, with the cameras' afters. parent: the script's process id; if it dies before go.json,
+    nobody will write it: the run is called off."""
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     yield lambda: not registry.is_loading_assets()
     REUSE.update(prestart.get("reuse") or {})
@@ -383,11 +424,18 @@ def _streamed(prestart, summary, ctx, screenshots, walks, pace):
     befores = {s: f["cameras"] for s, f in files.items() if f.get("befores") == "shoot" and f.get("cameras")}
     if befores and screenshots and prestart.get("world_level"):
         yield from _shoot_cameras(world_level_path(prestart["world_level"]), befores, "before", summary)
+    _quiet()
+    yield _after(1.0)
     go, done = os.path.join(_out_dir(), "go.json"), []
     while not os.path.exists(go):
+        if not _alive(parent):
+            summary["error"] = f"the script that started this run (process {parent}) is gone; no plan will come"
+            return
         for region in sorted(_ready() - set(done)):
+            if os.path.exists(go):
+                break
             done.append(region)
-            yield from _preimport(region)
+            yield from _preimport(region, stop=lambda: os.path.exists(go))
         yield _after(GO_WAIT_S)
     summary["preimported"] = done
     with open(go, encoding="utf-8") as f:
@@ -401,7 +449,7 @@ def _streamed(prestart, summary, ctx, screenshots, walks, pace):
                         {s: f["cameras"] for s, f in files.items() if f.get("cameras")})
 
 
-def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None, stream=None):
+def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None, stream=None, parent=None):
     """plan: unreal/Scripts/check_plan.py's plan.json (D47): it names the regions to re-check (maybe none: the world
     only), the import folders a passing run made (folder -> its meshes), the world-walk legs it skips, and the world
     viewpoints and walks to shoot and walk (D57; a plan without them: all). stream: check_plan.py's prestart.json
@@ -414,7 +462,7 @@ def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None, st
                "regions": {}, "error": None, "imports": IMPORTS, "import_folders": IMPORTED,
                "screenshots": screenshots, "walks": walks}  # check_plan.py records only a run that did both
     if stream is not None:
-        steps = _streamed(stream, summary, ctx, screenshots, walks, pace)
+        steps = _streamed(stream, summary, ctx, screenshots, walks, pace, parent)
     elif plan is not None:
         steps = _planned(plan, summary, ctx, screenshots, walks, pace)
     else:

@@ -531,16 +531,21 @@ def begin() -> int:
     if p["why_full"]:
         RECORD.unlink()
         return 0
-    if p["mode"] != "quick":  # a quick run builds no region level: theirs stay vouched for
+    if p["mode"] == "quick":  # no region level is built, and D57's world record (what was walked and shot with
+        rec["level"] = None    # which regions) stays true of its regions: a later -Changed run re-checks near them
+    else:
         rec["regions"] = {r: v for r, v in rec["regions"].items() if r not in p["recheck"]}
-    rec["world"] = rec["level"] = None
+        rec["world"] = rec["level"] = None
     save(RECORD, rec)
     return 0
 
 
 def record() -> int:
     p, a = load(PLAN), load(OUT / "automation.json")
-    if not p or not a or a.get("verdict") != "PASS" or a["started"] < p["made"]:
+    # The run of this plan: it names the plan it read (a streamed run, #103, starts before the plan is made); an older
+    # run started after the plan was made.
+    ran = (a or {}).get("plan", {}).get("made")
+    if not p or not a or a.get("verdict") != "PASS" or (ran != p["made"] if ran else a["started"] < p["made"]):
         print("not recorded: no passing automation.json from the run this plan was made for")
         return 1
     if not (a.get("screenshots") and a.get("walks")):
@@ -595,7 +600,9 @@ def record() -> int:
                  "regions": {r: p["regions"][r]["fingerprint"] for r in p["world"]["regions"] if r in p["regions"]}}
         rec["level"] = {**world, "mode": p["mode"]}  # what L_<world> holds now (#103)
         if quick:
-            rec["quick"] = {"commit": commit, "date": date, "folders": folders,
+            rec["quick"] = {"commit": commit, "date": date,
+                            "folders": {d: m for d, m in folders.items()  # what the world placed: every region's
+                                        if d.startswith((f"{CONTENT}/Regions/", f"{CONTENT}/World/"))},
                             "regions": {r: p["regions"][r]["fingerprint"] for r in p["regions"]}}
         else:
             rec["world"] = world
@@ -620,7 +627,8 @@ def record_cameras(a: dict, commit: str, date: str) -> list[str]:
     out = []
     for stem, f in (pre.get("cameras") or {}).items():
         got = shot.get(stem, [])
-        if f.get("cameras") and len(got) == len(f["cameras"]) and all(s["ok"] for s in got):
+        if (f.get("cameras") and not f.get("incomplete") and len(got) == len(f["cameras"])
+                and all(s["ok"] for s in got)):
             done[stem] = {"sha1": f["sha1"], "commit": commit, "date": date, "befores": f.get("befores")}
             out.append(stem)
     if out:
@@ -690,9 +698,10 @@ def prestart(full: bool, engine: str | None, quick: bool = False) -> int:
         if not f or f.get("error") and not f.get("cameras"):
             errors[stem] = (f or {}).get("error") or errors.get("*", "not placed")
             continue
-        if f.get("error"):
+        if f.get("error"):  # some cameras could not be placed: the rest are shot, but the file is never done
             errors[stem] = f["error"]
         cams[stem] = {**{k: f[k] for k in ("issue", "lane", "what")}, "sha1": sha, "cameras": f["cameras"],
+                      "incomplete": bool(f.get("error")),
                       "befores": "shoot" if level_ok else "none",
                       "level_commit": lvl.get("commit") if level_ok else None}
         before = CAMERAS / stem / "before"
@@ -718,7 +727,10 @@ def prestart(full: bool, engine: str | None, quick: bool = False) -> int:
 
 
 def go(abort: str | None) -> int:
-    save(GO, {"made": now(), "abort": abort})
+    """go.json, whole or not at all: the editor reads it as soon as it exists."""
+    tmp = GO.with_suffix(".tmp")
+    save(tmp, {"made": now(), "abort": abort})
+    os.replace(tmp, GO)
     return 0
 
 

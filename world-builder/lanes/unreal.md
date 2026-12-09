@@ -8,7 +8,8 @@ check for every lane: the only lane that runs Unreal on this PC. Queue: `gh issu
 
 ## Now
 - Check tiers (D89, #103). Message the coordinator before launching; give a background run a 7,200,000 ms timeout.
-  - Tier 1, every push: `test_unreal_contract.py` (skips with VUCKFIELD_TEST_BUILD=0 or a stale build/).
+  - Tier 1, every push: `test_unreal_contract.py`. CI builds every region, so it always runs there; locally it
+    skips with VUCKFIELD_TEST_BUILD=0 or a build/ older than the pipeline's inputs.
   - Tier 2, per batch: `unreal\Scripts\build_headless.ps1 -Quick`. World level only, viewpoints near the change,
     150 m smoke walk; recorded as quick-verified.
   - Tier 3, daily (coordinator's call; at least every 24 h; whenever `unreal/` changes): `-Full`. Everything; walks at

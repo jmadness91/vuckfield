@@ -111,6 +111,7 @@ def _cleanup_imports(manifest, src, content):
 # imported again. Never by listing the folder: an older import of the same file may have left other meshes there.
 IMPORTED = {}  # content folder -> object paths of its meshes, this session
 REUSE = {}
+FROM_RECORD = set()  # folders this session placed from REUSE (a passing run's), not imported (#103: a full plan drops them)
 IMPORTS = {"imported": 0, "reused": 0}
 
 
@@ -127,6 +128,8 @@ def _import_glb(path, dest):
     dest = _import_folder(path, dest)
     meshes = _load_meshes(IMPORTED.get(dest) or REUSE.get(dest))
     if meshes:
+        if dest not in IMPORTED:
+            FROM_RECORD.add(dest)
         IMPORTED[dest] = [m.get_path_name() for m in meshes]
         IMPORTS["reused"] += 1
         return meshes
@@ -143,6 +146,7 @@ def _import_glb(path, dest):
     if not meshes:
         raise RuntimeError(f"importing {path} produced no static meshes (check the Output Log)")
     IMPORTED[dest] = [m.get_path_name() for m in meshes]
+    FROM_RECORD.discard(dest)
     IMPORTS["imported"] += 1
     return meshes
 
@@ -684,21 +688,49 @@ GLTF_MAPS = {"baseColorTexture": "BaseColorTexture", "metallicRoughnessTexture":
 GLTF_WRAP = {10497: 0, 33071: 1, 33648: 2}
 
 
-def _glb_json(path):
-    """A glb's JSON chunk, or None (no file, not a glb)."""
+def _glb_json(path, binary=False):
+    """A glb's JSON chunk (and its binary chunk, if asked), or None (no file, not a glb)."""
     if not os.path.exists(path):
         return None
     with open(path, "rb") as f:
         magic, _, _, json_len, json_type = struct.unpack("<4sIIII", f.read(20))
         if magic != b"glTF" or json_type != 0x4E4F534A:
             return None
-        return json.loads(f.read(json_len))
+        doc = json.loads(f.read(json_len))
+        if not binary:
+            return doc
+        head = f.read(8)
+        return doc, (f.read(struct.unpack("<I", head[:4])[0]) if len(head) == 8 else b"")
+
+
+def _white(doc, data, index):
+    """Is every value of a colour accessor 1 (white)? Unreal reports a mesh whose colours are all white as having
+    none (StaticMeshEditorSubsystem.has_vertex_colors), so such a primitive cannot be checked and changes nothing."""
+    try:
+        a = doc["accessors"][index]
+        view = doc["bufferViews"][a["bufferView"]]
+    except (KeyError, IndexError, TypeError):  # unreadable: count it as coloured, so the check still looks
+        return False
+    size = {5121: 1, 5123: 2, 5126: 4}.get(a["componentType"])
+    width = {"VEC3": 3, "VEC4": 4}.get(a["type"])
+    if not size or not width or view.get("byteStride", size * width) != size * width:
+        return False
+    start = view.get("byteOffset", 0) + a.get("byteOffset", 0)
+    raw = data[start:start + a["count"] * width * size]
+    if size == 4:
+        return all(v == 1.0 for v in struct.unpack(f"<{len(raw) // 4}f", raw))
+    return raw == bytes([255]) * len(raw)
 
 
 def _glb_has_colours(path):
-    """"all" if every primitive of the glb has vertex colours (COLOR_0), "some", or None."""
-    prims = [p for m in (_glb_json(path) or {}).get("meshes", []) for p in m.get("primitives", [])]
-    coloured = sum(1 for p in prims if "COLOR_0" in p.get("attributes", {}))
+    """"all" if every primitive of the glb has vertex colours (COLOR_0) that are not all white, "some", or None."""
+    got = _glb_json(path, binary=True)
+    if not got:
+        return None
+    doc, data = got
+    prims = [p for m in doc.get("meshes", []) for p in m.get("primitives", [])]
+    coloured = sum(1 for p in prims if "COLOR_0" in p.get("attributes", {})
+                   and not _white(doc, data, p["attributes"]["COLOR_0"]))
     return None if not coloured else "all" if coloured == len(prims) else "some"
 
 

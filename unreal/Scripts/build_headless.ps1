@@ -77,78 +77,90 @@ if ($NoScreenshots) { $uargs += "-VuckfieldNoShots" }
 if ($NoWalks) { $uargs += "-VuckfieldNoWalks" }
 $uargs += "-VuckfieldWalkPace=$WalkPace"
 $p = $null
+$editorStart = $null
+$released = -not $stream  # a streamed editor waits for go.json: until it is written, the editor must be released here
 
 function Stop-Run([string]$why, [int]$code) {
   # The editor, if started, finishes its befores and quits on go.json's abort; it is never left running.
-  if ($p) {
+  if ($p -and -not $script:released) {
     & $py $planner go --abort $why
+    $script:released = $true
     if (-not $p.WaitForExit(15 * 60 * 1000)) { Stop-Process -Id $p.Id -Force; Write-Host "(editor did not exit; stopped)" }
   }
   Write-Host $why
   exit $code
 }
 
-if ($stream) {
-  # Before the pipeline (#103): which camera befores to shoot on the world level as it stands, which imports to reuse.
-  $pre = @("prestart", "--engine", $Engine)
-  if ($tier -eq "full") { $pre += "--full" } elseif ($tier -eq "quick") { $pre += "--quick" }
-  & $py $planner @pre
-  if ($LASTEXITCODE -ne 0) { throw "check_plan.py prestart failed" }
-  if ($tier -eq "quick") {  # the world shots as this run finds them: a quick run's diff report is against these
-    $lc = (Get-Content (Join-Path $vf "prestart.json") -Raw | ConvertFrom-Json).level_commit
-    & $py $reporter keep --into (Join-Path $vf "previous") --only world --commit "$lc"
+try {
+  if ($stream) {
+    # Before the pipeline (#103): which camera befores to shoot on the world level as it stands, which imports to reuse.
+    $pre = @("prestart", "--engine", $Engine)
+    if ($tier -eq "full") { $pre += "--full" } elseif ($tier -eq "quick") { $pre += "--quick" }
+    & $py $planner @pre
+    if ($LASTEXITCODE -ne 0) { throw "check_plan.py prestart failed" }
+    if ($tier -eq "quick") {  # the world shots as this run finds them: a quick run's diff report is against these
+      $lc = (Get-Content (Join-Path $vf "prestart.json") -Raw | ConvertFrom-Json).level_commit
+      & $py $reporter keep --into (Join-Path $vf "previous") --only world "--commit=$lc"
+    }
+    if (Test-Path $summary) { Remove-Item $summary }
+    Write-Host "Running $exe (before the pipeline: befores, then imports as regions are built) ..."
+    # -VuckfieldParent: if this script dies before go.json, the editor calls the run off instead of waiting 110 min.
+    $p = Start-Process -FilePath $exe -ArgumentList (($uargs + "-VuckfieldStream", "-VuckfieldParent=$PID") -join " ") -PassThru
+    $editorStart = Get-Date
   }
-  if (Test-Path $summary) { Remove-Item $summary }
-  Write-Host "Running $exe (before the pipeline: befores, then imports as regions are built) ..."
-  $p = Start-Process -FilePath $exe -ArgumentList (($uargs + "-VuckfieldStream") -join " ") -PassThru
-}
 
-# Regions are built locally (D17), several at once; check_plan.py says which and why.
-$pargs = @("pipeline", "--jobs", $Jobs) + $Regions
-if ($Rebuild) { $pargs += "--force" } elseif (-not $stream) { $pargs += "--missing" }
-& $py $planner @pargs
-if ($LASTEXITCODE -ne 0) { Stop-Run "pipeline build failed (logs: unreal\Saved\Vuckfield\pipeline\<region>.log)" 1 }
-# Rejoin the world every run (under a second), so a changed world.json or region is never seen stale.
-if (Test-Path (Join-Path $repo "world.json")) {
-  Push-Location (Join-Path $repo "pipeline"); & $py -m vuckfield world | Out-Null; $code = $LASTEXITCODE; Pop-Location
-  if ($code -ne 0) { Stop-Run "pipeline world build failed (python -m vuckfield world says why)" 1 }
-  # The coarse ground round the world (#17); seconds once its DTM is cached. Without it (e.g. the EA is down) the
-  # world still builds, with the void past its edge; a stale one could cover a newly added region, so it goes.
-  Push-Location (Join-Path $repo "pipeline"); & $py -m vuckfield surround | Out-Null; $code = $LASTEXITCODE; Pop-Location
-  if ($code -ne 0) {
-    Remove-Item (Join-Path $repo "build/world/surround.*") -ErrorAction SilentlyContinue
-    Write-Host "WARNING: no surround (python -m vuckfield surround says why); the world is built without it"
+  # Regions are built locally (D17), several at once; check_plan.py says which and why.
+  $pargs = @("pipeline", "--jobs", $Jobs) + $Regions
+  if ($Rebuild) { $pargs += "--force" } elseif (-not $stream) { $pargs += "--missing" }
+  & $py $planner @pargs
+  if ($LASTEXITCODE -ne 0) { Stop-Run "pipeline build failed (logs: unreal\Saved\Vuckfield\pipeline\<region>.log)" 1 }
+  # Rejoin the world every run (under a second), so a changed world.json or region is never seen stale.
+  if (Test-Path (Join-Path $repo "world.json")) {
+    Push-Location (Join-Path $repo "pipeline"); & $py -m vuckfield world | Out-Null; $code = $LASTEXITCODE; Pop-Location
+    if ($code -ne 0) { Stop-Run "pipeline world build failed (python -m vuckfield world says why)" 1 }
+    # The coarse ground round the world (#17); seconds once its DTM is cached. Without it (e.g. the EA is down) the
+    # world still builds, with the void past its edge; a stale one could cover a newly added region, so it goes.
+    Push-Location (Join-Path $repo "pipeline"); & $py -m vuckfield surround | Out-Null; $code = $LASTEXITCODE; Pop-Location
+    if ($code -ne 0) {
+      Remove-Item (Join-Path $repo "build/world/surround.*") -ErrorAction SilentlyContinue
+      Write-Host "WARNING: no surround (python -m vuckfield surround says why); the world is built without it"
+    }
   }
-}
-$tPipeline = Get-Date
+  $tPipeline = Get-Date
 
-# What Unreal must re-check (D47): everything, unless -Changed or -Quick.
-$qargs = @("plan", "--engine", $Engine, "--pace", $WalkPace) + $Regions
-if ($tier -eq "quick") { $qargs += "--quick" } elseif ($tier -ne "changed") { $qargs += "--full" }
-& $py $planner @qargs
-if ($LASTEXITCODE -ne 0) { Stop-Run "check_plan.py plan failed" 1 }
-$plan = Get-Content (Join-Path $vf "plan.json") -Raw | ConvertFrom-Json
-if ($plan.mode -eq "nothing") {
+  # What Unreal must re-check (D47): everything, unless -Changed or -Quick.
+  $qargs = @("plan", "--engine", $Engine, "--pace", $WalkPace) + $Regions
+  if ($tier -eq "quick") { $qargs += "--quick" } elseif ($tier -ne "changed") { $qargs += "--full" }
+  & $py $planner @qargs
+  if ($LASTEXITCODE -ne 0) { Stop-Run "check_plan.py plan failed" 1 }
+  $plan = Get-Content (Join-Path $vf "plan.json") -Raw | ConvertFrom-Json
+  if ($plan.mode -eq "nothing") {
+    $msg = "pipeline {0:N1} min; nothing to check`nAUTOMATION: NOTHING CHANGED (every region and the world as last " +
+           "verified; see plan above)"
+    Stop-Run ($msg -f ($tPipeline - $t0).TotalMinutes) 0
+  }
+  if ($p -and $p.HasExited) { Stop-Run "the editor quit before the plan was made (exit $($p.ExitCode)); see $saved\Logs\Vuckfield.log" 1 }
+  # The record forgets what this run rebuilds: if it then fails, those levels are not vouched for (D47).
+  & $py $planner begin
+  if ($LASTEXITCODE -ne 0) { Stop-Run "check_plan.py begin failed" 1 }
   if ($p) {
-    & $py $planner go --abort "nothing changed"
-    if (-not $p.WaitForExit(15 * 60 * 1000)) { Stop-Process -Id $p.Id -Force; Write-Host "(editor did not exit; stopped)" }
+    & $py $planner go
+    if ($LASTEXITCODE -ne 0) { Stop-Run "check_plan.py go failed" 1 }
+    $released = $true
+  } else {
+    if (Test-Path $summary) { Remove-Item $summary }
+    Write-Host "Running $exe ..."
+    $p = Start-Process -FilePath $exe -ArgumentList (($uargs + "-VuckfieldPlan") -join " ") -PassThru
+    $editorStart = Get-Date
   }
-  Write-Host ("pipeline {0:N1} min; nothing to check" -f ($tPipeline - $t0).TotalMinutes)
-  Write-Host "AUTOMATION: NOTHING CHANGED (every region and the world as last verified; see plan above)"
-  exit 0
+} finally {
+  # Stopped (Ctrl+C, an error) between starting the editor and go.json: release it rather than leave it waiting.
+  if ($p -and -not $released -and -not $p.HasExited) {
+    & $py $planner go --abort "the script stopped before the plan was made"
+    Write-Host "(the editor was told to stop: go.json abort)"
+  }
 }
-# The record forgets what this run rebuilds: if it then fails, those levels are not vouched for (D47).
-& $py $planner begin
-if ($LASTEXITCODE -ne 0) { Stop-Run "check_plan.py begin failed" 1 }
-if ($p) {
-  & $py $planner go
-  if ($LASTEXITCODE -ne 0) { Stop-Run "check_plan.py go failed" 1 }
-} else {
-  if (Test-Path $summary) { Remove-Item $summary }
-  Write-Host "Running $exe ..."
-  $p = Start-Process -FilePath $exe -ArgumentList (($uargs + "-VuckfieldPlan") -join " ") -PassThru
-}
-$left = [math]::Max(1, $TimeoutMinutes - ((Get-Date) - $t0).TotalMinutes)
+$left = [math]::Max(1, $TimeoutMinutes - ((Get-Date) - $editorStart).TotalMinutes)
 if (-not $p.WaitForExit([int]($left * 60 * 1000))) {
   Stop-Process -Id $p.Id -Force
   Write-Host "TIMEOUT after $TimeoutMinutes minutes; editor killed. See $saved\Logs\Vuckfield.log"
@@ -188,7 +200,7 @@ if ($s.world -and (Test-Path $rw)) {
   Write-Host ("surround: {0}" -f $(if ($sur) { "$($sur.triangles) triangles, rings $($sur.rings -join ' / ') m" } else { "NONE (python -m vuckfield surround)" }))
 }
 if ($s.imports) { Write-Host ("imports: {0} imported, {1} reused" -f $s.imports.imported, $s.imports.reused) }
-$editorFrom = if ($stream) { $t0 } else { $tPipeline }
+$editorFrom = $editorStart
 Write-Host ("time: pipeline {0:N1} min, Unreal {1:N1} min{2}, total {3:N1} min" -f ($tPipeline - $t0).TotalMinutes,
   ($tUnreal - $editorFrom).TotalMinutes, $(if ($stream) { " (started with the pipeline)" } else { "" }), ($tUnreal - $t0).TotalMinutes)
 if ($s.error) { Write-Host "ERROR: $($s.error)" }
@@ -213,11 +225,15 @@ if ($s.world -and $plan.world_carry) {
 }
 # The screenshot-diff report (#103): a full run against the last full one (whose baseline it then replaces), a quick
 # run's world shots against those it found.
-if ($plan.mode -eq "full") {
+if ($plan.mode -eq "full" -and $tier -eq "full") {  # -Regions or -Changed going full shoot only part of the world
   $base = Join-Path $vf "baseline-full"
   & $py $reporter diff --reference $base --sha $plan.commit --name "full-$($plan.commit)"
-  & $py $reporter keep --into $base --commit $plan.commit
+  if ($LASTEXITCODE -eq 0) {
+    & $py $reporter keep --into $base --commit $plan.commit
+    if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: baseline-full not replaced (shots_report.py keep failed)" }
+  } else { Write-Host "WARNING: no diff report (shots_report.py diff failed); baseline-full kept as it was" }
 } elseif ($plan.mode -eq "quick") {
   & $py $reporter diff --reference (Join-Path $vf "previous") --sha $plan.commit --only world --name "quick-$($plan.commit)"
+  if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: no diff report (shots_report.py diff failed)" }
 }
 Write-Host "AUTOMATION: PASS ($($plan.mode)$(if ($plan.mode -eq 'quick') { ', quick-verified' }))"

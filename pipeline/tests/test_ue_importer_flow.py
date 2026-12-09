@@ -948,7 +948,8 @@ def test_a_streamed_run_shoots_befores_first_preimports_then_waits_for_go(tmp_pa
                             "9-z": {"befores": "none", "cameras": cams}}}
     world = {"world": "uckfield", "viewpoints": [{"id": "v1"}],
              "walks": [{"id": "w", "length_m": 500.0, "points_cm": [[0, 0, 0], [50000, 0, 0]]}]}
-    plan = {"mode": mode, "why_full": "asked for" if mode == "full" else None, "commit": "c2", "recheck": ["b"],
+    plan = {"made": "2026-12-09T23:00:00", "mode": mode, "why_full": "asked for" if mode == "full" else None,
+            "commit": "c2", "recheck": ["b"],
             "carry": {}, "reuse": {}, "skip_walks": [], "world_shots": ["v1"],
             "world_walks": [] if mode == "quick" else ["w"], "smoke_walk": "w"}
     with mock.patch.dict(sys.modules, {"unreal": u}):
@@ -961,7 +962,7 @@ def test_a_streamed_run_shoots_befores_first_preimports_then_waits_for_go(tmp_pa
             automation._world_manifest = lambda: world
             automation._load_manifest = lambda region: {"walks": [], "viewpoints": []}
 
-            def preimport(region):
+            def preimport(region, stop=lambda: False):
                 events.append(("preimport", region))
                 yield lambda: True
 
@@ -982,6 +983,7 @@ def test_a_streamed_run_shoots_befores_first_preimports_then_waits_for_go(tmp_pa
                 yield lambda: True
 
             automation._preimport, automation._shoot_cameras = preimport, shoot_cameras
+            automation._quiet = lambda: events.append(("quiet",))
             automation._shoot, automation._walk_level = shoot, walk_level
             automation.run(screenshots=True, walks=True, stream=prestart)
 
@@ -1002,7 +1004,7 @@ def test_a_streamed_run_shoots_befores_first_preimports_then_waits_for_go(tmp_pa
     summary = json.loads((out / "automation.json").read_text())
     assert summary["error"] is None and summary["verdict"] == "PASS", summary
     assert events[0] == ("before", "/Game/Vuckfield/Maps/L_uckfield", ["7-x"])  # on the old level, before anything
-    assert events[1:3] == [("preimport", "a"), ("preimport", "b")]
+    assert events[1:4] == [("quiet",), ("preimport", "a"), ("preimport", "b")]  # off the world level to wait
     built = [e[1] for e in events if e[0] == "build"]
     assert built == (["world"] if mode == "quick" else ["b", "world"])  # a quick run builds no region level
     after = events.index(("after", "/Game/Vuckfield/Maps/L_uckfield", ["7-x", "8-y", "9-z"]))  # every file's afters
@@ -1012,7 +1014,9 @@ def test_a_streamed_run_shoots_befores_first_preimports_then_waits_for_go(tmp_pa
         assert walks == [("walk", "world", [("w", 150.0)], None)]  # the smoke walk: 150 m, at the test's own pace
     else:
         assert walks[-1] == ("walk", "world", [("w", 500.0)], automation.FAST_DILATION)
-    assert summary["preimported"] == ["a", "b"] and reused == prestart["reuse"]
+    assert summary["preimported"] == ["a", "b"]
+    assert reused == ({} if mode == "full" else prestart["reuse"])  # a full plan imports afresh
+    assert summary["plan"]["made"] == plan.get("made")  # record() matches the run to its plan by this
     assert summary["cameras"]["after"]["9-z"] == [{"id": "c1", "ok": True}]
 
 
@@ -1082,3 +1086,63 @@ def test_a_walk_failing_at_the_fast_pace_is_walked_again_at_the_tests_own(tmp_pa
     fine, snag = out["walks"]
     assert fine["ok"] and fine["dilation"] == 5.0 and "fast_try" not in fine
     assert snag["ok"] and snag["dilation"] == 3.0 and snag["fast_try"]["ok"] is False
+
+
+def test_a_streamed_run_whose_script_is_gone_calls_itself_off(tmp_path):
+    """Review of #103: a script killed before go.json left the editor waiting 110 minutes."""
+    u, callbacks = streamed_env(tmp_path)
+    out = tmp_path / "Vuckfield"
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            automation = load_automation(u)
+            automation._after = lambda seconds: (lambda: True)
+            automation._quiet = lambda: None
+            alive = {"script": True}
+            automation._alive = lambda pid: pid == 4242 and alive["script"]
+            automation.run(screenshots=True, walks=True, stream={"cameras": {}}, parent=4242)
+            drive(u, callbacks, automation, between=lambda i: alive.update(script=i < 5))
+        finally:
+            sys.path.remove(str(UE_PY))
+    summary = json.loads((out / "automation.json").read_text())
+    assert summary["verdict"] == "FAIL" and "process 4242" in summary["error"]
+
+
+def test_preimporting_stops_between_files_once_go_is_there(tmp_path):
+    u = fake_unreal(tmp_path)
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            automation = load_automation(u)
+            automation._after = lambda seconds: (lambda: True)
+            automation._load_manifest = lambda region: MANIFEST
+            imported = []
+            automation._import_glb = lambda path, dest: imported.append(dest) or []
+            go = {"there": False}
+            for _ in automation._preimport("nursery-lane", stop=lambda: go["there"]):
+                go["there"] = len(imported) >= 2
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert len(imported) == 2 < len(MANIFEST["files"])
+
+
+def test_all_white_vertex_colours_are_not_colours_unreal_keeps(tmp_path):
+    """Unreal reports a mesh whose colours are all white as having none; such a glb has nothing to lose."""
+    ue = _import_ue(fake_unreal(tmp_path))
+
+    def glb_colours(name, values):
+        body = json.dumps({"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(values)}],
+                           "bufferViews": [{"buffer": 0, "byteLength": len(values)}],
+                           "accessors": [{"bufferView": 0, "componentType": 5121, "normalized": True,
+                                          "count": len(values) // 4, "type": "VEC4"}],
+                           "meshes": [{"primitives": [{"attributes": {"COLOR_0": 0}}]}]}).encode()
+        body += b" " * (-len(body) % 4)
+        binary = bytes(values) + bytes(1) * (-len(values) % 4)
+        path = tmp_path / name
+        path.write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(body) + len(binary))
+                         + struct.pack("<II", len(body), 0x4E4F534A) + body
+                         + struct.pack("<II", len(binary), 0x004E4942) + binary)
+        return str(path)
+
+    assert ue._glb_has_colours(glb_colours("white.glb", [255] * 8)) is None
+    assert ue._glb_has_colours(glb_colours("tinted.glb", [255, 200, 255, 255, 255, 255, 255, 255])) == "all"

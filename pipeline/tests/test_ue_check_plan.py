@@ -88,9 +88,10 @@ def plan(cp, full=False, pace="sprint", quick=False):
     return json.loads(cp.PLAN.read_text())
 
 
-def run(cp, p, verdict="PASS", cameras=None, smoke=True):
+def run(cp, p, verdict="PASS", cameras=None, smoke=True, started=None):
     """begin, then the automation.json a run of plan `p` writes (the world walks and viewpoints it names; a quick
-    plan's smoke walk), then record; returns record's exit code. cameras: automation's "cameras" (#103)."""
+    plan's smoke walk), then record; returns record's exit code. cameras: automation's "cameras" (#103). started: a
+    streamed run's start, before its plan was made (#103); it names the plan it read."""
     cp.begin()
     folders = {f"/Game/Vuckfield/Regions/{r}/terrain/{p['regions'][r]['files']['terrain.glb'][:10]}": [f"/Game/{r}.m"]
                for r in p["regions"]}
@@ -105,7 +106,8 @@ def run(cp, p, verdict="PASS", cameras=None, smoke=True):
         regions = {}
     walked = p["world_walks"] + ([p["smoke_walk"]] if p.get("smoke_walk") and smoke else [])
     (cp.OUT / "automation.json").write_text(json.dumps({
-        "started": p["made"], "finished": p["made"], "verdict": verdict, "regions": regions, "import_folders": folders,
+        "started": started or p["made"], "finished": p["made"], "verdict": verdict, "regions": regions,
+        "import_folders": folders, **({"plan": {"made": p["made"], "mode": p["mode"]}} if started else {}),
         "screenshots": True, "walks": True, "cameras": cameras or {},
         "world": {"verdict": verdict,
                   "walks": [{"id": w, "reached_m": 19.0, "length_m": 20.0, "ok": True, "pace": p["pace"]}
@@ -480,10 +482,11 @@ def test_a_quick_check_imports_what_the_world_level_lacks_and_leaves_the_region_
     assert {d.split("/")[4] for d in p["reuse"]} == {"a", "b", "surround"}
     cp.begin()
     assert recorded(cp)["regions"] == full["regions"]  # no region level is rebuilt
-    assert recorded(cp)["level"] is None and recorded(cp)["world"] is None  # the world level is
+    assert recorded(cp)["level"] is None and recorded(cp)["world"] == full["world"]  # the world level is; D57's
+    # record of what was walked and shot with which regions stays true
     assert run(cp, p) == 0
     rec = recorded(cp)
-    assert rec["regions"] == full["regions"] and rec["world"] is None  # D57's walks: a quick run walked none
+    assert rec["regions"] == full["regions"] and rec["world"] == full["world"]  # a quick run walked nothing
     assert rec["level"]["mode"] == "quick" and rec["level"]["commit"] == "c2" and rec["level"]["walks"] == []
     assert rec["level"]["regions"]["a"] == p["regions"]["a"]["fingerprint"]
     assert rec["quick"]["commit"] == "c2" and rec["last_run"]["mode"] == "quick"
@@ -492,8 +495,11 @@ def test_a_quick_check_imports_what_the_world_level_lacks_and_leaves_the_region_
     assert plan(cp, quick=True)["mode"] == "nothing"
     region(tmp_path, "b", b"terrain B2")
     assert plan(cp, quick=True)["recheck"] == ["b"]  # against what the world level holds, not the full record
-    p = plan(cp)  # a changed (D47) run after a quick one: its world record is gone, so the whole world
+    p = plan(cp)  # a changed (D47) run after a quick one: near what changed since D57's record, as ever
     assert p["mode"] == "changed" and p["recheck"] == ["a", "b"] and set(p["world_walks"]) == {"w"}
+    region(tmp_path, "b", b"terrain B1")  # b back as the full run had it: only a changed since D57's record
+    p = plan(cp)
+    assert p["recheck"] == ["a"] and p["world_shots"] == ["a--seam", "b--west"]  # b--east is carried, as D57 does
 
 
 def test_a_quick_run_must_walk_its_smoke_walk(cp, tmp_path):
@@ -622,3 +628,46 @@ def test_regions_not_built_now_are_ready_at_once(cp, tmp_path, monkeypatch):
                         "outputs": {r: cp.region_print(r)["fingerprint"] for r in ("a", "b")}})
     assert cp.pipeline([], False, False, 1) == 0
     assert sorted(f.name for f in cp.READY.iterdir()) == ["a", "b"]
+
+
+def test_a_streamed_run_started_before_its_plan_is_recorded_and_another_plans_run_is_not(cp, tmp_path):
+    """Review of #103: the editor starts before the pipeline, so its automation.json starts before plan.json is made.
+    record() matched runs to plans by time and refused every streamed run; it matches the plan the run read."""
+    import datetime
+    early = lambda p: (datetime.datetime.fromisoformat(p["made"]) - datetime.timedelta(minutes=10)).isoformat(  # noqa
+        timespec="seconds")
+    p = plan(cp)
+    assert run(cp, p, started=early(p)) == 0  # ten minutes before its plan was made: but it ran this plan
+    assert recorded(cp)["last_run"]["commit"] == "c1" and recorded(cp)["regions"]["a"]
+    region(tmp_path, "a", b"terrain A2")
+    p = plan(cp)
+    older = dict(p, made=early(p))  # a run of another (older) plan...
+    run(cp, older, started=early(older))
+    assert cp.record() == 1  # ...is not this plan's run
+    assert "a" not in recorded(cp)["regions"]
+
+
+def test_a_camera_file_with_a_camera_that_could_not_be_placed_is_never_done(cp, tmp_path, monkeypatch):
+    fake_placing(cp, monkeypatch)
+    real = cp._cameras_module()
+
+    class Partly:
+        origin = staticmethod(real.origin)
+
+        @staticmethod
+        def prepare(paths, build, o):
+            out = real.prepare(paths, build, o)
+            for f in out.values():
+                f["error"] = "y: no drawn ground under E1 N2 in build/"
+            return out
+    monkeypatch.setattr(cp, "_cameras_module", lambda: Partly)
+    camera_file(tmp_path, "7-x")
+    pre = prestart(cp)
+    assert pre["cameras"]["7-x"]["incomplete"] and "no drawn ground" in pre["errors"]["7-x"]
+    run(cp, plan(cp), cameras=after_shots(pre))
+    assert not cp.CAMERAS_DONE.exists() and list(prestart(cp)["cameras"]) == ["7-x"]  # due until fixed
+
+
+def test_go_is_written_whole(cp):
+    cp.go("why")
+    assert json.loads(cp.GO.read_text())["abort"] == "why" and not list(cp.OUT.glob("*.tmp"))
