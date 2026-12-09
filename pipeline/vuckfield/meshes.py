@@ -859,6 +859,9 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         public = None
     ox, oy = region.origin_e, region.origin_n
 
+    def wall_ground(x, y):  # local metres -> the ground's height there (#88: no window drawn under it)
+        return surface.sample(np.asarray(x, float) + ox, np.asarray(y, float) + oy)
+
     def street_wall(p0, p1):  # local metres -> faces a street?
         a, b = np.array([[p0[0] + ox, p0[1] + oy]]), np.array([[p1[0] + ox, p1[1] + oy]])
         return bool(np.isfinite(_facing(a, b, street, SHOP_REACH_M)[0]))
@@ -886,7 +889,7 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
             return roofs.building_part_groups(way.polygon(), roof, base, (ox, oy), floor_z=floor, facade=facade,
                                               shop_band=textures.SHOP_BAND_M if shop else None,
                                               street_wall=street_wall if street is not None else None, door=door,
-                                              clad=wall in textures.UPPER)
+                                              clad=wall in textures.UPPER, wall_ground=wall_ground if facade else None)
         g = parts(floor_z)
         # And a door's sill is on the highest ground across the door as drawn, not only at its point: ground sloping
         # along the front wall, or raised against it (#73), buried 1,286 sills by more than 5 cm, up to 0.945 m. The
