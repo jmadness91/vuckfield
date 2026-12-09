@@ -21,39 +21,35 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   - Close views: `experiment.ps1 -Level world -Camera "id=x,y,z,pitch,yaw"` (world cm: x = (E - 547400) * 100,
     y = (120750 - N) * 100, z = AOD m * 100; yaw 0 east, 90 south). Shoot any "before" on the old level BEFORE the
     check that rebuilds it; shoot its "after" with `-CamerasFrom <before>\spec.json` (the same cameras, exactly).
-    Afters and new befores can share one editor run (`pending-scripts\afters9.ps1` splits the befores' spec out).
+    Afters and new befores can share one editor run (`pending-scripts\afters10.ps1` splits the befores' specs out).
   - Pick cameras with `python -I unreal\Scripts\pick_cameras.py <id>=way:<osm id>[+<id>] | <id>=bng:<E>,<N>`; an
-    eye-from/look-at camera with its sight test: `pending-scripts\cams19a.py` pattern.
+    eye-from/look-at camera with its sight test: `pending-scripts\cams19a.py` pattern. Its grid fills each triangle's
+    box with its top, so it can call a clear line blocked: confirm on the real triangles (`pending-scripts\ray80.py`,
+    rays up and round a camera show one inside a house; `cam80tc.py` re-places one to see a given wall).
 - Don't run the full pytest during a check (it slowed one from ~34 to 46 min). Run it before, or after the pipeline
   step only the tests the change touches.
-- Befores waiting for their afters, on 3069c77's world level: `experiments\before-19a-3069c77\` (town's #19 step (a):
-  7 eye cameras, 3 from above, the west-park viewpoints rocks-road and school as world cameras; 12 in all).
+- Befores waiting for their afters, on d01a57c's world level (shoot the afters with `-CamerasFrom <dir>\spec.json`):
+  - `experiments\before-85-d01a57c\`: town's #85, r85-snatts-rocks-junction-eye and the 12 r19 cameras;
+  - `experiments\before-80-83-84-d01a57c\`: textures' walls batch 2, walls-76's 01 02 08 09 11 13, house-fronts-73's
+    07 08 10, and two t80 door cameras (t80-towncentre is re-placed: the given spot was inside 22 Hughes Way).
 - Time budget: a full check with every glb re-imported took Unreal 62.4 of the automation's 90 min (3069c77).
 
-## Done this session (9)
-- Landed the map check (`wip/unreal-normals`) on main as 91b0801: rebased from the scratch worktree; pytest there
-  575 passed, the 3 build-dependent ones passed in the lane worktree; check.py OK.
-- Check of 3069c77 (textures' #76 D76; town's ada10cd #51/#64 D75, c66d47e; the map check): PASS, full, all 9
-  re-checked with their 31 walks, world 30/30 and 14/14, 71.6 min (pipeline 9.2, Unreal 62.4). The map check's first
-  real run: no unmapped, untiled or mismatched slot in any region (clad facades MIRRORED in v pass as tiled).
-- Import time (#76's question): buildings.glb 98.2 -> 107.9 s in all (Interchange), whole slot 192 -> 202 s over
-  the same 8 regions; identical maps compile once (DDC). The extra 22 min of the run: re-importing all 115 glbs
-  (+8.3, a one-off) and the full mode's region walks (+13.8). Disk: each region holds its own ~85 MB of maps
-  (`T_*.uasset`, ~760 of 934 MB). Scripts: `pending-scripts\buildtimes.py`, `bslot.py`, `phases.py`.
-- Pairs `walls-76-3069c77\` (13) and `crossing-station-51-64-3069c77\` (5), captions. No seam every two storeys on the
-  clad houses; #80, #83, #84 marked where they show. c64-platform-east-south's camera stands inside a crown.
-- Befores for town's #19 step (a) (above), shot in the afters' editor run.
+## Done this session (10)
+- Check of d01a57c (#78, #19 step (a)): PASS, changed mode, all 9 re-checked, world 30/30 and 14/14, 37.8 min
+  (pipeline 0.1, Unreal 37.7). Recorded and pushed as 0123eb0.
+- One experiment run (12:28-12:32): #19 (a) afters, #78 afters, and the befores above. Pairs `roads-19a-d01a57c\` (12)
+  and `walls-78-d01a57c\` (5), captions. 3 Shepherds Way's dark line is gone in all five views. #19 (a)'s cost shows on
+  Rocks Road W (01, 02: the pavement on the bank, the grass in a sawtooth through its edge; #85).
 
-## Done earlier (sessions 4-8; detail in this file at 0eb56c7 and 1207d0c)
-- Checks PASS from 20cd5dd to 01a4fd5 (STATE). Built `pick_cameras.py` and `experiment.ps1 -CamerasFrom`; fixed #16,
+## Done earlier (sessions 4-9; detail in this file at 0eb56c7, 1207d0c and 0123eb0)
+- Checks PASS from 20cd5dd to 3069c77 (STATE). Built `pick_cameras.py` and `experiment.ps1 -CamerasFrom`; fixed #16,
   #38 (D55), #33, D57's partial checks; #29: the smudge is distance-field AO alone (D36 stays). #78 traced to vertex
-  normals facing into the house (buildings fixed it in 212610c..f458d11, unverified in Unreal).
+  normals facing into the house. Session 9: the map check (91b0801); #76's import time is +10 s (the DDC compiles
+  each shared map once); each region holds its own ~85 MB of maps.
 
 ## Next
-1. Next session: one check of main as it is then (#78, #19 step (a) and whatever the lanes pushed during the pause;
-   full after 23:43 on 2026-12-09). Then afters by `-CamerasFrom before-19a-3069c77\spec.json` (r19-london-rd-eye
-   is now a control: 75a278f dropped London Road), and an after for #78 (3 Shepherds Way's dark line: experiment
-   `shep78`'s camera). Message the coordinator before each launch.
+1. On the coordinator's go: shoot the batch's befores on the current verified level first (if the lanes sent cameras),
+   then the check (full after 23:43 on 2026-12-09), then the afters by -CamerasFrom of the befores above.
 2. Re-place c64-platform-east-south (inside a crown) with pick_cameras if #64's hump needs a view: the five views
    show none.
 3. Cross-region texture dedupe (one shared texture folder): not for import time (+10 s); only if disk (~85 MB a

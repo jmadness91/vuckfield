@@ -34,14 +34,15 @@ re-checked in Unreal and which it carried over, and from which commit.
   #19 step (a) 9e09af0, 75a278f, D77; `-Changed`, changed mode): **AUTOMATION PASS**. All 9 regions re-checked, none
   carried; world all 30 viewpoints and 14 walks, each within 2 m of its last recorded reach (high-street-to-west-park's
   route 949 -> 947 m with #19 (a), reached 945; nursery-lane-to-health-boutique 1346 of 1360, was 1348). 32 imported,
-  197 reused. 37.8 min (pipeline 0.1: build/ was already d01a57c's; Unreal 37.7).
-- 3069c77 (2026-12-08 23:34 to 00:46; #76 D76, #51/#64 D75, the map check): PASS, full, all 9 and the world; 71.6 min
-  (Unreal 62.4 of 90: +8.3 re-importing every glb, +13.8 the full mode's region walks); the map check's first run clean.
+  197 reused. 37.8 min (pipeline 0.1: build/ was already d01a57c's; Unreal 37.7). Pairs `roads-19a-d01a57c\` (12),
+  `walls-78-d01a57c\` (5: 3 Shepherds Way's dark line gone). Befores on its level: `experiments\before-85-d01a57c\`
+  (13), `before-80-83-84-d01a57c\` (11, textures' walls batch 2).
 - Earlier, all PASS (each run's detail, the world walks' lengths and pairs: this file at 0eb56c7, 1207d0c, c404b21,
-  7883952, d01a57c; `unreal\Saved\Vuckfield\verified.json`): 01a4fd5, bfc138a, f13abb8, ba08aa9, 5956fe6, b5f391e
-  (D57's first partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4 (full), 20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253, 7a8b4ef,
-  33479c1, 29615e0, 316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9. Still unverified: the world spawn
-  check when no world walk is due. Unchecked (no viewpoint shows them): Buckswood Grange, town-centre way 424171404 (#18).
+  7883952, d01a57c; `unreal\Saved\Vuckfield\verified.json`): 3069c77 (full; the map check's first run clean; 71.6
+  min, Unreal 62.4 of 90), 01a4fd5, bfc138a, f13abb8, ba08aa9, 5956fe6, b5f391e (D57's first partial), bf47b2e,
+  c9b74c2, 1b8bfac, c40c3b4 (full), 20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253, 7a8b4ef, 33479c1, 29615e0,
+  316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9. Still unverified: the world spawn check when no
+  world walk is due. Unchecked (no viewpoint shows them): Buckswood Grange, town-centre way 424171404 (#18).
 - **Main is verified up to d01a57c** (#78, #19 step (a)). The next check is full after 23:43 on 2026-12-09 (24 h, D57).
 
 ## Owner asks
@@ -54,21 +55,23 @@ re-checked in Unreal and which it carried over, and from which commit.
 - Town (D52/D53 batch, Unreal PASS on 2db228e; pairs `...\pairs\town-checklist-20cd5dd\`): #10 the station
   platform; the pub view (#46). Your 2026-12-08 answers: the ground raised against house fronts (#73, D74, 01a4fd5;
   Unreal PASS, pairs `house-fronts-73-01a4fd5\`; doors over steep ground, 11 there: #81, do they read right?);
-  UNVERIFIED in Unreal: Hempstead Lane up to the rails, the station track's ground levelled (#51, #64, D75, ada10cd;
+  Unreal PASS on 3069c77: Hempstead Lane up to the rails, the station track's ground levelled (#51, #64, D75, ada10cd;
   #64's E 547302, a 7 cm sag by the buffer stops, is judged on its pair); roads moved onto the floor of their sunken
-  lanes (#19 step (a), D77, 9e09af0: Rocks Road, Snatts Road, Eastbourne Road, Bird in Eye Hill; befores shot; do the
-  pavements cut into Rocks Road's banks read wrong? #85). Paths stay at 1:1 (#65).
+  lanes (#19 step (a), D77, 9e09af0: Rocks Road, Snatts Road, Eastbourne Road, Bird in Eye Hill; Unreal PASS on
+  d01a57c, pairs `roads-19a-d01a57c\`; Rocks Road's pavements on the banks, 01, 02: #85). Paths stay at 1:1 (#65).
 - #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - Buildings (Unreal PASS, looks yours): #41 the Swindells row; #63 semis one colour; #61 52 New Town's hip; #55 fewer
   ledges, #52, #53 Holy Cross's spire; #71 tagged ridges turned (Lion Mews' sawtooth kept?), #69 seam semis one material
-  (`roofs-71-69-f13abb8\`); #72 floored eaves keep the ridge, #74 run-on gables (`roofs-72-74-01a4fd5\`). UNVERIFIED in
-  Unreal: #78 no wall normal facing in (3 Shepherds Way's black line; Blender pair `...-buildings\previews\b78\after\pairs\`).
-- Textures (#76, D76, 3069c77, UNVERIFIED in Unreal; Blender pairs `c:\source\vuckfield-textures\previews\t76e-after\pairs\`):
-  photographic walls: red and buff brick, white and cream render, tile-hung and weatherboarded upper storeys on two-
-  storey houses, by a draw (no wall or age tags in OSM; EPC age bands by UPRN: worth a registered download?). #80 #83 #84.
+  (`roofs-71-69-f13abb8\`); #72 floored eaves keep the ridge, #74 run-on gables (`roofs-72-74-01a4fd5\`); #78 no wall
+  normal facing in: 3 Shepherds Way's black line gone (Unreal PASS on d01a57c, `walls-78-d01a57c\`).
+- Textures (#76, D76, 3069c77; Unreal PASS, pairs `walls-76-3069c77\`): photographic walls: red and buff brick, white
+  and cream render, tile-hung and weatherboarded upper storeys on two-storey houses, by a draw (no wall or age tags
+  in OSM; EPC age bands by UPRN: worth a registered download?). #80 #83 #84.
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08/09, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+  - `roads-19a-d01a57c\` (#19 step (a): 07, 08, 10 the pavements now run along the lane's floor; 01, 02 Rocks Road W's
+    pavement on the bank, #85; 12 the control, unchanged) and `walls-78-d01a57c\` (#78: 3 Shepherds Way's line gone);
   - `walls-76-3069c77\` (#76 photographic walls; 08-13 the clad houses: no seam every two storeys; #80 #83 #84 marked)
     and `crossing-station-51-64-3069c77\` (01: Hempstead Lane up to the rails; the station's hump shows in no view);
   - `house-fronts-73-01a4fd5\` (#73 D74: pavements along house fronts, doors on them; 07, 08, 10: a window head half in
