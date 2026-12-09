@@ -841,3 +841,55 @@ def test_hardly_any_carriageway_is_steep():
     assert area > 300_000
     assert steep <= STEEP_SHARE * area, f"{steep:.0f} m^2 of {area:.0f} m^2 of carriageway steeper than 15 deg"
     assert steeper <= STEEPER_SHARE * area, f"{steeper:.0f} m^2 of {area:.0f} m^2 of carriageway steeper than 25 deg"
+
+
+NORMAL_FILES = ("terrain", "roads", "water", "rail")  # the town lane's glbs, and road landmarks (streets.py too)
+AGAINST_DOT = -0.5     # a vertex normal more than 120 deg off its face points against it (#78's black line: -1)...
+SOFT_DOT = -0.01       # ...and past 90.6 deg it is just past (a level face at dot -0.000 is float rounding)...
+SOFT_FLIPS = 20        # ...which this many faces at most may be
+
+
+def test_no_vertex_normal_points_against_its_face():
+    """Normals check (#78's family) on the built world: no triangle over 0.01 m^2 in the terrain, roads, water, rail or
+    road-landmark glbs has a vertex NORMAL (as the glb stores it, which Unreal lights by: the glTF import keeps it)
+    more than 120 deg off the face, signed (an unsigned angle hides a flip). On d01a57c's build 104 faces had one past
+    90 deg and 16 past 120 deg, down to dot -1.0:
+    - water: folds where an edge is held down to its bank (43; now every water normal points straight up);
+    - roads: 46 skirt quads either side of a hairpin in an outline, sharing vertices (now split at sharp turns), and
+      14 steps a few centimetres tall inside a tilted paving surface (left: 11);
+    - rail: a fold under the Uck deck's slab (left, dot -0.49 -> -0.26 with area-weighted normals).
+    Left: 11 faces past SOFT_DOT (dot -0.28 at worst), steps shaded with their surface's normal, as smooth shading
+    does. A regression of the skirts brings back about 20 past SOFT_DOT; of the water, 16 past AGAINST_DOT."""
+    from vuckfield.region import Region
+    d = json.loads((ROOT / "world.json").read_text())
+    if not all(regions.built(r) for r in d["regions"]):
+        pytest.skip("every world region must be built")
+    bad, soft, n_bad = [], 0, 0
+    for rid in d["regions"]:
+        m = regions.manifest(rid)
+        o = m["coordinates"]["origin_bng"]
+        keys = list(NORMAL_FILES) + [k for k in m["files"] if k.startswith("landmark_")
+                                     and any(lm["id"] == k[len("landmark_"):] and lm["osm"].startswith("highway=")
+                                             for lm in Region.load(rid).landmarks)]
+        for key in keys:
+            f = m["files"].get(key)
+            if not isinstance(f, dict) or "file" not in f:
+                continue
+            scene = trimesh.load(regions.path(rid) / f["file"], force="scene", process=False)
+            for node in scene.graph.nodes_geometry:
+                tf, gname = scene.graph[node]
+                g = scene.geometry[gname]
+                v, vn = trimesh.transform_points(g.vertices, tf), g.vertex_normals @ tf[:3, :3].T
+                t = v[g.faces]
+                fn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+                area = np.linalg.norm(fn, axis=1) / 2
+                ok = area > 0.01
+                dots = np.einsum("fij,fj->fi", vn[g.faces[ok]], fn[ok] / (2 * area[ok])[:, None])
+                soft += int((dots < SOFT_DOT).any(axis=1).sum())
+                against = np.flatnonzero((dots < AGAINST_DOT).any(axis=1))
+                n_bad += len(against)
+                for i in against[:3]:
+                    c = t[ok][i].mean(axis=0)
+                    bad.append(f"{rid} {key} at {c[0] + o['e']:.1f}/{o['n'] - c[2]:.1f} ({dots[i].min():.2f})")
+    assert not n_bad, f"{n_bad} faces with a normal against them, e.g. {bad[:6]}"
+    assert soft <= SOFT_FLIPS, f"{soft} faces with a normal past 90 deg from them"

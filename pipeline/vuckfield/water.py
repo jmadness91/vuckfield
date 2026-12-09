@@ -302,7 +302,13 @@ def water_mesh(region: Region, pieces: list[Polygon], profiles: list[Profile], f
     f[n[:, 2] < 0] = f[n[:, 2] < 0][:, ::-1]  # face up
     m = trimesh.Trimesh(v3, f, process=False)
     m = trimesh.Trimesh(m.vertices, m.faces[sliver_free(m.triangles, m.area_faces)], process=False)
-    return meshes._finish(m, "water", uv_m=np.column_stack([x, y]))
+    m = meshes._finish(m, "water", uv_m=np.column_stack([x, y]))
+    # Water lies level and is lit as level: every vertex's normal points straight up (glTF +y). Averaged from its
+    # faces, a fold where an edge is held down to its bank (two steep faces back to back, mostly under the ground)
+    # turned vertex normals against their faces (43 in the world, up to 6.2 m^2; 16 more than 120 deg off, to dot -1).
+    if len(m.vertices):
+        m.vertex_normals = np.tile([0.0, 1.0, 0.0], (len(m.vertices), 1))
+    return m
 
 
 def _grid_points(poly, step: float) -> np.ndarray:

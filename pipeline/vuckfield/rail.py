@@ -1040,4 +1040,8 @@ def build(ways: list[Way], region: Region, surface, dsm, beyond=None):
               "platform_ramps": {kind: sum(r.gradient == g and region.min_e <= r.e <= region.max_e
                                          and region.min_n <= r.n <= region.max_n for r in ends)
                                  for kind, g in (("access", RAMP_ACCESS), ("end", RAMP_END))}}
+    # #78's rule: normals weighted by area, not by the corner's angle. Every material's normals lie closer to their
+    # faces (the worst corner: bed 64 -> 29 deg, platform tarmac 83 -> 16); the rail heads move under 2 deg. A fold
+    # under the Uck deck's slab keeps one normal just past 90 deg (dot -0.49 -> -0.26).
+    parts = [meshes.area_weighted_normals(m) for m in parts]
     return parts, counts, covered

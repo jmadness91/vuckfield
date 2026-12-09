@@ -145,6 +145,26 @@ def test_neighbours_draw_no_band_alike_where_a_line_crosses_their_seam():
     assert on_a.intersection(shapely.LineString([(200, 100 - half - 2.5), (200, 100 + half + 2.5)])).length < 1e-6
 
 
+def test_a_skirt_round_a_spike_has_no_normal_against_its_faces():
+    """Normals check (#78's family): a spike in a street's outline turns its rim back on itself, and a skirt quad
+    either side of the turn faces the opposite way. One vertex shared by both had a normal averaged from both,
+    turned against each (46 skirt faces in the world). Now the quads keep their own vertices where the rim turns
+    more than SKIRT_CREASE_DEG, and share them round a gentle bend, so a kerb still shades smoothly there."""
+    r, surface = region(), bumpy_surface()
+    spike = shapely.Polygon([(60, 60), (120, 60), (120, 80), (90.4, 80), (90.2, 95), (90.0, 80), (60, 80)])
+    bend = Point(150, 150).buffer(12, quad_segs=16)  # a 5.6-degree turn at each corner
+    for geom in (spike, bend):
+        mesh = streets.surface_mesh(geom, r, surface, streets.LIFT_PAVED_M, "paving")
+        vn, fn = mesh.vertex_normals, mesh.face_normals
+        big = mesh.area_faces > 1e-4
+        dots = np.einsum("fij,fj->fi", vn[mesh.faces[big]], fn[big])
+        assert (dots > 0).all(), dots.min()
+    # Round the bend, a skirt vertex shared by two quads is in three of their triangles; one a quad keeps, in fewer.
+    side = np.abs(mesh.face_normals[:, 1]) < 0.1
+    per = np.bincount(mesh.faces[side].ravel(), minlength=len(mesh.vertices))[np.unique(mesh.faces[side])]
+    assert (per == 3).mean() > 0.9
+
+
 def _top_and_side(mesh):
     up = mesh.face_normals[:, 1] > 0.5   # glTF y-up
     side = np.abs(mesh.face_normals[:, 1]) < 0.1

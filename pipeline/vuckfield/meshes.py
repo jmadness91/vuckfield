@@ -455,16 +455,20 @@ def road_meshes(ways: list[Way], region: Region, terrain: Terrain | TerrainSurfa
 
 # --- buildings ---------------------------------------------------------------
 
-def _from_part(part: roofs.Part, material: str) -> trimesh.Trimesh:
-    mesh = _finish(trimesh.Trimesh(part.verts, part.faces, process=False), material, uv_m=part.uv)
+def area_weighted_normals(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
+    """#78: each vertex's normal is its faces' weighted by their area, not by their angle there (trimesh's default,
+    written to the glb). A building's pieces are planar; a needle a tenth of a millimetre wide (two corners a hair
+    apart, their heights unified across roof faces) has a 90-degree corner and a normal off by up to 30 degrees, and
+    tilted its vertices' normals as far. Set last: any later edit of the mesh drops them."""
     if len(mesh.faces):
-        # #78: each vertex's normal is its faces' weighted by their area, not by their angle there (trimesh's
-        # default, written to the glb). A building's pieces are planar; a needle a tenth of a millimetre wide (two
-        # corners a hair apart, their heights unified across roof faces) has a 90-degree corner and a normal off by
-        # up to 30 degrees, and tilted its vertices' normals as far.
         mesh.vertex_normals = trimesh.geometry.weighted_vertex_normals(
             len(mesh.vertices), mesh.faces, mesh.face_normals, np.repeat(mesh.area_faces[:, None], 3, axis=1))
     return mesh
+
+
+def _from_part(part: roofs.Part, material: str) -> trimesh.Trimesh:
+    return area_weighted_normals(_finish(trimesh.Trimesh(part.verts, part.faces, process=False), material,
+                                         uv_m=part.uv))
 
 
 def _pick(way: Way, salt: int, table: list[tuple[int, str]]) -> str:
