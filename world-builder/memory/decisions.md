@@ -2177,3 +2177,56 @@ Consequences (captured inputs, 9 regions):
 - The buildings lane reviews the window changes with D81's.
 UNVERIFIED in Unreal until the unreal lane's check (one check with D81). #88's five worst: town-centre 429376034,
 473886971, 460094880, new-barn-lane 1355275716, hempstead 464603930.
+
+## D83: Front steps are planned on the ground as drawn, paving included; a flight ends where a pavement meets it
+2026-12-09. #92. Refines D80. A flight's ground is the ground as drawn (`steps.DrawnGround`): the terrain, and over it the
+street surfaces read from roads.glb's own top faces (build.py hands building_meshes the road meshes it has just made).
+The paving is draped on the terrain's triangles a kerb's height over it, lower where the kerb caps it, so its triangles
+give its height exactly.
+- Whether a door needs a step (`steps.over`) reads the terrain on the wall as before and, where higher, a street
+  surface READ_M (0.05 m) out from it (paving drawn up to a wall ends on it). The flight's foot reads the drawn ground,
+  so on paving the last riser stands on the paving; the solid's foot still runs under the terrain.
+- A flight ends where it meets a pavement (`_met`): at the first reading under a tread where a street surface stands
+  within `CLEAR_M` (0.03 m) under its top, or over it, on 3 of the 5 lines across it (`MEET_LINES`), the tread ends at
+  the reading before, however shallow (a landing so cut fills the strip between the wall and the pavement). Met at the
+  first reading, no step is drawn (`front_steps_none`).
+- Equal risers under `RISE_MIN_M` (0.05 m) are no step: the ground has come up to meet the flight, which is then one
+  landing to there (the drawn paving made one flight a landing and a 4 mm step).
+Why: planned on the terrain alone, a landing block over paving drawn 0.15 m over the terrain stood within a centimetre
+of it (the #81 re-review: 14 of 194), a z-fight risk; D80's "the paving buries the bottom tread a little" did not hold
+where the kerb caps the paving. In Unreal (the unreal lane's befores on 946da0e's level, each bottom tread shot twice:
+at most 12/255 apart, identical means) there is no flicker in still shots; what shows is interpenetration: at new-town
+w453815106 the paving slopes across the bottom tread and buries its left part, at town-centre w459236776 it cuts through
+a small flight and leaves it half sunk. #92's goal is that interpenetration (both gone in the Blender pairs); a moving
+camera could still flicker, which a walk past in Play would settle.
+Rejected:
+- a meet on any one line: where paving rises steeply across a flight (along the wall) it reaches a tread on one or two
+  lines; ending the flight there took the flights from 10 doors, among them #81's worst (hempstead w459236798, 1.12 m
+  over its ground, 7 risers). A surface steeper than 1:10 crosses a tread along a line, as the terrain does at every
+  door on ground falling across it (D80);
+- reading the terrain 5 cm out too: 21 flights appeared where the terrain falls steeply right at the wall, not #92's to
+  change;
+- dropping a landing cut shallower than 0.15 m (`LANDING_MIN_M`): 15 doors lost their landing and kept a slot of lower
+  ground between the wall and a pavement at their sill's level;
+- a fixed gap kept by moving a tread: the landing is level with the sill (D74), and lower treads keep equal risers.
+Consequences (nine regions; building_meshes on inputs captured from 946da0e's build, the drawn ground read from that
+build's roads.glb; door by door, `scratchpad\b11\run92.py`, `cmp92.py`; the built glbs measured by `m92.py` and
+test_steps' `flush_treads`; a full build of the change gives the same counts region by region;
+Blender pairs `previews\b92\after\pairs\`, at the unreal lane's eight before-cameras):
+- doors over their ground 798 -> 743; flights 785 -> 729; short 24 -> 7 (the 5 capped at 8 risers down a bank
+  unchanged, the owner's question); none 13 -> 14;
+- door by door: 702 flights as before; 54 doors within 0.15 m of the paving at the door now get none (a landing block
+  on paving, or a flight whose first steps stood over a pavement falling away from the wall: a town-centre terrace at
+  E 547751-547888, N 120715-120753); 26 landings cut back to a pavement (to 0.05-0.55 m); 8 flights with fewer risers
+  (#81's worst door 7 -> 4); 5 with their treads moved, the issue's two doors among them; 2 meet a pavement at the
+  first reading (ringles-cross w579032423, town-centre w459236772);
+- treads within 2 cm of a street surface over more than 5 % of their top: 82 -> 10; standing within 2 cm over one
+  within 1:10 of level: 13 -> 0; within 1 cm of one, over or under: 17 -> 0. Of the 10 left, 9 cross paving steeper
+  than 1:6, and one lower tread (town-centre w459236815) has paving 1.9-2.0 cm over a corner of it (8 %, 2 of 5 lines);
+- the manifest's other counts as before (front doors 6,092).
+- On main with textures' walls batch 2 (15a8b0b, D81: the floor follows the drawn door down too, so far fewer
+  doors stand over their ground), on the same captured inputs: doors over their ground 321 -> 298, flights
+  316 -> 292, short 6 -> 3, none 5 -> 6; 287 flights as before, 22 landing blocks on paving gone, 6 landings cut
+  back, 2 with fewer risers, 1 with its treads moved, 2 meeting a pavement at the first reading; treads standing
+  within 2 cm over level paving 6 -> 0, within 1 cm of it 6 -> 0. The full build of this tree gives the same counts.
+- UNVERIFIED in Unreal.

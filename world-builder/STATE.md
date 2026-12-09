@@ -61,11 +61,11 @@ re-checked in Unreal and which it carried over, and from which commit.
   (ground cut back from uphill walls) waits on your look at the blank uphill walls.
 - Buildings (Unreal PASS, looks yours): #41 the Swindells row; #63 semis one colour; #61 52 New Town's hip; #55 fewer
   ledges, #52, #53 Holy Cross's spire; #69 seam semis one material (`roofs-71-69-f13abb8\`); #72 floored eaves keep the
-  ridge, #74 run-on gables (`roofs-72-74-01a4fd5\`); #78 3 Shepherds Way's black line gone (`walls-78-d01a57c\`).
-  Answered 2026-12-09: The Highlands reads as the pub (#8 closed), Lion Mews' sawtooth kept, Holy Cross on grass (#47).
-- Buildings, Unreal PASS on 946da0e: #79 ledges run on as catslides (D79, `roofs-79-946da0e\`); #81 front steps (D80,
-  `steps-81-946da0e\`): the 5 flights capped at 8 risers down a bank end in a block (new-barn-lane 1355275717, 03):
-  keep, or run on to the ground? #92: no flicker in still shots (`landings-92-946da0e\`); walk past in Play to be sure.
+  ridge, #74 run-on gables (`roofs-72-74-01a4fd5\`); #78 (`walls-78-d01a57c\`); #79 catslides (D79, `roofs-79-946da0e\`);
+  #81 front steps (D80, `steps-81-946da0e\`; 03: 5 flights capped at 8 risers down a bank end in a block: keep, or run
+  on to the ground?). Answered 2026-12-09: The Highlands is the pub (#8), Lion Mews' sawtooth kept, Holy Cross on grass.
+- Buildings, UNVERIFIED in Unreal: #92 steps planned on the drawn paving, a flight ending where a pavement meets it
+  (D83; Blender `...-buildings\previews\b92\after\pairs\`; befores `landings-92-946da0e\`: no flicker in stills).
 - Textures, UNVERIFIED in Unreal: walls batch 2 + #88 (D81, D82): brick one size at every joint, no window heads
   under floors or windows in banks, doors 1.94 m+, tile-hanging clay-red, weatherboard white (Blender `...-textures\
   previews\t80-after\pairs\`, `t88-after\`). Your #76 answers recorded. The thin shadow under tile-hanging: keep?

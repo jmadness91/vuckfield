@@ -214,6 +214,120 @@ def test_flights_at_an_angle_are_trimmed_apart_or_counted(turn):
     assert trimmed2 == 0 or again != out
 
 
+def _paving(rot, d0=0.0, d1=2.5, lift=0.15, z0=20.0, gx=0.0, gy=0.0, skirt=True):
+    """A paved band in front of _house's wall, from d0 to d1 out and 20 m along it, `lift` over Ground(z0, gx, gy),
+    as streets.surface_mesh draws it: a draped top and a skirt down into the ground, glTF y-up, local to ORIGIN."""
+    band = rot(box(ORIGIN[0] - 10, ORIGIN[1] + d0, ORIGIN[0] + 10, ORIGIN[1] + d1))
+    corners = np.asarray(band.exterior.coords)[:4]
+    g = Ground(z0, gx, gy)
+    z = g.sample(corners[:, 0], corners[:, 1]) + lift
+    top = np.column_stack([corners[:, 0] - ORIGIN[0], z, ORIGIN[1] - corners[:, 1]])
+    verts, faces = [top], [[0, 1, 2], [0, 2, 3]]
+    if skirt:
+        verts.append(top - [0, 0.3, 0])
+        faces += [[0, 4, 5], [0, 5, 1]]
+    mesh = trimesh.Trimesh(np.vstack(verts), faces, process=False)
+    if mesh.face_normals[0, 1] < 0:
+        mesh.invert()
+    return mesh
+
+
+def test_drawn_ground_reads_the_street_meshes_exactly():
+    # #92: the paving's height where it is drawn (its top faces, not its skirts), the terrain where it is higher or
+    # nothing is drawn
+    _, _, rot = _house(23.0)
+    g = Ground(gx=0.05, gy=-0.03)
+    drawn = steps.DrawnGround(g, [_paving(rot, gx=0.05, gy=-0.03)], ORIGIN)
+    band = rot(box(ORIGIN[0] - 10, ORIGIN[1], ORIGIN[0] + 10, ORIGIN[1] + 2.5))
+    rng = np.random.default_rng(92)
+    p = rng.uniform(-6, 6, (400, 2)) + ORIGIN
+    on = shapely.contains_xy(band, p[:, 0], p[:, 1])
+    assert 50 < on.sum() < 350
+    want = g.sample(p[:, 0], p[:, 1]) + np.where(on, 0.15, 0.0)
+    assert drawn.sample(p[:, 0], p[:, 1]) == pytest.approx(want, abs=1e-9)
+    assert np.isneginf(drawn.streets(p[~on, 0], p[~on, 1])).all()
+    # paving drawn lower than the terrain (the kerb caps it on a bank): the terrain, which is drawn over it
+    low = steps.DrawnGround(Ground(), [_paving(rot, lift=-0.1)], ORIGIN)
+    assert low.sample(p[on, 0], p[on, 1]) == pytest.approx(np.full(on.sum(), 20.0))
+
+
+@pytest.mark.parametrize("deg", [0.0, 151.0])
+def test_a_door_onto_paving_is_planned_on_the_paving(deg):
+    # #92: planned on the terrain, a landing block over paving drawn 0.15 m over it stood within a centimetre of it
+    house, foot, rot = _house(deg)
+    drawn = steps.DrawnGround(Ground(), [_paving(rot)], ORIGIN)
+    # 0.17 m over the terrain, 0.02 m over the paving: no step (D80's landing block would lie 2 cm over it)
+    assert steps.plan(1, foot, 20.17, house, Ground()) is not None
+    assert not steps.needed(foot, 20.17, drawn, house)
+    assert steps.plan(1, foot, 20.17, house, Ground(), drawn=drawn) is None
+    # 0.17 m over the paving: a landing block, its top that far over it
+    f = steps.plan(1, foot, 20.32, house, Ground(), drawn=drawn)
+    assert len(f.treads) == 1 and f.treads[0][2] - 20.15 == pytest.approx(0.17)
+    # a flight down to the paving, its last riser standing on it, not buried in it; the solid runs on under the
+    # terrain all the same
+    f = steps.plan(1, foot, 21.0, house, Ground(), drawn=drawn)
+    n = math.ceil(0.85 / 0.18 - 1e-9)
+    assert len(f.treads) == n and not f.short
+    rises = -np.diff([z for _, _, z in f.treads] + [20.15])
+    assert rises == pytest.approx(np.full(n, 0.85 / n)) and f.bottom <= 20.0 - 0.5 + 1e-9
+
+
+@pytest.mark.parametrize("deg", [0.0, 151.0])
+@pytest.mark.parametrize("start, lift, depth", [(0.42, 0.15, 0.4), (0.42, 0.18, 0.4), (0.42, 0.12, 0.6),
+                                                (0.12, 0.15, 0.1), (0.03, 0.15, None)])
+def test_a_flight_ends_where_it_meets_a_pavement(deg, start, lift, depth):
+    # #92: a pavement past a strip of lower ground by the wall, at about the sill's level (here 0.17 m over the
+    # ground): the landing runs up to it, not on over it within 2 cm (a z-fight), filling the strip however narrow; with
+    # a pavement up to the door (at the first reading, 5 cm out) none; one 3 cm or more under the landing (lift 0.12)
+    # runs under it
+    house, foot, rot = _house(deg)
+    drawn = steps.DrawnGround(Ground(), [_paving(rot, d0=start, lift=lift)], ORIGIN)
+    f = steps.plan(1, foot, 20.17, house, Ground(), drawn=drawn)
+    if depth is None:  # the pavement at the door: it needs none
+        assert f is None
+        return
+    assert len(f.treads) == 1 and f.depth == pytest.approx(depth)
+    band = rot(box(ORIGIN[0] - 10, ORIGIN[1] + start, ORIGIN[0] + 10, ORIGIN[1] + 2.5))
+    under = f.footprint().intersection(band).area
+    assert under < 1e-6 or 20.17 - (20.0 + lift) >= 0.03 - 1e-9
+
+
+@pytest.mark.parametrize("deg", [0.0, 23.0])
+def test_lower_treads_end_where_they_meet_a_pavement(deg):
+    # a footpath 1-1.3 m out, beyond it lower ground: the flight's foot is on that ground, 0.6 m under the sill, so its
+    # fourth tread would lie flush on the path (0.15 m up); the flight ends at the third, 0.15 m over the path
+    house, foot, rot = _house(deg)
+    drawn = steps.DrawnGround(Ground(), [_paving(rot, d0=1.0, d1=1.3)], ORIGIN)
+    plain = steps.plan(1, foot, 20.6, house, Ground(), drawn=steps.DrawnGround(Ground(), [], ORIGIN))
+    assert len(plain.treads) == 4 and plain.treads[-1][2] == pytest.approx(20.15)
+    f = steps.plan(1, foot, 20.6, house, Ground(), drawn=drawn)
+    assert f.treads == plain.treads[:3] and f.depth == pytest.approx(1.16)
+    for d0, d1, z in f.treads:
+        p = (np.asarray(f.mid) + np.asarray(f.out) * np.linspace(d0 + 0.01, d1 - 0.01, 20)[:, None, None]
+             + np.asarray(f.along) * np.linspace(f.lo, f.hi, 7)[None, :, None]).reshape(-1, 2)
+        s = drawn.streets(p[:, 0], p[:, 1])
+        assert np.all(~np.isfinite(s) | (s <= z - 0.03 + 1e-9))
+
+
+def test_a_pavement_rising_across_a_flight_does_not_end_it():
+    # a pavement rising steeply across the flight (along the wall) comes up to its lower treads on one or two lines
+    # of five: it crosses them, as ground falling across a door does; ending the flight there would leave the door
+    # high over the low side (#81's worst door, 1.12 m, lost its flight so)
+    house, foot, rot = _house()
+    drawn = steps.DrawnGround(Ground(), [_paving(rot, d0=0.42, gx=0.6)], ORIGIN)
+    f = steps.plan(1, foot, 21.0, house, Ground(), drawn=drawn)
+    assert len(f.treads) == 5 and f.depth == pytest.approx(1.72)
+
+
+def test_no_risers_too_low_to_be_steps():
+    # the ground falls by the wall and rises again (a pavement at the sill's level 0.75 m out): not a landing and a
+    # 5 mm step (the drawn ground at the flight's foot lies 1 cm under the sill), but one landing up to the pavement
+    house, foot, rot = _house()
+    drawn = steps.DrawnGround(Ground(), [_paving(rot, d0=0.77, lift=0.19)], ORIGIN)
+    f = steps.plan(1, foot, 20.2, house, Ground(), drawn=drawn)
+    assert len(f.treads) == 1 and f.depth == pytest.approx(0.75)
+
+
 REGIONS_DIR = __import__("pathlib").Path(__file__).resolve().parents[2] / "regions"
 
 
@@ -255,3 +369,80 @@ def test_built_doors_over_their_ground_stand_on_steps(region_id):
         plans.append(shapely.MultiPoint(s.vertices[:, [0, 2]] * [1, -1]).convex_hull)
     near = shapely.STRtree(plans)
     assert not [(i, j) for i, j in zip(*near.query(plans, predicate="intersects")) if i < j]
+
+
+def _street_tops(path):
+    """roads.glb's top faces (not the skirts): plan triangles (x, -z), their heights (y) and slopes (rise over run)."""
+    scene = trimesh.load(path, force="scene", process=False)
+    tri = np.concatenate([g.vertices[g.faces] for g in scene.geometry.values()])
+    normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    length = np.linalg.norm(normal, axis=1)
+    up = (length > 1e-12) & (normal[:, 1] > 0.2 * length)
+    slope = np.hypot(normal[up, 0], normal[up, 2]) / normal[up, 1]
+    return np.stack([tri[up][:, :, 0], -tri[up][:, :, 2]], axis=2), tri[up][:, :, 1], slope
+
+
+def flush_treads(directory, gap=0.02, share=0.05, level=None, over=False):
+    """The treads of the flights in a built region's buildings.glb that lie within `gap` of a street surface drawn in
+    its roads.glb (over or under them; `over`: standing over it) over more than `share` of their top, read on a 2.5 cm
+    grid 2 cm inside it; level: only street faces no steeper than that. [((local x, y), top, share)]."""
+    scene = trimesh.load(directory / "buildings.glb", force="scene", process=False)
+    paving = [g for g in scene.geometry.values() if g.visual.material.name == "M_paving"]
+    if not paving:
+        return []
+    solids = trimesh.util.concatenate(paving)
+    solids.merge_vertices(merge_tex=True, merge_norm=True)
+    solids = solids.split(only_watertight=False)
+    plan, top, slope = _street_tops(directory / "roads.glb")
+    if level is not None:
+        plan, top, slope = plan[slope <= level], top[slope <= level], slope[slope <= level]
+    reach = shapely.union_all([shapely.MultiPoint(s.vertices[:, [0, 2]] * [1, -1]).convex_hull.buffer(0.1)
+                               for s in solids])
+    tris = shapely.polygons(np.concatenate([plan, plan[:, :1]], axis=1))
+    keep = shapely.intersects(tris, reach)
+    plan, top, tree = plan[keep], top[keep], shapely.STRtree(tris[keep])
+    flush = []
+    for s in solids:
+        up = s.face_normals[:, 1] > 0.99
+        levels = np.round(s.triangles_center[up, 1], 5)
+        for z in np.unique(levels):
+            face = shapely.union_all([shapely.Polygon(t[:, [0, 2]] * [1, -1])
+                                      for t in s.triangles[np.flatnonzero(up)[levels == z]]])
+            inner = face.buffer(-0.02) if not face.buffer(-0.02).is_empty else face
+            x0, y0, x1, y1 = inner.bounds
+            gx, gy = np.meshgrid(np.arange(x0, x1 + 1e-9, 0.025), np.arange(y0, y1 + 1e-9, 0.025))
+            p = np.column_stack([gx.ravel(), gy.ravel()])
+            p = p[shapely.contains_xy(inner, p[:, 0], p[:, 1])]
+            if not len(p):
+                continue
+            pi, ti = tree.query(shapely.points(p), predicate="intersects")
+            a, b, c = plan[ti, 0], plan[ti, 1], plan[ti, 2]
+            u, v, w = b - a, c - a, p[pi] - a
+            den = u[:, 0] * v[:, 1] - v[:, 0] * u[:, 1]
+            ok = np.abs(den) > 1e-12
+            den = np.where(ok, den, 1.0)
+            l1 = (w[:, 0] * v[:, 1] - v[:, 0] * w[:, 1]) / den
+            l2 = (u[:, 0] * w[:, 1] - w[:, 0] * u[:, 1]) / den
+            h = top[ti, 0] + l1 * (top[ti, 1] - top[ti, 0]) + l2 * (top[ti, 2] - top[ti, 0])
+            near = ok & (l1 >= -1e-6) & (l2 >= -1e-6) & (l1 + l2 <= 1 + 1e-6) & (np.abs(h - z) < gap)
+            if over:
+                near &= h <= z
+            part = len(np.unique(pi[near])) / len(p)
+            if part > share:
+                flush.append((tuple(np.round(p.mean(0), 1)), round(float(z), 2), round(part, 2)))
+    return flush
+
+
+@pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
+def test_built_flights_stand_clear_of_the_drawn_streets(region_id):
+    """#92 on the built regions: over a street surface drawn in roads.glb within 1:10 of level, no tread of any flight
+    in buildings.glb stands within 2 cm of it, nor lies within 1 cm of it (over or under), over more than 5 % of its
+    top (planned on the terrain, landing blocks over paving lay within 1 cm of it: a z-fight). A steeper surface
+    crosses a tread along a line, as the terrain does at a door on ground falling across it (D80), and is not read."""
+    import regions
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    over = flush_treads(regions.path(region_id), gap=0.02, level=0.1, over=True)
+    near = flush_treads(regions.path(region_id), gap=0.01, level=0.1)
+    assert not over, f"{region_id}: treads within 2 cm over the drawn streets (local x, y; top; share): {over[:5]}"
+    assert not near, f"{region_id}: treads within 1 cm of the drawn streets (local x, y; top; share): {near[:5]}"

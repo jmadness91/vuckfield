@@ -12,7 +12,7 @@ import numpy as np
 import shapely
 import trimesh
 
-from . import aerial, align, bridges, floors, glb, heightmap, meshes, osm, outlines, rail, roofs, routes, sources, streets, textures, trees, viewpoints, water, world
+from . import aerial, align, bridges, floors, glb, heightmap, meshes, osm, outlines, rail, roofs, routes, sources, steps, streets, textures, trees, viewpoints, water, world
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -318,7 +318,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         meshes.building_meshes([w for w in buildings if w.id not in claimed], region, beyond, fitted, shops=shops,
                                street=street_surfaces, roads=street_plan.roads_near,
                                public=street_plan.public_near, stats=door_stats, seen=seen,
-                               choices=roof_choices, walls=wall_choices),
+                               choices=roof_choices, walls=wall_choices,
+                               drawn=steps.DrawnGround(beyond, road_parts, (region.origin_e, region.origin_n))),
         out / "buildings.glb", "Buildings")
 
     roof_counts = _roof_material_counts(buildings, surface, fitted | seam_fitted, seen | seam_seen, roof_choices,

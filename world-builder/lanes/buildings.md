@@ -3,48 +3,46 @@
 Last updated: 2026-12-09
 Folder `c:\source\vuckfield-buildings`, branch `lane/buildings`. Owns building geometry: `pipeline/vuckfield/`
 roofs, wings, outlines, facades, doors (placement; textures are the textures lane's, D70) and front steps (`steps.py`,
-D80), and the building parts of meshes (shared with care: build.py, meshes.py). Queue: `gh issue list --label
+D80, D83), and the building parts of meshes (shared with care: build.py, meshes.py). Queue: `gh issue list --label
 lane:buildings`.
 
 ## Now
-- Session 10 handed off (context long), the owner keeping the lane going: next #92, #91, #41. #87 closed; #79
-  (af1b8bc) and #81 (946da0e) on main, UNVERIFIED in Unreal (the check of #79 #81 #85 #87 and town's normals is
-  running; it frames #92's two doors). Textures' walls batch 2 (#80 #83 #84 #88) still to land: re-measure #81 on it.
+- Session 11. #92 pushed (D83), UNVERIFIED in Unreal. #79 and #81 closed (Unreal PASS on 946da0e, pairs read right).
+  Next: #91 (scratch fix measured, see below), then #94 after textures' batch 2 lands.
 
-## Done this session (tenth buildings session, 2026-12-09)
-- **#87 closed (CI red, p1):** the platforms' lon/lat projections put corners up to 3e-9 m apart; GEOS's
-  minimum_rotated_rectangle made that 1.3e-5 m and the wings fit (cut lines rounded to 0.1 mm) chose another set for
-  9 Harlands Mews. Frame.of reads extent and centre from the outline (61c49fd; lesson 3acc345). CI green.
-- **#79 (af1b8bc, D79; three reviews):** ledges the LIDAR does not show run on as catslides, down to the base at most;
-  `ledges` counts a side with 2+ open rays in LEDGE_M; D63 keeps D50's median (the new count turned The Highlands'
-  front gables into hips). 20 roofs move, none worse; ledged roofs 127 -> 115. 3 Shepherds Way keeps a 0.72 m strip
-  on its west gable's end (its run fits worse). Blender pairs `previews\b79\after\pairs\`.
-- **#81 (946da0e, D80; two reviews):** front steps: 798 doors over their ground, 785 flights, 13 with no room (10 on
-  party walls: #91), 24 short; per-line footway and hard limits; side faces by column (no needles); 1.3 m whatever the
-  door quad. Pairs `previews\b81\after2\pairs\`. Follow-up #92 (landing blocks flush with paving).
-- Reviews for textures: walls batch 2 PASS-with-notes, then batch 2 + #88 PASS-with-notes (grey stubs at a wall's
-  foot, t88-towncentre-473886971). Owner's answers: #8 closed (The Highlands is the pub), Lion Mews' ridges kept, #47
-  closed not planned. #78 closed on the Unreal PASS (3 Shepherds Way's line gone).
+## Done this session (eleventh buildings session, 2026-12-09)
+- **#92 (D83):** steps planned on the ground as drawn (`steps.DrawnGround`: the terrain and roads.glb's own top
+  faces); a flight ends where a near-level pavement meets it on 3 of 5 lines (`_met`); risers under 0.05 m are no
+  step. Treads standing within 2 cm over level paving 13 -> 0, within 1 cm of it 17 -> 0; flights 785 -> 729 (54
+  landing blocks on paving gone, 26 landings cut back to a pavement). Unreal (befores on 946da0e): no flicker in
+  stills; the fault was interpenetration (paving through flights), gone in the Blender pairs `previews\b92\after\pairs\`.
+- Found and opened **#94 (p2):** drawn paving over door sills: 405 doors by more than 5 cm at the door (D74's
+  door_ground reads the terrain), 11 by more than 0.3 m within 0.6 m. Town agreed a fix with conditions (the
+  issue's comment): door_ground reads the drawn ground at the door and over a doorstep in front; after batch 2.
+- Closed #79, #81 (owner's question on the 5 capped flights stays in STATE).
 
 ## Next
-1. **#92 (p2):** steps read the terrain, paving is drawn up to 0.15 m over it (kerb-capped lower), so 14 of 194
-   landing blocks lie within 1 cm of it. Coordinator's suggestion: seat the step on the higher of the terrain and the
-   drawn paving, or keep a gap of at least ~2 cm. The drawn paving's height is `streets.surface_mesh`'s
-   min(ground, `_kerb_cap`) + LIFT_PAVED_M on Streets.paved (#85: drawn, not paved_near): hand building_meshes a
-   sampler. Measure (`b10\measure81.py`, the reviewer's `rv81\flush.py`), test, Blender, review, push.
-2. **#91 (p3):** front_door on party walls (the 10 listed). 3. #41's four candidates; then #86, #59, #30, #74.
-- When batch 2 lands: re-measure #81 on a capture of its build; the real-data step test can then read each sill from
-  the door quad's foot.
+1. **#91 (p3, bigger than filed):** 322 doors (not 10) are drawn with a building within 0.2 m in front: front_door's
+   ray from a wall's middle runs through the next house. Scratch fix in `b11\code_91\` (patch `b11\p91.diff` against
+   b0c16b8; tests in its test_facades.py): building_meshes reads the drawn door (`_walled`), front_door picks again
+   past that wall (`skip`, three readings along each wall, `REPICK_AT`); 322 -> 1 (town-centre w460210757, counted
+   `front_doors_walled`), 321 moved, front doors unchanged; 85 moved doors face gardens (their street walls are
+   shared), 7 of them miss a free street-facing stretch. Draft decision `b11\d91.md`. Port, add the two manifest
+   counts to build.py, rebuild, Blender (befores on 946da0e: send the coordinator 6-8 cameras first), push.
+2. **#94** after textures' batch 2 (#80 #83 #84 #88) lands: re-measure #81/#92 on it too; the real-data step test can
+   then read each sill from the door quad's foot.
+3. #41's four candidates; then #86, #59, #30, #74. Housekeeping: delete remote `wip/buildings-79` (af1b8bc supersedes
+   it) and `wip/buildings-92` once main has #92.
 
-Helpers in the scratchpad `b10\` (may be gone):
-- `build_cap.py CAP all` (build all, keeping building_meshes' inputs), `measure81.py CODE CAP OUT regions` (every
-  door and flight), `door_at.py`, `buildcopy.py`, `render81.py`, `render79.sh`, `mut81.sh`; captures `cap79f\`
-  (af1b8bc's inputs), `cap81f\` (946da0e's).
-- Fits: `fitall.sh TAG CODE`, `moved2.py A B TOL`, `one79.py CODE region/wid`, `defects_some.py`; `fit_c79c.json`
-  (af1b8bc's roofs). #87: `probe87.py`, `repro87.py`. Reviews: `rv79b\`..`rv79d\`, `rv81\`.
+Helpers in the scratchpad `b11\` (may be gone):
+- `run92.py CODE CAP BUILD OUT regions` (building_meshes on captured inputs, drawn ground from a build's roads.glb,
+  writes buildings.glb + flights.json), `cmp92.py A B` (door by door), `m92.py` (flights against drawn ground),
+  `flushcat2.py` (test_steps' measures on dirs), `look92.py`, `cams92.py` (before-cameras), `m91.py` (walled doors on
+  built glbs), `a91.py` (where moved doors face), `paveover.py` (#94's count). Captures: `b10\cap81f\` (946da0e's
+  inputs); `b11\roads946\` (946da0e's roads/terrain glbs).
 
 Lane venv: `pipeline\.venv\Scripts\python -I`. Blender befores: `--build c:\source\vuckfield-unreal\build` (main's).
 
 ## Blocked / waiting on user
 - #81: the 5 flights capped at 8 risers down a bank end in a block (new-barn-lane 1355275717, town-centre 522971032's
-  3.4 m): keep, or run on to the ground? (sent 2026-12-09)
+  3.4 m): keep, or run on to the ground? (sent 2026-12-09; unchanged by #92)
