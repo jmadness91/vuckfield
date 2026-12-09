@@ -284,3 +284,14 @@ Append-only. Things that cost time once and must not cost it twice.
   what stands on a surface against the surface as drawn: steps planned on the terrain + 0.15 m sat on paving drawn
   lower (kerb-capped); planned on the terrain, landing blocks sat within 1 cm of it (#92). A reviewer measuring
   the built glbs, not the plan, found both.
+- **2026-12-09 (textures, #80 review FAIL): a value shared by every part must be checked against every part it now
+  governs.** One storey height per building, taken from the wing with the most roof, cost 1,020 wings in 901 buildings
+  a row of windows. "Whole windows -2.5 %" was explained away as "whole bays, not stretched ones". The same layout
+  rule, sized for a window's reach (0.8 m end margins), cut 321 shop windows, whose glass reaches to 0.16 m of a bay's
+  edges. For each part, count what the old per-part choice gave it (rows per wing, every texture that takes the
+  layout) before trusting a total. And move what is read from a thing's old place along with it: doors drawn up to 5 m
+  from their point still had their floor read at the point, so 50 sills floated.
+- 2026-12-09 (textures): a measure that intercepts a function called several times must keep the result the caller
+  keeps. When the floor was tried up to four times, measure2 took the last call, a discarded try, and reported 3 buried
+  sills that were never drawn. And a fixed point can cycle: a new floor moved the door, which moved the floor back. Stop
+  after N tries and keep the state that is valid (the door standing on its ground).

@@ -82,6 +82,15 @@ WINDOW = {"x": (0.9, 2.1), "y": (0.9, 2.25)}  # metres within a bay, from the fl
 FASCIAS = [(32, 72, 52), (28, 42, 78), (98, 28, 38), (36, 36, 40)]  # green, navy, burgundy, black
 DOORS = [(236, 236, 230), (30, 34, 40), (40, 52, 84), (122, 32, 36)]  # white uPVC, black, navy, red
 DOOR = {"x": (1.0, 2.0), "y": (0.0, 2.1)}  # metres within a bay, from the floor
+LINTEL_M = (0.1, 0.16)  # a lintel's overhang each side of its opening, and its height
+SILL_M = 0.07           # a window sill's height, under the window
+# How far a window or a door reaches in its bay, lintel and sill included (metres across the bay and up from its
+# floor): a wall shows no more of a bay than the plain wall outside them at its ends (roofs._bays), the top storey of
+# windows fits under the eaves, and a door lies whole on its wall piece (#80).
+WINDOW_REACH = {"x": (WINDOW["x"][0] - LINTEL_M[0], WINDOW["x"][1] + LINTEL_M[0]),
+                "y": (WINDOW["y"][0] - SILL_M, WINDOW["y"][1] + LINTEL_M[1])}
+DOOR_REACH = {"x": (DOOR["x"][0] - LINTEL_M[0], DOOR["x"][1] + LINTEL_M[0]),
+              "y": (DOOR["y"][0], DOOR["y"][1] + LINTEL_M[1])}
 
 
 def _tileable_noise(rng: np.random.Generator, scale: int) -> np.ndarray:
@@ -156,9 +165,10 @@ def _window_parts(wall: str) -> list[tuple]:
     """(part, x, y, colour) in metres within a bay and up from the floor, painted in this order."""
     (wx0, wx1), (wy0, wy1) = WINDOW["x"], WINDOW["y"]
     mid = (wx0 + wx1) / 2
-    parts = [("lintel", (wx0 - 0.1, wx1 + 0.1), (wy1, wy1 + 0.16), LINTELS[wall])] if wall in LINTELS else []
+    (lx0, lx1), (_, ly1) = WINDOW_REACH["x"], WINDOW_REACH["y"]
+    parts = [("lintel", (lx0, lx1), (wy1, ly1), LINTELS[wall])] if wall in LINTELS else []
     return parts + [
-        ("sill", (wx0 - 0.06, wx1 + 0.06), (wy0 - 0.07, wy0), SILL),            # stone sill
+        ("sill", (wx0 - 0.06, wx1 + 0.06), (wy0 - SILL_M, wy0), SILL),          # stone sill
         ("frame", (wx0, wx1), (wy0, wy1), FRAME),                                # white frame
         ("glass", (wx0 + 0.06, wx1 - 0.06), (wy0 + 0.06, wy1 - 0.06), None),
         ("frame", (mid - 0.03, mid + 0.03), (wy0, wy1), FRAME),                  # mullion
@@ -170,7 +180,7 @@ def _door_parts(wall: str, k: int) -> list[tuple]:
     """A front door in the bay: frame, panel in DOORS[k], glazed fanlight, step and handle."""
     (dx0, dx1), (dy0, dy1) = DOOR["x"], DOOR["y"]
     panel = np.array(DOORS[k])
-    parts = [("lintel", (dx0 - 0.1, dx1 + 0.1), (dy1, dy1 + 0.16), LINTELS[wall])] if wall in LINTELS else []
+    parts = ([("lintel", DOOR_REACH["x"], (dy1, DOOR_REACH["y"][1]), LINTELS[wall])] if wall in LINTELS else [])
     return parts + [
         ("step", (dx0 - 0.08, dx1 + 0.08), (0.0, 0.06), STEP),
         ("frame", (dx0, dx1), (dy0, dy1), FRAME),

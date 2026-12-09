@@ -2,6 +2,8 @@ import numpy as np
 import pytest
 import trimesh
 
+from shapely.geometry import Polygon
+
 from vuckfield import build, meshes, roofs, textures
 from vuckfield.osm import Way
 from vuckfield.region import REGIONS_DIR, Region
@@ -36,19 +38,154 @@ def test_house_walls_get_windows_below_the_eaves_and_plain_gables_above():
     facade, gable = p["M_facade_brick_red"], p["M_brick_red"]
     up = lambda m: m.vertices[:, 1]  # glTF y-up
     assert up(facade).max() == pytest.approx(GROUND + 5.6)                 # facades stop at the eaves
+    assert up(facade).min() == pytest.approx(GROUND)                       # and start at the floor (#83)
     wall_faces = np.abs(gable.face_normals[:, 1]) < 0.5                    # not the floor
-    assert gable.triangles[wall_faces][:, :, 1].min() >= GROUND + 5.6 - 1e-6  # gable walls only above it
+    z = gable.triangles[wall_faces][:, :, 1]
+    above, below = z.min(axis=1) >= GROUND + 5.6 - 1e-6, z.max(axis=1) <= GROUND + 1e-6
+    assert (above | below).all()               # plain walls: the gables above the eaves, the plinth below the floor
 
 
-def test_every_wall_has_whole_bays_and_storeys_count_from_the_ground():
-    f = parts(house())["M_facade_brick_red"]
-    u, v = f.visual.uv[:, 0], f.visual.uv[:, 1]
-    assert np.allclose(u, np.round(u))                                    # whole bays: no cut-off windows
-    # 12 m side walls: 4 bays; the 8 m gable ends are split at the ridge into 4 m halves of 1 bay each
-    assert set(np.round(u).astype(int)) == {0, 1, 4}
+def _jacobians(m):
+    """(|u| per metre along the wall, v per metre up) for each wall triangle of a glTF mesh (y up)."""
+    walls = np.abs(m.face_normals[:, 1]) < 0.5
+    t, uv, nrm = m.triangles[walls], m.visual.uv[m.faces[walls]], m.face_normals[walls]
+    along = np.column_stack([-nrm[:, 2], np.zeros(len(nrm)), nrm[:, 0]])  # horizontal, in the wall
+    along /= np.linalg.norm(along, axis=1, keepdims=True)
+    e1, e2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+    d1, d2 = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]
+    a1, a2, z1, z2 = (e1 * along).sum(axis=1), (e2 * along).sum(axis=1), e1[:, 1], e2[:, 1]
+    det = a1 * z2 - a2 * z1  # solve the uv differences in (along, up)
+    ok = np.abs(det) > 1e-6
+    du_da = (d1[:, 0] * z2 - d2[:, 0] * z1) / np.where(ok, det, 1)
+    dv_dz = (a1 * d2[:, 1] - a2 * d1[:, 1]) / np.where(ok, det, 1)
+    return np.abs(du_da[ok]), dv_dz[ok]
+
+
+def test_every_wall_has_the_same_bays_and_storeys_and_windows_whole():
+    """#80: bays of BAY_M on every wall and one storey height for the building, so brick keeps one size where wall
+    pieces meet; the windows centred on each wall, none cut at its ends."""
+    p = parts(house())
+    f = p["M_facade_brick_red"]
+    du, dv = _jacobians(f)
+    assert np.allclose(du, 1 / textures.BAY_M)                            # 3 m bays everywhere
     storey = 5.6 / 2  # eaves 5.6 m above the floor: two storeys of 2.8 m, so no window row is cut by the roof
-    assert v.min() == pytest.approx(-meshes.BUILDING_SINK_M / storey)    # floor at v = 0
-    assert v.max() == pytest.approx(2.0)
+    assert np.allclose(dv, 1 / storey)
+    v = f.visual.uv[:, 1]
+    assert v.min() == pytest.approx(0.0) and v.max() == pytest.approx(2.0)  # from the floor (#83) to the eaves
+    plain_du, plain_dv = _jacobians(p["M_brick_red"])                     # plain walls: the same scale
+    assert np.allclose(plain_du, 1 / textures.BAY_M) and np.allclose(plain_dv, 1 / storey)
+    # 12 m side walls: 4 whole bays; the 8 m gable ends, split at the ridge, laid out as one wall: 3 bays overhanging
+    # each end by 0.5 m (two would leave 1 m margins showing part of a third window)
+    e, n, _ = _bng(f)
+    corner = (np.isclose(e, 40) | np.isclose(e, 52)) & (np.isclose(n, 40) | np.isclose(n, 48))
+    u = f.visual.uv[corner, 0]
+    reach = textures.WINDOW_REACH["x"][0] / textures.BAY_M
+    frac = u - np.floor(u)
+    edge = np.isclose(frac, 0) | np.isclose(frac, 1)
+    assert (edge | (frac <= reach + 1e-9) | (frac >= 1 - reach - 1e-9)).all()  # a wall's ends show no window
+    assert sorted(set(np.round(frac[~edge], 6))) == [round(0.5 / 3, 6), round(2.5 / 3, 6)]
+
+
+def test_collinear_pieces_carry_one_layout():
+    """#80: a wall whose outline has an extra node part way along is one wall to the texture: u runs on across the
+    node."""
+    square = ((40, 40), (44.5, 40), (52, 40), (52, 48), (40, 48), (40, 40))
+    f = parts(house(square=square))["M_facade_brick_red"]
+    e, n, z = _bng(f)
+    south = np.unique(f.faces[np.isclose(n[f.faces], 40.0).all(axis=1)])  # the south wall's own vertices
+    assert np.isclose(e[south], 44.5).any()                              # (the node is a vertex of the wall)
+    assert np.allclose(f.visual.uv[south, 0], (e[south] - 40.0) / textures.BAY_M)  # as if the wall were one piece
+
+
+def _wings(ea, eb, door=None):
+    """A 16 x 8 m house of two wings side by side (x 40-48 and 48-56), their south fronts in line, eaves ea and eb."""
+    import shapely
+    a = roofs.Wing(roofs.Frame(44, 44, 1, 0, 4, 4), "gabled", ea, 3.0)
+    b = roofs.Wing(roofs.Frame(52, 44, 1, 0, 4, 4), "gabled", eb, 3.0)
+    roof = roofs.Roof("complex", GROUND, ea, 3.0, "lidar", wings=(a, b))
+    return roofs.building_part_groups(shapely.box(40, 40, 56, 48), roof, GROUND - 0.5, (0.0, 0.0), floor_z=GROUND,
+                                      facade=True, door=door)
+
+
+def _layouts(part, scale=1.0, n=40.0):
+    """How many layouts the wall at northing n draws: distinct offsets of u (in metres) against the easting."""
+    on = np.isclose(part.verts[part.faces][:, :, 1], n).all(axis=1)
+    i = np.unique(part.faces[on])
+    x, u = part.verts[i, 0], part.uv[i, 0] * scale
+    return min(len(set(np.round(u - x, 6))), len(set(np.round(u + x, 6))))
+
+
+def _storey_heights(part):
+    t, uv = part.verts[part.faces], part.uv[part.faces]
+    dz, dv = t[:, 1:, 2] - t[:, :1, 2], uv[:, 1:, 1] - uv[:, :1, 1]
+    ok = np.abs(dv) > 1e-6
+    return sorted(set(np.round(dz[ok] / dv[ok], 4)))
+
+
+def test_two_wings_fronts_in_line_with_the_same_windows_are_one_wall():
+    """#80, batch 2's measure: two wings' fronts in line, eaves 0.3 m apart and each with two rows of windows, were
+    laid out apart (their cut heights differed), so the bricks' perpends and the windows jumped at the join. They are
+    one run now; a wing with a third row of windows starts its own (a window across the join would be cut by the
+    lower wing's eaves)."""
+    for ea, eb, layouts in ((5.4, 5.7, 1), (5.4, 8.1, 2)):
+        g = _wings(ea, eb)
+        assert _layouts(g["facade"], textures.BAY_M) == layouts, (ea, eb)
+        assert _layouts(g["plain"]) == layouts, (ea, eb)  # the plinth below follows its facade
+
+
+def test_a_low_wing_brings_the_buildings_storey_down_to_hold_its_windows():
+    """#80, batch 2: a wing too low for a row of windows at the building's storey kept a storey of its own, so its
+    bricks were another size (the owner: course height may differ between buildings, never within one). The building's
+    storey comes down for it while that costs the house less than the wing's row; a porch too low for any keeps its
+    own, and the house its storey."""
+    g = _wings(5.4, 2.3)
+    assert len(_storey_heights(g["facade"])) == 1                       # one storey: the low wing's row fits under it
+    x = g["facade"].verts[g["facade"].faces][:, :, 0]
+    assert (x.min(axis=1) >= 48 - 1e-6).any()                           # and the low wing keeps its windows
+    assert len(_storey_heights(_wings(5.4, 1.6)["facade"])) == 2         # a 1.6 m porch: too low, its own storey
+    assert roofs._building_storey([(5.4, 1.0), (1.6, 1.0)]) == pytest.approx(2.7)  # and the house keeps 2.7 m
+
+
+@pytest.mark.parametrize("wings, rows", [
+    ([(5.01, 1.0), (5.50, 1.0), (5.02, 1.0)], [2, 2, 2]),  # harlands w424502933: the main wing's 2.75 m cut a row
+    ([(5.14, 1.0), (3.95, 2.0)], [2, 1]),                  # w431989795: a 3.95 m main wing's 3.4 m storey cut one
+    ([(5.4, 1.0)], [2]), ([(8.1, 1.0)], [3]), ([(2.5, 1.0)], [1]),
+])
+def test_the_buildings_storey_keeps_every_wings_rows_of_windows(wings, rows):
+    """Review of #80 batch 2: one storey per building from its main wing alone cost 1,020 wings in 901 buildings a
+    row of windows, where a taller wing stood beside a lower main one. The storey is chosen over all the wings."""
+    h = roofs._building_storey(wings)
+    assert roofs.STOREY_RANGE_M[0] <= h <= roofs.STOREY_RANGE_M[1]
+    assert [roofs._storeys(e, h) for e, _ in wings] == rows
+
+
+def test_plain_walls_courses_start_where_the_facade_storeys_do():
+    """#80, batch 2: a shop's walls away from the street draw its shop band as plain wall; their courses counted from
+    the floor while the facade's storeys above start at the band's top, so courses jumped where they met (1,775
+    joints in west-park). Plain walls count from the wing's storey origin: v is a whole storey at the band's top."""
+    roof = roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar")
+    g = roofs.building_part_groups(house().polygon(), roof, GROUND - 0.5, (0.0, 0.0), floor_z=GROUND, facade=True,
+                                   shop_band=textures.SHOP_BAND_M,
+                                   street_wall=lambda p0, p1: abs(p0[1] - 40) < 1e-6 and abs(p1[1] - 40) < 1e-6)
+    p = g["plain"]
+    top = np.isclose(p.verts[:, 2], GROUND + textures.SHOP_BAND_M)
+    assert top.sum() >= 4
+    v = p.uv[top, 1] / textures.STOREY_M
+    assert np.allclose(v, np.round(v), atol=1e-6)
+
+
+def test_a_door_on_a_piece_too_short_for_it_goes_to_the_nearest_bay_of_its_wall():
+    """#80, batch 2: a door whose wall piece (an outline node 2 m from the corner) holds no bay's door whole was laid
+    out on that piece alone, cutting its neighbours' windows (all 75 partial windows left in the nine regions). It
+    goes to the nearest bay of its wall that holds it, on the next piece; the wall stays one layout."""
+    square = ((40, 40), (42, 40), (52, 40), (52, 48), (40, 48), (40, 40))
+    roof = roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar")
+    g = roofs.building_part_groups(Polygon(square), roof, GROUND - 0.5, (0.0, 0.0), floor_z=GROUND, facade=True,
+                                   door=(41.0, 40.0))
+    x = g["door"].verts[:, 0]
+    assert x.min() == pytest.approx(43.0 + textures.DOOR_REACH["x"][0])  # the second bay of 40-52
+    assert x.max() == pytest.approx(43.0 + textures.DOOR_REACH["x"][1])
+    assert _layouts(g["facade"], textures.BAY_M) == 1
 
 
 def test_shop_has_a_shopfront_band_with_upper_floor_windows_above_it():
@@ -60,6 +197,19 @@ def test_shop_has_a_shopfront_band_with_upper_floor_windows_above_it():
     facade = p["M_facade_brick_red"]
     assert facade.vertices[:, 1].min() == pytest.approx(GROUND + textures.SHOP_BAND_M)
     assert facade.visual.uv[:, 1].min() == pytest.approx(0.0)              # first floor windows start there
+
+
+def test_a_shopfront_lays_whole_bays_on_its_wall():
+    """Review of #80 batch 2: shopfronts took the walls' centred 3 m bays, whose ends can stop up to 0.8 m into a bay,
+    and a shop window's glass reaches to 0.16 m of its bay's ends: 321 of 432 shop wall ends cut a window. A
+    shopfront fits whole bays to each wall piece, as before #80 (its own tile: its scale need not match the brick)."""
+    ten = ((40, 40), (50, 40), (50, 48), (40, 48), (40, 40))  # 10 m: three bays centred would overhang 0.5 m
+    p = parts(house({"building": "retail"}, square=ten))
+    shop = next(m for n, m in p.items() if n.startswith("M_shopfront_"))
+    e, n, _ = _bng(shop)
+    corner = (np.isclose(e, 40) | np.isclose(e, 50)) & (np.isclose(n, 40) | np.isclose(n, 48))
+    u = shop.visual.uv[corner, 0]
+    assert corner.any() and np.allclose(u, np.round(u), atol=1e-6)    # every wall end on a bay's edge
 
 
 def test_shop_point_inside_makes_a_shopfront():
@@ -96,6 +246,27 @@ def test_split_walls_still_close_the_building(name, shape, shop_band):
     assert m.volume > 0
 
 
+@pytest.mark.parametrize("clad", [False, True])
+@pytest.mark.parametrize("shape", ["gabled", "hipped"])
+@pytest.mark.parametrize("name", list(FOOTPRINTS) + ["stepped"])
+def test_a_house_with_a_door_on_a_raised_floor_still_closes(name, shape, clad):
+    """Review of #80 batch 2: the plinth cut (#83), the door's notch on it and a clad house's cut at its first floor
+    (#84c) were closed by no test: removing the plinth's door corners opened 6,000 edges in two regions unnoticed."""
+    # stepped: a 1.2 m step at a corner, two short walls without windows: plain, cut at the first floor on a clad
+    # house where they meet facades that are not
+    poly = FOOTPRINTS.get(name) or Polygon([(40, 40), (50, 40), (50, 46.8), (48.8, 46.8), (48.8, 48), (40, 48)])
+    ring = np.asarray(poly.exterior.coords)
+    i = int(np.argmax(np.linalg.norm(np.diff(ring, axis=0), axis=1)))
+    door = tuple((ring[i] + ring[i + 1]) / 2)  # the middle of the longest wall
+    roof = roofs.Roof(shape, GROUND, 5.6, 3.0, "lidar")
+    g = roofs.building_part_groups(poly, roof, GROUND - 1.2, (0.0, 0.0), floor_z=GROUND, facade=True, door=door,
+                                   clad=clad)
+    assert len(g["door"].faces) and (len(g["ground"].faces) > 0) == clad
+    m = trimesh.Trimesh(*_geometry(roofs.Part.join(list(g.values()))), process=False)
+    m.merge_vertices(digits_vertex=5)
+    assert m.is_watertight, f"{name}/{shape}/clad={clad} has holes"
+
+
 def test_short_walls_get_no_windows():
     # a 1 m step in the footprint at (51..52, 47..48): its two 1 m walls stay plain
     stepped = ((40, 40), (52, 40), (52, 47), (51, 47), (51, 48), (40, 48), (40, 40))
@@ -120,14 +291,44 @@ def _geometry(part):
     return part.verts, part.faces
 
 
-@pytest.mark.parametrize("eave, storeys", [(2.5, 1), (5.6, 2), (6.9, 3), (8.0, 3), (1.0, 0)])
-def test_facade_bands_hold_whole_storeys(eave, storeys):
-    scale = roofs._storey_scale(GROUND, GROUND + eave)
+@pytest.mark.parametrize("eave, storeys", [(2.5, 1), (5.6, 2), (6.9, 3), (8.0, 3), (4.3, 2), (1.0, 0)])
+def test_a_buildings_storeys_fill_its_main_eaves(eave, storeys):
+    h = roofs._storey_height(eave)
+    assert roofs.STOREY_RANGE_M[0] <= h <= roofs.STOREY_RANGE_M[1]      # storeys stay storey-sized
+    assert roofs._storeys(eave, h) == storeys                           # every row of windows under the eaves
     if storeys:
-        assert eave * scale == pytest.approx(storeys)                    # the top of the band is a storey line
-        assert 2.2 < 1 / scale < 3.5                                     # storeys stay storey-sized
+        assert roofs._facade_top(GROUND, GROUND + eave, h) == pytest.approx(GROUND + eave)
     else:
-        assert eave * scale <= 0.3 + 1e-9                                # too low for a storey: no window
+        assert roofs._facade_top(GROUND, GROUND + eave, h) is None       # too low for a window: plain
+
+
+def test_a_lower_wing_whose_eaves_cut_its_top_window_ends_its_facade_at_a_storey():
+    """#80: a wing 4.6 m to its eaves in a building of 2.8 m storeys holds one row of windows (a second would be cut
+    by its roof): its facade ends at the first floor, plain wall above."""
+    assert roofs._storeys(4.6, 2.8) == 1
+    assert roofs._facade_top(GROUND, GROUND + 4.6, 2.8) == pytest.approx(GROUND + 2.8)
+    # eaves under the next storey's sill: the facade goes up to them
+    assert roofs._facade_top(GROUND, GROUND + 3.4, 2.8) == pytest.approx(GROUND + 3.4)
+
+
+@pytest.mark.parametrize("length, bays, margin", [(12.0, 4, 0.0), (8.0, 3, -0.5), (7.0, 2, 0.5), (4.0, 1, 0.5),
+                                                  (4.7, 2, -0.65), (2.0, 1, -0.5), (1.5, 1, -0.75)])
+def test_bays_centre_the_windows_and_show_no_part_of_one(length, bays, margin):
+    assert roofs._bays(length) == (bays, pytest.approx(margin))
+    assert abs(margin) <= textures.WINDOW_REACH["x"][0] + 1e-9
+
+
+def test_no_facade_below_the_floor():
+    """#83: the wall below a raised ground floor repeated the facade tile's top downwards (a window's head half in the
+    ground). It is plain wall now: no facade, shopfront or door below the floor, and v = 0 at the floor."""
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND + 1.8, 5.6, 3.0, "lidar")}
+    for tags in ({}, {"building": "retail"}):
+        p = {m.visual.material.name: m for m in meshes.building_meshes([house(tags)], region(), _AlongSlope(), fitted,
+                                                                        street=STREET_SOUTH)}
+        for name, m in p.items():
+            if name.startswith(("M_facade_", "M_shopfront_", "M_door_")):
+                assert m.visual.uv[:, 1].min() >= -1e-9, name
 
 
 # --- front doors and street-facing shopfronts (#0026) ---------------------------------------------
@@ -147,20 +348,30 @@ def test_a_house_gets_one_front_door_in_the_ground_storey_of_the_wall_facing_the
     assert len(doors) == 1
     e, n, z = _bng(doors[0])
     assert np.allclose(n, 40.0)                                    # on the south wall, facing the street
-    assert [e.min(), e.max()] == pytest.approx([43.6, 45.4])       # the middle of the 3 m bay a quarter along
-    assert z.max() == pytest.approx(GROUND + 5.6 / 2)              # one storey of the two
-    assert doors[0].visual.uv.min() == pytest.approx(-meshes.BUILDING_SINK_M / 2.8) and \
-        doors[0].visual.uv.max() == pytest.approx(1.0)              # the door tile over that bay and storey
-    plain = parts(house())["M_facade_brick_red"]
-    assert p["M_facade_brick_red"].area + doors[0].area == pytest.approx(plain.area)  # no hole, no overlap
+    (x0, x1), (_, y1) = textures.DOOR_REACH["x"], textures.DOOR_REACH["y"]
+    assert [e.min(), e.max()] == pytest.approx([43.0 + x0, 43.0 + x1])  # the door and lintel of the 3 m bay a quarter
+    assert z.max() == pytest.approx(GROUND + 5.6 / 2 * y1 / textures.STOREY_M)  # up to its lintel's top
+    assert z.min() == pytest.approx(GROUND)                        # from the floor (#83)
+    uv = doors[0].visual.uv
+    assert [uv[:, 0].min(), uv[:, 0].max()] == pytest.approx([x0 / textures.BAY_M, x1 / textures.BAY_M])  # the tile's
+    assert [uv[:, 1].min(), uv[:, 1].max()] == pytest.approx([0.0, y1 / textures.STOREY_M])             # door alone
+    without = parts(house())
+    cell = p["M_brick_red"].area - without["M_brick_red"].area  # plain wall round the door, over its bay's window
+    assert cell > 0.5
+    assert p["M_facade_brick_red"].area + doors[0].area + cell == pytest.approx(without["M_facade_brick_red"].area)
+    # (review of #80 batch 2: a door narrower than its bay's ground-floor window left that window's sill and lintel
+    # showing round it: the facade draws nothing of that window now)
+    assert _window_area_under(p["M_facade_brick_red"], 40.0, [0]) == pytest.approx(
+        _window_area_under(without["M_facade_brick_red"], 40.0, [0]) - (2.2 - 0.8) / 3 * (2.41 - 0.83) / 2.7, abs=1e-6)
 
 
 def test_the_door_adds_no_vertex_on_the_buildings_corners():
     f = parts(house(), street=STREET_SOUTH)["M_facade_brick_red"]
     e, n, z = _bng(f)
     corner = np.isclose(n, 40.0) & (np.isclose(e, 40.0) | np.isclose(e, 52.0))
-    # Only floor and eaves: a vertex half way up a corner would be a T-junction against the side wall.
-    assert set(np.round(z[corner], 6)) == {round(GROUND - meshes.BUILDING_SINK_M, 6), round(GROUND + 5.6, 6)}
+    # Only the floor (#83: below it the plinth, plain; the side wall is cut there too) and the eaves: a vertex half
+    # way up a corner would be a T-junction against the side wall.
+    assert set(np.round(z[corner], 6)) == {GROUND, round(GROUND + 5.6, 6)}
 
 
 def test_a_shop_has_shopfronts_only_on_walls_facing_the_street():
@@ -178,12 +389,11 @@ def test_a_door_in_the_end_bay_leaves_the_corners_and_the_eaves_clean():
     """Reviewer: 82 % of doors put a vertex half way up a corner (T-junction against the side wall)."""
     p = parts(house(square=((40, 40), (49, 40), (49, 48), (40, 48), (40, 40))), street=STREET_SOUTH)  # bay 0 of 3
     door = next(m for n, m in p.items() if n.startswith("M_door_"))
-    assert _bng(door)[0].min() == pytest.approx(40.6)              # inset from the corner
+    assert _bng(door)[0].min() == pytest.approx(40.0 + textures.DOOR_REACH["x"][0])  # inset from the corner
     e, n, z = _bng(p["M_facade_brick_red"])
     south = np.isclose(n, 40.0)
     for x in (40.0, 49.0):
-        assert set(np.round(z[south & np.isclose(e, x)], 6)) == {round(GROUND - meshes.BUILDING_SINK_M, 6),
-                                                                  round(GROUND + 5.6, 6)}
+        assert set(np.round(z[south & np.isclose(e, x)], 6)) == {GROUND, round(GROUND + 5.6, 6)}
     assert sorted(np.round(e[south & np.isclose(z, GROUND + 5.6)], 6).tolist()) in ([40.0, 49.0], [40.0, 40.0, 49.0, 49.0])
 
 
@@ -233,6 +443,160 @@ def test_a_front_door_stands_on_the_highest_ground_across_it():
     assert bottom == pytest.approx(_AlongSlope().sample(span, np.full(9, 40.0)).max())
     front = meshes.front_door(way, None, STREET_SOUTH)
     assert bottom > _AlongSlope().sample(*front) + 0.05  # over the ground at its point, where the floor stood before
+
+
+class _DownSlope:
+    """Ground falling 0.15 m per metre eastwards along the house's south wall."""
+
+    def sample(self, e, n):
+        return GROUND + 1.8 - 0.15 * (np.asarray(e, dtype=float) - 40.0)
+
+
+@pytest.mark.parametrize("ground", [_AlongSlope(), _DownSlope()])
+def test_a_door_drawn_away_from_its_point_stands_on_the_ground_across_it(ground):
+    """Review of #80 batch 2: the door is drawn in its wall's bay nearest its point, up to a bay or more from it, and
+    the floor, read at the point, was only ever raised to the ground across the drawn door: 50 sills stood more than
+    0.1 m over it (up to 0.55 m). The floor follows the drawn door down as well as up."""
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND + 1.8, 5.6, 3.0, "lidar")}
+    p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), ground, fitted,
+                                                                    street=STREET_SOUTH)}
+    door = next(m for n, m in p.items() if n.startswith("M_door_"))
+    e, n, z = _bng(door)
+    v = door.visual.uv[:, 1]
+    bottom = z.min() + (0 - v.min()) / (v.max() - v.min()) * (z.max() - z.min())
+    span = np.linspace(e.min(), e.max(), 9)
+    assert bottom == pytest.approx(ground.sample(span, np.full(9, 40.0)).max())
+
+
+def test_a_door_keeps_a_persons_height_on_low_storeys():
+    """Review of #80 batch 2: one storey per building drew the door at it, so a house of two 2.1 m storeys had a
+    1.63 m door (707 doors under 1.71 m, against 474 on main). The door is drawn at a storey of DOOR_STOREY_M at
+    least, its notch rising into the storey above, under that row's window sills."""
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND, 4.2, 3.0, "lidar")}  # eaves 4.2 m: two storeys of 2.1 m
+    p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), surface(), fitted,
+                                                                    street=STREET_SOUTH)}
+    door = next(m for n, m in p.items() if n.startswith("M_door_"))
+    _, _, z = _bng(door)
+    v = door.visual.uv[:, 1]
+    storey = (z.max() - z.min()) / (v.max() - v.min())
+    assert storey == pytest.approx(roofs.DOOR_STOREY_M)                    # a 1.94 m leaf, not 1.63 m
+    assert v.min() == pytest.approx(0.0) and v.max() == pytest.approx(textures.DOOR_REACH["y"][1] / textures.STOREY_M)
+    first_sill = GROUND + 2.1 * (1 + textures.WINDOW_REACH["y"][0] / textures.STOREY_M)
+    assert z.max() < first_sill                                            # under the first floor's window sills
+    assert np.allclose(_jacobians(p["M_facade_brick_red"])[1], 1 / 2.1)    # the walls keep the building's storey
+
+
+class _Bank:
+    """Level ground at the street (south) rising behind the house to 1.5 m over it at its north wall (n = 48): a house
+    cut into a slope."""
+
+    def sample(self, e, n):
+        return GROUND + 1.5 * np.clip((np.asarray(n, dtype=float) - 44.0) / 4.0, 0.0, 1.0) + 0 * np.asarray(e, float)
+
+
+def _window_area_under(f, n_wall, rows, bays=None):
+    """UV area of a facade mesh's triangles on the wall at northing n_wall that falls in the windows of `rows` (and of
+    `bays`, counted along the wall's run, if given)."""
+    from shapely.geometry import Polygon as P, box
+    e, n, _ = _bng(f)
+    on = np.isclose(n[f.faces], n_wall).all(axis=1)
+    (x0, x1), (y0, y1) = textures.WINDOW_REACH["x"], textures.WINDOW_REACH["y"]
+    tile = textures.SPECS[f.visual.material.name[2:]].tile_m
+    tile = tile if isinstance(tile, tuple) else (tile, tile)
+    area = 0.0
+    for tri in f.visual.uv[f.faces[on]] * tile:  # (a clad facade's texture is four storeys tall)
+        t = P(tri)
+        for j in range(int(np.floor(tri[:, 0].min())) - 1, int(np.ceil(tri[:, 0].max())) + 1):
+            if bays is not None and j not in bays:
+                continue
+            for k in rows:
+                area += t.intersection(box(j + x0 / textures.BAY_M, k + y0 / textures.STOREY_M,
+                                           j + x1 / textures.BAY_M, k + y1 / textures.STOREY_M)).area
+    return area
+
+
+@pytest.mark.parametrize("wall", ["brick_red", "tile_hung"])
+def test_no_window_is_drawn_under_the_ground(wall):
+    """#88: on a wall cut into a slope, ground-floor windows sat in the bank (1,601 sills more than 5 cm under the
+    ground on batch 2's build). A window cell whose sill the ground along the wall stands over is plain wall: the
+    north wall keeps its first floor's windows, none on the ground floor; the south (street) wall keeps both."""
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar")}
+    p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), _Bank(), fitted,
+                                                                    street=STREET_SOUTH, walls={way.id: wall})}
+    f = p[f"M_facade_{wall}"]
+    assert _window_area_under(f, 48.0, [0]) == 0.0                      # no ground-floor window in the bank
+    assert _window_area_under(f, 48.0, [1]) > 0.1                        # the first floor's are there
+    assert _window_area_under(f, 40.0, [0]) > 0.1                        # and the street's ground floor
+    brick = p["M_brick_red"]
+    e, n, z = _bng(brick)
+    north = np.isclose(n[brick.faces], 48.0).all(axis=1)
+    assert z[brick.faces[north]].max() > GROUND + 2.0                    # the cells are brick, up past the windows
+
+
+class _BankEast:
+    """Ground rising behind the house to `rise` over it at its north wall, but only east of e = 48.5: the north wall's
+    east bay is in the bank, its next bay west is not."""
+
+    def __init__(self, rise):
+        self.rise = rise
+
+    def sample(self, e, n):
+        e, n = np.asarray(e, float), np.asarray(n, float)
+        return GROUND + self.rise * np.clip((n - 44.0) / 4.0, 0.0, 1.0) * (e > 48.5)
+
+
+@pytest.mark.parametrize("wall", ["brick_red", "tile_hung"])
+@pytest.mark.parametrize("rise, rows", [(0.97, [0]), (1.5, [0]), (4.0, [0, 1])])
+def test_a_buried_window_across_a_joint_is_plain_on_both_pieces(rise, rows, wall):
+    """Review of #88: the north wall has a node 3 cm inside its east bay's window (a joint of two pieces of one wall);
+    the window was judged on the run but its 8 cm share of the next piece dropped, so a strip of it stayed in the bank.
+    Its share is drawn plain too; the bank's east end only (each window's ground read where it stands along the run);
+    and from just over the sill (0.97 m: the sill is 0.86 m up) to two rows deep (4 m: a clad house's cell is then cut
+    at its first floor, the cladding above it)."""
+    square = ((40, 40), (52, 40), (52, 48), (49.83, 48), (40, 48), (40, 40))
+    way = house(square=square)
+    fitted = {way.id: roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar")}
+    p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), _BankEast(rise), fitted,
+                                                                    street=STREET_SOUTH, walls={way.id: wall})}
+    f = p[f"M_facade_{wall}"]
+    assert _window_area_under(f, 48.0, rows, bays=[0]) == 0.0           # the east bay's buried windows: none
+    assert _window_area_under(f, 48.0, [0], bays=[1]) > 0.1             # the next bay's, out of the bank: drawn
+    assert _window_area_under(f, 48.0, [2], bays=[0]) == 0.0 or rows != [0, 1]  # (no third row: eaves at 5.6 m)
+    if wall == "tile_hung":
+        clad = p["M_tile_hung"]
+        e, n, z = _bng(clad)
+        north = np.isclose(n[clad.faces], 48.0).all(axis=1)
+        assert not north.any() or z[clad.faces[north]].min() >= GROUND + 2.8 - 1e-6  # brick below the first floor
+    g = roofs.building_part_groups(Polygon(square), fitted[way.id], GROUND - 1.2, (0.0, 0.0), floor_z=GROUND,
+                                   facade=True, door=(46.0, 40.0), clad=wall == "tile_hung",
+                                   wall_ground=lambda x, y: _BankEast(rise).sample(np.asarray(x), np.asarray(y)))
+    m = trimesh.Trimesh(*_geometry(roofs.Part.join(list(g.values()))), process=False)
+    m.merge_vertices(digits_vertex=5)
+    assert m.is_watertight
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("clad", [False, True])
+@pytest.mark.parametrize("name", list(FOOTPRINTS))
+def test_a_house_cut_into_a_bank_still_closes(name, clad, axis):
+    """#88: the buried windows' cells are notches in the facade like the door's: the band under them takes their
+    corners, a clad house's cells are cut at its first floor with the facade's sides taking the cut, and a cell across
+    a joint of two pieces of one wall (a gable end split at its ridge) is cut at the same height on both."""
+    poly = FOOTPRINTS[name]
+    ring = np.asarray(poly.exterior.coords)
+    i = int(np.argmax(np.linalg.norm(np.diff(ring, axis=0), axis=1)))
+    door = tuple((ring[i] + ring[i + 1]) / 2)
+    lo, hi = ring[:, axis].min(), ring[:, axis].max()
+    bank = lambda *xy: GROUND + 4.0 * np.clip((np.asarray(xy[axis], float) - lo) / max(hi - lo, 1e-9), 0, 1)  # noqa
+    roof = roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar")
+    g = roofs.building_part_groups(poly, roof, GROUND - 1.2, (0.0, 0.0), floor_z=GROUND, facade=True, door=door,
+                                   clad=clad, wall_ground=bank)
+    m = trimesh.Trimesh(*_geometry(roofs.Part.join(list(g.values()))), process=False)
+    m.merge_vertices(digits_vertex=5)
+    assert m.is_watertight, f"{name}/clad={clad} has holes"
 
 
 def test_a_door_is_not_lost_to_its_sill():
@@ -312,6 +676,81 @@ def test_a_needle_does_not_tilt_its_neighbours_normals():
     plane = m.face_normals[0]
     assert np.degrees(np.arccos(np.clip(m.face_normals[1] @ plane, -1, 1))) > 45  # the needle's own: far off
     assert np.degrees(np.arccos(np.clip(m.vertex_normals[m.faces[0]] @ plane, -1, 1))).max() < 0.1
+
+
+@pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
+def test_no_built_facade_shopfront_or_door_reaches_below_its_floor(region_id):
+    """#83 on the real build: the wall below a raised floor drew the facade tile's top (a window head half in the
+    ground; 145,399 m2 over the nine regions on d01a57c). No facade, shopfront or door vertex is below its floor
+    (v < 0), clad facades too: the plinth is plain wall."""
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    scene = trimesh.load(regions.path(region_id) / "buildings.glb", force="scene", process=False)
+    for name, g in scene.geometry.items():
+        if g.visual.material.name.startswith(("M_facade_", "M_shopfront_", "M_door_")):
+            assert g.visual.uv[:, 1].min() >= -1e-6, f"{region_id} {g.visual.material.name}"
+
+
+def _ground_under(terrain, xz):
+    """Heights of a terrain mesh (glTF: y up) under points (x, z): the triangle holding each, NaN where none."""
+    from scipy.spatial import cKDTree
+    P = terrain.vertices[terrain.faces]
+    a, b, c = P[:, 0][:, [0, 2]], P[:, 1][:, [0, 2]], P[:, 2][:, [0, 2]]
+    near = cKDTree((a + b + c) / 3).query(xz, k=8)[1]
+    out = np.full(len(xz), np.nan)
+    for col in range(near.shape[1]):
+        f = near[:, col]
+        v0, v1, w = b[f] - a[f], c[f] - a[f], xz - a[f]
+        den = v0[:, 0] * v1[:, 1] - v0[:, 1] * v1[:, 0]
+        ok = np.abs(den) > 1e-12
+        l1 = np.where(ok, (w[:, 0] * v1[:, 1] - w[:, 1] * v1[:, 0]) / np.where(ok, den, 1), -1)
+        l2 = np.where(ok, (v0[:, 0] * w[:, 1] - v0[:, 1] * w[:, 0]) / np.where(ok, den, 1), -1)
+        hit = np.isnan(out) & (l1 >= -1e-9) & (l2 >= -1e-9) & (l1 + l2 <= 1 + 1e-9)
+        y = P[f, 0, 1] + l1 * (P[f, 1, 1] - P[f, 0, 1]) + l2 * (P[f, 2, 1] - P[f, 0, 1])
+        out[hit] = y[hit]
+    return out
+
+
+@pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
+def test_no_built_window_has_its_sill_under_the_ground(region_id):
+    """#88 on the real build: on walls cut into a slope, ground-floor windows were drawn in the bank (1,417 sills more
+    than 5 cm under the ground on main d01a57c, 1,601 on walls batch 2 before #88). Every window a facade draws (its
+    sill's foot, at 5 points across it) stands no more than 5 cm under the terrain drawn there."""
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    scene = trimesh.load(regions.path(region_id) / "buildings.glb", force="scene", process=False)
+    terrain = next(iter(trimesh.load(regions.path(region_id) / "terrain.glb", force="scene",
+                                     process=False).geometry.values()))
+    (x0, x1), (y0, _) = textures.WINDOW_REACH["x"], textures.WINDOW_REACH["y"]
+    xs = np.linspace(x0, x1, 5) / textures.BAY_M
+    sills = []
+    for g in scene.geometry.values():
+        name = g.visual.material.name[2:]
+        if not name.startswith("facade_"):
+            continue
+        tile = textures.SPECS[name].tile_m
+        tile = np.array(tile if isinstance(tile, tuple) else (tile, tile))
+        T, P = g.visual.uv[g.faces] * tile, g.vertices[g.faces]
+        for t, p in zip(T, P):
+            for j in range(int(np.floor(t[:, 0].min())), int(np.ceil(t[:, 0].max())) + 1):
+                for k in range(max(0, int(np.floor(t[:, 1].min()))), int(np.ceil(t[:, 1].max())) + 1):
+                    q = np.column_stack([j + xs, np.full(len(xs), k + y0 / textures.STOREY_M + 1e-4)])
+                    v0, v1, w = t[1] - t[0], t[2] - t[0], q - t[0]
+                    den = v0[0] * v1[1] - v0[1] * v1[0]
+                    if abs(den) < 1e-12:
+                        continue
+                    l1 = (w[:, 0] * v1[1] - w[:, 1] * v1[0]) / den
+                    l2 = (v0[0] * w[:, 1] - v0[1] * w[:, 0]) / den
+                    inside = (l1 >= -1e-9) & (l2 >= -1e-9) & (l1 + l2 <= 1 + 1e-9)
+                    if inside.any():
+                        sills.append(p[0] + l1[inside, None] * (p[1] - p[0]) + l2[inside, None] * (p[2] - p[0]))
+    if not sills:
+        return
+    s = np.concatenate(sills)
+    ground = _ground_under(terrain, s[:, [0, 2]])
+    under = ground - s[:, 1]
+    bad = np.nan_to_num(under, nan=-1.0) > 0.05
+    assert not bad.any(), f"{region_id}: {bad.sum()} sill points under the ground, worst {np.nanmax(under):.2f} m"
 
 
 @pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))

@@ -2037,3 +2037,143 @@ drawn and every flight, `scratchpad\b10\measure81.py` on `cap79f\`; Blender pair
   can lie within a centimetre of the drawn paving (14 of 194 checked), a z-fight risk; the fix is to read the drawn
   ground.
 - UNVERIFIED in Unreal.
+
+## D81: Walls at one scale: 3 m bays centred on each run, one storey height per building, facades from the floor, the door at its own; clad houses brick below the first floor; tile-hanging clay-red, weatherboard painted
+2026-12-09 (textures lane, #80 #83 #84). Walls batch 2 of D70, on D76's walls.
+- **#83: facades are cut at the floor.** Below the floor each outer wall is plain (the plinth). Facades, shopfronts and
+  the door start at the floor. Before, the wall down to the sunk base repeated the facade tile's top: a window's head in
+  the ground, or whole windows where the floor stood a storey up.
+- **#80: one metric scale** (`roofs._wall_bands`, `_frames`, `_bays`, `_building_storey`):
+  - u is in 3 m bays along a run, windows centred. A run is outer wall pieces that carry on one another (turning under
+    RUN_TURN_DEG 5 deg) and are laid out alike: the same shop band, storey and rows of windows. That joins a gable end
+    split at its ridge, an outline's extra nodes, and two wings' fronts in line. A run has floor(L / 3) bays, and one
+    more, overhanging both ends, where the margin would show part of a window.
+  - v is in one storey height per building (`_building_storey`). The candidates are each wing's own storey (its eaves
+    over round(eaves / 2.7) storeys, within 2.0-3.4 m), each wing's tightest fit, and 2.7 m. The cheapest is chosen:
+    for each wing, weighted by its roof, the rows it gains or loses plus how far its storey moves, as a share. A wing
+    too low for a row (a porch) keeps a storey of its own.
+  - Each wing's facade goes up to the storeys whose lintel fits under its eaves, plain wall above. Plain walls share the
+    frame, counted from their wing's storey origin (the floor, or a shop band's top).
+  - Shopfronts keep whole bays fitted to each piece: their glass reaches to 0.16 m of a bay's edges.
+- **The front door** takes the run's bay nearest its point that holds a whole door on its piece. If its piece holds
+  none, it takes the nearest such bay on another piece of the run (`_door_run`); only if no piece does is its piece
+  laid out alone.
+  - It is drawn alone (its door, frame and lintel, DOOR_REACH: 1.2 m wide) at a storey of its own, DOOR_STOREY_M (2.5
+    m) at least, so its leaf is at least 1.94 m.
+  - The bay's ground-floor window, which the facade tile has there, gives way round it to plain wall at the building's
+    storey.
+- **The floor follows the drawn door** (`meshes.building_meshes`). D74's sill on the highest ground across the door as
+  drawn now applies down as well as up, since the door can be drawn up to a bay or more from its point.
+  - It is retried up to DOOR_TRIES (4) times. Where the door flips between two bays (the storey, and with it which wings
+    chain, moves with the floor), the floor kept is the tried one whose door stands, least over its ground.
+  - The town lane, D74's owner, agreed.
+- **#84c:** a clad house's plain walls below its first floor are its ground storey's brick ('ground'), wherever that cut
+  runs from wall end to wall end.
+- **#84a/b** (`photos.KINDS`):
+  - tile-hanging: a brighter orange-red clay (182, 98, 66); 60 % of roof_3's lichen taken to the clay's hue (`paint`);
+    occlusion 0.5 -> 0.25; a shadow under each course (`laps` 0.35 over 12 mm);
+  - weatherboard: painted (`paint` 1), the target white's hue at every pixel with the photograph's light and shade.
+    Its grain carried WoodSiding009's yellow-green.
+  - Club-tile bands were considered and not drawn (roof_3 has plain tiles only).
+- **The storey seam** (the owner's look at the walls-76 pairs: a lighter course every storey on brick from afar):
+  - each tile course is now cut at its own bed joint (`photos._joints`), not on an even grid;
+  - before, two courses that are not neighbours in the photograph met at the seam, giving a joint twice as wide;
+  - Bricks085's seam joint went from 5 standard deviations lighter than the others to within 1.
+Why:
+- #80: each piece fitted whole bays and storeys alone, so brick changed size where pieces met (the owner's pairs 08,
+  09), and windows stretched with the bay.
+- #83: the tile repeated below the floor.
+- #84: the review of #76 and the owner's look at its pairs.
+Rejected (each tried and measured):
+- one storey for the whole town: low wings lose their windows and tall ones get blank bands;
+- the main wing's storey for the whole building (the first version): 1,020 wings in 901 buildings lost a row of
+  windows, and 707 doors were under 1.71 m;
+- runs that need the same cut heights: wings' fronts 0.3 m apart in eaves were laid out apart;
+- runs through a wing's wall over a lower roof: windows straddled it (partial windows 142 -> 181);
+- a door piece laid out alone whenever its own piece can't hold the door: it cut its neighbours' windows;
+- the floor raised only (D74 as it was): 50 sills stood more than 0.1 m over their ground, up to 0.55 m;
+- the door notch as 1.8 m of its bay with the door tile's brick at the door's storey: a course mismatch round 3,000
+  doors;
+- the notch as the door alone, over the facade tile: the bay's window sill and lintel ends showed round every door.
+Consequences (measured on the 9 regions' captured `building_meshes` inputs, this code against d01a57c's, with #88's
+change (D82) included; `wip-textures/measure2.py`, `compare2.py` on branch `wip/textures-83-80-84`; the reviewer's
+scripts in the session's scratchpad `review\`, `review2\`):
+- **Joints between wall pieces** (doors aside):
+  - texture scale differing by more than 1 %: 139,823 -> 597;
+  - courses offset (v) more than 1 cm: 114,182 -> 762;
+  - perpends offset (u) on in-line pieces: 67,469 -> 15,293. These are by design: in-line wings with different rows
+    of windows keep their courses and brick size, but not their perpends.
+  - 41 buildings (0.6 %) keep a porch at a storey of its own.
+- **Below the floor:** facade area below v = 0 145,399 -> 0 m^2 (`test_no_built_facade_shopfront_or_door_reaches_
+  below_its_floor`). Every old partial window was a window head under a floor: 53,408 -> 130. The 130 left are 5 cm
+  slivers of a blanked window's lintel under a low eave (D82), plus the windows beside 36 door pieces laid out alone.
+- **Clad area below the first floor:** 1,050 -> 32 m^2. What's left is walls on a lower roof.
+- **Shopfront ends cutting a window:** 0 (0 on main).
+- **Wings losing a row of windows:** 19 (212 m of 221.6 km of facade); 7 gain one.
+- **Windows:** whole windows 125,813 -> 125,500 (D82's buried ones not drawn). The door bay's ground-floor window is now
+  plain wall.
+- **Doors** (buildings lane: PASS-with-notes):
+  - drawn: 6,091 -> 6,093;
+  - leaves under 1.71 m: 470 -> 19 (the rest under a low eave);
+  - moved more than 1 cm along their wall: 5,033 (median 0.23 m); more than 0.5 m 1,244; more than 3 m 40, most to
+    another piece of their run, 16 onto another wing in line (buildings accepted); largest 5.2 m.
+  - Two may read as garages: nursery-lane 449273787, town-centre 439592136 (Blender pairs).
+- **Floors** (D74's sill, both ways):
+  - 2,544 change by more than 1 cm (2,211 down: the drawn door is 1.2 m wide, not 1.5-2.4 m), 658 by more than 5 cm,
+    31 by more than 25 cm, 4 by more than 0.5 m;
+  - the largest is new-town 622841044, -1.38 m: its old door lay on a bank, and D74 had raised the floor onto it;
+  - sills buried more than 1 cm: 23 -> 5 (none over 5 cm);
+  - sills more than 0.1 m over the ground across the door: 15 -> 2. The worst is town-centre 456843009, 0.41 m: its
+    floor flips between two bays (#93).
+- **Open edges:** 30,494 (89 km) -> 2,051 (2.9 km). Main's every door foot was a T-junction. 33 buildings gain 157 m of
+  new ones, mostly coincident within 1 mm; 0.5 m of real cracks in 15 (#93).
+- **Build:** buildings.glb 159.4 -> 171.6 MB over the 9 regions (D76's), all region glbs 373.9 -> 385.7 MB (more wall pieces: the plinth, cells, runs' joints); a full build 26 min, on a PC shared with other lanes' builds.
+- **Owner's answers on batch 1** (2026-12-09, #76):
+  - the bricks and cladding read as Uckfield;
+  - a ~17 % clad share is right;
+  - brick course height may differ between buildings, never within one (one storey per building, above);
+  - EPC age bands: hold off, so wall shares stay a draw by building kind (D76).
+- D74's floor now follows the drawn door down as well as up (town agreed).
+- UNVERIFIED in Unreal until the unreal lane's check, with D82.
+  - Befores: `experiments\before-80-83-84-d01a57c\` (11 cameras).
+  - Blender pairs: `previews\t80-after\pairs\`, `t80x-after\pairs\`, `t80y-after\pairs\`.
+
+## D82: No window is drawn where the ground along its wall stands over its sill: those cells are plain wall
+2026-12-09 (textures lane, #88). On houses cut into a slope, the uphill wall's ground-floor windows were drawn in the
+bank: 1,417 sills more than 5 cm under the ground on main d01a57c, and 1,601 with D81 alone (floors following their door
+down).
+- **The rule** (`roofs._buried_windows`; `_wall_bands`'s `blanks`). Along each run of wall pieces (D81), each bay's
+  window sill is compared with the highest ground across its reach, sampled at 9 points through
+  `building_part_groups(wall_ground=)` on the surface the buildings stand on.
+  - If the ground stands over the sill, that window is not drawn, nor any in the rows below it in that bay. A cell of
+    plain wall (BLANK_MARGIN_M round the window's reach) runs from the facade's foot to the top of the last such
+    window, DOOR_HEAD_M under the facade's top at most.
+- **How the cell is drawn.**
+  - It is a notch in the facade, like the door's; the band below takes its corners.
+  - On a clad house it is brick below the first floor and cladding above, and the facade's sides take that cut.
+  - Every share of a cell is drawn, even 2 cm of a window across a joint (the review's case).
+  - A share reaching a joint between two pieces of one wall adds its top to the joint's heights, so both pieces meet
+    without a T-junction.
+- **Not judged:**
+  - windows over a shop band;
+  - pieces laid out on their own (D81's door fallback), which judge only their own whole windows;
+  - the door's bay: its ground-floor window is plain wall round the door anyway (D81), and the door stands on its
+    ground (D74).
+Why: of #88's options, this is the one in the facade layout. Where the ground stands against a wall, a real house has no
+window into it. Rejected:
+- cutting the ground back from uphill walls (town's): it changes terrain under paths and gardens. Town may still cut
+  up to 0.5 m if the owner finds the blank walls wrong.
+- split-level floors (buildings'): the largest change.
+Consequences (captured inputs, 9 regions):
+- **Whole windows' sills more than 5 cm under the ground:** 1,417 (main) / 1,601 (D81 alone) -> 0; the worst was 3.23 m.
+  `test_no_built_window_has_its_sill_under_the_ground` checks the built buildings.glb against terrain.glb, 5 points
+  per sill: none more than 5 cm under.
+- **Windows not drawn:** 1,759 (whole windows 127,259 with D81 alone -> 125,500).
+- **Lintel slivers:** where a cell is capped 5 cm under a low eave (single storeys whose lintel meets the eave), that
+  much of the blanked window's lintel stays; most of the 130 partial windows are these.
+- **Open edges:** none added (the reviewer's fuzz: 1,200 houses on banks; all 326 real buildings with cells).
+- **Tests:** banks along both axes, clad and not, cells at joints, a window across a joint, the run's ground along x,
+  just over the sill, and two rows deep.
+- The buildings lane reviews the window changes with D81's.
+UNVERIFIED in Unreal until the unreal lane's check (one check with D81). #88's five worst: town-centre 429376034,
+473886971, 460094880, new-barn-lane 1355275716, hempstead 464603930.

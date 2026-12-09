@@ -746,6 +746,7 @@ DOOR_MIX = [(40, "0"), (60, "1"), (80, "2"), (100, "3")]  # textures.DOORS: whit
 FRONT_REACH_M = 25.0   # a wall faces the street if a street or path lies this close straight in front of it
 SHOP_REACH_M = 15.0
 DOOR_AT = (0.5, 0.25, 0.75)  # where along the front wall the door goes, varied by building
+DOOR_TRIES = 4  # floors tried for a front door's sill to stand on the ground across it as drawn (building_meshes)
 
 
 def _facing(p0: np.ndarray, p1: np.ndarray, street, reach: float) -> np.ndarray:
@@ -862,6 +863,9 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         public = None
     ox, oy = region.origin_e, region.origin_n
 
+    def wall_ground(x, y):  # local metres -> the ground's height there (#88: no window drawn under it)
+        return surface.sample(np.asarray(x, float) + ox, np.asarray(y, float) + oy)
+
     def street_wall(p0, p1):  # local metres -> faces a street?
         a, b = np.array([[p0[0] + ox, p0[1] + oy]]), np.array([[p1[0] + ox, p1[1] + oy]])
         return bool(np.isfinite(_facing(a, b, street, SHOP_REACH_M)[0]))
@@ -883,25 +887,45 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         door = None if shop else front
         # The ground floor is at the street, not at the lowest corner: on a slope the front door would be buried.
         floor_z = max(lowest, float(surface.sample(*front))) if front else lowest
+        wall = override or walls.get(way.id) or wall_material(way, roof, shops)
 
         def parts(floor):
             return roofs.building_part_groups(way.polygon(), roof, base, (ox, oy), floor_z=floor, facade=facade,
                                               shop_band=textures.SHOP_BAND_M if shop else None,
-                                              street_wall=street_wall if street is not None else None, door=door)
+                                              street_wall=street_wall if street is not None else None, door=door,
+                                              clad=wall in textures.UPPER, wall_ground=wall_ground if facade else None)
         g = parts(floor_z)
         # And a door's sill is on the highest ground across the door as drawn, not only at its point: ground sloping
-        # along the front wall, or raised against it (#73), buried 1,286 sills by more than 5 cm, up to 0.945 m. Unless
-        # the higher floor leaves no storey under the eaves for the door: then the door stays where it was.
+        # along the front wall, or raised against it (#73), buried 1,286 sills by more than 5 cm, up to 0.945 m. The
+        # door is drawn in its wall's bay nearest the point, up to a bay or more from it (#80), so the floor follows
+        # the drawn door down as well as up (else 50 sills stood over 0.1 m above their ground, up to 0.55 m); a new
+        # floor can move the door (storeys count from it, and with them which wing's walls run on as one), so this is
+        # repeated until it stays; where it goes back and forth between two bays, the floor tried whose door is not
+        # buried and stands least over its ground. Unless the higher floor leaves no storey under the eaves for the
+        # door: then the door stays where it was.
         if door is not None and len(g["door"].faces):
-            sill = door_ground(g["door"], (ox, oy), surface)
-            if sill > floor_z + 1e-6:
-                raised = parts(sill)
-                if len(raised["door"].faces):
-                    floor_z, g = sill, raised
-                elif stats is not None:
-                    stats["doors_kept_low"] = stats.get("doors_kept_low", 0) + 1
-        wall = override or walls.get(way.id) or wall_material(way, roof, shops)
+            def sill_of(parts_):
+                return max(lowest, door_ground(parts_["door"], (ox, oy), surface))
+            tried = [(floor_z, g)]
+            for _ in range(DOOR_TRIES):
+                sill = sill_of(g)
+                if abs(sill - floor_z) <= 1e-6:
+                    break
+                moved = parts(sill)
+                if not len(moved["door"].faces):
+                    if sill > floor_z and stats is not None:
+                        stats["doors_kept_low"] = stats.get("doors_kept_low", 0) + 1
+                    break
+                floor_z, g = sill, moved
+                tried.append((floor_z, g))
+            else:
+                standing = [(f - sill_of(t), f, t) for f, t in tried]
+                standing = [x for x in standing if x[0] >= -1e-6]
+                if standing:
+                    _, floor_z, g = min(standing, key=lambda x: x[0])
         groups.setdefault(wall, []).append(g["plain"])
+        if len(g["ground"].faces):  # a clad house's plain walls below its first floor: its ground storey's brick (#84)
+            groups.setdefault(textures.ground_wall(wall), []).append(g["ground"])
         if facade:
             groups.setdefault(f"facade_{wall}", []).append(g["facade"])
             groups.setdefault(_pick(way, 13, SHOP_MIX), []).append(g["shopfront"])

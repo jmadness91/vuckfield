@@ -144,6 +144,9 @@ class Kind:
     joints: bool
     ao: float = 1.0
     laps: float = 0.0  # boards: how much darker the shadow under each lap is drawn (the photograph's is faint)
+    lap_m: float = 0.006  # and how far down it reaches (a board's lap; a clay tile's is deeper)
+    paint: float = 0.0  # how much of the colour is the target's own hue (1: painted, the photograph's light and shade
+                        # only; its grain's tints, yellow-green in WoodSiding009 and roof_3's lichen, go)
     mortar: tuple[int, int, int] | None = None  # bricks and mortar pulled apart: colour for the bricks, this for the
                                                 # mortar (told apart by saturation), so neither tints the other
 
@@ -158,10 +161,14 @@ KINDS = {
     "render_cream": Kind("ambientcg-PaintedPlaster017", None, None, (2.4, 1.2), (226, 212, 178), 0.9, False),
     # Long boards: the photograph's one vertical joint is cut out and the rest stretched over the bay (D76 review:
     # its joint, repeated in every board, read as short planks).
-    "weatherboard": Kind("ambientcg-WoodSiding009", 8, 0.15, (2.4, 1.2), (226, 224, 214), 0.75, False, laps=0.45),
+    "weatherboard": Kind("ambientcg-WoodSiding009", 8, 0.15, (2.4, 1.2), (226, 224, 214), 0.75, False, laps=0.45,
+                         paint=1.0),
     # 22 courses a storey (123 mm gauge): twice the photograph's 11, so the storey's seam joins two courses that
     # are neighbours in the photograph (25 at 110 mm left a step there no crossfade hides: tiles are not mortar).
-    "tile_hung": Kind("polyhaven-roof_3", 11, 2.7 / 22, (2.0, 2.0), (156, 102, 74), 0.8, True, ao=0.5),
+    # #84: a brighter orange-red clay than roof_3's weathered brown, most of its lichen's green taken to the clay's
+    # hue, its occlusion lighter and a shadow under each course, so the courses read at 10-20 m, not brown noise.
+    "tile_hung": Kind("polyhaven-roof_3", 11, 2.7 / 22, (2.0, 2.0), (182, 98, 66), 0.8, True, ao=0.25, laps=0.35,
+                      lap_m=0.012, paint=0.6),
 }
 FADE_M = 0.12  # crossfade at the seam of a kind without joints
 
@@ -213,6 +220,32 @@ def _phase(profile: np.ndarray, n: int) -> float:
     return float(best[1])
 
 
+def _joints(luma: np.ndarray, phi: float, hs: float, courses: int) -> np.ndarray:
+    """Each course's bed joint (the one above it) in source rows, found course by course near phi + c * hs as _joint
+    finds their mean, increasing, with the first again one photograph further on at the end (courses + 1). The
+    photograph's courses are not evenly spaced (a few rows either way): cut on an even grid, the storey's seam, where
+    two courses that are not neighbours in the photograph meet, showed one joint's half and most of another's, a joint
+    twice as wide that read as a lighter course every storey from afar (#84)."""
+    h = len(luma)
+    reach = max(2, int(hs / 4))
+    t = np.arange(-reach, reach + 1)
+    q = np.abs(luma - np.median(luma))
+    q = np.convolve(np.concatenate([q[-2:], q, q[:2]]), np.ones(5) / 5, mode="valid")
+    out = []
+    for c in range(courses):
+        at = phi + c * hs
+        qc = q[np.round(at + t).astype(int) % h]
+        peak = int(np.argmax(qc))
+        inside = qc >= qc[peak] / 2
+        lo = hi = peak
+        while lo > 0 and inside[lo - 1]:
+            lo -= 1
+        while hi < len(qc) - 1 and inside[hi + 1]:
+            hi += 1
+        out.append(at + (t[lo] + t[hi]) / 2)
+    return np.array(out + [out[0] + h])
+
+
 def _joint(luma: np.ndarray, phi: float, hs: float) -> tuple[float, float]:
     """(centre, half width) of the bed joints, in source rows, near row phi: where the rows, averaged over every
     course, differ most from the courses' median (mortar lighter or darker than the bricks), and how far either
@@ -257,9 +290,12 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
         prof = (ao if s.has("ao") else colour.mean(axis=2)).mean(axis=1)
         phi = _phase(prof, k.courses)
         band = 0.0
+        jc = phi + np.arange(k.courses + 1) * hs  # each course's top (its bed joint), in source rows
         if k.joints:  # courses are split at the middle of a bed joint, and crossfaded across it (below)
-            phi, half = _joint(colour.mean(axis=2).mean(axis=1), phi, hs)
+            luma = colour.mean(axis=2).mean(axis=1)
+            phi, half = _joint(luma, phi, hs)
             band = float(np.clip(half / hs, 0.05, 0.25))
+            jc = _joints(luma, phi, hs, k.courses)
     else:
         n, hs = None, None
         src_per_m = h / k.size_m[1]
@@ -270,8 +306,14 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
 
     rows = np.arange(ho) + 0.5
     cols = np.arange(wo) + 0.5
-    ys = phi + rows * ht / ho  # source rows: from a bed joint (or the top), whole courses per tile
-    src_course = (np.floor((ys - phi) / hs).astype(int) % k.courses) if n else np.zeros(ho, int)
+    if n:  # source rows: course j of the tile is the photograph's course j % courses, from its bed joint to the next
+        jt = np.floor(rows * n / ho).astype(int)  # the tile's course (0 .. n-1)
+        ft = rows * n / ho - jt                    # and how far down it
+        src_course = jt % k.courses
+        ys = jc[src_course] + ft * (jc[src_course + 1] - jc[src_course])
+    else:
+        ys = phi + rows * ht / ho
+        src_course = np.zeros(ho, int)
     u = cols * lt / wo  # the tile's columns in source pixels, 0 .. lt
     fw = FADE_M * src_per_m
 
@@ -290,7 +332,7 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
             half = 1.5 * hs  # half a brick: a stretcher is about three courses long
             aoj = _blur_wrap(ao, 1.0)
             for c in range(k.courses):
-                p = aoj[(np.arange(max(1, int(0.4 * hs))) + int(phi + (c + 0.3) * hs)) % h].mean(axis=0)
+                p = aoj[(np.arange(max(1, int(0.4 * hs))) + int(jc[c] + 0.3 * hs)) % h].mean(axis=0)
                 for i, at in enumerate((0.0, lt)):
                     xs = np.arange(int(np.floor(at - half)), int(np.ceil(at + half)) + 1)
                     (a_c if i == 0 else b_c)[c] = xs[int(np.argmin(p[xs % w]))]
@@ -312,8 +354,7 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
         yg = np.broadcast_to(ys[:, None], xg.shape)
         out = [_sample(m, yg, xg) for m in maps]
         if band:  # within a bed joint, crossfade to the neighbouring course's columns: half and half at its middle
-            f = ((ys - phi) / hs) % 1.0
-            j = np.floor((ys - phi) / hs).astype(int)  # the tile's course (0 .. n-1)
+            f, j = ft, jt
             nb = np.where(f < 0.5, j - 1, j + 1) % n
             wgt = np.clip(0.5 - np.minimum(f, 1 - f) / (2 * band), 0, 0.5)
             rows_b = np.nonzero(wgt > 0)[0]
@@ -342,7 +383,7 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
     base, nrm, rgh, occ = out
     if k.laps and n:  # the shadow under each lap: from each board's lower edge (a course boundary) down a few mm
         r = (np.arange(px_h) + 0.5) % (px_h / n)
-        shade = k.laps * np.exp(-r / (0.006 * px_h / height_m))[:, None]
+        shade = k.laps * np.exp(-r / (k.lap_m * px_h / height_m))[:, None]
         base = base * (1 - shade[..., None])
         occ = occ * (1 - shade)
     if k.colour is not None:  # pull the mean colour to the target in linear light, keeping the variation
@@ -358,6 +399,12 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
                   / ((lin * (1 - wb)).reshape(-1, 3).sum(axis=0) / (1 - wb).sum()))
             gain = wb * gb + (1 - wb) * gm
         base = _linear_to_srgb(lin * gain)
+        if k.paint:  # the target's hue with the photograph's light and shade (its mean is the target's already)
+            lin = _srgb_to_linear(base)
+            tgt = _srgb_to_linear(np.array(k.colour, np.float32) / 255)
+            lum = np.array([0.2126, 0.7152, 0.0722], np.float32)
+            painted = (lin @ lum)[..., None] * (tgt / float(tgt @ lum))
+            base = _linear_to_srgb(lin * (1 - k.paint) + painted * k.paint)
     rgh = np.clip(rgh + (k.roughness - rgh.mean()), 0.02, 1.0)
     occ = 1 - (1 - occ) * k.ao
     v = nrm * 2 - 1

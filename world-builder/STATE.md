@@ -66,9 +66,9 @@ re-checked in Unreal and which it carried over, and from which commit.
 - Buildings, UNVERIFIED in Unreal: #79 ledges run on as catslides (D79, af1b8bc; Blender `...-buildings\previews\b79\
   after\pairs\`); #81 front steps (D80, 946da0e; `previews\b81\after2\pairs\`): the 5 flights capped at 8 risers
   down a bank end in a block (new-barn-lane 1355275717): keep, or run on to the ground?
-- Textures (#76, D76, 3069c77; Unreal PASS, pairs `walls-76-3069c77\`): photographic walls: red and buff brick, white
-  and cream render, tile-hung and weatherboarded upper storeys on two-storey houses, by a draw (no wall or age tags
-  in OSM; EPC age bands by UPRN: worth a registered download?). #80 #83 #84.
+- Textures, UNVERIFIED in Unreal: walls batch 2 + #88 (D81, D82): brick one size at every joint, no window heads
+  under floors or windows in banks, doors 1.94 m+, tile-hanging clay-red, weatherboard white (Blender `...-textures\
+  previews\t80-after\pairs\`, `t88-after\`). Your #76 answers recorded. The thin shadow under tile-hanging: keep?
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08/09, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
   - `roads-19a-d01a57c\` (#19 step (a): 07, 08, 10 the pavements now run along the lane's floor; 01, 02 Rocks Road W's
