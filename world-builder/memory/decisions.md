@@ -626,6 +626,7 @@ which regions were re-checked and which were carried over from which commit. A c
 re-run (its outputs are identical). Builds from the editor's menu bypass the record. Any lane's download into the
 shared cache makes the next `-Changed` rebuild every region. Revisit with World Partition (M5).
 Superseded in part by D57 (the world level's walks and viewpoints).
+Superseded in part by D89 (walk speed in a full check: 5x first, 3x stays the test).
 
 ## D48: A roof wing may end at a wall the LIDAR shows inside the footprint; such wings only add to the search
 2026-12-07. Refines D27/D30 (#8; second review of D44). Wing hypotheses also start at a wall inside the footprint.
@@ -2516,3 +2517,69 @@ Not met, and left as on main:
 
 UNVERIFIED in Unreal. Revisit if a ramp reads wrong at eye height, or if #42 puts pavements on decks or #101 closes
 the notches (their ends then change).
+
+## D89: The Unreal check has three tiers: a contract test every push, a quick world-level check per batch, a full check daily; cameras are committed with each change
+2026-12-09. #103; refines D47 and D57. The owner: checks were too slow to run often (a batch cost 55-70 min of
+Unreal, plus befores and afters in editor runs of their own).
+- **Tier 1, every push, no Unreal:** `pipeline/tests/test_unreal_contract.py` reads the built glbs (its own reader,
+  `unreal/Scripts/glbs.py`; all 10 regions in ~7 s) and predicts what the editor's checks catch: bounds and triangle
+  counts as the manifest gives them, degenerate triangles under 0.5 %, material and map naming (M_x shows T_x; normal
+  maps T_*_N; occlusion and metallic-roughness one T_*_ORM), one wrap per material, power-of-two images, UVs within
+  8,192 tiles, unit normals and few flipped corners on triangles 1 mm high or more, vertex colours in 0..1. It skips
+  with VUCKFIELD_TEST_BUILD=0 and when build/ is older than any pipeline input (file times). Faults already filed sit
+  in a strict KNOWN table (#104).
+- **Tier 2, `build_headless.ps1 -Quick`, per batch:** the pipeline as `-Changed`; in the editor the world level only:
+  the regions it lacks imported again (against what it was last built with, `verified.json` "level"), placement and
+  map checks, the world viewpoints near them (D57's selection), a 150 m smoke walk (spawn included). No region level,
+  shot or walk. Recorded as quick-verified ("quick", "level"): the region levels' records and D57's world record keep
+  vouching only for what a full or changed run checked.
+- **Tier 3, `-Full`, daily (at the coordinator's call, at least every 24 h, and whenever `unreal/` changes):** every
+  region level and the world, every shot and walk. Walks run at 5x; a walk that fails at 5x is walked again at 3x,
+  whose result stands (D47 rejected faster walks as a different test: 3x stays the test). Afterwards a
+  screenshot-diff report against the last full run (`reports\full-<sha>\`), whose baseline it then replaces.
+- **Cameras:** each change commits `world-builder/cameras/<issue>-<slug>.json` with it (format in
+  `unreal/Scripts/cameras.py`: world cm, or BNG with a height over the drawn ground or AOD, and a target or a
+  bearing). The next check of any tier shoots every camera of each file not yet shot in its present form: befores on
+  the world level as last verified, afters on the new one, pairs with a diff % and a stub captions.txt
+  (`pairs\<stem>-<sha>\`). Each camera is placed on build/ as it is when the check starts and sight-tested on the
+  meshes (eye in a crown, an ellipsoid from its prototype; eye under a roof; the line to its target); a blocked one
+  is swung round its target.
+- **One editor run, started before the pipeline:** `check_plan.py prestart` names the befores and the reusable
+  imports; the editor shoots the befores, imports each region as the pipeline finishes it (`ready\<region>`), and
+  goes on when the plan is made (`go.json`, or called off with a reason).
+Why:
+- The time (#103): pipeline 10 min (town-centre alone 9.5); import and verify 9-16; 132 shots at 7.4 s (16 min); walks
+  17; befores and afters in runs of their own. A batch touches every region, so `-Changed` was nearly full. The
+  region levels, their 94 shots and their walks are most of what a quick check drops; importing while the pipeline
+  builds hides most of the import behind town-centre's build.
+- A pixel counts as changed past 24/255 in a channel, a view past 0.5 % of pixels: c309a4b and 316b726's unchanged
+  street views differ in at most 0.02 % of pixels at 24, aerials (foliage) in up to 0.36 %.
+Rejected:
+- Region-level shots in the quick tier: the world level shows the same places, with the seams.
+- Quick verdicts recorded as full or changed: a quick run walks nothing, so carried walks would be vouched for by it.
+- Cameras chosen per check by hand (`afters1x.ps1`, `pending-scripts\`): each batch needed a script; and given cameras
+  landed in a crown or a house several times (lessons 2026-12-09).
+- A camera's height read on the new build: a before shot from it could stand inside ground the change cut away.
+- pick_cameras.py's crown cylinders (from a tenth of the height, 1 m wider) for the sight test: on #89's cameras it
+  flagged two clear eyes; the prototypes' ellipsoids flag neither, and still find an eye in a crown.
+Consequences:
+- STATE's "Unreal check" says per run its tier: quick-verified (and on what), or full.
+- A camera file pushed after a check already covered its change pairs two afters; its pairs show ~0 % diff.
+- A failed run keeps the befores it shot (`cameras\<stem>\before\`, spec.json with the file's sha1): the level they
+  were shot on is gone, so the next run uses them rather than shooting the changed level.
+- A quick run does not clean up old import folders (region levels still use them); the next full run does.
+- UNVERIFIED in Unreal until the first run of each tier.
+Revisit: when the quick tier's real time is known (target 15-20 min), and with World Partition (M5).
+
+## D90: Meshes import with full-precision UVs; region-wide meshes build no distance field
+2026-12-09. #102. `vuckfield_ue._prepare_mesh` sets LOD0's `use_full_precision_u_vs`, and for the meshes D36 keeps
+out of distance-field lighting (terrain, roads, buildings, water wider than 100 m; the surround)
+`distance_field_resolution_scale` 0, in the one rebuild that also turns Nanite off (`set_nanite_settings` without
+applying, then `set_lod_build_settings`). The map check reads both back. The surround's UVs run from the world origin.
+Why: Interchange stores UVs as float16 by default: region UVs reach ~800 tiles, where float16 steps by half a tile
+(paving joints up to 45 cm off, measured on all 10 regions), and the surround's 94,000 tiles were past its range (one
+flat colour). The wide meshes' distance fields were never used (D36) yet built up to three times per import (e72882f's
+log: 579 field builds, 1,414 s of worker time).
+Rejected: Interchange pipeline settings at import (no Nanite build, full UVs from the start): it would also replace the
+glTF material pipeline's stack, untested; float16 with UVs rebased per mesh: still half a tile at 800.
+Consequences: 4 more bytes per vertex. The next check is full (unreal/ changed) and re-imports everything.

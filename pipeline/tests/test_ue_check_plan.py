@@ -15,7 +15,10 @@ def cp(tmp_path, monkeypatch):
     spec.loader.exec_module(mod)
     out = tmp_path / "unreal" / "Saved" / "Vuckfield"
     for name, value in {"REPO": tmp_path, "BUILD": tmp_path / "build", "OUT": out, "PLAN": out / "plan.json",
-                        "RECORD": out / "verified.json", "INPUTS": out / "pipeline_inputs.json"}.items():
+                        "RECORD": out / "verified.json", "INPUTS": out / "pipeline_inputs.json",
+                        "PRESTART": out / "prestart.json", "GO": out / "go.json", "READY": out / "ready",
+                        "CAMERAS": out / "cameras", "CAMERAS_DONE": out / "cameras_done.json",
+                        "REGISTRY": tmp_path / "world-builder" / "cameras"}.items():
         monkeypatch.setattr(mod, name, value)
     mod.head, mod.status = ["c1"], [""]  # `git rev-parse` answers, `git status --porcelain` output
     monkeypatch.setattr(mod, "git", lambda *a: mod.head[0] if a[0] == "rev-parse" else mod.status[0])
@@ -80,14 +83,14 @@ def world(root, walks=("w",), regions=("a", "b"), views=(), surround=b""):
          "walks": [{"id": w, "points_cm": ROUTES.get(w, ROUTES["w"])} for w in walks], "viewpoints": list(views)}))
 
 
-def plan(cp, full=False, pace="sprint"):
-    assert cp.plan([], full, None, pace) == 0
+def plan(cp, full=False, pace="sprint", quick=False):
+    assert cp.plan([], full, None, pace, quick) == 0
     return json.loads(cp.PLAN.read_text())
 
 
-def run(cp, p, verdict="PASS"):
-    """begin, then the automation.json a run of plan `p` writes (the world walks and viewpoints it names), then
-    record; returns record's exit code."""
+def run(cp, p, verdict="PASS", cameras=None, smoke=True):
+    """begin, then the automation.json a run of plan `p` writes (the world walks and viewpoints it names; a quick
+    plan's smoke walk), then record; returns record's exit code. cameras: automation's "cameras" (#103)."""
     cp.begin()
     folders = {f"/Game/Vuckfield/Regions/{r}/terrain/{p['regions'][r]['files']['terrain.glb'][:10]}": [f"/Game/{r}.m"]
                for r in p["regions"]}
@@ -98,12 +101,15 @@ def run(cp, p, verdict="PASS"):
     shots.mkdir(parents=True, exist_ok=True)
     for v in p["world_shots"]:
         (shots / f"{v}.png").write_bytes(f"{v} shot on {p['commit']}".encode())
+    if p["mode"] == "quick":
+        regions = {}
+    walked = p["world_walks"] + ([p["smoke_walk"]] if p.get("smoke_walk") and smoke else [])
     (cp.OUT / "automation.json").write_text(json.dumps({
         "started": p["made"], "finished": p["made"], "verdict": verdict, "regions": regions, "import_folders": folders,
-        "screenshots": True, "walks": True,
+        "screenshots": True, "walks": True, "cameras": cameras or {},
         "world": {"verdict": verdict,
                   "walks": [{"id": w, "reached_m": 19.0, "length_m": 20.0, "ok": True, "pace": p["pace"]}
-                            for w in p["world_walks"]],
+                            for w in walked],
                   "screenshots": [{"id": v, "file": str(shots / f"{v}.png"), "ok": True} for v in p["world_shots"]]}}))
     return cp.record()
 
@@ -458,3 +464,161 @@ def test_record_refuses_a_run_that_skipped_its_screenshots_or_walks(cp, tmp_path
     (cp.OUT / "automation.json").write_text(json.dumps({"started": p["made"], "verdict": "PASS", "regions": {},
                                                         "screenshots": True, "walks": False}))
     assert cp.record() == 1 and recorded(cp) is None
+
+
+# --- the tiers (#103) ------------------------------------------------------------------------------------------------
+
+def test_a_quick_check_imports_what_the_world_level_lacks_and_leaves_the_region_levels_vouched(cp, tmp_path):
+    world(tmp_path, views=VIEWS)
+    assert run(cp, plan(cp)) == 0  # full: the record's first
+    full = recorded(cp)
+    cp.head[0] = "c2"
+    region(tmp_path, "a", b"terrain A2")
+    p = plan(cp, quick=True)
+    assert p["mode"] == "quick" and p["recheck"] == ["a"] and p["why_all"] is None and not p["full_due"]
+    assert p["world_shots"] == ["a--seam", "b--west"] and p["world_walks"] == [] and p["smoke_walk"] == "w"
+    assert {d.split("/")[4] for d in p["reuse"]} == {"a", "b", "surround"}
+    cp.begin()
+    assert recorded(cp)["regions"] == full["regions"]  # no region level is rebuilt
+    assert recorded(cp)["level"] is None and recorded(cp)["world"] is None  # the world level is
+    assert run(cp, p) == 0
+    rec = recorded(cp)
+    assert rec["regions"] == full["regions"] and rec["world"] is None  # D57's walks: a quick run walked none
+    assert rec["level"]["mode"] == "quick" and rec["level"]["commit"] == "c2" and rec["level"]["walks"] == []
+    assert rec["level"]["regions"]["a"] == p["regions"]["a"]["fingerprint"]
+    assert rec["quick"]["commit"] == "c2" and rec["last_run"]["mode"] == "quick"
+    assert set(rec["level"]["shots"]) == {v["id"] for v in VIEWS}  # b--east carried from the full run
+    assert rec["level"]["shots"]["b--east"]["commit"] == "c1" and rec["level"]["shots"]["a--seam"]["commit"] == "c2"
+    assert plan(cp, quick=True)["mode"] == "nothing"
+    region(tmp_path, "b", b"terrain B2")
+    assert plan(cp, quick=True)["recheck"] == ["b"]  # against what the world level holds, not the full record
+    p = plan(cp)  # a changed (D47) run after a quick one: its world record is gone, so the whole world
+    assert p["mode"] == "changed" and p["recheck"] == ["a", "b"] and set(p["world_walks"]) == {"w"}
+
+
+def test_a_quick_run_must_walk_its_smoke_walk(cp, tmp_path):
+    run(cp, plan(cp))
+    region(tmp_path, "a", b"terrain A2")
+    assert run(cp, plan(cp, quick=True), smoke=False) == 1
+
+
+def test_a_quick_check_imports_everything_when_the_unreal_side_changed(cp, tmp_path):
+    run(cp, plan(cp))
+    (tmp_path / "unreal" / "Content" / "Python" / "vuckfield_ue" / "__init__.py").write_text("v2")
+    p = plan(cp, quick=True)
+    assert p["mode"] == "quick" and p["recheck"] == ["a", "b"] and p["reuse"] == {} and "Unreal side" in p["why_all"]
+
+
+def test_a_record_from_before_the_tiers_says_what_the_world_level_holds(cp, tmp_path):
+    run(cp, plan(cp))
+    rec = recorded(cp)
+    del rec["level"]
+    cp.save(cp.RECORD, rec)
+    assert cp.level_record(rec) == rec["world"]
+    assert plan(cp, quick=True)["mode"] == "nothing"
+
+
+def test_a_full_check_is_due_a_day_after_the_last(cp, tmp_path):
+    run(cp, plan(cp))
+    rec = recorded(cp)
+    rec["full_date"] = "2026-01-01T00:00:00"
+    cp.save(cp.RECORD, rec)
+    region(tmp_path, "a", b"terrain A2")
+    assert plan(cp, quick=True)["full_due"]
+
+
+def camera_file(root, stem, cams=None):
+    d = root / "world-builder" / "cameras"
+    d.mkdir(parents=True, exist_ok=True)
+    cams = cams or [{"id": "x", "camera": "100,200,5000,-10,45"}]
+    (d / f"{stem}.json").write_text(json.dumps({"issue": 1, "lane": "town", "what": "w", "cameras": cams}))
+
+
+def fake_placing(cp, monkeypatch):
+    """cameras.py's placing (it reads build/'s glbs): a camera form placed as given."""
+    class Cams:
+        @staticmethod
+        def origin(repo):
+            return (1000.0, 1000.0)
+
+        @staticmethod
+        def prepare(paths, build, o):
+            out = {}
+            for p in paths:
+                f = json.loads(p.read_text())
+                out[p.stem] = {"sha1": cp.sha1(p), "issue": f["issue"], "lane": f["lane"], "what": f["what"],
+                               "error": None, "cameras": [{"id": c["id"], "location_cm": [1, 2, 3], "pitch": 0,
+                                                           "yaw": 0, "how": "as given", "moved": False}
+                                                          for c in f["cameras"]]}
+            return out
+    monkeypatch.setattr(cp, "_cameras_module", lambda: Cams)
+
+
+def prestart(cp, full=False):
+    assert cp.prestart(full, None) == 0
+    return json.loads(cp.PRESTART.read_text())
+
+
+def after_shots(pre, ok=True):
+    return {"after": {s: [{"id": c["id"], "ok": ok} for c in f["cameras"]] for s, f in pre["cameras"].items()}}
+
+
+def test_camera_files_are_shot_before_and_after_until_a_passing_run_has_shot_them(cp, tmp_path, monkeypatch):
+    fake_placing(cp, monkeypatch)
+    camera_file(tmp_path, "7-x")
+    pre = prestart(cp)
+    assert not pre["level_ok"] and pre["cameras"]["7-x"]["befores"] == "none"  # no record: the level is not vouched
+    run(cp, plan(cp), cameras=after_shots(pre))
+    assert prestart(cp)["cameras"] == {}  # shot by a passing run (afters only): done in this form
+    assert json.loads(cp.CAMERAS_DONE.read_text())["7-x"]["befores"] == "none"
+    camera_file(tmp_path, "7-x", [{"id": "x", "camera": "100,200,5000,-10,45"}, {"id": "y", "camera": "1,2,3,4,5"}])
+    camera_file(tmp_path, "8-y")
+    pre = prestart(cp)
+    assert pre["level_ok"] and pre["level_commit"] == "c1"
+    assert {s: c["befores"] for s, c in pre["cameras"].items()} == {"7-x": "shoot", "8-y": "shoot"}
+    spec = json.loads((cp.CAMERAS / "7-x" / "before" / "spec.json").read_text())
+    assert [c["id"] for c in spec["cameras"]] == ["x", "y"] and spec["sha1"] == pre["cameras"]["7-x"]["sha1"]
+    region(tmp_path, "a", b"terrain A2")
+    p = plan(cp)
+    pngs = cp.CAMERAS / "7-x" / "before"
+    for c in ("x", "y"):
+        (pngs / f"{c}.png").write_bytes(b"png")  # the editor shot 7-x's befores, then the run failed
+    assert run(cp, p, verdict="FAIL", cameras=after_shots(pre)) == 1
+    pre = prestart(cp)
+    assert not pre["level_ok"]  # the failed run rebuilt the level
+    assert pre["cameras"]["7-x"]["befores"] == "kept" and pre["cameras"]["8-y"]["befores"] == "none"
+    shots = after_shots(pre)
+    shots["after"]["8-y"][0]["ok"] = False
+    assert run(cp, plan(cp), cameras=shots) == 0
+    assert set(json.loads(cp.CAMERAS_DONE.read_text())) == {"7-x"}  # 8-y's after failed: due again
+    assert list(prestart(cp)["cameras"]) == ["8-y"]
+
+
+def test_a_bad_camera_file_is_reported_and_the_rest_go_on(cp, tmp_path):
+    (tmp_path / "world-builder" / "cameras").mkdir(parents=True)
+    (tmp_path / "world-builder" / "cameras" / "9-bad.json").write_text('{"cameras": [{"id": "Bad Id"}]}')
+    pre = prestart(cp)
+    assert pre["cameras"] == {} and "9-bad" in pre["errors"]
+
+
+def test_prestart_clears_the_last_runs_handshake_and_reuses_only_for_the_same_unreal_side(cp, tmp_path):
+    run(cp, plan(cp))
+    cp.go(None)
+    cp.ready("a")
+    pre = prestart(cp)
+    assert not cp.GO.exists() and not list(cp.READY.iterdir())
+    assert {d.split("/")[4] for d in pre["reuse"]} == {"a", "b", "surround"}
+    assert prestart(cp, full=True)["reuse"] == {}
+    (tmp_path / "unreal" / "Config" / "DefaultEngine.ini").write_text("v2")
+    assert prestart(cp)["reuse"] == {}
+
+
+def test_regions_not_built_now_are_ready_at_once(cp, tmp_path, monkeypatch):
+    (tmp_path / "regions").mkdir()
+    for r in ("a", "b"):
+        (tmp_path / "regions" / f"{r}.json").write_text("{}")
+    monkeypatch.setattr(cp, "pipeline_inputs", lambda: ({"x": "1"}, False))
+    cp.save(cp.INPUTS, {"commit": "c1", "inputs": {"x": "1"},
+                        "outputs": {r: cp.region_print(r)["fingerprint"] for r in ("a", "b")}})
+    assert cp.pipeline([], False, False, 1) == 0
+    assert sorted(f.name for f in cp.READY.iterdir()) == ["a", "b"]

@@ -774,7 +774,7 @@ def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_wor
             automation._load_manifest = lambda region: manifest
             automation._after = lambda seconds: (lambda: True)
 
-            def walk_level(level, region, m, out, pace="sprint"):
+            def walk_level(level, region, m, out, pace="sprint", fast=None):
                 walked.append((region, [w["id"] for w in m["walks"]]))
                 out["walks"] = [{"id": w["id"], "ok": True} for w in m["walks"]]
                 yield lambda: True
@@ -833,7 +833,7 @@ def test_a_planned_run_shoots_and_walks_only_the_world_parts_its_plan_names(tmp_
                 out["screenshots"] = [{"id": v["id"], "ok": True} for v in vps]
                 yield lambda: True
 
-            def walk_level(level, region, m, out, pace="sprint"):
+            def walk_level(level, region, m, out, pace="sprint", fast=None):
                 walked.append((region, [w["id"] for w in m["walks"]]))
                 out["walks"] = [{"id": w["id"], "ok": True} for w in m["walks"]]
                 yield lambda: True
@@ -901,3 +901,184 @@ def test_the_environment_has_no_height_fog(tmp_path):
         finally:
             sys.path.remove(str(UE_PY))
     assert fog_props == {"fog_density": 0.0}
+
+
+# --- the tiers (#103): befores, pre-imports and go, quick runs, fast walks -------------------------------------------
+
+def streamed_env(tmp_path):
+    """A fake editor session for automation.run(stream=...): its steps are recorded in `events`."""
+    u = fake_unreal(tmp_path)
+    u.Paths.project_dir = lambda: str(tmp_path / "unreal") + "/"
+    (tmp_path / "unreal").mkdir()
+    (tmp_path / "build" / "world").mkdir(parents=True)
+    (tmp_path / "build" / "world" / "manifest.json").write_text("{}")
+    callbacks = []
+    u.register_slate_post_tick_callback = lambda cb: callbacks.append(cb) or "handle"
+    u.unregister_slate_post_tick_callback = lambda h: None
+    u.AssetRegistryHelpers = types.SimpleNamespace(
+        get_asset_registry=lambda: types.SimpleNamespace(is_loading_assets=lambda: False))
+    u.SystemLibrary.quit_editor = lambda: u.logs.append(("info", "QUIT"))
+    return u, callbacks
+
+
+def drive(u, callbacks, automation, between=None, ticks=200):
+    for i in range(ticks):
+        callbacks[0](0.0)
+        if between:
+            between(i)
+        if any(m == "QUIT" for _, m in u.logs):
+            return
+    raise AssertionError("the run never finished")
+
+
+def load_automation(u):
+    for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+        del sys.modules[m]
+    return importlib.import_module("vuckfield_ue.automation")
+
+
+@pytest.mark.parametrize("mode", ["quick", "full"])
+def test_a_streamed_run_shoots_befores_first_preimports_then_waits_for_go(tmp_path, mode):
+    u, callbacks = streamed_env(tmp_path)
+    out = tmp_path / "Vuckfield"
+    events = []
+    cams = [{"id": "c1", "location_cm": [1, 2, 3], "pitch": -5, "yaw": 10}]
+    prestart = {"world_level": "uckfield", "reuse": {"/Game/x/0000000000": ["/Game/x.m"]},
+                "cameras": {"7-x": {"befores": "shoot", "cameras": cams}, "8-y": {"befores": "kept", "cameras": cams},
+                            "9-z": {"befores": "none", "cameras": cams}}}
+    world = {"world": "uckfield", "viewpoints": [{"id": "v1"}],
+             "walks": [{"id": "w", "length_m": 500.0, "points_cm": [[0, 0, 0], [50000, 0, 0]]}]}
+    plan = {"mode": mode, "why_full": "asked for" if mode == "full" else None, "commit": "c2", "recheck": ["b"],
+            "carry": {}, "reuse": {}, "skip_walks": [], "world_shots": ["v1"],
+            "world_walks": [] if mode == "quick" else ["w"], "smoke_walk": "w"}
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            automation = load_automation(u)
+            automation._after = lambda seconds: (lambda: True)
+            automation.build_level = lambda region: events.append(("build", region)) or "PASS"
+            automation.build_world = lambda: events.append(("build", "world")) or "PASS"
+            automation._world_manifest = lambda: world
+            automation._load_manifest = lambda region: {"walks": [], "viewpoints": []}
+
+            def preimport(region):
+                events.append(("preimport", region))
+                yield lambda: True
+
+            def shoot_cameras(level, cameras, which, summary):
+                events.append((which, level, sorted(cameras)))
+                summary.setdefault("cameras", {})[which] = {s: [{"id": c["id"], "ok": True} for c in cs]
+                                                            for s, cs in cameras.items()}
+                yield lambda: True
+
+            def shoot(level, name, vps, out_, fresh=True, keep=frozenset()):
+                events.append(("shoot", name, [v["id"] for v in vps]))
+                out_["screenshots"] = [{"id": v["id"], "ok": True} for v in vps]
+                yield lambda: True
+
+            def walk_level(level, region, m, out_, pace="sprint", fast=None):
+                events.append(("walk", region, [(w["id"], w["length_m"]) for w in m["walks"]], fast))
+                out_["walks"] = [{"id": w["id"], "ok": True} for w in m["walks"]]
+                yield lambda: True
+
+            automation._preimport, automation._shoot_cameras = preimport, shoot_cameras
+            automation._shoot, automation._walk_level = shoot, walk_level
+            automation.run(screenshots=True, walks=True, stream=prestart)
+
+            def pipeline(i):  # the pipeline finishes a, then b; then the plan is made and go.json written
+                if i == 5:
+                    (out / "ready").mkdir(parents=True, exist_ok=True)
+                    (out / "ready" / "a").write_text("t")
+                if i == 10:
+                    (out / "ready" / "b").write_text("t")
+                if i == 15:
+                    (out / "plan.json").write_text(json.dumps(plan))
+                    (out / "go.json").write_text(json.dumps({"abort": None}))
+
+            drive(u, callbacks, automation, pipeline)
+            reused = dict(sys.modules["vuckfield_ue"].REUSE)
+        finally:
+            sys.path.remove(str(UE_PY))
+    summary = json.loads((out / "automation.json").read_text())
+    assert summary["error"] is None and summary["verdict"] == "PASS", summary
+    assert events[0] == ("before", "/Game/Vuckfield/Maps/L_uckfield", ["7-x"])  # on the old level, before anything
+    assert events[1:3] == [("preimport", "a"), ("preimport", "b")]
+    built = [e[1] for e in events if e[0] == "build"]
+    assert built == (["world"] if mode == "quick" else ["b", "world"])  # a quick run builds no region level
+    after = events.index(("after", "/Game/Vuckfield/Maps/L_uckfield", ["7-x", "8-y", "9-z"]))  # every file's afters
+    assert after > events.index(("shoot", "world", ["v1"]))
+    walks = [e for e in events if e[0] == "walk"]
+    if mode == "quick":
+        assert walks == [("walk", "world", [("w", 150.0)], None)]  # the smoke walk: 150 m, at the test's own pace
+    else:
+        assert walks[-1] == ("walk", "world", [("w", 500.0)], automation.FAST_DILATION)
+    assert summary["preimported"] == ["a", "b"] and reused == prestart["reuse"]
+    assert summary["cameras"]["after"]["9-z"] == [{"id": "c1", "ok": True}]
+
+
+def test_a_run_called_off_before_its_plan_fails_after_its_befores(tmp_path):
+    u, callbacks = streamed_env(tmp_path)
+    out = tmp_path / "Vuckfield"
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            automation = load_automation(u)
+            automation._after = lambda seconds: (lambda: True)
+            automation.build_world = lambda: pytest.fail("built after being called off")
+            automation.run(screenshots=True, walks=True, stream={"cameras": {}, "world_level": "uckfield"})
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "go.json").write_text(json.dumps({"abort": "pipeline failed"}))
+            drive(u, callbacks, automation)
+        finally:
+            sys.path.remove(str(UE_PY))
+    summary = json.loads((out / "automation.json").read_text())
+    assert summary["verdict"] == "FAIL" and "pipeline failed" in summary["error"]
+
+
+def test_the_smoke_walk_is_the_first_stretch_of_a_walk(tmp_path):
+    with mock.patch.dict(sys.modules, {"unreal": fake_unreal(tmp_path)}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            automation = load_automation(None)
+        finally:
+            sys.path.remove(str(UE_PY))
+    route = {"id": "w", "length_m": 300.0, "points_cm": [[0, 0, 0], [10000, 0, 100], [10000, 20000, 300]]}
+    smoke = automation._smoke_route(route, 150.0)
+    assert smoke["id"] == "w" and smoke["length_m"] == 150.0 and smoke["smoke"]
+    assert smoke["points_cm"] == [[0, 0, 0], [10000, 0, 100], [10000, 5000, 150.0]]
+    assert automation._smoke_route(route, 1000.0)["points_cm"] == route["points_cm"]
+
+
+def test_a_walk_failing_at_the_fast_pace_is_walked_again_at_the_tests_own(tmp_path):
+    """#103: a full check walks at 5x first; at 3x (D47's test) a walk that failed fast is judged again."""
+    u = fake_unreal(tmp_path)
+    u.GameplayStatics = types.SimpleNamespace(
+        get_player_controller=lambda w, i: types.SimpleNamespace(set_control_rotation=lambda r: None),
+        set_global_time_dilation=lambda w, d: None, get_game_mode=lambda w: None)
+    u.Vector2D = lambda *a: a
+    pawn = types.SimpleNamespace(get_actor_location=lambda: Vec(0, 0, 0), call_method=lambda *a: None,
+                                 get_class=lambda: types.SimpleNamespace(get_name=lambda: "BP_Walker_C"))
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            automation = load_automation(u)
+            automation._after = lambda seconds: (lambda: True)
+            tried = []
+
+            def walk_once(world, pawn_, pc, route, speed, dilation, out):
+                tried.append((route["id"], dilation))
+                out.update({"id": route["id"], "ok": not (route["id"] == "snag" and dilation > 3), "reason": None,
+                            "length_m": 1.0, "reached_m": 1.0, "max_off_route_m": 0.1, "real_s": 1, "dilation": dilation})
+                yield lambda: True
+
+            automation._walk_once = walk_once
+            out = {}
+            manifest = {"walks": [{"id": "fine"}, {"id": "snag"}]}
+            for wait in automation._walk_routes("world", pawn, "world", manifest, out, "sprint", fast=5.0):
+                assert wait()
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert tried == [("fine", 5.0), ("snag", 5.0), ("snag", 3.0)]
+    fine, snag = out["walks"]
+    assert fine["ok"] and fine["dilation"] == 5.0 and "fast_try" not in fine
+    assert snag["ok"] and snag["dilation"] == 3.0 and snag["fast_try"]["ok"] is False

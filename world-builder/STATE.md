@@ -28,20 +28,16 @@ check). Rebase on `origin/main` before every push; push with `git push origin HE
 lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it holds the shared `data/cache`.
 
 ## Unreal check
-Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
-re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-09 20:48-21:50 on e72882f (town's #75 D85; buildings' #94 D86; textures' #95 D87 roofs): **AUTOMATION
-  PASS**. 10 regions re-checked, none carried; the map check clean on the new roof materials and caps. World 38/38
-  viewpoints, 17/17 walks, all as on 57152eb. 62.4 min (pipeline 10.5, Unreal 51.9: region import and verify 16.4,
-  new roof maps). Before it 57152eb PASS (bounds fix, #91; 5886c88's set; forge-close 0.3 cm off its box).
-- Earlier, all PASS (detail, walk lengths, pairs: this file at 0eb56c7, 1207d0c, c404b21, 7883952, d01a57c, fdcedaa,
-  ce13b32, 3e48499, 6556749; `unreal\Saved\Vuckfield\verified.json`): 57152eb, 946da0e, d01a57c, 3069c77 (full),
-  01a4fd5, bfc138a, f13abb8, ba08aa9, 5956fe6, b5f391e (D57's first partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4 (full),
-  20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253, 7a8b4ef, 33479c1, 29615e0, 316b726, c309a4b, 27273e0, 5db6a4a,
-  0958504, 44cd7b0, 253f1a9.
+Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`, with its tier (D89, #103): 1, the
+contract test on every push (`test_unreal_contract.py`, no Unreal); 2, `-Quick` per batch (world level only;
+QUICK-VERIFIED); 3, `-Full` daily (everything; diff report against the last full). Every lane commits cameras for its
+change in `world-builder\cameras\<issue>-<slug>.json` (format: `unreal\Scripts\cameras.py`); the next check pairs them.
+- Last run: 2026-12-09 20:48-21:50 on e72882f (#75 D85, #94 D86, #95 D87): **AUTOMATION PASS**, 10 regions, world 38/38
+  viewpoints, 17/17 walks; 62.4 min. Before it 57152eb PASS. Earlier, all PASS (detail: this file at 0eb56c7, 1207d0c,
+  c404b21, 7883952, d01a57c, fdcedaa, ce13b32, 3e48499, 6556749, 57f7ea9; `verified.json`).
   Unverified: the world spawn check with no world walk due. In no viewpoint: Buckswood Grange, way 424171404 (#18).
-- **Main is verified up to e72882f** (#75, #94, #95 and all before); UNVERIFIED after it: town's #89 (D88, 3164c6d).
-  Next check full after 23:43 (D57); #102 (full-precision UVs) and #103 (check tiers) are the next unreal session's.
+- **Main is verified up to e72882f**; UNVERIFIED after it: town's #89 (D88, 3164c6d); the unreal lane's #102 (D90,
+  8718283) and the tiers (D89). The next check is full (unreal/ changed), on the coordinator's go.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High

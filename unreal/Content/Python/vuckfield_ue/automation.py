@@ -16,6 +16,7 @@ walk.RouteFollower steers and judges (fell / stuck / lost).
 import datetime
 import glob
 import json
+import math
 import os
 import shutil
 import time
@@ -25,17 +26,23 @@ import unreal
 
 from . import _full, _load_manifest, _asset_name, _world_manifest, CONTENT_ROOT, available_regions, build_level
 from . import build_world, world_level_path, IMPORTED, IMPORTS, REUSE
-from . import player
+from . import _import_glb, _prepare_mesh, _region_content, _regions_build_dir
+from . import player, verify
 from . import walk as walk_mod
 
 SHOT_RES = (1920, 1080)
-TIMEOUT_S = 90 * 60  # 5 regions took 29:59 of the old 30 min (2026-12-07); build_headless.ps1 waits longer
+TIMEOUT_S = 110 * 60  # the editor now starts before the pipeline (#103): ~10 min more than the old 90
 SETTLE_AFTER_MOVE_S = 2.0   # let streaming see the new camera before forcing loads
 SETTLE_AFTER_LOAD_S = 4.0   # Lumen and temporal AA accumulate over frames after the camera stops
 SHOT_TIMEOUT_S = 60.0
 WALK_DILATION = 3.0          # game time runs 3x so a 1 km walk at sprint (6 m/s) takes ~1 real minute
+# A full check walks at 5x first (#103: 17 world walks took 15.8 min at 3x). A walk that fails at 5x is walked again at
+# 3x, which stays the test (D47 rejected faster walks as a different test): both results are recorded.
+FAST_DILATION = 5.0
+SMOKE_WALK_M = 150.0         # a quick check plays the world and walks this far along its first walk
 WALK_SPAWN_LIFT_CM = 120.0   # teleport the capsule centre this far above the route's first point
 WALKER_CLASS = "BP_Walker_C"
+GO_WAIT_S = 2.0              # how often the editor looks for go.json while it pre-imports (#103)
 
 
 def _out_dir():
@@ -72,11 +79,15 @@ def _only(items, ids):
     return list(items) if ids is None else [i for i in items if i["id"] in set(ids)]
 
 
-def _steps(regions, screenshots, walks, summary, pace="sprint", in_world=frozenset(), world_only=None):
+def _steps(regions, screenshots, walks, summary, pace="sprint", in_world=frozenset(), world_only=None, mode=None,
+           cameras=None, smoke=None):
     """in_world: (region, walk id) pairs not walked in the region's own level, because they are legs of a world
     walk, which walks them in the world level (a check of changed regions only, D47). world_only: the world
     viewpoints and walks the plan says to shoot and walk, {"shots": [ids], "walks": [ids]}; the rest are carried over
-    (D57). The world level is played even when no walk is due, so its walker's spawn is always checked."""
+    (D57). The world level is played even when no walk is due, so its walker's spawn is always checked.
+    mode: the plan's ("quick": no region level is built or shot; the world's smoke walk only). cameras: the committed
+    cameras to shoot again on the new world level, the afters (#103), {file stem: [camera]}. smoke: a quick run's
+    smoke walk (a world walk id)."""
     world_only = world_only or {}
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     yield lambda: not registry.is_loading_assets()
@@ -95,7 +106,10 @@ def _steps(regions, screenshots, walks, summary, pace="sprint", in_world=frozens
         if vps:  # the seams, judged where both sides exist; carried-over shots stay in the folder
             yield from _shoot(world_level_path(world["world"]), "world", vps, summary["world"],
                               fresh=len(vps) == len(world["viewpoints"]), keep={v["id"] for v in world["viewpoints"]})
+        if world and cameras:
+            yield from _shoot_cameras(world_level_path(world["world"]), cameras, "after", summary)
     if walks:
+        fast = FAST_DILATION if mode == "full" else None
         for region in regions:
             manifest = _load_manifest(region)
             out = summary["regions"][region]
@@ -103,11 +117,94 @@ def _steps(regions, screenshots, walks, summary, pace="sprint", in_world=frozens
             if len(mine) < len(manifest.get("walks", [])):
                 out["walked_in_world"] = [w["id"] for w in manifest["walks"] if (region, w["id"]) in in_world]
             if mine:
-                yield from _walk_level(_level(region), region, {**manifest, "walks": mine}, out, pace)
-        if world and world.get("walks"):
-            mine = _only(world["walks"], world_only.get("walks"))
+                yield from _walk_level(_level(region), region, {**manifest, "walks": mine}, out, pace, fast)
+        if world and smoke:
+            route = next((w for w in world.get("walks", []) if w["id"] == smoke), None)
+            mine = [_smoke_route(route)] if route else []
             yield from _walk_level(world_level_path(world["world"]), "world", {**world, "walks": mine}, summary["world"],
                                    pace)
+        elif world and world.get("walks"):
+            mine = _only(world["walks"], world_only.get("walks"))
+            yield from _walk_level(world_level_path(world["world"]), "world", {**world, "walks": mine}, summary["world"],
+                                   pace, fast)
+
+
+def _smoke_route(route, metres=SMOKE_WALK_M):
+    """The first `metres` of a walk (its id kept): a quick check's spawn-and-walk smoke test (#103)."""
+    pts, out, done = route["points_cm"], [route["points_cm"][0]], 0.0
+    for a, b in zip(pts, pts[1:]):
+        seg = math.dist(a[:2], b[:2]) / 100.0
+        if done + seg >= metres:
+            f = (metres - done) / seg if seg else 0.0
+            out.append([a[i] + f * (b[i] - a[i]) for i in range(3)])
+            done = metres
+            break
+        out.append(b)
+        done += seg
+    return {**route, "points_cm": out, "length_m": round(done, 1), "smoke": True}
+
+
+def _shoot_cameras(level_path, cameras, which, summary):
+    """Shoot committed cameras (#103) on a level: {file stem: [{"id", "location_cm", "pitch", "yaw"}]} ->
+    Saved/Vuckfield/cameras/<stem>/<which>/<id>.png; which is "before" (on the level as last verified, before
+    anything is imported) or "after". summary["cameras"][which][stem]: [{"id", "file", "ok"}]."""
+    les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+    if not les.load_level(level_path):
+        raise RuntimeError(f"could not load {level_path}")
+    les.editor_set_viewport_realtime(True)
+    les.editor_set_game_view(True)
+    yield _after(3.0)
+    out = summary.setdefault("cameras", {}).setdefault(which, {})
+    for stem, cams in cameras.items():
+        shot_dir = os.path.join(_out_dir(), "cameras", stem, which)
+        os.makedirs(shot_dir, exist_ok=True)
+        shots = out[stem] = []
+        for cam in cams:
+            path = os.path.join(shot_dir, f"{cam['id']}.png")
+            found = {}
+            yield from _take(ues, cam["location_cm"], (cam["pitch"], cam["yaw"], 0.0), path, found)
+            shots.append({"id": cam["id"], "file": found.get("file"), "ok": found.get("file") is not None})
+            unreal.log(f"VUCKFIELD CAMERA {which} {stem}/{cam['id']}: {found.get('file') or 'MISSING'}")
+
+
+def _take(ues, location_cm, rotation, path, found):
+    """Move the level viewport, let it settle and load, screenshot it to `path`; found["file"]: the file or None."""
+    pitch, yaw, roll = rotation
+    ues.set_level_viewport_camera_info(unreal.Vector(*location_cm), unreal.Rotator(roll=roll, pitch=pitch, yaw=yaw))
+    yield _after(SETTLE_AFTER_MOVE_S)
+    unreal.AutomationLibrary.finish_loading_before_screenshot()  # shaders, textures, async loads
+    yield _after(SETTLE_AFTER_LOAD_S)
+    if os.path.exists(path):
+        os.remove(path)  # a shot that then fails must not leave an old file looking new
+    since = time.time()
+    task = unreal.AutomationLibrary.take_high_res_screenshot(SHOT_RES[0], SHOT_RES[1], path)
+    deadline = time.time() + SHOT_TIMEOUT_S
+    yield lambda: time.time() > deadline or task is None or not task.is_valid_task() or task.is_task_done()
+    yield _after(1.0)  # the PNG is written on a worker thread after the task reports done
+    found["file"] = _find_shot(path, since)
+
+
+def _preimport(region):
+    """While the pipeline still builds other regions (#103): import a finished region's files and prepare them, so
+    its level and the world place them without importing (they reuse this session's imports, D47). The folder is
+    named by the file's content, so a file changed after this is simply imported again later. Never fatal: a failure
+    here is met again, and reported, where the file is placed."""
+    try:
+        manifest = _load_manifest(region)
+    except Exception as exc:  # noqa: BLE001
+        unreal.log_warning(f"VUCKFIELD PREIMPORT {region}: {exc}")
+        return
+    wide = verify.wide_files(manifest)
+    src, content = os.path.join(_regions_build_dir(), region), _region_content(region)
+    for key, info in manifest["files"].items():
+        try:
+            for m in _import_glb(os.path.join(src, info["file"]), f"{content}/{key}"):
+                _prepare_mesh(m, key in wide)
+        except Exception as exc:  # noqa: BLE001
+            unreal.log_warning(f"VUCKFIELD PREIMPORT {region}/{key}: {exc}")
+        yield _after(0.1)
+    unreal.log(f"VUCKFIELD PREIMPORT {region}: done")
 
 
 def _screenshots(regions, summary):
@@ -139,28 +236,20 @@ def _shoot(level_path, name, viewpoints, out, fresh=True, keep=frozenset()):
         shots = out["screenshots"] = []
         region = name
         for vp in viewpoints:
-            loc = unreal.Vector(*vp["location_cm"])
             r = vp["rotation_deg"]
-            ues.set_level_viewport_camera_info(loc, unreal.Rotator(roll=r["roll"], pitch=r["pitch"], yaw=r["yaw"]))
-            yield _after(SETTLE_AFTER_MOVE_S)
-            unreal.AutomationLibrary.finish_loading_before_screenshot()  # shaders, textures, async loads
-            yield _after(SETTLE_AFTER_LOAD_S)
-
-            path = os.path.join(shot_dir, f"{vp['id']}.png")
-            since = time.time()
-            task = unreal.AutomationLibrary.take_high_res_screenshot(SHOT_RES[0], SHOT_RES[1], path)
-            deadline = time.time() + SHOT_TIMEOUT_S
-            yield lambda: time.time() > deadline or task is None or not task.is_valid_task() or task.is_task_done()
-            yield _after(1.0)  # the PNG is written on a worker thread after the task reports done
-            found = _find_shot(path, since)
+            got = {}
+            yield from _take(ues, vp["location_cm"], (r["pitch"], r["yaw"], r["roll"]),
+                             os.path.join(shot_dir, f"{vp['id']}.png"), got)
+            found = got.get("file")
             shots.append({"id": vp["id"], "file": found, "ok": found is not None})
             unreal.log(f"VUCKFIELD SHOT {region}/{vp['id']}: {found or 'MISSING'}")
 
 
-def _walk_level(level_path, region, manifest, out, pace="sprint"):
+def _walk_level(level_path, region, manifest, out, pace="sprint", fast=None):
     """Play the level, check the walker spawned on the road, then walk every route at `pace`
     ("walk": the player's normal speed; "sprint": Left Shift, quicker to test and harder on collision).
-    `manifest` is a region's, or the world's (whose walks cross region seams)."""
+    `manifest` is a region's, or the world's (whose walks cross region seams). fast: a time dilation to try each
+    walk at first; one that fails is walked again at WALK_DILATION, whose result stands (#103)."""
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
     gs = unreal.GameplayStatics
@@ -180,7 +269,7 @@ def _walk_level(level_path, region, manifest, out, pace="sprint"):
     yield pawn_ready
     world, pawn = state["world"], state["pawn"]
     try:
-        yield from _walk_routes(world, pawn, region, manifest, out, pace)
+        yield from _walk_routes(world, pawn, region, manifest, out, pace, fast)
     finally:
         if world is not None:
             gs.set_global_time_dilation(world, 1.0)
@@ -190,7 +279,7 @@ def _walk_level(level_path, region, manifest, out, pace="sprint"):
     yield _after(1.0)
 
 
-def _walk_routes(world, pawn, region, manifest, out, pace):
+def _walk_routes(world, pawn, region, manifest, out, pace, fast=None):
     """In Play: record where the pawn spawned, then walk every route; returns early if there is no walker."""
     gs = unreal.GameplayStatics
     results = out["walks"] = []
@@ -218,55 +307,118 @@ def _walk_routes(world, pawn, region, manifest, out, pace):
         return
 
     pc = gs.get_player_controller(world, 0)
-    gs.set_global_time_dilation(world, WALK_DILATION)
     pawn.call_method("VF_SetSprint", (pace == "sprint",))
     speed_m_s = (player.SPRINT_CM_S if pace == "sprint" else player.WALK_CM_S) / 100.0
     for route in manifest["walks"]:
-        pts = route["points_cm"]
-        pawn.set_actor_location(unreal.Vector(pts[0][0], pts[0][1], pts[0][2] + WALK_SPAWN_LIFT_CM), False, True)
-        yield _after(0.5)
-        follower = walk_mod.RouteFollower(pts)
-        t0, real_deadline = time.time(), time.time() + route["length_m"] / (speed_m_s * WALK_DILATION) * 4 + 30
-        st = None
-        while True:
-            p = pawn.get_actor_location()
-            st = follower.update(p.x, p.y, p.z, gs.get_time_seconds(world))
-            if st["done"] or st["fail"]:
+        tries = []
+        for dilation in ([fast] if fast and fast != WALK_DILATION else []) + [WALK_DILATION]:
+            got = {}
+            yield from _walk_once(world, pawn, pc, route, speed_m_s, dilation, got)
+            tries.append(got)
+            if got["ok"]:
                 break
-            if time.time() > real_deadline:
-                st["fail"] = f"timed out at {st['progress_m']:.0f} of {follower.length_m:.0f} m"
-                break
-            pc.set_control_rotation(unreal.Rotator(roll=0, pitch=0, yaw=st["yaw"]))
-            pawn.call_method("VF_Move", (unreal.Vector2D(0.0, 1.0),))
-            yield lambda: True  # next frame
-        res = {"id": route["id"], "pace": pace, "ok": bool(st["done"]), "reason": st["fail"], "length_m": route["length_m"],
-               "reached_m": st["progress_m"], "max_off_route_m": round(follower.max_off_m, 2),
-               "real_s": round(time.time() - t0, 1)}
+        res = {**tries[-1], "pace": pace}
+        if len(tries) > 1:  # failed fast, walked again at the test's own pace (#103)
+            res["fast_try"] = tries[0]
         results.append(res)
         unreal.log(f"VUCKFIELD WALK {region}/{route['id']}: {'PASS' if res['ok'] else 'FAIL - ' + str(res['reason'])}"
-                   f" ({res['reached_m']} of {res['length_m']} m, max {res['max_off_route_m']} m off route)")
+                   f" ({res['reached_m']} of {res['length_m']} m, max {res['max_off_route_m']} m off route, "
+                   f"x{res['dilation']:g}" + (f"; FAILED at x{fast:g} first" if "fast_try" in res else "") + ")")
 
 
-def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None):
+def _walk_once(world, pawn, pc, route, speed_m_s, dilation, out):
+    """Walk one route from its start at a time dilation; out: the result."""
+    gs = unreal.GameplayStatics
+    gs.set_global_time_dilation(world, dilation)
+    pts = route["points_cm"]
+    pawn.set_actor_location(unreal.Vector(pts[0][0], pts[0][1], pts[0][2] + WALK_SPAWN_LIFT_CM), False, True)
+    yield _after(0.5)
+    follower = walk_mod.RouteFollower(pts)
+    t0, real_deadline = time.time(), time.time() + route["length_m"] / (speed_m_s * dilation) * 4 + 30
+    st = None
+    while True:
+        p = pawn.get_actor_location()
+        st = follower.update(p.x, p.y, p.z, gs.get_time_seconds(world))
+        if st["done"] or st["fail"]:
+            break
+        if time.time() > real_deadline:
+            st["fail"] = f"timed out at {st['progress_m']:.0f} of {follower.length_m:.0f} m"
+            break
+        pc.set_control_rotation(unreal.Rotator(roll=0, pitch=0, yaw=st["yaw"]))
+        pawn.call_method("VF_Move", (unreal.Vector2D(0.0, 1.0),))
+        yield lambda: True  # next frame
+    out.update({"id": route["id"], "ok": bool(st["done"]), "reason": st["fail"], "length_m": route["length_m"],
+                "reached_m": st["progress_m"], "max_off_route_m": round(follower.max_off_m, 2),
+                "real_s": round(time.time() - t0, 1), "dilation": dilation})
+    if route.get("smoke"):
+        out["smoke"] = True
+
+
+def _planned(plan, summary, ctx, screenshots, walks, pace, cameras=None):
+    """The steps a check_plan.py plan asks for (D47, D57; #103's quick mode and afters)."""
+    REUSE.update(plan["reuse"])
+    quick = plan.get("mode") == "quick"
+    regions = ctx["regions"] = [] if quick else list(plan["recheck"])  # a quick run builds no region level
+    in_world = frozenset(tuple(leg) for leg in plan["skip_walks"])
+    world_only = {"shots": plan.get("world_shots"), "walks": plan.get("world_walks")}
+    summary["plan"] = {k: plan.get(k) for k in ("mode", "why_full", "commit", "recheck", "carry", "world_shots",
+                                                "world_walks", "smoke_walk")}
+    yield from _steps(regions, screenshots, walks, summary, pace, in_world, world_only, plan.get("mode"), cameras,
+                      plan.get("smoke_walk") if quick else None)
+
+
+def _ready():
+    d = os.path.join(_out_dir(), "ready")
+    return set(os.listdir(d)) if os.path.isdir(d) else set()
+
+
+def _streamed(prestart, summary, ctx, screenshots, walks, pace):
+    """#103: started before the pipeline. Shoot the due camera files' befores on the world level as it stands (as
+    last verified: nothing is imported yet), pre-import each region the pipeline has finished, and wait for go.json;
+    then run as plan.json says, with the cameras' afters."""
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    yield lambda: not registry.is_loading_assets()
+    REUSE.update(prestart.get("reuse") or {})
+    files = prestart.get("cameras") or {}
+    befores = {s: f["cameras"] for s, f in files.items() if f.get("befores") == "shoot" and f.get("cameras")}
+    if befores and screenshots and prestart.get("world_level"):
+        yield from _shoot_cameras(world_level_path(prestart["world_level"]), befores, "before", summary)
+    go, done = os.path.join(_out_dir(), "go.json"), []
+    while not os.path.exists(go):
+        for region in sorted(_ready() - set(done)):
+            done.append(region)
+            yield from _preimport(region)
+        yield _after(GO_WAIT_S)
+    summary["preimported"] = done
+    with open(go, encoding="utf-8") as f:
+        called = json.load(f)
+    if called.get("abort"):
+        summary["error"] = f"called off before the plan: {called['abort']}"
+        return
+    with open(os.path.join(_out_dir(), "plan.json"), encoding="utf-8") as f:
+        plan = json.load(f)
+    yield from _planned(plan, summary, ctx, screenshots, walks, pace,
+                        {s: f["cameras"] for s, f in files.items() if f.get("cameras")})
+
+
+def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None, stream=None):
     """plan: unreal/Scripts/check_plan.py's plan.json (D47): it names the regions to re-check (maybe none: the world
     only), the import folders a passing run made (folder -> its meshes), the world-walk legs it skips, and the world
-    viewpoints and walks to shoot and walk (D57; a plan without them: all)."""
-    in_world, world_only = frozenset(), None
-    if plan is not None:
-        regions = list(plan["recheck"])
-        REUSE.update(plan["reuse"])
-        in_world = frozenset(tuple(leg) for leg in plan["skip_walks"])
-        world_only = {"shots": plan.get("world_shots"), "walks": plan.get("world_walks")}
-    elif not regions:
-        regions = available_regions()
+    viewpoints and walks to shoot and walk (D57; a plan without them: all). stream: check_plan.py's prestart.json
+    instead (#103): the editor starts before the pipeline and reads the plan when go.json appears."""
+    ctx = {"regions": regions}
+    if plan is None and stream is None and not regions:
+        ctx["regions"] = available_regions()
     summary = {"started": datetime.datetime.now().isoformat(timespec="seconds"),
                "engine_version": unreal.SystemLibrary.get_engine_version(),
                "regions": {}, "error": None, "imports": IMPORTS, "import_folders": IMPORTED,
                "screenshots": screenshots, "walks": walks}  # check_plan.py records only a run that did both
-    if plan is not None:
-        summary["plan"] = {k: plan.get(k) for k in ("mode", "why_full", "commit", "recheck", "carry", "world_shots",
-                                                    "world_walks")}
-    steps = _steps(regions, screenshots, walks, summary, pace, in_world, world_only)
+    if stream is not None:
+        steps = _streamed(stream, summary, ctx, screenshots, walks, pace)
+    elif plan is not None:
+        steps = _planned(plan, summary, ctx, screenshots, walks, pace)
+    else:
+        steps = _steps(ctx["regions"], screenshots, walks, summary, pace)
     # busy: build_level's progress dialog pumps Slate, which calls tick() again while a step is still
     # running inside the previous tick. Re-entering the generator raises; quitting mid-import deadlocks.
     state = {"wait": lambda: True, "t0": time.time(), "handle": None, "done": False, "busy": False}
@@ -283,7 +435,7 @@ def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None):
         walks_ok = all(w["ok"] for r in parts for w in r.get("walks", []))
         spawn_ok = all(r["spawn"]["ok"] for r in parts if "spawn" in r)
         summary["verdict"] = "PASS" if (builds_ok and shots_ok and walks_ok and spawn_ok and not summary["error"]
-                                        and len(summary["regions"]) == len(regions)) else "FAIL"
+                                        and len(summary["regions"]) == len(ctx["regions"] or [])) else "FAIL"
         os.makedirs(_out_dir(), exist_ok=True)
         with open(os.path.join(_out_dir(), "automation.json"), "w", encoding="utf-8") as f:
             json.dump(summary, f, indent=2)
@@ -311,4 +463,5 @@ def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None):
             state["busy"] = False
 
     state["handle"] = unreal.register_slate_post_tick_callback(tick)
-    unreal.log(f"VUCKFIELD AUTOMATION: queued {regions} (screenshots: {screenshots}, walks: {walks})")
+    unreal.log(f"VUCKFIELD AUTOMATION: queued {'the plan' if plan else 'the prestart, then the plan' if stream else ctx['regions']}"
+               f" (screenshots: {screenshots}, walks: {walks})")

@@ -4,6 +4,8 @@ Run by build_headless.ps1, through -ExecCmds="py <this file>" (not -ExecutePytho
 quit before anything renders). Options on the editor command line:
     -VuckfieldPlan                    follow check_plan.py's plan, Saved/Vuckfield/plan.json (D47): the regions to
                                       re-check, the imports to reuse, the walks the world level walks
+    -VuckfieldStream                  started before the pipeline (#103): Saved/Vuckfield/prestart.json says which
+                                      camera befores to shoot and which imports to reuse; go.json, then plan.json
     -VuckfieldRegion=<id>[,<id>...]   default: every built region (ignored with a plan)
     -VuckfieldNoShots                 no screenshots
     -VuckfieldNoWalks                 no Play-in-Editor walks
@@ -16,10 +18,19 @@ import unreal
 
 from vuckfield_ue import _full, automation
 
-regions, shots, walks, pace, plan = None, True, True, "sprint", None
+regions, shots, walks, pace, plan, stream = None, True, True, "sprint", None, None
 for tok in unreal.SystemLibrary.get_command_line().split():
     low = tok.lower().strip('"')
-    if low.startswith("-vuckfieldregion="):
+    if low == "-vuckfieldstream":
+        try:
+            with open(os.path.join(_full(unreal.Paths.project_saved_dir()), "Vuckfield", "prestart.json"),
+                      encoding="utf-8") as f:
+                stream = json.load(f)
+        except (OSError, ValueError) as e:
+            unreal.log_error(f"VUCKFIELD AUTOMATION: no usable prestart.json ({e}); quitting")
+            unreal.SystemLibrary.quit_editor()
+            raise
+    elif low.startswith("-vuckfieldregion="):
         regions = tok.strip('"').split("=", 1)[1].split(",")
     elif low == "-vuckfieldplan":
         try:
@@ -37,4 +48,4 @@ for tok in unreal.SystemLibrary.get_command_line().split():
     elif low.startswith("-vuckfieldwalkpace="):
         pace = low.split("=", 1)[1]
 
-automation.run(regions, screenshots=shots, walks=walks, pace=pace, plan=plan)
+automation.run(regions, screenshots=shots, walks=walks, pace=pace, plan=plan, stream=stream)

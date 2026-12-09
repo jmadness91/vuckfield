@@ -1,0 +1,47 @@
+{
+  "issue": 89,
+  "lane": "town",
+  "what": "Pavement ends with nothing past them ramp down to the road over 1.5 m (D88)",
+  "cameras": [
+    {
+      "id": "snatts-rocks-junction",
+      "camera": "-66556,-90061,4250,-5.3,19.1",
+      "note": "Snatts Road at Rocks Road: the pavement end ramps down"
+    },
+    {
+      "id": "forge-close",
+      "camera": "-21288,13582,4668,0.2,3.4",
+      "note": "Forge Close"
+    },
+    {
+      "id": "eastbourne-s-strip",
+      "camera": "94607,116762,5240,-10.8,-136.1",
+      "note": "Eastbourne Road S"
+    },
+    {
+      "id": "eastbourne-n-strip",
+      "camera": "47868,88546,5157,-11.4,179.6",
+      "note": "Eastbourne Road N"
+    },
+    {
+      "id": "snatts-strip",
+      "camera": "-59425,-91101,4394,-9.3,169.1",
+      "note": "Snatts Road"
+    },
+    {
+      "id": "oak-tree-court",
+      "camera": "35010,-99469,5757,-12.2,106.7",
+      "note": "Oak Tree Court"
+    },
+    {
+      "id": "lashbrooks-turning",
+      "camera": "-79774,-73065,3322,-10.9,18.2",
+      "note": "Lashbrooks Road's turning"
+    },
+    {
+      "id": "nursery-lane",
+      "camera": "3862,124273,3573,-5.1,-16.8",
+      "note": "Nursery Lane"
+    }
+  ]
+}

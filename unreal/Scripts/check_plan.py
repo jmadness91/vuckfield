@@ -22,9 +22,21 @@ pipeline's venv; stdlib only.
         passing run made are placed from, not imported again. --full, or no record, or a different Unreal side or
         engine, or no full check in the last FULL_EVERY_H hours: every region re-checked, every world viewpoint and
         walk, nothing reused from earlier runs.
+    check_plan.py plan --quick ...
+        The quick tier (#103): the world level only. A region is imported again if it differs from what the world
+        level was last built with; the world is rebuilt; its viewpoints near those regions are shot (D57's
+        selection); no region level, no region shot, one short smoke walk. Recorded as quick-verified: the region
+        levels and D57's world record (walks) keep vouching only for what a full or changed run checked.
+    check_plan.py prestart [--full] [--engine DIR]   -> unreal/Saved/Vuckfield/prestart.json, BEFORE the pipeline
+        What the editor does while the pipeline builds (#103): the committed camera files due (world-builder/cameras,
+        not yet shot by a passing check in their present form), placed and sight-tested on build/ as it stands (the
+        build before the change), whose befores it shoots on the world level as last verified; and the imports it
+        may reuse. Clears the ready markers and the go file.
+    check_plan.py go [--abort WHY]  -> go.json: the plan is made (or the run is off); the editor goes on
     check_plan.py begin           before the editor starts: the record forgets what this run will rebuild, so a
                                   run that then fails (or is killed, or skips walks) leaves it unverified
-    check_plan.py record          -> unreal/Saved/Vuckfield/verified.json, after a complete run that PASSed
+    check_plan.py record          -> unreal/Saved/Vuckfield/verified.json, after a complete run that PASSed;
+                                  camera files whose afters were shot -> cameras_done.json
 """
 from __future__ import annotations
 
@@ -46,6 +58,12 @@ OUT = REPO / "unreal" / "Saved" / "Vuckfield"
 PLAN = OUT / "plan.json"
 RECORD = OUT / "verified.json"
 INPUTS = OUT / "pipeline_inputs.json"
+PRESTART = OUT / "prestart.json"
+GO = OUT / "go.json"
+READY = OUT / "ready"  # a marker per region whose build/ is final for this run (the editor may import it)
+CAMERAS = OUT / "cameras"  # <file stem>/before|after/<id>.png and before/spec.json
+CAMERAS_DONE = OUT / "cameras_done.json"
+REGISTRY = REPO / "world-builder" / "cameras"
 PIPELINE_INPUTS = ["pipeline/vuckfield", "pipeline/pyproject.toml", "regions", "world.json"]
 # What turns build/ into levels and decides what counts as verified: a change here re-checks every region afresh.
 UNREAL_SIDE = ["unreal/Vuckfield.uproject", "unreal/Config", "unreal/Content/Python", "unreal/Scripts/build_headless.ps1",
@@ -251,6 +269,13 @@ def save(path: Path, data: dict) -> None:
 
 # --- pipeline ------------------------------------------------------------------------------------------------------
 
+def ready(rid: str) -> None:
+    """The region's build/ is final for this run: the editor, already started (#103), may import its files now. Only
+    a region whose own build is done; every region's OSM shift is settled before any build starts."""
+    READY.mkdir(parents=True, exist_ok=True)
+    (READY / rid).write_text(now(), encoding="utf-8")
+
+
 def pipeline_inputs() -> tuple[dict, bool]:
     """What a build reads besides build/ (committed trees; the shared download cache, by name, size and time; the
     venv's packages), and whether the committed trees have uncommitted changes."""
@@ -297,6 +322,9 @@ def pipeline(ids: list[str], force: bool, missing: bool, jobs: int) -> int:
     inputs, dirty = pipeline_inputs()
     last = load(INPUTS)
     todo = to_build(ids, force, missing, inputs, dirty, last)
+    for rid in defined_regions():  # not built now: final already (the editor may import it while the rest build)
+        if rid not in todo:
+            ready(rid)
     if not todo:
         print("pipeline: every region is built" if missing else
               f"pipeline: inputs as on {last['commit']} and build/ as that build left it; not rebuilt")
@@ -318,6 +346,8 @@ def pipeline(ids: list[str], force: bool, missing: bool, jobs: int) -> int:
             code = subprocess.run([py, "-m", "vuckfield", "build", rid], cwd=REPO / "pipeline", stdout=f,
                                   stderr=subprocess.STDOUT).returncode
         print(f"  built {rid}: {'ok' if code == 0 else 'FAILED'} in {time.time() - t:.0f} s", flush=True)
+        if code == 0:
+            ready(rid)
         return rid, code, time.time() - t
 
     order = sorted(todo, key=lambda r: -took.get(r, 0))  # longest first, so the last one to finish starts early
@@ -385,8 +415,63 @@ def stale_full(rec: dict) -> bool:
     return datetime.datetime.now() - last > datetime.timedelta(hours=FULL_EVERY_H)
 
 
-def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint") -> int:
+def level_record(rec: dict | None) -> dict | None:
+    """What the world level holds as a passing run left it (#103): the world record of the run that last rebuilt it,
+    quick or not; before #103 the world record alone said so."""
+    if not rec:
+        return None
+    return rec["level"] if "level" in rec else rec.get("world")
+
+
+def vouched_folders(rec: dict | None) -> dict:
+    """Import folders (content path -> meshes) that passing runs made and the record still vouches for."""
+    if not rec:
+        return {}
+    parts = [*rec.get("regions", {}).values(), *([rec["world"]] if rec.get("world") else []),
+             *([rec["quick"]] if rec.get("quick") else [])]
+    return {d: paths for part in parts for d, paths in part.get("folders", {}).items()}
+
+
+def plan_quick(regions: list[str], engine: str | None, pace: str) -> dict:
+    """The quick tier (#103): the world level only, from what it was last built with."""
+    side, eng = unreal_print(), engine_version(engine)
+    prints = {rid: region_print(rid) for rid in regions}
+    world = world_print()
+    rec = load(RECORD)
+    why = ("no passing run recorded" if rec is None
+           else f"the Unreal side changed since {rec['unreal_commit']}" if rec["unreal"] != side
+           else f"the engine changed ({rec['engine']} -> {eng})" if eng and rec["engine"] != eng else None)
+    lvl = None if why else level_record(rec)
+    recheck = [r for r in regions if not lvl or lvl.get("regions", {}).get(r) != prints[r]["fingerprint"]]
+    world_changed = world is not None and (bool(recheck) or lvl is None or lvl["fingerprint"] != world["fingerprint"]
+                                           or not level_exists(world["id"]))
+    origin = world_manifest().get("origin_bng") if world else None
+    boxes = {r: region_box_cm(r, origin) for r in world["regions"]} if world else {}
+    shots, _, world_carry = (world_selection(world, lvl, prints, recheck, boxes, pace) if world_changed
+                             else ([], [], {"walks": [], "shots": {}}))
+    walks = world_manifest().get("walks", []) if world else []
+    return {"made": now(), "mode": "quick" if world_changed else "nothing", "why_full": None,
+            "why_all": why or (None if lvl else "the world level has no passing record"),
+            "full_due": rec is None or stale_full(rec), "commit": git("rev-parse", "--short", "HEAD"),
+            "dirty": bool(git("status", "--porcelain", "--", *PIPELINE_INPUTS, *UNREAL_SIDE)),
+            "engine": eng, "unreal": side, "regions": prints, "world": world, "recheck": recheck, "carry": {},
+            "world_rebuilt": world_changed, "reuse": {} if why else vouched_folders(rec), "pace": pace,
+            "world_boxes": boxes, "world_shots": shots, "world_walks": [], "world_carry": world_carry,
+            "smoke_walk": walks[0]["id"] if walks else None, "skip_walks": []}
+
+
+def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint", quick: bool = False) -> int:
     regions = ids or built_regions()
+    if quick:
+        p = plan_quick(regions, engine, pace)
+        save(PLAN, p)
+        print(f"plan ({p['mode']}, quick{': everything, ' + p['why_all'] if p['why_all'] else ''}) on {p['commit']}"
+              f"{' (uncommitted changes)' if p['dirty'] else ''}")
+        print(f"  import again: {', '.join(p['recheck']) or 'no region'}; the world level: {len(p['world_shots'])} of "
+              f"{len(p['world']['view_prints']) if p['world'] else 0} viewpoints, smoke walk {p['smoke_walk']}")
+        if p["full_due"]:
+            print(f"  A FULL CHECK IS DUE: none recorded in the last {FULL_EVERY_H} h")
+        return 0
     side, eng = unreal_print(), engine_version(engine)
     prints = {rid: region_print(rid) for rid in regions}
     world = world_print()
@@ -406,7 +491,7 @@ def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint") -
         or any(w.get("pace") != pace for w in was["walks"]))  # walked at another pace: walk again (D57)
     mode = "full" if why else "changed" if recheck or world_changed else "nothing"
     # Import folders (content path -> its meshes) that passing runs made and the record still vouches for.
-    reuse = {d: paths for part in (*old.values(), *([was] if was else [])) for d, paths in part["folders"].items()}
+    reuse = {} if why else vouched_folders(rec)
     origin = world_manifest().get("origin_bng") if world else None
     boxes = {r: region_box_cm(r, origin) for r in world["regions"]} if world else {}
     shots, walks, world_carry = (world_selection(world, was, prints, recheck, boxes, pace) if world_changed
@@ -446,8 +531,9 @@ def begin() -> int:
     if p["why_full"]:
         RECORD.unlink()
         return 0
-    rec["regions"] = {r: v for r, v in rec["regions"].items() if r not in p["recheck"]}
-    rec["world"] = None
+    if p["mode"] != "quick":  # a quick run builds no region level: theirs stay vouched for
+        rec["regions"] = {r: v for r, v in rec["regions"].items() if r not in p["recheck"]}
+    rec["world"] = rec["level"] = None
     save(RECORD, rec)
     return 0
 
@@ -459,6 +545,11 @@ def record() -> int:
         return 1
     if not (a.get("screenshots") and a.get("walks")):
         print("not recorded: the run skipped its screenshots or walks")
+        return 1
+    quick = p["mode"] == "quick"
+    if quick and p.get("smoke_walk") and not any(w["id"] == p["smoke_walk"] for w in (a.get("world") or {}).get(
+            "walks", [])):
+        print("not recorded: the quick run did not walk its smoke walk")
         return 1
     # Every region, carried ones too: the world level placed whatever build/ held when it ran.
     changed = [r for r in p["regions"] if not (BUILD / "regions" / r / "manifest.json").exists()
@@ -479,34 +570,155 @@ def record() -> int:
         return [{"id": w["id"], "reached_m": w["reached_m"], "length_m": w["length_m"], "pace": w.get("pace")}
                 for w in part.get("walks", [])]
 
-    for r in p["recheck"]:
-        got = a["regions"][r]
-        rec["regions"][r] = {**p["regions"][r], "commit": commit, "date": date, "walks": walks(got),
-                             "walked_in_world": got.get("walked_in_world", []),
-                             "folders": {d: m for d, m in folders.items() if d.startswith(region_content(r))}}
+    if not quick:  # a quick run builds no region level
+        for r in p["recheck"]:
+            got = a["regions"][r]
+            rec["regions"][r] = {**p["regions"][r], "commit": commit, "date": date, "walks": walks(got),
+                                 "walked_in_world": got.get("walked_in_world", []),
+                                 "folders": {d: m for d, m in folders.items() if d.startswith(region_content(r))}}
     if p["world"] and a.get("world"):
         carried = p.get("world_carry") or {"walks": [], "shots": {}}
         walked = [{**w, "commit": commit, "date": date} for w in walks(a["world"])]
         shot = {s["id"]: {"commit": commit, "date": date, "sha1": sha1(shot_file(s["id"]))}
                 for s in a["world"].get("screenshots", []) if s["ok"] and shot_file(s["id"]).exists()}
-        missing = (set(p["world"].get("walk_prints", {})) - {w["id"] for w in walked + carried["walks"]}) | (
-            set(p["world"].get("view_prints", {})) - set(shot) - set(carried["shots"]))
+        missing = set(p["world"].get("view_prints", {})) - set(shot) - set(carried["shots"])
+        if not quick:  # a quick run walks one smoke walk, not the world's walks
+            missing |= set(p["world"].get("walk_prints", {})) - {w["id"] for w in walked + carried["walks"]}
         if missing:  # the plan said to walk or shoot them, or carried them: neither happened
             print(f"not recorded: world walks or viewpoints neither checked nor carried over: {', '.join(sorted(missing))}")
             return 1
-        rec["world"] = {**{k: p["world"][k] for k in ("fingerprint", "files", "rest", "walk_prints", "view_prints")
-                           if k in p["world"]},
-                        "commit": commit, "date": date, "walks": walked + carried["walks"],
-                        "shots": {**carried["shots"], **shot}, "boxes": p.get("world_boxes", {}),
-                        "folders": {d: m for d, m in folders.items() if d.startswith(f"{CONTENT}/World/")},
-                        "regions": {r: p["regions"][r]["fingerprint"] for r in p["world"]["regions"]
-                                    if r in p["regions"]}}
+        world = {**{k: p["world"][k] for k in ("fingerprint", "files", "rest", "walk_prints", "view_prints")
+                    if k in p["world"]},
+                 "commit": commit, "date": date, "walks": [] if quick else walked + carried["walks"],
+                 "shots": {**carried["shots"], **shot}, "boxes": p.get("world_boxes", {}),
+                 "folders": {d: m for d, m in folders.items() if d.startswith(f"{CONTENT}/World/")},
+                 "regions": {r: p["regions"][r]["fingerprint"] for r in p["world"]["regions"] if r in p["regions"]}}
+        rec["level"] = {**world, "mode": p["mode"]}  # what L_<world> holds now (#103)
+        if quick:
+            rec["quick"] = {"commit": commit, "date": date, "folders": folders,
+                            "regions": {r: p["regions"][r]["fingerprint"] for r in p["regions"]}}
+        else:
+            rec["world"] = world
     rec["last_run"] = {"commit": commit, "mode": p["mode"], "started": a["started"],
                        "finished": a.get("finished"), "recheck": p["recheck"], "carry": p["carry"],
                        "world_walks": p.get("world_walks", []), "world_shots": p.get("world_shots", [])}
     save(RECORD, rec)
-    print(f"recorded ({p['mode']}) on {commit}: re-checked {', '.join(p['recheck']) or 'no region'}"
-          + (f"; carried over {', '.join(f'{r} ({c['commit']})' for r, c in p['carry'].items())}" if p["carry"] else ""))
+    done = record_cameras(a, commit, date)
+    print(f"recorded ({p['mode']}{'-verified' if quick else ''}) on {commit}: "
+          + (f"imported again {', '.join(p['recheck']) or 'no region'}" if quick
+             else f"re-checked {', '.join(p['recheck']) or 'no region'}")
+          + ("; carried over " + ", ".join(f"{r} ({c['commit']})" for r, c in p["carry"].items()) if p["carry"] else "")
+          + (f"; camera files shot: {', '.join(done)}" if done else ""))
+    return 0
+
+
+def record_cameras(a: dict, commit: str, date: str) -> list[str]:
+    """Camera files whose afters this passing run shot, every one: done in their present form (cameras_done.json)."""
+    pre = load(PRESTART) or {}
+    shot = (a.get("cameras") or {}).get("after", {})
+    done = load(CAMERAS_DONE) or {}
+    out = []
+    for stem, f in (pre.get("cameras") or {}).items():
+        got = shot.get(stem, [])
+        if f.get("cameras") and len(got) == len(f["cameras"]) and all(s["ok"] for s in got):
+            done[stem] = {"sha1": f["sha1"], "commit": commit, "date": date, "befores": f.get("befores")}
+            out.append(stem)
+    if out:
+        save(CAMERAS_DONE, done)
+    return out
+
+
+# --- prestart, go --------------------------------------------------------------------------------------------------
+
+def _cameras_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("cameras", Path(__file__).resolve().parent / "cameras.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def befores_kept(stem: str, sha: str) -> dict | None:
+    """The befores an earlier run shot of this form of the file, if every one is there (a run that failed after
+    shooting them rebuilt the level they were shot on: they cannot be shot again)."""
+    spec = load(CAMERAS / stem / "before" / "spec.json")
+    if not spec or spec.get("sha1") != sha:
+        return None
+    if all((CAMERAS / stem / "before" / f"{c['id']}.png").exists() for c in spec["cameras"]):
+        return spec
+    return None
+
+
+def prestart(full: bool, engine: str | None, quick: bool = False) -> int:
+    """Before the pipeline (#103): which camera files are due and their befores, and which imports the editor may
+    reuse while the pipeline builds (none if the plan will be full: a full check imports afresh). Writes
+    prestart.json; clears the ready markers and the go file."""
+    for stale in (GO, OUT / "automation.json"):
+        stale.unlink(missing_ok=True)
+    if READY.exists():
+        for f in READY.iterdir():
+            f.unlink()
+    rec = load(RECORD)
+    side, eng = unreal_print(), engine_version(engine)
+    same = (bool(rec) and rec["unreal"] == side and (not eng or rec["engine"] == eng)
+            and (quick or not stale_full(rec)))  # the plan's own reasons for a full check (and --full)
+    lvl = level_record(rec)
+    world_id = world_manifest()["world"] if (BUILD / "world" / "manifest.json").exists() else None
+    level_ok = bool(lvl) and world_id is not None and level_exists(world_id)
+    done = load(CAMERAS_DONE) or {}
+    due = []
+    for path in sorted(REGISTRY.glob("*.json")):
+        if done.get(path.stem, {}).get("sha1") != sha1(path):
+            due.append(path)
+    cams, errors = {}, {}
+    placed = {}
+    to_place = [p for p in due if not befores_kept(p.stem, sha1(p))]
+    if to_place:
+        cm = _cameras_module()
+        try:
+            placed = cm.prepare(to_place, BUILD, cm.origin(REPO))
+        except Exception as exc:  # noqa: BLE001 - no build/ to place them on: the run goes on without them
+            errors["*"] = f"{type(exc).__name__}: {exc}"
+    for path in due:
+        stem, sha = path.stem, sha1(path)
+        kept = befores_kept(stem, sha)
+        if kept:
+            cams[stem] = {**{k: kept.get(k) for k in ("issue", "lane", "what")}, "sha1": sha, "befores": "kept",
+                          "level_commit": kept.get("level_commit"), "cameras": kept["cameras"]}
+            continue
+        f = placed.get(stem)
+        if not f or f.get("error") and not f.get("cameras"):
+            errors[stem] = (f or {}).get("error") or errors.get("*", "not placed")
+            continue
+        if f.get("error"):
+            errors[stem] = f["error"]
+        cams[stem] = {**{k: f[k] for k in ("issue", "lane", "what")}, "sha1": sha, "cameras": f["cameras"],
+                      "befores": "shoot" if level_ok else "none",
+                      "level_commit": lvl.get("commit") if level_ok else None}
+        before = CAMERAS / stem / "before"
+        if before.exists():
+            for old in before.iterdir():
+                old.unlink()
+        if level_ok:
+            save(before / "spec.json", {**cams[stem], "befores": "shot"})
+    out = {"made": now(), "full": full, "level_ok": level_ok, "level_commit": lvl.get("commit") if lvl else None,
+           "cameras": cams, "errors": errors, "reuse": vouched_folders(rec) if same and not full else {},
+           "world_level": world_id}
+    save(PRESTART, out)
+    due_list = ", ".join(f"{s} ({c['befores']})" for s, c in cams.items()) or "none"
+    print(f"prestart: world level {'as verified on ' + str(out['level_commit']) if level_ok else 'NOT as verified'}; "
+          f"camera files due: {due_list}")
+    for stem, err in errors.items():
+        print(f"  camera file {stem}: {err}")
+    for stem, c in cams.items():
+        for cam in c["cameras"]:
+            if cam.get("moved") or "NOT CLEAR" in cam.get("how", "") or "CHECK" in cam.get("how", ""):
+                print(f"  {stem}/{cam['id']}: {cam['how']}")
+    return 0
+
+
+def go(abort: str | None) -> int:
+    save(GO, {"made": now(), "abort": abort})
     return 0
 
 
@@ -523,13 +735,24 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--full", action="store_true")
     pl.add_argument("--engine")
     pl.add_argument("--pace", default="sprint", choices=("sprint", "walk"))
+    pl.add_argument("--quick", action="store_true")
+    ps = sub.add_parser("prestart")
+    ps.add_argument("--full", action="store_true")
+    ps.add_argument("--quick", action="store_true")
+    ps.add_argument("--engine")
+    g = sub.add_parser("go")
+    g.add_argument("--abort")
     sub.add_parser("begin")
     sub.add_parser("record")
     a = ap.parse_args(argv)
     if a.cmd == "pipeline":
         return pipeline(a.regions, a.force, a.missing, a.jobs)
     if a.cmd == "plan":
-        return plan(a.regions, a.full, a.engine, a.pace)
+        return plan(a.regions, a.full, a.engine, a.pace, a.quick)
+    if a.cmd == "prestart":
+        return prestart(a.full, a.engine, a.quick)
+    if a.cmd == "go":
+        return go(a.abort)
     return begin() if a.cmd == "begin" else record()
 
 
