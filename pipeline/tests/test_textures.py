@@ -319,3 +319,64 @@ def test_bricks_and_mortar_are_coloured_apart(photo_walls, monkeypatch):
     bricks, mortar = base[sat > 0.3].mean(axis=0), base[sat <= np.percentile(sat, 5)].mean(axis=0)
     assert np.allclose(bricks, (152, 70, 46), atol=12), bricks
     assert np.allclose(mortar, (150, 143, 130), atol=25), mortar  # the joints are thin: their pixels blend
+
+
+def _joint_rows(base, n):
+    """For each of the tile's n bed joints, how many rows around it are mortar-light."""
+    luma = base.mean(axis=2).mean(axis=1)
+    light = luma > (luma.max() + luma.min()) / 2
+    h = len(luma)
+    per = h / n
+    return [int(light[np.round(j * per + np.arange(-per / 2, per / 2)).astype(int) % h].sum()) for j in range(n)]
+
+
+def test_the_storey_seam_is_one_joint_wide_where_the_photographs_courses_are_uneven(tmp_path, monkeypatch):
+    """#84 (the owner's look at the walls-76 pairs): a faint lighter course every storey on plain brick from afar. The
+    tile's courses were cut on an even grid from the photograph, whose joints are a few rows either way of it, and at
+    the storey seam two courses that are not neighbours in it meet: one joint's half and most of another's, a joint
+    twice as wide. Cut course by course at each one's own joint, the seam is a joint like the others."""
+    rows, h, w, courses = np.mgrid[0:256, 0:512], 256, 512, 8
+    y, x = rows
+    tops = np.arange(courses) * h / courses + np.array([0, 3, -2, 3, -3, 1, -3, 2])  # joints off an even grid
+    d = np.min(np.abs((y[..., None] - tops[None, None, :] + h / 2) % h - h / 2), axis=-1)
+    bed = d < 2.5
+    colour = np.where(bed[..., None], [200, 195, 185], [140, 66, 50])
+    ao = np.where(bed, 150, 245)
+    pins = {}
+    (tmp_path / "uneven").mkdir()
+    for role, a in {"color": colour, "normal": np.zeros((h, w, 3)) + [128, 128, 255], "roughness": np.full((h, w), 200),
+                    "ao": ao}.items():
+        Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB" if np.ndim(a) == 3 else "L").save(
+            tmp_path / "uneven" / f"{role}.png")
+        pins[role] = hashlib.sha256((tmp_path / "uneven" / f"{role}.png").read_bytes()).hexdigest()
+    st = photos.PhotoSet("uneven", "test", "uneven", "", "CC0 1.0", "", tuple((r, f"{r}.png", pins[r]) for r in photos.ROLES))
+    monkeypatch.setattr(photos, "TEXTURES_DIR", tmp_path)
+    monkeypatch.setattr(photos, "SETS", {st.id: st})
+    monkeypatch.setattr(photos, "KINDS", {"brick_red": photos.Kind(st.id, courses, 0.075, (2.4, 1.2), None, 0.85, True)})
+    monkeypatch.delenv("VUCKFIELD_PHOTOS", raising=False)
+    textures.clear_caches()
+    try:
+        base = photos.wall_tile("brick_red", 3.0, 2.7, 512, 720)[0]  # 36 courses of 20 rows; 36 % 8: a seam splice
+    finally:
+        textures.clear_caches()
+    widths = _joint_rows(base, 36)
+    assert widths[0] <= np.median(widths[1:]) + 1, widths  # (the even grid: 5 rows against 3)
+
+
+def test_paint_keeps_the_photographs_light_and_shade_in_the_targets_hue(photo_walls, monkeypatch):
+    """#84: weatherboard pulled to white per channel kept WoodSiding009's yellow-green in its grain (a mint cast in the
+    previews). Painted (paint=1), every pixel has the target's hue: its colour in linear light is the target's
+    scaled, so only light and shade vary."""
+    k = photos.KINDS["weatherboard"]
+    target = (226, 224, 214)
+    monkeypatch.setitem(photos.KINDS, "weatherboard", photos.Kind(k.set_id, k.courses, k.course_m, k.size_m, target,
+                                                                  0.75, False, laps=0.45, paint=1.0))
+    photos.wall_tile.cache_clear()
+    base = photos.wall_tile("weatherboard", 3.0, 2.7, 256, 256)[0].reshape(-1, 3)
+    lin = photos._srgb_to_linear(base)
+    lin = lin[(base.max(axis=1) < 0.999) & (lin.sum(axis=1) > 0.02)]     # (unclipped, not black)
+    tgt = photos._srgb_to_linear(np.array(target) / 255)
+    chroma = lin / lin.sum(axis=1, keepdims=True)
+    assert np.abs(chroma - tgt / tgt.sum()).max() < 0.005
+    assert lin.sum(axis=1).std() > 0.05                                    # the grain and the laps' shadows stay
+

@@ -149,7 +149,7 @@ def measure_building(g, floor_z, clad, mirror, origin, surface):
                 cb += t["area"][i] * clip_area(sz, hi=top) / tot
     out["clad_below"] = cb
     # --- windows
-    out.update(windows(fr, comp, mirror))
+    out.update(windows(fr, comp, mirror, surface, origin))
     # --- joints
     out["joints"] = joints(fr, comp, clad)
     return out
@@ -184,8 +184,29 @@ def vkeys(t, idx):
     return out
 
 
-def windows(fr, comp, mirror):
-    res = {"win_whole": 0, "win_partial": 0, "win_partial_below": 0, "door_cells": 0}
+def to_3d(T, P, uv):
+    """Points uv (k, 2) on the faces with UVs T (f, 3, 2) and positions P (f, 3, 3) -> positions (k, 3), NaN where
+    no face holds the point."""
+    out = np.full((len(uv), 3), np.nan)
+    a, b, c = T[:, 0], T[:, 1], T[:, 2]
+    v0, v1 = b - a, c - a
+    den = v0[:, 0] * v1[:, 1] - v0[:, 1] * v1[:, 0]
+    ok = np.abs(den) > 1e-12
+    for i, q in enumerate(uv):
+        w = q - a
+        l1 = np.where(ok, (w[:, 0] * v1[:, 1] - w[:, 1] * v1[:, 0]) / np.where(ok, den, 1), -1)
+        l2 = np.where(ok, (v0[:, 0] * w[:, 1] - v0[:, 1] * w[:, 0]) / np.where(ok, den, 1), -1)
+        inside = (l1 >= -1e-7) & (l2 >= -1e-7) & (l1 + l2 <= 1 + 1e-7)
+        if inside.any():
+            f = int(np.argmax(inside))
+            out[i] = P[f, 0] + l1[f] * (P[f, 1] - P[f, 0]) + l2[f] * (P[f, 2] - P[f, 0])
+    return out
+
+
+def windows(fr, comp, mirror, surface=None, origin=(0.0, 0.0)):
+    """Window cells, and for each whole one how far the ground along its sill (the stone sill's foot, 9 points under
+    its width, sampled on the buildings' surface) stands over it ("sills": the ones over 1 cm)."""
+    res = {"win_whole": 0, "win_partial": 0, "win_partial_below": 0, "door_cells": 0, "sills": []}
     if "facade" not in fr:
         return res
     tab = comp_table(fr, comp, ["facade"])
@@ -249,6 +270,18 @@ def windows(fr, comp, mirror):
                     continue
                 if a > 0.995:
                     res["win_whole"] += 1
+                    if surface is not None:
+                        Ts = np.concatenate([t["T"][tab[m]["idx"]] for m in members])
+                        Ps = np.concatenate([t["P"][tab[m]["idx"]] for m in members])
+                        q = np.column_stack([j + WX[0] + np.linspace(0.02, 0.98, 9) * (WX[1] - WX[0]),
+                                             np.full(9, wy[0] + 1e-4)])
+                        xyz = to_3d(Ts, Ps, q)
+                        okp = np.isfinite(xyz[:, 0])
+                        if okp.any():
+                            g = surface.sample(xyz[okp, 0] + origin[0], xyz[okp, 1] + origin[1])
+                            over = float(np.max(g - xyz[okp, 2]))
+                            if over > 0.01:
+                                res["sills"].append((round(over, 3), k))
                 else:
                     res["win_partial"] += 1
                     if k < 0:
