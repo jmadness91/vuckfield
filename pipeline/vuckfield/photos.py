@@ -102,6 +102,12 @@ SETS: dict[str, PhotoSet] = {s.id: s for s in (
                     "normal": "9b7c1c1f5d1b99eadc652b4b1553305cff3285f4621aab23de3dff7357b7ecb6",
                     "roughness": "0e1ad6b7542b826ae084d373eec033db9578368d3769ce51101e275230516e78",
                     "ao": "ccd0e7517b4d7966badbb666a788ec7fbdb92bde4b2df37a4c98187b63a3452f"}),
+    # Ground (ground batch). Short dense lawn grass (ambientCG: 1.4 x 1.4 m). Made procedurally (Substance), not
+    # photographed: neither library has a CC0 photograph of a green lawn (Poly Haven's grass sets are brown, autumn).
+    _acg("Grass004", {"color": "735b141c8f1972e70a45879424f1238fea9f887324173097785f4ac36e67e9a3",
+                      "normal": "15ccad231764049d6581a52076d02bb6b627df77895cb0508e4017d8a4877fef",
+                      "roughness": "c449fdf1e779eb7be5a19c1d58ee28cc155ed0523a141b151f3cbc843c4ae2e3",
+                      "ao": "0f9180993db4c7b9479ad2a4b65763d90e8668fb7e800baff68cac1883a9dff5"}),
     # Corrugated steel sheet, its profile in the normal map (ambientCG: ten ribs across): low roofs of big buildings.
     _acg("CorrugatedSteel005", {"color": "02712624718790be0d84d8ec3ed7cdf5240a94f46d1fac670a62c6cb6f66bb0f",
                                 "normal": "bd785f2c7be529e23d4afff642614819c02f023e0c8481abb243bf795c5e6c91",
@@ -173,7 +179,13 @@ class Kind:
     # used, each found where it is (_found_joints), not assumed even: a roof photograph has a ridge band at its top
     # and does not tile up and down. `courses` is then about how many the whole image holds.
     stretch: float = 1.0  # units drawn this much wider than photographed (a roof photo's tiles are taller than ours)
+    flatten_m: float = 0.0  # ground: variation wider than about twice this is taken out of every map, so the tile
+    # has no blotch that the eye, from the air, would see repeat; the ground's larger variation is its vertex colours'
 
+
+# The grass texture's mean colour (sRGB): in each channel at least every land cover's tint, dried and brightened by the
+# noise (textures.COVERS, ground.py; test_ground checks it), so a vertex colour of at most 1 reaches each.
+GRASS_MEAN = (104, 118, 61)
 
 KINDS = {
     # Bricks a warm red-orange like Uckfield's stock brick, the photograph's wide lime joints a little darker (its
@@ -207,6 +219,9 @@ KINDS = {
     # the photograph's own scale; the sheet's ribs (its profile is in the normal map alone) run down the slope.
     "roof_felt": Kind("polyhaven-bitumen", None, None, (20.0, 20.0), (64, 64, 66), 0.9, False),
     "roof_metal": Kind("ambientcg-CorrugatedSteel005", None, None, (2.5, 2.5), (146, 151, 150), 0.5, False, paint=1.0),
+    # Ground (ground batch): every open ground's grass, at the set's own 1.4 m, its mean GRASS_MEAN (a yellow-green no
+    # ground shows: the vertex colours, which can only darken, take it to each land cover's, ground.py), flattened.
+    "grass": Kind("ambientcg-Grass004", None, None, (1.4, 1.4), GRASS_MEAN, 0.92, False, flatten_m=0.12),
 }
 FADE_M = 0.12  # crossfade at the seam of a kind without joints
 
@@ -454,6 +469,8 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
         out = [fade(o, bl, tv) for o, bl in zip(out, across(yg - ht))]
     out = [o.reshape(px_h, ov, px_w, ov, *o.shape[2:]).mean(axis=(1, 3)) for o in out]
     base, nrm, rgh, occ = out
+    if k.flatten_m:
+        base, nrm, rgh, occ = _flatten(base, nrm, rgh, occ, k.flatten_m * px_h / height_m)
     if k.laps and n:  # the shadow under each lap: from each board's lower edge (a course boundary) down a few mm
         r = (np.arange(px_h) + 0.5) % (px_h / n)
         shade = k.laps * np.exp(-r / (k.lap_m * px_h / height_m))[:, None]
@@ -484,6 +501,24 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
     v /= np.linalg.norm(v, axis=2, keepdims=True) + 1e-9
     nrm = (v + 1) / 2
     return tuple(np.ascontiguousarray(a, dtype=np.float32) for a in (base, nrm, rgh, occ))
+
+
+def _flatten(base, nrm, rgh, occ, sigma_px: float):
+    """The maps with their variation wider than about 2 sigma taken out (wrapping: the tile repeats): colour and
+    occlusion divided by their blurred selves, roughness and the normals' tilt less theirs, each mean kept."""
+    from scipy.ndimage import gaussian_filter
+
+    def low(a):
+        return gaussian_filter(a, (sigma_px, sigma_px) + (0,) * (a.ndim - 2), mode="wrap")
+    lin = _srgb_to_linear(base)
+    lin = lin / np.maximum(low(lin), 1e-4) * lin.reshape(-1, 3).mean(axis=0)
+    occ = np.clip(occ / np.maximum(low(occ), 1e-4) * occ.mean(), 0, 1)
+    rgh = np.clip(rgh - low(rgh) + rgh.mean(), 0, 1)
+    v = nrm * 2 - 1
+    v[..., :2] = v[..., :2] - low(v[..., :2])
+    v[..., 2] = np.maximum(v[..., 2], 0.2)
+    v /= np.linalg.norm(v, axis=2, keepdims=True)
+    return _linear_to_srgb(lin), (v + 1) / 2, rgh, occ
 
 
 def clear_caches() -> None:

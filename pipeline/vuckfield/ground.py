@@ -1,0 +1,250 @@
+"""The ground's colour (ground batch): what tints the one grass texture over all open ground, per terrain vertex.
+
+glTF's COLOR_0 multiplies the base colour (Unreal's glTF material and Blender's importer both do). The grass texture
+(textures.py, "grass") has no variation wider than a tuft, so nothing in it can be seen repeating from the air; all
+the ground's larger variation is here, a function of BNG position alone, so two regions colour a seam's vertices
+alike, and the surround (surround.py) its own:
+- land cover from OSM (the raw download, not shifted: both regions read the same polygons): woods (natural=wood,
+  landuse=forest) a leaf-litter olive, scrub and heath a darker green, meadows, farmland and grassland a yellower
+  green (textures.COVERS);
+- the LIDAR's canopy (first return over MIN_CANOPY_M off the buildings, as trees.py finds crowns), so the ground
+  agrees with the trees drawn: a wood's floor is leaf litter only under its canopy, rough grass (scrub) in its
+  clearings; canopy dense over tens of metres past the town is woodland floor (copses OSM does not map); ground
+  under any crown a little darker (CROWN_SHADE);
+- elsewhere, lawn in the town (urban land use, parks and playing fields, schools, churchyards; and within BUILT_M of
+  any building: gardens), and countryside past it: pasture from lawn-green to meadow in field-sized patches
+  (FIELD_OCTAVES), as the surround draws all the land round the world, so a region's rural edge meets it unseen;
+- rasterised on a 2 m BNG grid and softened (SOFT_M), so an edge blends over a few metres;
+- noise: brightness, +- textures.GROUND_VARY, over three scales (OCTAVES, 7 to 80 m), and patches of drier, yellower
+  grass (DRY_OCTAVES) on lawns and meadows, less on scrub, none in woods.
+On the regions' outline the surround takes the regions' own colours (surround.py).
+"""
+from __future__ import annotations
+
+import numpy as np
+import shapely
+
+from . import photos, textures, trees
+
+CELL_M = 2.0      # the land-cover raster: a BNG grid whose points are the terrain's vertices (every region's is 2 m)
+SOFT_M = 2.5      # its softening (Gaussian sigma): a wood's edge blends over about 2 x this either side
+MARGIN_M = 96.0   # the raster reaches this far past the box asked for (a region's apron, its blur), so a seam's
+                  # vertices read the same raster in both regions
+# Land cover by OSM tag. Where covers overlap, the first in PRIORITY wins; then the town's lawn; the rest countryside.
+COVER_TAGS = {("natural", "wood"): "wood", ("landuse", "forest"): "wood",
+              ("natural", "scrub"): "scrub", ("natural", "heath"): "scrub",
+              ("landuse", "meadow"): "meadow", ("landuse", "farmland"): "meadow", ("natural", "grassland"): "meadow",
+              ("landuse", "orchard"): "meadow"}
+PRIORITY = ("wood", "scrub", "meadow")
+# The town: its open ground is lawn (gardens, verges, parks, playing fields, churchyards, building sites since built).
+TOWN_TAGS = {"landuse": {"residential", "commercial", "retail", "industrial", "construction", "cemetery", "allotments",
+                         "grass", "village_green", "religious", "education", "garages", "railway", "brownfield"},
+             "leisure": {"park", "recreation_ground", "pitch", "playground", "garden", "golf_course", "sports_centre",
+                         "common", "track", "bowling_green"},
+             "amenity": {"school", "college", "hospital", "grave_yard", "place_of_worship", "parking",
+                         "community_centre", "university", "kindergarten"}}
+BUILT_M = 30.0  # and as far as this from any building (gardens round a house in the country)
+CANOPY_SOFT_M, CANOPY_DENSE_M = 3.0, 8.0  # the canopy's share round a point (Gaussian sigma), near and over a copse
+WOOD_FLOOR_AT = 0.5   # a mapped wood is all leaf litter where its canopy covers this much, rough grass where none
+DENSE_FROM, DENSE_TO = 0.6, 0.9  # an unmapped copse: woodland floor from this canopy share (CANOPY_DENSE_M) to all
+CROWN_SHADE = 0.12    # ground under a full canopy this much darker
+DRYING = {"lawn": 1.0, "meadow": 1.0, "scrub": 0.5, "wood": 0.0}  # how far each cover's grass dries (DRY_MAX of it)
+# (wavelength m, weight): brightness; dryness; the surround's fields (lawn-green pasture to meadow)
+OCTAVES = ((7.0, 0.2), (22.0, 0.35), (80.0, 0.45))
+DRY_OCTAVES = ((30.0, 0.5), (110.0, 0.5))
+FIELD_OCTAVES = ((260.0, 0.6), (700.0, 0.4))
+SEEDS = {"bright": 11, "dry": 23, "field": 37}
+
+
+def cover_of(tags: dict) -> str | None:
+    """The land cover an OSM area's tags give: one of PRIORITY, "town" (lawn), or None."""
+    for (k, v), cover in COVER_TAGS.items():
+        if tags.get(k) == v:
+            return cover
+    if any(tags.get(k) in vs for k, vs in TOWN_TAGS.items()):
+        return "town"
+    return None
+
+
+def _hash(ix: np.ndarray, iy: np.ndarray, seed: int) -> np.ndarray:
+    """A lattice point's value in [0, 1): integer hashing (splitmix64's finaliser), the same on every machine."""
+    with np.errstate(over="ignore"):
+        h = (ix.astype(np.int64).view(np.uint64) * np.uint64(0x9E3779B97F4A7C15)
+             ^ iy.astype(np.int64).view(np.uint64) * np.uint64(0xC2B2AE3D27D4EB4F)
+             ^ np.uint64(seed) * np.uint64(0x165667B19E3779F9))
+        h = (h ^ (h >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
+        h = (h ^ (h >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
+        h = h ^ (h >> np.uint64(31))
+    return (h >> np.uint64(11)).astype(np.float64) / float(2 ** 53)
+
+
+def _value(e: np.ndarray, n: np.ndarray, wavelength: float, seed: int) -> np.ndarray:
+    """Value noise in [0, 1): random values on a square lattice `wavelength` apart in BNG, smoothly interpolated."""
+    x, y = np.asarray(e, np.float64) / wavelength, np.asarray(n, np.float64) / wavelength
+    ix, iy = np.floor(x), np.floor(y)
+    fx, fy = x - ix, y - iy
+    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+    a, b = _hash(ix, iy, seed), _hash(ix + 1, iy, seed)
+    c, d = _hash(ix, iy + 1, seed), _hash(ix + 1, iy + 1, seed)
+    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
+
+
+def fbm(e, n, octaves, seed: int, min_wl: float = 0.0) -> np.ndarray:
+    """Octaves of value noise, each its own seed and its lattice turned by its own angle (a lattice's rows and
+    columns show in value noise; turned, no two octaves' line up), weighted: about 0 (-1 .. 1), deterministic in BNG.
+    min_wl: octaves shorter than this are left out (not reweighted): what a mesh with vertices min_wl / 2 apart can
+    carry without aliasing (the surround's rings)."""
+    e, n = np.asarray(e, np.float64), np.asarray(n, np.float64)
+    total = sum(w for _, w in octaves)
+    out = np.zeros(np.broadcast(e, n).shape)
+    for k, (wl, w) in enumerate(octaves):
+        if wl < min_wl:
+            continue
+        t = np.radians(23.0 + 41.0 * k + 7.0 * seed)
+        c, s = np.cos(t), np.sin(t)
+        out = out + w * (2 * _value(c * e - s * n, s * e + c * n, wl, seed * 101 + k) - 1)
+    return out / total
+
+
+def brightness(e, n, min_wl: float = 0.0) -> np.ndarray:
+    """1 +- textures.GROUND_VARY: the octaves' sum, its spread (about 0.3) stretched to the full range."""
+    return 1 + textures.GROUND_VARY * np.clip(2.5 * fbm(e, n, OCTAVES, SEEDS["bright"], min_wl), -1, 1)
+
+
+def dryness(e, n, min_wl: float = 0.0) -> np.ndarray:
+    """0 .. 1: patches where grass has dried, about a third of the ground."""
+    return np.clip(fbm(e, n, DRY_OCTAVES, SEEDS["dry"], min_wl) / 0.3, 0, 1)
+
+
+def _lin(rgb) -> np.ndarray:
+    return photos._srgb_to_linear(np.asarray(rgb, np.float64) / 255)
+
+
+def to_colour0(tint_linear: np.ndarray) -> np.ndarray:
+    """(k, 3) linear colours -> (k, 4) uint8 COLOR_0 (linear, as glTF's is): each over the grass texture's mean."""
+    c = np.clip(tint_linear / _lin(photos.GRASS_MEAN), 0, 1)
+    return np.column_stack([np.round(c * 255).astype(np.uint8), np.full(len(c), 255, np.uint8)])
+
+
+def _tint(shares: np.ndarray, e, n, min_wl: float = 0.0) -> np.ndarray:
+    """(k, 3) linear colours of ground whose cover shares are `shares` (k, 4: lawn, wood, scrub, meadow)."""
+    names = ("lawn", *PRIORITY)
+    base = shares @ np.stack([_lin(textures.COVERS[c]) for c in names])
+    dry = dryness(e, n, min_wl) * textures.DRY_MAX * (shares @ np.array([DRYING[c] for c in names]))
+    base = base * (1 - dry[:, None]) + _lin(textures.DRY)[None, :] * dry[:, None]
+    return base * brightness(e, n, min_wl)[:, None]
+
+
+def field(e, n, min_wl: float = 0.0) -> np.ndarray:
+    """0 (lawn-green pasture) .. 1 (meadow): the countryside's fields, in patches a few hundred metres across."""
+    return np.clip(0.5 + 0.9 * fbm(e, n, FIELD_OCTAVES, SEEDS["field"], min_wl), 0, 1)
+
+
+class Ground:
+    """Land cover over a BNG box (and MARGIN_M round it) from OSM areas (osm.read_areas(..., wanted): covers, the
+    town's land use and buildings), as softened shares on CELL_M grid points at whole multiples of CELL_M: each of
+    PRIORITY, the town (lawn), and the countryside (the rest)."""
+
+    def __init__(self, areas: list, box: tuple[float, float, float, float], canopy=None):
+        """canopy(E, N) -> heights of vegetation over the ground at 1 m points (canopy_from), or None: no LIDAR."""
+        w, s, e, n = box
+        self.e0 = np.floor((w - MARGIN_M) / CELL_M) * CELL_M
+        self.n0 = np.floor((s - MARGIN_M) / CELL_M) * CELL_M
+        cols = int(np.ceil((e + MARGIN_M - self.e0) / CELL_M)) + 1
+        rows = int(np.ceil((n + MARGIN_M - self.n0) / CELL_M)) + 1
+        E, N = np.meshgrid(self.e0 + CELL_M * np.arange(cols), self.n0 + CELL_M * np.arange(rows))
+        reach = shapely.box(self.e0, self.n0, E[0, -1], N[-1, 0])
+        taken = np.zeros(E.shape, bool)
+        shares = []
+        from scipy.ndimage import gaussian_filter
+        for cover in (*PRIORITY, "town"):
+            geoms = [shapely.make_valid(a.polygon()) for a in areas if cover_of(a.tags) == cover]
+            if cover == "town":
+                geoms += [shapely.make_valid(a.polygon()).buffer(BUILT_M, 4) for a in areas if "building" in a.tags]
+            geom = shapely.union_all([g for g in geoms if g.intersects(reach)]) if geoms else shapely.Polygon()
+            inside = np.zeros(E.shape, bool) if geom.is_empty else shapely.contains_xy(geom, E, N)
+            mask = inside & ~taken
+            taken |= inside
+            shares.append(gaussian_filter(mask.astype(np.float64), SOFT_M / CELL_M, mode="nearest"))
+        # lawn (the town's), PRIORITY's, then the countryside's: the rest
+        S = np.stack([shares[-1], *shares[:-1], 1 - np.sum(shares, axis=0)], axis=-1)
+        cover = np.zeros(E.shape)
+        if canopy is not None:
+            # each 2 m point's share of canopy, from the 1 m cells round it, then softened
+            q = (-0.5, 0.5)
+            veg = np.mean([canopy(E + dx, N + dy) >= trees.MIN_CANOPY_M for dx in q for dy in q], axis=0)
+            built = [shapely.make_valid(a.polygon()).buffer(trees.BUILDING_BUFFER_M, 4) for a in areas
+                     if "building" in a.tags]
+            if built:
+                veg = np.where(shapely.contains_xy(shapely.union_all(built), E, N), 0.0, veg)
+            cover = gaussian_filter(veg, CANOPY_SOFT_M / CELL_M, mode="nearest")
+            dense = np.clip((gaussian_filter(veg, CANOPY_DENSE_M / CELL_M, mode="nearest") - DENSE_FROM)
+                            / (DENSE_TO - DENSE_FROM), 0, 1)
+            w, sc = 1, 1 + PRIORITY.index("scrub")
+            under = np.clip(cover / WOOD_FLOOR_AT, 0, 1)
+            S[..., sc] += S[..., w] * (1 - under)   # a mapped wood's clearings: rough grass
+            S[..., w] *= under
+            dense = dense * (1 - S[..., 0])         # a copse past the town: woodland floor, whatever is mapped
+            S = S * (1 - dense[..., None])          # (in the town, a garden's trees and its sheds' roofs alike)
+            S[..., w] += dense
+        self.shares = np.concatenate([S, cover[..., None]], axis=-1)  # and the canopy's share, last
+
+    def cover_shares(self, e, n) -> np.ndarray:
+        """(k, 4) shares of lawn, wood, scrub, meadow at points (bilinear; exact at the grid's points), the
+        countryside's share split between lawn and meadow by its fields."""
+        raw = self.raw_shares(e, n)[:, :-1]
+        t = field(np.asarray(e, np.float64).ravel(), np.asarray(n, np.float64).ravel())
+        out = raw[:, :-1].copy()
+        out[:, 0] += raw[:, -1] * (1 - t)
+        out[:, 1 + PRIORITY.index("meadow")] += raw[:, -1] * t
+        return out
+
+    def raw_shares(self, e, n) -> np.ndarray:
+        """(k, 6) shares of the town's lawn, wood, scrub, meadow and the countryside at points, then the canopy's
+        share there (0 .. 1, not part of the sum)."""
+        e, n = np.asarray(e, np.float64).ravel(), np.asarray(n, np.float64).ravel()
+        rows, cols = self.shares.shape[:2]
+        fx = np.clip((e - self.e0) / CELL_M, 0, cols - 1.000001)
+        fy = np.clip((n - self.n0) / CELL_M, 0, rows - 1.000001)
+        j, i = np.floor(fx).astype(int), np.floor(fy).astype(int)
+        fx, fy = (fx - j)[:, None], (fy - i)[:, None]
+        S = self.shares
+        return ((S[i, j] * (1 - fx) + S[i, j + 1] * fx) * (1 - fy)
+                + (S[i + 1, j] * (1 - fx) + S[i + 1, j + 1] * fx) * fy)
+
+    def colours(self, e, n) -> np.ndarray:
+        """(k, 4) uint8 COLOR_0 at BNG points."""
+        e, n = np.asarray(e, np.float64).ravel(), np.asarray(n, np.float64).ravel()
+        shade = 1 - CROWN_SHADE * self.raw_shares(e, n)[:, -1]
+        return to_colour0(_tint(self.cover_shares(e, n), e, n) * shade[:, None])
+
+
+def countryside(e, n, min_wl: float = 0.0) -> np.ndarray:
+    """(k, 4) uint8 COLOR_0 past the regions (the surround): pasture from lawn-green to meadow in field-sized patches,
+    with the regions' noise; min_wl as fbm's (a ring's vertices are its cell apart)."""
+    e, n = np.asarray(e, np.float64).ravel(), np.asarray(n, np.float64).ravel()
+    t = field(e, n, min_wl)
+    shares = np.zeros((len(e), 1 + len(PRIORITY)))
+    shares[:, 0], shares[:, 1 + PRIORITY.index("meadow")] = 1 - t, t
+    return to_colour0(_tint(shares, e, n, min_wl))
+
+
+def wanted(tags: dict) -> bool:
+    """The OSM areas Ground reads (osm.read_areas): covers, the town's land use, buildings."""
+    return cover_of(tags) is not None or "building" in tags
+
+
+def canopy_from(dtm, dsm_first):
+    """canopy(E, N) for Ground: the first return's height over the ground (trees.py's canopy height model)."""
+    return lambda e, n: dsm_first.sample(e, n) - dtm.sample(e, n)
+
+
+def for_region(region, path, dtm=None, dsm_first=None) -> Ground:
+    """A region's Ground from its OSM download (`path`, sources.fetch_osm's) and, given them, its LIDAR (Terrains;
+    default: from the cache, as its build reads them)."""
+    from . import osm, sources
+    from .terrain import Terrain
+    dtm = Terrain.from_geotiff(sources.fetch_dtm(region)) if dtm is None else dtm
+    dsm_first = Terrain.from_geotiff(sources.fetch_dsm_first(region)) if dsm_first is None else dsm_first
+    return Ground(osm.read_areas(path, wanted), (region.min_e, region.min_n, region.max_e, region.max_n),
+                  canopy_from(dtm, dsm_first))

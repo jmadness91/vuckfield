@@ -5,7 +5,7 @@ Attribution strings are also written into each region's `manifest.json`.
 
 | Source | Used for | Access | Licence | Attribution |
 |---|---|---|---|---|
-| OpenStreetMap | Roads, footpaths, building footprints, names | `api.openstreetmap.org/api/0.6/map` | ODbL 1.0 | Map data (c) OpenStreetMap contributors |
+| OpenStreetMap | Roads, footpaths, building footprints, names; land cover (woods, scrub, meadows, farmland) tinting the ground (ground batch, `ground.py`) | `api.openstreetmap.org/api/0.6/map` | ODbL 1.0 | Map data (c) OpenStreetMap contributors |
 | Environment Agency LIDAR Composite DSM 1 m (last return) | Building heights, roof shapes, OSM alignment | WCS `environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-last-return-dsm-1m/wcs` | OGL v3.0 | Contains Environment Agency information (c) Environment Agency and database right |
 | Environment Agency LIDAR Composite DSM 1 m (first return) | Trees: canopy height, crowns; first minus last return separates foliage from solid objects | WCS `environment.data.gov.uk/spatialdata/lidar-composite-digital-surface-model-first-return-dsm-1m/wcs` | OGL v3.0 | Contains Environment Agency information (c) Environment Agency and database right |
 | Environment Agency LIDAR Composite DTM 1 m | Terrain heights: mesh and Landscape heightmap; resampled by the same WCS (`SCALEFACTOR`, 25-400 m) for the coarse ground up to 15 km round the world (#17, `surround.py`) | WCS `environment.data.gov.uk/spatialdata/lidar-composite-digital-terrain-model-dtm-1m/wcs` | OGL v3.0 | Contains Environment Agency information (c) Environment Agency and database right |
@@ -30,6 +30,7 @@ Universal License" (docs.ambientcg.com/license); Poly Haven "Our assets are all 
 | `polyhaven-roof_slates_03` | Poly Haven, [Roof Slates 03](https://polyhaven.com/a/roof_slates_03), Rob Tuytel (3 x 3 m) | Slate roofs (#95) | CC0 1.0 |
 | `polyhaven-bitumen` | Poly Haven, [Bitumen](https://polyhaven.com/a/bitumen), Rob Tuytel (20 x 20 m) | Felt: flat roofs, and low slopes of small buildings (#95) | CC0 1.0 |
 | `ambientcg-CorrugatedSteel005` | ambientCG, [CorrugatedSteel005](https://ambientcg.com/view?id=CorrugatedSteel005) (procedural) | Profiled sheet, painted goosewing grey: low slopes of buildings over 200 m^2 (#95) | CC0 1.0 |
+| `ambientcg-Grass004` | ambientCG, [Grass004](https://ambientcg.com/view?id=Grass004) (procedural, Substance: not a photograph; no CC0 photograph of a green lawn in either library, 2026-12-09) (1.4 x 1.4 m) | All open ground, tinted per vertex by OSM land cover (ground batch) | CC0 1.0 |
 
 Ridge and hip caps (#95) are drawn by `textures._ridge` (half-round tiles, mortar joints and bedding), no set.
 
