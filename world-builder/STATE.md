@@ -8,11 +8,11 @@ file. The backlog is GitHub Issues (D32): `gh issue list --label lane:<lane>`; i
 
 ## Now
 - Milestones: **M1** "looks like Ridgewood" (built; exit test #13 is the owner's) and **M5** "the whole town" (#32;
-  9 regions, the rest in the order D33 sets, edges off buildings, D40; a region's CI seed goes out before it).
+  10 regions, the rest in the order D33 sets, edges off buildings, D40; a region's CI seed goes out before it).
 - World: `nursery-lane` (Ridgewood), `new-town`, `town-centre`, `harlands` (Ridgewood east), `west-park`,
   `ringles-cross` (north of the centre, 581a186), `hempstead` (east of the centre, c33a44d; Unreal PASS on 7a8b4ef),
   `ridgewood` (Ridgewood south of N 119500; Unreal PASS on 4bc4d60), `new-barn-lane` (Ridgewood west of Lewes Road,
-  bfc138a; Unreal PASS on bfc138a) joined in `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
+  bfc138a; Unreal PASS on bfc138a), `forge-rise` (the interior hole, a0e3314; UNVERIFIED) joined in `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
 - History before the lanes (2026-12-07): git log and decisions D1-D30.
 
 ## Lanes
@@ -55,7 +55,8 @@ re-checked in Unreal and which it carried over, and from which commit.
   to the rails, the station track level (#51, #64 closed, D75); roads on their sunken lanes' floors (#19 step (a), D77,
   `roads-19a-d01a57c\`; #19 open for the town-wide offset). Paths stay at 1:1 (#65).
 - Town: no pavement along the six sunken lanes (#85, D78, 0ad1d59; Unreal PASS on 946da0e, `pavements-85-946da0e\`,
-  08-10 Eastbourne Road); UNVERIFIED in Unreal: normals (1bcdce3).
+  08-10 Eastbourne Road). UNVERIFIED in Unreal: normals (1bcdce3); region 10 `forge-rise` (Forge Rise, the Victoria
+  Pleasure Ground; the interior hole, a0e3314; Blender pairs `c:\source\vuckfield-town\previews\fr\after\pairs\`).
   **Is there a pavement on Eastbourne Road S (548338-548484/119584-119476)?** #85 dropped both sides. #88 step 2
   (ground cut back from uphill walls) waits on your look at the blank uphill walls.
 - Buildings (Unreal PASS, looks yours): #41 the Swindells row; #63 semis one colour; #61 52 New Town's hip; #55 fewer

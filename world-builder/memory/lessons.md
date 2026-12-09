@@ -295,3 +295,10 @@ Append-only. Things that cost time once and must not cost it twice.
   keeps. When the floor was tried up to four times, measure2 took the last call, a discarded try, and reported 3 buried
   sills that were never drawn. And a fixed point can cycle: a new floor moved the door, which moved the floor back. Stop
   after N tries and keep the state that is valid (the door standing on its ground).
+- 2026-12-09 (town, forge-rise): tests generated per seam assumed every seam has a road and a building across it,
+  and read their candidates along the whole line. The first interior region brought a seam nothing crosses
+  (west-park|forge-rise) and one no building crosses (new-barn-lane|forge-rise): two tests failed, and a third passed
+  by checking west-park|town-centre's buildings further up the same line. A generated test must read only the stretch
+  it is about, and its "am I looking in the right place" guard must come from the data (raw OSM crosses here), not
+  from an assumption. Also: a join can be built in a scratch copy of the tree (`git archive` plus a `data/cache`
+  junction) while the worktree's build still serves the push before it; copy it in when the code is the same.
