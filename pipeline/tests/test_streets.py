@@ -478,17 +478,19 @@ def test_a_carriageway_on_a_hillside_is_levelled_across_but_still_climbs_along()
     assert area.sum() > 1000 and across.max() < 1e-6
     d = np.array([300.0, 4.8]) / np.hypot(300.0, 4.8)
     assert along == pytest.approx(np.full(len(along), abs(0.02 * d[0] + 0.2 * d[1])), abs=1e-6)
-    assert (np.abs(Z - grid.Z) <= streets.LEVEL_MAX_M + 1e-12).all() and (Z > grid.Z + 0.3).any() and (
-        Z < grid.Z - 0.3).any()  # a cut on the high side, a fill on the low one
+    assert (Z - grid.Z <= streets.LEVEL_MAX_M + 1e-12).all() and (grid.Z - Z <= streets.LEVEL_CUT_MAX_M + 1e-12).all()
+    assert (Z > grid.Z + 0.3).any() and (Z < grid.Z - 0.3).any()  # a cut on the high side, a fill on the low one
 
 
 def test_levelling_moves_the_ground_at_most_its_limit_and_leaves_the_worlds_edge():
-    """#19: on a hillside steeper than the limit allows, a carriageway's ground moves by at most LEVEL_MAX_M; outside
-    the world (the surround meets its edge at the ungraded heights, D41) it stays as it was."""
+    """#19: on a hillside steeper than the limit allows, a carriageway's ground is raised by at most LEVEL_MAX_M and
+    cut by at most LEVEL_CUT_MAX_M (#75); outside the world (the surround meets its edge at the ungraded heights, D41)
+    it stays as it was."""
     r = region()
     lane = [road(1, [(-50, 99.3), (250, 104.1)])]
     _, grid, Z, _ = _levelled(r, _Hillside(1.0), lane)
-    assert np.abs(Z - grid.Z).max() == pytest.approx(streets.LEVEL_MAX_M)
+    assert (Z - grid.Z).max() == pytest.approx(streets.LEVEL_MAX_M)
+    assert (grid.Z - Z).max() == pytest.approx(streets.LEVEL_CUT_MAX_M)
     world = shapely.box(0, 0, 200, 200)
     _, grid, Zw, _ = _levelled(r, _Hillside(1.0), lane, world)
     E, N = np.meshgrid(grid.es, grid.ns)
@@ -522,6 +524,149 @@ def test_a_pavement_beside_a_levelled_carriageway_keeps_its_kerb():
     pave_top = np.minimum(surface.sample(q_out[:, 0], q_out[:, 1]), cap) + streets.LIFT_PAVED_M
     assert len(pts) > 500
     assert (pave_top - road_top == pytest.approx(np.full(len(pts), streets.KERB_M), abs=0.04))
+
+
+def _kerb_steps(r, ground, lane, floor_lines=(), spare=None, walls=None):
+    """The kerb's height every 0.5 m along the north (left) kerb of straight `lane`, 10 m in from the region's edge:
+    the pavement's top 0.5 m out less the road's top 0.5 m in, as build.py draws them on the shaped ground, the
+    pavement capped from the levelled kerb."""
+    plan = streets.plan([lane], [], [], r, floor_lines=floor_lines)
+    grid = meshes.TerrainSurface(r, ground, margin_m=20.0)
+    level, shaped = streets.shape(grid, plan, spare=spare, walls=walls)
+    kerb_ground, surface = copy.copy(grid), meshes.TerrainSurface(r, ground)
+    kerb_ground.Z = level
+    i0, j0 = int(round((r.min_n - grid.ns[0]) / 2)), int(round((r.min_e - grid.es[0]) / 2))
+    surface.Z = shaped[i0:i0 + surface.Z.shape[0], j0:j0 + surface.Z.shape[1]]
+    a, b = np.asarray(lane.coords, float)[[0, -1]]
+    t = (b - a) / np.linalg.norm(b - a)
+    nrm = np.array([-t[1], t[0]])
+    pts = a + np.arange(0.0, np.linalg.norm(b - a), 0.5)[:, None] * t + meshes.road_width(lane) / 2 * nrm
+    pts = pts[(pts[:, 0] > r.min_e + 10) & (pts[:, 0] < r.max_e - 10)]
+    q_in, q_out = pts - 0.5 * nrm, pts + 0.5 * nrm
+    road_top = surface.sample(*q_in.T) + streets.LIFT_CARRIAGEWAY_M
+    pave_top = np.minimum(surface.sample(*q_out.T), streets._kerb_cap(q_out, plan.roads_near, kerb_ground))
+    return pave_top + streets.LIFT_PAVED_M - road_top
+
+
+def _swing(step):
+    """The kerb's largest swing within any 2 m (5 points 0.5 m apart)."""
+    windows = np.lib.stride_tricks.sliding_window_view(step, 5)
+    return float((windows.max(axis=1) - windows.min(axis=1)).max())
+
+
+class _BankBeside:
+    """Ground climbing 0.02 per metre east, and from `inside` m inside `lane`'s north kerb a bank climbing `rise` per
+    metre away from it: a road cut into a hillside askew to the grid, and drawn a little into its bank (Eastbourne Road
+    N, #75)."""
+
+    def __init__(self, lane, rise, inside):
+        (a, b), self.rise = np.asarray(lane.coords, float)[[0, -1]], rise
+        self.a, self.t = a, (b - a) / np.linalg.norm(b - a)
+        self.kerb = meshes.road_width(lane) / 2 - inside
+
+    def sample(self, e, n):
+        e, n = np.asarray(e, float), np.asarray(n, float)
+        out = -(e - self.a[0]) * self.t[1] + (n - self.a[1]) * self.t[0]  # north of the centreline
+        return 10.0 + 0.02 * e + self.rise * np.clip(out - self.kerb, 0, None)
+
+
+def test_a_bank_over_the_street_is_cut_down_to_it_and_its_kerb_runs_straight(monkeypatch):
+    """#75: where a bank climbed more than LEVEL_MAX_M over the street within the triangles that hold its carriageway
+    and pavements, those corners stayed up: the road's edge, its kerb and the pavement tilted up to them on the 2 m grid
+    (Eastbourne Road N 547994/119807: the kerb's height swung from 0.05 to 0.48 m within a few metres). On open ground
+    they are now cut down to the street's level by up to LEVEL_CUT_MAX_M: the kerb on the bank's side stands KERB_M
+    over the road all along."""
+    r = region()
+    lane = road(1, [(-50, 99.3), (250, 104.1)])  # askew to the grid
+    ground = _BankBeside(lane, 0.6, 1.0)
+    step = _kerb_steps(r, ground, lane)
+    assert len(step) > 300
+    assert step == pytest.approx(np.full(len(step), streets.KERB_M), abs=0.02)
+    assert _swing(step) < 0.02
+    monkeypatch.setattr(streets, "LEVEL_CUT_MAX_M", streets.LEVEL_MAX_M)  # as before #75: held up by the bank
+    assert np.abs(_kerb_steps(r, ground, lane) - streets.KERB_M).max() > 0.07
+
+
+def _limit(d, hold):
+    """The deeper cut's limit at distance `d` (m) from what holds it, as streets._cut_limit sets it."""
+    share = np.clip((d - hold) / streets.TAPER_M, 0, 1)
+    return streets.LEVEL_MAX_M + (streets.LEVEL_CUT_MAX_M - streets.LEVEL_MAX_M) * share
+
+
+def test_the_deeper_cut_spares_buildings_water_and_sunken_lanes():
+    """#75: the cut past LEVEL_MAX_M is for open ground only. Against a building's wall (`walls`), under it or by water
+    (`spare`), within HOLD_M of those, and within a cell of a sunken lane with no room for its pavements
+    (Streets.no_room, #85), the ground is cut by at most LEVEL_MAX_M, as before: a deeper cut there would lower a
+    house's floor, or notch a bank no pavement runs along (D58). Past that the limit grows to LEVEL_CUT_MAX_M over
+    TAPER_M."""
+    r = region()
+    lane = road(1, [(-50, 99.3), (250, 104.1)])
+    ground = _Hillside(0.3)
+    plan = streets.plan([lane], [], [], r)
+    grid = meshes.TerrainSurface(r, ground, margin_m=20.0)
+    free = streets.levelled(grid, plan)
+    assert (grid.Z - free).max() > streets.LEVEL_MAX_M + 0.5
+    for flags in ("walls", "spare"):
+        held = streets.levelled(grid, plan, **{flags: np.ones(grid.Z.shape, bool)})
+        assert (grid.Z - held).max() == pytest.approx(streets.LEVEL_MAX_M)
+    # a house front (columns e = 90-100): held within HOLD_M, then the limit grows over TAPER_M
+    E, N = np.meshgrid(grid.es, grid.ns)
+    house = (E >= 90) & (E <= 100)
+    held = streets.levelled(grid, plan, walls=house)
+    d = np.maximum(90 - E, E - 100).clip(0)
+    assert ((grid.Z - held) <= _limit(d, streets.HOLD_M) + 1e-9).all()
+    assert (grid.Z - held)[d <= streets.HOLD_M].max() == pytest.approx(streets.LEVEL_MAX_M)
+    far = (d > streets.HOLD_M + streets.TAPER_M) & (E > 20) & (E < 180)
+    assert (grid.Z - held)[far].max() > streets.LEVEL_MAX_M + 0.5
+    assert (held[far] == free[far]).all()
+    # a sunken lane's no-room strip (e = 60 to 140): held within a cell of it
+    half = meshes.road_width(lane) / 2
+    floor = [[60.0, 99.3 + 4.8 * 110 / 300], [140.0, 99.3 + 4.8 * 190 / 300]]
+    narrow = {"ways": [1], "floor": floor, "floor_width_m": 2 * half + 1.0}
+    plan = streets.plan([lane], [], [], r, floor_lines=[narrow])
+    assert not plan.no_room.is_empty
+    sunk = streets.levelled(grid, plan)
+    d = shapely.distance(plan.no_room, shapely.points(E, N))
+    assert ((grid.Z - sunk) <= _limit(d, 2 * np.sqrt(2)) + 1e-9).all()
+    assert (grid.Z - sunk)[d <= 2 * np.sqrt(2)].max() == pytest.approx(streets.LEVEL_MAX_M)
+    far = (d > 2 * np.sqrt(2) + streets.TAPER_M) & (E > 20) & (E < 180)
+    assert (grid.Z - sunk)[far].max() > streets.LEVEL_MAX_M + 0.5  # the rest is cut deeper
+    assert (sunk[far] == free[far]).all()
+
+
+def test_the_deeper_cut_moves_no_ground_a_building_or_water_stands_on(monkeypatch):
+    """#75: the corners of a building's, water's or a deck's triangles (`walls`, `spare`) stand where levelling with
+    the cut held to LEVEL_MAX_M puts them: a deeper cut nearby moved them through the kerbs' caps, the paths' slopes and
+    the banks (hempstead, before HOLD_M: a house's ground by 0.61 m, a door's by 0.12 m). The rest takes the deeper
+    cut."""
+    r = region()
+    lane = road(1, [(-50, 99.3), (250, 104.1)])
+    plan = streets.plan([lane], [], [], r)
+    grid = meshes.TerrainSurface(r, _BankBeside(lane, 0.6, 1.0), margin_m=20.0)
+    E, _ = np.meshgrid(grid.es, grid.ns)
+    walls, spare = (E > 60) & (E < 90), (E > 120) & (E < 140)
+    _, deep = streets.shape(grid, plan, spare=spare, walls=walls)
+    monkeypatch.setattr(streets, "LEVEL_CUT_MAX_M", streets.LEVEL_MAX_M)
+    _, held = streets.shape(grid, plan, spare=spare, walls=walls)
+    assert (deep[walls | spare] == held[walls | spare]).all()
+    assert (deep[~(walls | spare)] < held[~(walls | spare)] - 0.3).any()
+
+
+def test_the_deeper_cut_tapers_in_where_a_hold_ends(monkeypatch):
+    """#75 (review): the cut's limit jumped from LEVEL_MAX_M to LEVEL_CUT_MAX_M within a cell where a hold ended, and
+    the kerb swung there (Snatts Road 546795/121658, past a no-room strip's end: 0.04 -> 0.34 m). The limit now grows
+    over TAPER_M: past the end of a sunken lane's strip, the kerb passes from the held stretch's height to KERB_M with
+    a third less swing. (It still swings: the held stretch is as main's, off KERB_M by up to 0.16 m here.)"""
+    r = region()
+    lane = road(1, [(-50, 99.3), (250, 104.1)])
+    ground = _BankBeside(lane, 0.8, 1.0)
+    half = meshes.road_width(lane) / 2
+    floor = [[60.0, 99.3 + 4.8 * 110 / 300], [100.0, 99.3 + 4.8 * 150 / 300]]  # along the lane, e = 60 to 100
+    narrow = {"ways": [1], "floor": floor, "floor_width_m": 2 * half + 1.0}
+    tapered = _swing(_kerb_steps(r, ground, lane, floor_lines=[narrow]))
+    monkeypatch.setattr(streets, "TAPER_M", 1e-6)  # the limit jumping, as the first version
+    jumped = _swing(_kerb_steps(r, ground, lane, floor_lines=[narrow]))
+    assert jumped > 0.15 and tapered < 0.75 * jumped
 
 
 def test_both_sides_of_a_seam_level_its_ground_alike():

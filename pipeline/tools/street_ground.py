@@ -16,7 +16,7 @@ build.py draws them (streets.conform: each face lies in one terrain triangle, so
 - paving under the ground drawn, sampled on 16 points a face; paving newly steeper than 1:3 / 1:2 / 1:1, paths (not
   beside a kerb, streets.pavements) apart;
 - kerbs: every 0.5 m along each carriageway edge with paving beside it, the pavement's top 0.5 m out less the road's
-  top 0.5 m in (KERB_M, 0.12 m, on level ground);
+  top 0.5 m in (KERB_M, 0.12 m, on level ground), and its swing: the range of that over 2 m along the kerb (#75);
 - terrain (inside the region) newly steeper than 45 / 60 deg; vertices raised and lowered; any moved off the world,
   and any raised under a building or water (`streets.spared`).
 """
@@ -59,29 +59,35 @@ class _Stop(Exception):
 
 def capture(rid: str) -> None:
     """The build's inputs to streets.shape: the region, its ground beyond (as it was), the street plan, the world, and
-    the vertices no shaping may raise."""
+    the vertices no shaping may raise; and the plan's own inputs (`plan_args`, `plan_kwargs`), to plan it again."""
     seen = {}
-    init, level = meshes.GroundBeyond.__init__, streets.shape
+    init, level, planner = meshes.GroundBeyond.__init__, streets.shape, streets.plan
 
     def remember(self, *a, **k):
         init(self, *a, **k)
         seen["beyond"] = self
+
+    def plan(*a, **k):
+        seen["plan_args"], seen["plan_kwargs"] = a, k
+        return planner(*a, **k)
 
     def grab(grid, plan, world_area=None, spare=None, walls=None):
         b = seen["beyond"]
         assert b.grid is grid
         OUT.mkdir(parents=True, exist_ok=True)
         (OUT / f"{rid}.pkl").write_bytes(pickle.dumps({"region": b.region, "beyond": b, "plan": plan,
-                                                        "world_area": world_area, "spare": spare, "walls": walls}))
+                                                        "world_area": world_area, "spare": spare, "walls": walls,
+                                                        "plan_args": seen["plan_args"],
+                                                        "plan_kwargs": seen["plan_kwargs"]}))
         raise _Stop
 
-    meshes.GroundBeyond.__init__, streets.shape = remember, grab
+    meshes.GroundBeyond.__init__, streets.shape, streets.plan = remember, grab, plan
     try:
         build.build(rid, out_dir=OUT / "tmp" / rid)
     except _Stop:
         pass
     finally:
-        meshes.GroundBeyond.__init__, streets.shape = init, level
+        meshes.GroundBeyond.__init__, streets.shape, streets.plan = init, level, planner
 
 
 def shape(d: dict, only_graded: bool) -> tuple[np.ndarray, object]:
@@ -104,24 +110,51 @@ def _slopes(T: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _kerbs(plan, region):
-    """(a point 0.5 m into the road, one 0.5 m out on the paving, length m) every 0.5 m along carriageway edges with
-    paving drawn beside them (`paved`, not a band left undrawn, #85), inside the region."""
+    """(a point 0.5 m into the road, one 0.5 m out on the paving, length m, (k, 2) which ring and how far along it)
+    every 0.5 m along carriageway edges with paving drawn beside them (`paved`, not a band left undrawn, #85), inside
+    the region, in order along each ring."""
     rings = [r for p in streets._polygons(plan.roads_near) for r in [p.exterior, *p.interiors]]
-    segs = []
-    for r in rings:
+    segs, where = [], []
+    for i, r in enumerate(rings):
         c = np.asarray(shapely.segmentize(r, 0.5).coords)
-        segs.append(np.stack([c[:-1], c[1:]], axis=1))
-    segs = np.concatenate(segs)
+        s = np.stack([c[:-1], c[1:]], axis=1)
+        d = np.linalg.norm(s[:, 1] - s[:, 0], axis=1)
+        segs.append(s)
+        where.append(np.column_stack([np.full(len(s), i), np.cumsum(d) - d / 2]))
+    segs, where = np.concatenate(segs), np.concatenate(where)
     m, t = segs.mean(axis=1), segs[:, 1] - segs[:, 0]
     length = np.linalg.norm(t, axis=1)
     ok = (length > 1e-6) & (m[:, 0] > region.min_e + 1) & (m[:, 0] < region.max_e - 1) & (
         m[:, 1] > region.min_n + 1) & (m[:, 1] < region.max_n - 1)
-    m, t, length = m[ok], t[ok] / length[ok, None], length[ok]
+    m, t, length, where = m[ok], t[ok] / length[ok, None], length[ok], where[ok]
     a, b = m + 0.5 * np.column_stack([-t[:, 1], t[:, 0]]), m - 0.5 * np.column_stack([-t[:, 1], t[:, 0]])
     pa, pb = shapely.contains_xy(plan.paved, *a.T), shapely.contains_xy(plan.paved, *b.T)
     ra, rb = shapely.contains_xy(plan.roads_near, *a.T), shapely.contains_xy(plan.roads_near, *b.T)
     one, two = pa & rb & ~pb & ~ra, pb & ra & ~pa & ~rb
-    return np.vstack([b[one], a[two]]), np.vstack([a[one], b[two]]), np.concatenate([length[one], length[two]])
+    sel = one | two
+    return (np.where(one[:, None], b, a)[sel], np.where(one[:, None], a, b)[sel], length[sel], where[sel])
+
+
+SWING_M, SWING_WINDOW_M = 0.05, 2.0  # #75's done-when: no kerb's height swings by more than 5 cm within any 2 m
+
+
+def kerb_swing(step: np.ndarray, where: np.ndarray) -> np.ndarray:
+    """Each kerb point's swing: the range of the kerb's height (`step`) over the points of its ring within
+    SWING_WINDOW_M / 2 of it along the ring (`where`: ring, metres along, as _kerbs). Deck crossings (a kerb over 1 m
+    high or under -1 m) are left out (nan), and so are points no neighbour reaches. A closed ring's window does not
+    wrap past its start, so the first and last metre of each ring count a little less."""
+    key = where[:, 0] * 1e7 + where[:, 1]
+    order = np.argsort(key, kind="stable")
+    k, s = key[order], np.where(np.abs(step[order]) > 1.0, np.nan, step[order])
+    lo, hi = np.searchsorted(k, k - SWING_WINDOW_M / 2), np.searchsorted(k, k + SWING_WINDOW_M / 2, side="right")
+    out = np.full(len(k), np.nan)
+    for i in range(len(k)):
+        w = s[lo[i]:hi[i]]
+        if not np.isnan(s[i]) and np.isfinite(w).sum() > 1:
+            out[i] = np.nanmax(w) - np.nanmin(w)
+    res = np.empty_like(out)
+    res[order] = out
+    return res
 
 
 def measure(d: dict, only_graded: bool) -> tuple[dict, np.ndarray]:
@@ -169,14 +202,19 @@ def measure(d: dict, only_graded: bool) -> tuple[dict, np.ndarray]:
           "paths_10_deg_steeper": round(float(a[path & (np.degrees(np.arctan(sg)) > np.degrees(np.arctan(su)) + 10)]
                                               .sum()), 1)}
     # kerbs
-    q_in, q_out, length = _kerbs(plan, region)
+    q_in, q_out, length, where = _kerbs(plan, region)
     road = G.sample(*q_in.T) + streets.LIFT_CARRIAGEWAY_M
     walk = np.minimum(G.sample(*q_out.T), streets._kerb_cap(q_out, plan.roads_near, kerb)) + streets.LIFT_PAVED_M
     step = walk - road
+    swing = kerb_swing(step, where)
+    worst = int(np.nanargmax(swing)) if np.isfinite(swing).any() else None
     r |= {"kerb_m": round(float(length.sum())),
           "kerb_off_0.1_below_road_over_0.4_m": [round(float(length[np.abs(step - streets.KERB_M) > 0.1].sum())),
                                                  round(float(length[step < 0].sum())),
-                                                 round(float(length[step > 0.4].sum()))]}
+                                                 round(float(length[step > 0.4].sum()))],
+          "kerb_swing_over_0.05_0.1_m": [round(float(length[swing > x].sum())) for x in (SWING_M, 0.1)],
+          "kerb_swing_worst": ([round(float(swing[worst]), 3), round(float(q_out[worst, 0]), 1),
+                                round(float(q_out[worst, 1]), 1)] if worst is not None else [0.0, 0.0, 0.0])}
 
     # terrain inside the region
     def tri(Zr, s=region.mesh_spacing_m):
@@ -196,9 +234,10 @@ def summary(files: list[str]) -> None:
             for k, v in r.items():
                 if k == "region":
                     continue
-                if isinstance(v, list):
-                    tot[k] = [x + y for x, y in zip(tot.get(k, [0] * len(v)), v)] if "deepest" not in k else max(
-                        tot.get(k, v), v)
+                if isinstance(v, list) and ("deepest" in k or "worst" in k):
+                    tot[k] = max(tot.get(k, v), v)
+                elif isinstance(v, list):
+                    tot[k] = [x + y for x, y in zip(tot.get(k, [0] * len(v)), v)]
                 elif "steepest" in k:
                     tot[k] = max(tot.get(k, 0), v)
                 else:

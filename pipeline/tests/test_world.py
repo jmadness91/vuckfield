@@ -844,9 +844,9 @@ def test_hardly_any_carriageway_is_steep():
     strip, or wider than it is, and 6,445 m^2 of carriageway (1.5 %) was steeper than 15 deg, 1,638 m^2 than 25 deg,
     up to 51 deg (Belmont Road, Eastbourne Road, Rocks Road). Each street is now levelled across (D66): measured
     2026-12, 1,273 m^2 (0.30 %) over 15 deg and 278 m^2 (0.065 %) over 25 deg. What stays steep is where levelling it
-    would move the ground more than LEVEL_MAX_M (Rocks Road, Bird in Eye Hill), where a house, water or a deck stops
-    the fill, and where two streets meet on a slope. Losing the blend between streets (LEVEL_BLEND_M) costs about
-    160 m^2."""
+    would fill more than LEVEL_MAX_M or cut more than LEVEL_CUT_MAX_M (#75; Rocks Road, Bird in Eye Hill), where a
+    house, water or a deck stops the fill or holds the cut, and where two streets meet on a slope. Losing the blend
+    between streets (LEVEL_BLEND_M) costs about 160 m^2."""
     from vuckfield.region import Region
     d = json.loads((ROOT / "world.json").read_text())
     if not all(regions.built(r) for r in d["regions"]):
