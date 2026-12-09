@@ -376,3 +376,15 @@ Append-only. Things that cost time once and must not cost it twice.
   test semi's shared ridge stood 1e-6 m off its middle. A test whose parameter sits at the trivial value cannot reach
   the code that handles it. Mutate the code you added, one line at a time, and watch a test fail; give each branch a
   case away from zero (here a ridge 5-10 cm off, the second half's frame turned).
+- **2026-12-09 (textures, ground batch): an engine's import default can be the whole defect.** The surround's "smoother
+  grass" was not a texture: Interchange stores UVs as float16 by default, and its BNG-metre UVs (94,000 repeats)
+  overflowed. Blender (float32) drew the same glb tiled, Unreal flat. Read the import settings an asset was made with
+  (they are in the .uasset as JSON) and render the same file in a second renderer before tuning what it shows.
+- 2026-12-09 (textures, ground batch): a region's OSM download is not the same data as its neighbour's. The /map call
+  returns a multipolygon relation without the member ways outside the box, so town-centre skipped two woods that
+  west-park drew whole: an 83-unit colour step on their seam that every unit test passed. A rule reading land cover
+  must read the neighbours' downloads too (as #69 does for houses), and a seam test must compare the built glbs.
+- 2026-12-09 (textures, ground batch): a colour from a land-use map looks wrong where the drawn things disagree with
+  the map. A mapped wood's clearing rendered as sunlit dirt (no trees drawn there), and unmapped sheds as brown
+  blotches in lawns. Tie the ground to what is drawn (the LIDAR canopy the trees come from), and preview from the air
+  and at eye level both: each found what the other could not.

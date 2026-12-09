@@ -170,17 +170,19 @@ def test_mesh_faces_up_and_skirts_face_out():
 
 def test_texture_coordinates_are_from_the_world_origin_and_keep_the_grass_tiling():
     """#102: absolute BNG metres are ~94,000 tiles, past Unreal's float16 UVs and coarse in float32. From the world
-    origin they stay within the contract's limit (test_unreal_contract.UV_MAX), and one metre is still 1/tile."""
+    origin they stay within the contract's limit (test_unreal_contract.UV_MAX), and one metre is still 1/tile (the
+    outer ring's grass Ring.uv_scale times larger: 1.4 m tiles, ground batch)."""
     from vuckfield import meshes
     terrain_for, surface_for = sources_for(rough)
-    for layer in surround.layers(REGIONS, terrain_for, surface_for):
-        mesh = surround.ring_mesh(layer, (547400, 120750))
+    for ring, layer in zip(surround.RINGS, surround.layers(REGIONS, terrain_for, surface_for)):
+        mesh = surround.ring_mesh(layer, (547400, 120750), ring.uv_scale)
         uv = np.asarray(mesh.visual.uv)
         assert np.abs(uv).max() < 8192
         ground = np.flatnonzero(mesh.face_normals[:, 1] > 0.5)[:50]
         for f in mesh.faces[ground]:  # ground cells: uv = (east, north) metres from the origin / tile
             east, north = mesh.vertices[f, 0], -mesh.vertices[f, 2]
-            assert np.allclose(uv[f] * meshes._tile("grass"), np.column_stack([east, north]), atol=1e-6)
+            assert np.allclose(uv[f] * meshes._tile("grass") * ring.uv_scale, np.column_stack([east, north]),
+                               atol=1e-6)
 
 
 def test_build_writes_glb_and_manifest(tmp_path):

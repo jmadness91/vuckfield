@@ -47,8 +47,7 @@ MAPS = {"baseColorTexture": "", "normalTexture": "_N", "metallicRoughnessTexture
 REPEAT = 10497
 
 # Faults already filed, as (region or "world", file, material, kind) -> the issue. Each must still occur (strict).
-KNOWN = {
-    ("town-centre", "rail.glb", "M_platform_wall", "uv"): "#104",
+KNOWN: dict = {  # #104 (town-centre's platform wall UVs at 224,000 tiles) fixed by textures.compact_uv
 }
 
 needs_build = pytest.mark.skipif(os.environ.get("VUCKFIELD_TEST_BUILD", "1") == "0",

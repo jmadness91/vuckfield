@@ -12,7 +12,7 @@ import numpy as np
 import shapely
 import trimesh
 
-from . import aerial, align, bridges, floors, glb, heightmap, meshes, osm, outlines, rail, roofs, routes, sources, steps, streets, textures, trees, viewpoints, water, world
+from . import aerial, align, bridges, floors, glb, ground, heightmap, meshes, osm, outlines, rail, roofs, routes, sources, steps, streets, textures, trees, viewpoints, water, world
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -47,7 +47,22 @@ def _export(parts: list[trimesh.Trimesh], path: Path, node_prefix: str) -> dict:
     scene = trimesh.Scene()
     for i, m in enumerate(parts):
         scene.add_geometry(m, node_name=f"{node_prefix}_{i}", geom_name=f"{node_prefix}_{i}")
-    path.write_bytes(glb.name_images(scene.export(file_type="glb", include_normals=True)))
+    # UVs as stored: shifted by whole repeats, piece by piece, near 0 (textures.compact_uv: Unreal's 16-bit UVs);
+    # the meshes themselves are left as they were.
+    kept = []
+    for g in scene.geometry.values():
+        uv = getattr(g.visual, "uv", None)
+        name = getattr(getattr(g.visual, "material", None), "name", "") or ""
+        if uv is not None and len(uv):
+            small = textures.compact_uv(name.removeprefix("M_"), uv, g.faces)
+            if small is not uv:
+                kept.append((g, uv))
+                g.visual.uv = small
+    try:
+        path.write_bytes(glb.name_images(scene.export(file_type="glb", include_normals=True)))
+    finally:
+        for g, uv in kept:
+            g.visual.uv = uv
     return {
         "file": path.name,
         "triangles": int(sum(len(m.faces) for m in parts)),
@@ -278,8 +293,10 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     # Ground past the world's edge under this region's buildings that hang over it (#20); at a seam the neighbour's.
     footprints = {w.id: shapely.make_valid(w.polygon()) for w in buildings}
     apron = meshes.apron_cells(beyond.grid, list(footprints.values()), world_area, limit=beyond.extent())
-    files["terrain"] = _export([meshes.terrain_mesh(region, surface, (beyond.grid, apron))], out / "terrain.glb",
-                               "Terrain")
+    # The ground's colour (ground batch): land cover from the raw OSM (both sides of a seam read the same) and noise.
+    ground_cover = ground.for_region(region, sources.fetch_osm(region, refresh), terrain, dsm_first)
+    files["terrain"] = _export([meshes.terrain_mesh(region, surface, (beyond.grid, apron), ground_cover)],
+                               out / "terrain.glb", "Terrain")
     pieces, profiles, flats = water.build(region, ways, surface, beyond, seams=world.seams(region))
     water_mesh = water.water_mesh(region, pieces, profiles, flats, surface, water.banks(region, ways, beyond))
     water_near = water.outline(ways, shapely.box(region.min_e, region.min_n, region.max_e, region.max_n).buffer(

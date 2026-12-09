@@ -28,6 +28,7 @@ import shapely
 import shapely.geometry
 import trimesh
 
+from . import ground as ground_colour
 from . import meshes, sources, world
 from .build import _export
 from .region import CACHE_DIR, Region
@@ -44,11 +45,13 @@ REGION_OUTLINE_STEP_M = 1.0  # the regions' edge is walked at 1 m: exact, as it 
 class Ring:
     cell_m: float   # grid spacing
     reach_m: float  # how far beyond the world's regions
+    uv_scale: float = 1.0  # its grass drawn this many times larger: past 5 km only the grass's mean shows, and the
+                           # outer ring's UVs (16.6 km at 1.4 m a tile) stay within test_unreal_contract.UV_MAX
 
 
 # Reaches stop short of the coast (Seaford is ~21 km south of the town): the DTM has no data on the sea, and filled
 # gaps would draw the Channel as land.
-RINGS = (Ring(25.0, 1000.0), Ring(100.0, 5000.0), Ring(400.0, 15000.0))
+RINGS = (Ring(25.0, 1000.0), Ring(100.0, 5000.0), Ring(400.0, 15000.0, 4.0))
 
 
 class Grid(meshes.TerrainSurface):
@@ -67,6 +70,8 @@ class Layer:
     grid: Grid
     keep: np.ndarray                 # (rows - 1, cols - 1): cells outside the finer layer
     skirts: list[tuple[np.ndarray, np.ndarray, np.ndarray]]  # (points (k, 2), top z, bottom z) per outline loop
+    colours: np.ndarray | None = None       # (rows, cols, 4) uint8: each grid vertex's colour (ground.py's COLOR_0)
+    skirt_colours: list[np.ndarray] | None = None  # (k, 4) per skirt: the finer layer's edge colour at its points
 
 
 def _snap_out(box, step):
@@ -131,27 +136,52 @@ def outline(loop: np.ndarray, cell: float, fine: float, profile):
     return pts, top, idx, ring_z, edge
 
 
+def edge_colours(fine_colours: np.ndarray, idx: np.ndarray) -> np.ndarray:
+    """The colour at each ring vertex on an outline (idx into a loop's fine points, the loop closed): the fine
+    points' colours between its two neighbours, weighted as the ring's triangles spread its own (a tent), so the
+    ring carries the finer layer's edge on average, not its colour at one point."""
+    c = fine_colours.astype(np.float64)
+    k = len(c) - 1  # the loop's last fine point (and ring vertex) is its first
+    u = np.asarray(idx[:-1])
+    out = np.zeros((len(u), c.shape[1]))
+    for i, at in enumerate(u):
+        lo = u[i - 1] if i > 0 else u[-1] - k  # the neighbouring ring vertices, round the loop
+        hi = u[i + 1] if i + 1 < len(u) else u[0] + k
+        span = np.arange(lo, hi + 1)
+        wgt = np.where(span <= at, (span - lo) / max(at - lo, 1), (hi - span) / max(hi - at, 1))
+        out[i] = (c[span % k] * wgt[:, None]).sum(axis=0) / wgt.sum()
+    return np.round(np.vstack([out, out[:1]])).astype(np.uint8)
+
+
 def ring_layer(box, ring: Ring, terrain: Terrain, finer: shapely.Geometry, profile, fine: float,
-               under: list[tuple[tuple, object]] = ()) -> Layer:
+               under: list[tuple[tuple, object]] = (), colour_profile=None) -> Layer:
     """The ring over `box`: heights from `terrain`, a hole where `finer` is, its outline on the finer edge.
     under: [(BNG box, height sampler)] of ground drawn past the finer layer's edge (a region's apron under an edge
     building, #20). Every corner of the cells over such a box drops by the same amount: the most the ring stands
     above that ground anywhere in the box (read every APRON_STEP_M), plus OUTLINE_MARGIN_M. A uniform drop lowers
     those whole cells by exactly that, so the ring ends under the ground by the least it must (not to the box's
-    lowest point, which dug pits up to 5.9 m beside edge buildings, below the apron's own 3 m skirt: reviewer)."""
+    lowest point, which dug pits up to 5.9 m beside edge buildings, below the apron's own 3 m skirt: reviewer).
+    colour_profile(e, n) -> (k, 4) uint8: the finer layer's colour at points on its edge (ground.py; default the
+    countryside's): the ring's outline vertices take it (edge_colours), the rest the countryside's."""
     west, south, east, north = box
     es = np.arange(west, east + ring.cell_m / 2, ring.cell_m)
     ns = np.arange(south, north + ring.cell_m / 2, ring.cell_m)
     E, N = np.meshgrid(es, ns)
     Z = terrain.sample(E, N)
     on_outline = np.full(Z.shape, np.inf)
-    outlines = []
+    min_wl = 2 * ring.cell_m  # noise shorter than two cells would alias on the ring's vertices
+    colours = ground_colour.countryside(E.ravel(), N.ravel(), min_wl).reshape(*E.shape, 4)
+    colour_profile = colour_profile or (lambda e, n: ground_colour.countryside(e, n, min_wl))
+    outlines, skirt_colours = [], []
     for loop in outline_loops(finer):
         pts, top, idx, ring_z, _ = outline(loop, ring.cell_m, fine, profile)
         col = np.rint((pts[idx, 0] - west) / ring.cell_m).astype(int)
         row = np.rint((pts[idx, 1] - south) / ring.cell_m).astype(int)
         np.minimum.at(on_outline, (row, col), ring_z)
         outlines.append((pts, top))
+        fine_colours = colour_profile(pts[:, 0], pts[:, 1])
+        colours[row, col] = edge_colours(fine_colours, idx)
+        skirt_colours.append(fine_colours)
     Z = np.where(np.isfinite(on_outline), on_outline, Z)
     for (w, s, e, n), ground in under:
         j0, j1 = max(int(np.floor((w - west) / ring.cell_m)), 0), int(np.ceil((e - west) / ring.cell_m))
@@ -165,11 +195,12 @@ def ring_layer(box, ring: Ring, terrain: Terrain, finer: shapely.Geometry, profi
     skirts = [(pts, top, np.minimum(top, grid.sample(pts[:, 0], pts[:, 1])) - SKIRT_BELOW_M) for pts, top in outlines]
     h = ring.cell_m / 2
     keep = ~shapely.contains_xy(finer, E[:-1, :-1] + h, N[:-1, :-1] + h)
-    return Layer(box, grid, keep, skirts)
+    return Layer(box, grid, keep, skirts, colours, skirt_colours)
 
 
-def ring_mesh(layer: Layer, origin: tuple[float, float]) -> trimesh.Trimesh:
-    """The kept cells (two triangles each, split as Grid.sample splits them) and the skirts, in local metres."""
+def ring_mesh(layer: Layer, origin: tuple[float, float], uv_scale: float = 1.0) -> trimesh.Trimesh:
+    """The kept cells (two triangles each, split as Grid.sample splits them) and the skirts, in local metres; the
+    grass uv_scale times its size (Ring.uv_scale)."""
     g = layer.grid
     idx = np.arange(g.E.size).reshape(g.E.shape)
     a, b = idx[:-1, :-1][layer.keep], idx[:-1, 1:][layer.keep]
@@ -179,22 +210,29 @@ def ring_mesh(layer: Layer, origin: tuple[float, float]) -> trimesh.Trimesh:
     faces = faces.reshape(-1, 3)
     verts = [np.column_stack([g.E.ravel()[used], g.N.ravel()[used], g.Z.ravel()[used]])]
     # In metres from the world origin, not BNG: BNG metres are ~94,000 grass tiles, past float16 (Unreal's default
-    # UV store, #102) and coarse even in float32 for sampling (a 1/90 tile step at 94,000).
-    uv = [verts[0][:, :2] - np.asarray(origin, dtype=np.float64)]
+    # UV store, #102) and coarse even in float32 for sampling (a 1/90 tile step at 94,000). From the origin moved to a
+    # whole tile, so the rings' grass lines up with the regions' (theirs from BNG, the glb keeping them small).
+    tile = meshes._tile("grass")
+    anchor = np.round(np.asarray(origin, dtype=np.float64) / tile) * tile
+    uv = [(verts[0][:, :2] - anchor) / uv_scale]
+    colours = None if layer.colours is None else [layer.colours.reshape(-1, 4)[used]]
     n = len(verts[0])
-    for pts, top, bottom in layer.skirts:  # vertical strips facing out (the layer is on the loop's left)
+    for s, (pts, top, bottom) in enumerate(layer.skirts):  # vertical strips facing out (the layer on the loop's left)
         k = len(pts)
         verts.append(np.vstack([np.column_stack([pts, top]), np.column_stack([pts, bottom])]))
+        if colours is not None:
+            colours += [layer.skirt_colours[s]] * 2
         along = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
         along -= along[-1] / 2  # from the skirt's middle: an outline runs tens of km (#102, as the ground's uv)
-        uv.append(np.vstack([np.column_stack([along, top]), np.column_stack([along, bottom])]))
+        uv.append(np.vstack([np.column_stack([along, top]), np.column_stack([along, bottom])]) / uv_scale)
         i = np.arange(k - 1) + n
         faces = np.vstack([faces, np.column_stack([i, i + k, i + 1]), np.column_stack([i + 1, i + k, i + k + 1])])
         n += 2 * k
     v = np.vstack(verts)
     v[:, 0] -= origin[0]
     v[:, 1] -= origin[1]
-    return meshes._finish(trimesh.Trimesh(v, faces, process=False), "grass", uv_m=np.vstack(uv))
+    return meshes._finish(trimesh.Trimesh(v, faces, process=False), "grass", uv_m=np.vstack(uv),
+                          colours=None if colours is None else np.vstack(colours))
 
 
 def regions_profile(regions: list[Region], surface_for):
@@ -227,17 +265,53 @@ def apron_grounds(regions: list[Region], surface_for, aprons: dict[str, list]) -
     return [(tuple(b), surface_for(r).sample) for r in regions for b in aprons.get(r.id, [])]
 
 
-def layers(regions: list[Region], terrain_for, surface_for, aprons: dict[str, list] | None = None) -> list[Layer]:
-    """One Layer per ring, finest first. aprons: {region id: [BNG box]} of ground drawn past the world's edge."""
+def regions_colour(regions: list[Region], colour_for):
+    """The regions' ground colour (COLOR_0) at points on their outline (each point from a region holding it)."""
+    grounds = [(r, colour_for(r)) for r in regions]
+
+    def colour(e, n):
+        out = np.zeros((len(e), 4), np.uint8)
+        todo = np.ones(len(e), bool)
+        for r, g in grounds:
+            m = todo & (e >= r.min_e) & (e <= r.max_e) & (n >= r.min_n) & (n <= r.max_n)
+            out[m] = g.colours(e[m], n[m])
+            todo &= ~m
+        if todo.any():
+            raise ValueError("an outline point lies in no region")
+        return out
+    return colour
+
+
+def ring_colour(layer: Layer):
+    """A ring's colour at points on its outer edge (its grid's vertex colours, interpolated as its triangles do)."""
+    def colour(e, n):
+        g, c = layer.grid, layer.colours.astype(np.float64)
+        rows, cols = g.Z.shape
+        fx = np.clip((e - g.es[0]) / g.spacing, 0, cols - 1.000001)
+        fy = np.clip((n - g.ns[0]) / g.spacing, 0, rows - 1.000001)
+        j, i = np.floor(fx).astype(int), np.floor(fy).astype(int)
+        fx, fy = (fx - j)[:, None], (fy - i)[:, None]
+        a, b, cc, d = c[i, j], c[i, j + 1], c[i + 1, j], c[i + 1, j + 1]
+        lower = a + fx * (b - a) + fy * (d - b)  # as Grid.sample splits a cell (SW-NE)
+        upper = a + fy * (cc - a) + fx * (d - cc)
+        return np.round(np.where(fx >= fy, lower, upper)).astype(np.uint8)
+    return colour
+
+
+def layers(regions: list[Region], terrain_for, surface_for, aprons: dict[str, list] | None = None,
+           colour_for=None) -> list[Layer]:
+    """One Layer per ring, finest first. aprons: {region id: [BNG box]} of ground drawn past the world's edge.
+    colour_for(region) -> its ground.Ground (the colours its terrain draws), so the finest ring meets them."""
     check_aligned(regions)
     finer = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n) for r in regions])
     profile, fine = regions_profile(regions, surface_for), REGION_OUTLINE_STEP_M
+    colour = regions_colour(regions, colour_for) if colour_for else None
     under = apron_grounds(regions, surface_for, aprons or {})
     out = []
     for ring, box in zip(RINGS, ring_boxes([(r.min_e, r.min_n, r.max_e, r.max_n) for r in regions])):
-        layer = ring_layer(box, ring, terrain_for(box, ring.cell_m), finer, profile, fine, under)
+        layer = ring_layer(box, ring, terrain_for(box, ring.cell_m), finer, profile, fine, under, colour)
         out.append(layer)
-        finer, profile, fine, under = shapely.box(*box), layer.grid.sample, ring.cell_m, []
+        finer, profile, fine, under, colour = shapely.box(*box), layer.grid.sample, ring.cell_m, [], ring_colour(layer)
     return out
 
 
@@ -278,16 +352,18 @@ def default_sources(refresh: bool = False):
 
 
 def build(definition: dict | None = None, out_dir: Path = world.WORLD_BUILD, refresh: bool = False,
-          terrain_for=None, surface_for=None, aprons=None) -> dict:
+          terrain_for=None, surface_for=None, aprons=None, colour_for=None) -> dict:
     """terrain_for(box, cell_m) -> Terrain; surface_for(region) -> its drawn terrain (default_sources); aprons:
-    {region id: [BNG box]} (default: the built manifests). Tests pass synthetic ones."""
+    {region id: [BNG box]} (default: the built manifests); colour_for(region) -> its ground.Ground (default: from its
+    OSM download, as its build reads it). Tests pass synthetic ones."""
     definition = definition or world.load_definition()
     origin = (definition["origin_bng"]["e"], definition["origin_bng"]["n"])
     regions = [Region.load(rid) for rid in definition["regions"]]
     default_terrain, default_surface = default_sources(refresh)
     aprons = built_aprons(regions) if aprons is None else aprons
-    rings_ = layers(regions, terrain_for or default_terrain, surface_for or default_surface, aprons)
-    parts = [ring_mesh(layer, origin) for layer in rings_]
+    rings_ = layers(regions, terrain_for or default_terrain, surface_for or default_surface, aprons,
+                    colour_for or (lambda r: ground_colour.for_region(r, sources.fetch_osm(r))))
+    parts = [ring_mesh(layer, origin, ring.uv_scale) for ring, layer in zip(RINGS, rings_)]
     rings = [{"cell_m": ring.cell_m, "box_bng": list(layer.box), "triangles": len(part.faces)}
              for ring, layer, part in zip(RINGS, rings_, parts)]
     out_dir.mkdir(parents=True, exist_ok=True)

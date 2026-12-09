@@ -2701,3 +2701,85 @@ build at e72882f; `scratchpad\b13\`: m13.py, e13.py, ties3613.py, cx13.py, seam1
     the ridge starts mid-course at its drawn eave (#106, textures).
 - Blender pairs (`previews\b96\after\pairs\`, 8 cameras in `world-builder/cameras/96-semi-heights.json`, whose houses
   are drawn the same now): the step at each party wall is gone. UNVERIFIED in Unreal.
+
+## D92: The ground is one grass texture with nothing in it to repeat, tinted per vertex by land cover, canopy and noise; every glb's UVs are kept near 0
+2026-12-09 (textures lane, ground batch; batch 4 of D70). All open ground (every region's terrain and the surround) is
+ambientCG Grass004, flattened, tinted per vertex (glTF COLOR_0, which multiplies the base colour) by OSM land cover,
+the LIDAR canopy and BNG noise; the regions fade into the surround's countryside at the world's outer edge; and the
+glb stores every piece's UVs shifted by whole repeats to near 0.
+
+**Before.**
+- All open ground was one procedural 256 px tile, 6 m a repeat. Its 1.5 m blotches showed as a grid from the air.
+- Terrain UVs were region-local metres, so the tile jumped at seams. No land use reached the ground.
+- Every import had Interchange's `bUseFullPrecisionUVs: false` (read from the .uasset). The surround's UVs, BNG metres
+  (94,000 repeats, past float16's 65,504), drew one flat colour in Unreal: the "smoother grass" meeting the regions in
+  a straight line (Blender, float32, drew it tiled). D90 now imports at full precision.
+
+**UVs** (`textures.compact_uv`, applied by `build._export` to what the glb stores; the meshes keep theirs):
+- each connected piece is shifted by the whole number of repeats nearest its centre, per axis, where any of its UVs
+  lies past SMALL_UV (8) repeats;
+- never along an axis that does not repeat (ONE_TILE), nor on facades, shopfronts, doors and foliage; by an even
+  number along a mirrored axis (MIRROR_V). A repeating texture looks the same (reviewer: every material's stored UVs
+  match main's build modulo whole repeats);
+- terrain UVs are BNG metres before that, so seams agree; the surround's run from the world origin at whole tiles,
+  its outer ring's grass 4 times larger (`Ring.uv_scale`: at 1.4 m its UVs reach 11,900, past the contract's 8,192;
+  past 5 km only the mean shows).
+
+**Texture.** ambientCG Grass004 (CC0), 1.4 m a repeat, 1K, with normal and ORM maps.
+- Procedural (Substance), not a photograph: neither library has a CC0 photograph of a green lawn; Poly Haven's
+  grass sets are brown or autumn.
+- Flattened (`photos.Kind.flatten_m`, 0.12 m): variation wider than about a quarter metre goes from every map.
+- A third of its occlusion kept: all of it (mean 0.81) darkened every shaded ground by a fifth.
+- Its mean GRASS_MEAN (111, 118, 66) is at least every tint's in each channel (a vertex colour is at most 1).
+
+**Colour** (`ground.py`, a function of BNG position; sRGB):
+- land cover from the raw OSM, the region's own download and its neighbours' (town-centre's lacks the members of two
+  wood multipolygons west-park's has): woods' floor (104, 88, 62), scrub (70, 86, 48), meadows and farmland
+  (94, 112, 56), lawn (80, 112, 54) in the town (urban land use, parks, playing fields, schools, churchyards, and
+  within 30 m of any building, multipolygons included); countryside elsewhere: lawn-green pasture to meadow in
+  field-sized patches (260-700 m), as the surround;
+- the LIDAR canopy (first return 2.5 m over the ground, off buildings, as trees.py): a mapped wood is leaf litter
+  under its canopy and rough grass (scrub) in its clearings; dense canopy past the town is woodland floor; ground
+  under a full crown 12 % darker (woods' floor there about (98, 83, 58));
+- noise: brightness +-10 % (7, 22 and 80 m); drier patches, up to 25 % towards (112, 112, 62), at 30-110 m, not in
+  woods;
+- at the world's outer edge (not a seam) the last 30 m blend into the countryside with no noise under 50 m: what the
+  surround's finest ring (25 m cells) can draw;
+- rasterised on the 2 m BNG grid the terrain's vertices lie on, softened (sigma 2.5 m; canopy 3 and 8 m).
+
+**Surround.** The same material and countryside; its rings drop noise shorter than two cells; on the regions'
+outline the finest ring takes their edge colours (averaged as its triangles spread them), its skirts theirs; each
+coarser ring the finer one's.
+
+Why: the coordinator's ground batch. The defects were the grid from the air and the line at the world's edge.
+Rejected:
+- a material graph with world-aligned UVs and a macro texture: an `unreal/` change, where COLOR_0 needs none;
+- the terrain split into a material per cover (a leaf-litter texture): the town lane's tests read terrain.glb's grid
+  in vertex order, and the boundaries would follow 2 m cells. Later, with town's say;
+- lawn for all unmapped ground: the regions' rural edges met the surround in a line;
+- woods' floor wherever OSM maps a wood: Views Wood's clearing read as sunlit dirt;
+- all unmapped dense canopy as woodland: garden trees and unmapped sheds made brown blotches in lawns;
+- Grass007 (weeds, twigs that would repeat every 1.4 m).
+
+Consequences (10 regions, the final build):
+- Seams: all 19 draw identical vertex colours (one vertex 1 unit apart, new-barn-lane|nursery-lane) and texture
+  positions (1/30,000 of a repeat). The reviewer's first pass found town-centre|west-park 83 units apart (a
+  multipolygon one download lacked), fixed by reading neighbours' downloads.
+- The world's outer edge, region vs the surround's finest ring at 6,750 edge vertices: mean 0.7, p95 2.5, max 6 units
+  per channel (before the edge blend: mean 7, p95 27, max 81). Its cost: the fade covers edge woods too, 6 ha of
+  woodland floor under their trees turned pasture (ringles-cross, west-park, ridgewood); seam ends fade alike on both
+  sides. Ring 1's skirt UVs reach 7,714 of the contract's 8,192 (a world about 670 m wider needs its uv_scale too).
+- Reviews: the reviewer FAILed the first build (the seam step, the edge step, multipolygon buildings missing from the
+  garden and canopy masks, two tests), then PASS-with-notes on this one (the Meads Medical Centre and the hospital
+  now lawn with no canopy on their roofs; read_ways unchanged on all 11 downloads; full pytest 1214 passed).
+- Cover of the drawn ground (802 ha): lawn 462 ha (the town's and the countryside's pasture), woods' floor 156,
+  meadow 154, scrub 32.
+- float16 UV error after compact_uv, worst per material (only if an import fell back to 16 bits): roof tiles and caps
+  1 cm (was 27-40), plain walls 2.1 (was 36), paving 22.5 cm and tarmac 25 (connected street networks, as before),
+  grass 30 cm on 1.4 m tiles (each region's terrain one piece), the surround a few metres (was overflow). #104
+  (platform wall UVs at 224,000 tiles) fixed.
+- glb: terrain.glb 112.6 -> 137.8 MB over the 10 regions (COLOR_0, grass maps), all region glbs 439.7 -> 464.8 MB;
+  surround.glb 4.5 -> 6.6 MB. A full build about 23 min at below-normal priority.
+- UNVERIFIED in Unreal. Blender: `c:\source\vuckfield-textures\previews\ground\final\pairs\` (against main's build,
+  `before\`). Unreal befores: `experiments\before-ground-e72882f\`; cameras `world-builder/cameras/ground-batch.json`.
+  Colour is judged in Unreal (D71): in Blender the woods' floor under a dense canopy reads near black.

@@ -32,8 +32,7 @@ class Way:
         return Polygon(self.coords, self.holes)
 
 
-def read_ways(path: Path) -> list[Way]:
-    root = ET.parse(path).getroot()
+def _ways(root) -> list[Way]:
     nodes: dict[str, tuple[float, float]] = {}
     for n in root.iter("node"):
         nodes[n.get("id")] = lonlat_to_bng(float(n.get("lon")), float(n.get("lat")))
@@ -44,17 +43,31 @@ def read_ways(path: Path) -> list[Way]:
             continue  # partially outside the download; the API includes all nodes, so rare
         tags = {t.get("k"): t.get("v") for t in w.iter("tag")}
         ways.append(Way(int(w.get("id")), tags, [nodes[r] for r in refs]))
+    return ways
+
+
+def read_ways(path: Path) -> list[Way]:
+    root = ET.parse(path).getroot()
+    ways = _ways(root)
     return ways + _relation_buildings(root, {w.id: w for w in ways})
 
 
-def _relation_buildings(root, ways: dict[int, Way]) -> list[Way]:
-    """Buildings mapped as multipolygon relations: assemble outer rings (possibly split over several
-    ways) and give each the inner rings inside it as holes. Relations with members outside the
+def read_areas(path: Path, want) -> list[Way]:
+    """Areas whose tags `want` accepts: closed ways, and the outer rings (with their holes) of multipolygon relations
+    whose members all came with the download (land cover and buildings, for ground.py)."""
+    root = ET.parse(path).getroot()
+    ways = _ways(root)
+    return [w for w in ways if w.closed and want(w.tags)] + _relation_buildings(root, {w.id: w for w in ways}, want)
+
+
+def _relation_buildings(root, ways: dict[int, Way], want=lambda tags: "building" in tags) -> list[Way]:
+    """Buildings (or other areas `want` accepts) mapped as multipolygon relations: assemble outer rings (possibly
+    split over several ways) and give each the inner rings inside it as holes. Relations with members outside the
     download are skipped, like partial ways."""
     out = []
     for r in root.iter("relation"):
         tags = {t.get("k"): t.get("v") for t in r.iter("tag")}
-        if tags.get("type") != "multipolygon" or "building" not in tags:
+        if tags.get("type") != "multipolygon" or not want(tags):
             continue
         members = [(int(m.get("ref")), m.get("role") or "outer") for m in r.iter("member") if m.get("type") == "way"]
         if not members or any(ref not in ways for ref, _ in members):

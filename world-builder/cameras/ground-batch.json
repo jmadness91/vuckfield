@@ -1,0 +1,17 @@
+{
+  "issue": null,
+  "lane": "textures",
+  "what": "Ground batch: grass detail, land-cover and canopy tints, the surround matched, glb UVs kept near 0 (D92)",
+  "cameras": [
+    {"id": "g01-forge-aerial", "camera": "-49000.0,58000.0,10944.2,-7.8,-62.85", "note": "forge-rise-join 07: the world edge at the left, the Pleasure Ground"},
+    {"id": "g02-harlands-aerial", "camera": "112000.0,119000.0,14637.6,-8.14,-123.69", "note": "fields, woods, the east edge"},
+    {"id": "g03-ringles-aerial", "camera": "90000.0,-130000.0,15064.4,-6.0,-146.31", "note": "Views Wood and Paygate Wood"},
+    {"id": "g04-west-park-aerial", "camera": "-125000.0,0.0,12916.4,-7.45,-53.13", "note": "the park, the west edge"},
+    {"id": "g05-boothland-wood", "camera": "-23977.6,59019.8,3738.1,1.88,36.84", "note": "eye level under a dense canopy: the woods' floor"},
+    {"id": "g06-pleasure-ground", "camera": "-29000,52000,3567.0,3.17,-87.4", "note": "eye level on a lawn"},
+    {"id": "g07-hempstead-meadow-east", "camera": "120000,-95000,2674.6,2.34,-9.46", "note": "eye level in a meadow, the surround past it"},
+    {"id": "g08-new-town-gardens", "camera": "5000,40000,8428.5,-19.76,-45.0", "note": "35 m over gardens: lawn variety, no tiling"},
+    {"id": "g09-views-wood", "camera": "62600,-179200,4498.0,-0.95,-38.09", "note": "a clearing in a mapped wood: rough grass, not leaf litter"},
+    {"id": "g10-hempstead-fields-edge", "camera": "100000,-25000,10257.5,-3.87,-26.57", "note": "60 m over fields out to the world's edge"}
+  ]
+}

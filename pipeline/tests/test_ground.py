@@ -1,0 +1,460 @@
+"""The ground batch: the grass texture (nothing in it wide enough to be seen repeating), the ground's vertex colours
+(land cover and noise, ground.py), the surround meeting them, and UVs kept small in every glb (textures.compact_uv)."""
+import json
+import struct
+
+import numpy as np
+import pytest
+import shapely
+import trimesh
+
+from vuckfield import build, ground, meshes, photos, surround, textures, world
+from vuckfield.osm import Way
+from vuckfield.region import REGIONS_DIR, Region
+
+import regions  # tests/regions.py: real-data tests need locally built regions (D17)
+
+
+def _lin(rgb):
+    return photos._srgb_to_linear(np.asarray(rgb, np.float64) / 255)
+
+
+def _area(tags, *corners, wid=1):
+    pts = [tuple(map(float, c)) for c in corners]
+    return Way(wid, tags, pts + [pts[0]])
+
+
+WOOD = _area({"natural": "wood"}, (1000, 1000), (1100, 1000), (1100, 1100), (1000, 1100), wid=1)
+MEADOW = _area({"landuse": "meadow"}, (1050, 1000), (1200, 1000), (1200, 1100), (1050, 1100), wid=2)
+
+
+def test_the_grass_textures_mean_lets_every_tint_be_reached():
+    """A vertex colour can only darken (COLOR_0 is at most 1): the texture's mean is at least every land cover's
+    colour, dried as far as the noise dries it and as bright as it makes it, in every channel."""
+    mean = _lin(photos.GRASS_MEAN)
+    for name, cover in textures.COVERS.items():
+        for dry in (0.0, textures.DRY_MAX * ground.DRYING[name]):
+            c = _lin(cover) * (1 - dry) + _lin(textures.DRY) * dry
+            assert (c * (1 + textures.GROUND_VARY) <= mean + 1e-9).all(), (name, dry)
+
+
+def test_the_procedural_grass_has_the_mean_and_nothing_wide_enough_to_repeat_from_the_air(monkeypatch):
+    monkeypatch.setenv("VUCKFIELD_PHOTOS", "0")
+    textures.clear_caches()
+    try:
+        a = np.asarray(textures.image("grass"), np.float64)
+    finally:
+        textures.clear_caches()
+    assert np.allclose(a.reshape(-1, 3).mean(axis=0), photos.GRASS_MEAN, atol=1.0)
+    from scipy.ndimage import gaussian_filter
+    px_per_m = a.shape[0] / textures.GRASS_TILE_M
+    wide = gaussian_filter(a.mean(axis=2), 0.25 * px_per_m, mode="wrap")  # blotches over about half a metre
+    assert wide.std() < 2.0  # of 255: none to see repeat every GRASS_TILE_M
+
+
+def test_a_flattened_photograph_keeps_its_detail_and_loses_its_blotches(tmp_path, monkeypatch):
+    """A set with a big dark blotch and fine speckle: the tile keeps the speckle, not the blotch."""
+    import hashlib
+
+    from PIL import Image
+    rng = np.random.default_rng(3)
+    h = w = 256
+    y, x = np.mgrid[0:h, 0:w]
+    blotch = 1 - 0.5 * np.exp(-((x - 128) ** 2 + (y - 128) ** 2) / (2 * 50.0 ** 2))  # 0.27 m: 2 x flatten_m
+    speckle = rng.uniform(0.7, 1.3, (h, w))
+    maps = {"color": np.stack([90 * blotch * speckle, 120 * blotch * speckle, 50 * blotch * speckle], -1),
+            "normal": np.zeros((h, w, 3)) + [128, 128, 255], "roughness": np.full((h, w), 230.0),
+            "ao": 255 * blotch}
+    d = tmp_path / "test-grass"
+    d.mkdir()
+    pins = {}
+    for role, arr in maps.items():
+        Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB" if arr.ndim == 3 else "L").save(d / f"{role}.png")
+        pins[role] = hashlib.sha256((d / f"{role}.png").read_bytes()).hexdigest()
+    s = photos.PhotoSet("test-grass", "test", "grass", "", "CC0 1.0", "",
+                        tuple((r, f"{r}.png", pins[r]) for r in photos.ROLES))
+    monkeypatch.setattr(photos, "TEXTURES_DIR", tmp_path)
+    monkeypatch.setattr(photos, "SETS", {s.id: s})
+    monkeypatch.delenv("VUCKFIELD_PHOTOS", raising=False)
+    tiles = {}
+    for flatten in (0.0, 0.12):
+        monkeypatch.setattr(photos, "KINDS", {"grass": photos.Kind(s.id, None, None, (1.4, 1.4), photos.GRASS_MEAN,
+                                                                    0.92, False, flatten_m=flatten)})
+        textures.clear_caches()
+        try:
+            assert textures.is_photo("grass") and textures.source("grass") == "test:grass"
+            tiles[flatten] = photos.wall_tile("grass", 1.4, 1.4, 128, 128)
+        finally:
+            textures.clear_caches()
+    from scipy.ndimage import gaussian_filter
+    luma = {f: (t[0] * 255).mean(axis=2) for f, t in tiles.items()}
+    wide = {f: gaussian_filter(lu, 12, mode="wrap").std() for f, lu in luma.items()}  # blotches over 0.25 m
+    assert wide[0.12] < 0.25 * wide[0.0]
+    base, nrm, rough, occ = tiles[0.12]
+    assert luma[0.12].std() > 0.7 * luma[0.0].std() - wide[0.0]  # the speckle stays
+    assert np.allclose((_lin(base.reshape(-1, 3) * 255)).mean(axis=0), _lin(photos.GRASS_MEAN), rtol=0.02)
+    assert occ.std() < 0.5 * tiles[0.0][3].std()  # and most of its occlusion
+
+
+TOWN = _area({"landuse": "residential"}, (900, 1000), (1000, 1000), (1000, 1100), (900, 1100), wid=4)
+HOUSE = _area({"building": "house"}, (1240, 1140), (1250, 1140), (1250, 1150), (1240, 1150), wid=5)
+
+
+def test_land_cover_colours_woods_meadows_town_and_country_and_blends_their_edges():
+    g = ground.Ground([WOOD, MEADOW, TOWN, HOUSE], (900, 900, 1300, 1200))
+    e = np.arange(960, 1300, 2.0)
+    n = np.full(len(e), 1050.0)
+    raw = g.raw_shares(e, n)
+    names = ("town", *ground.PRIORITY, "country")
+    at = lambda x: raw[np.searchsorted(e, x)]  # noqa: E731
+    assert at(970)[names.index("town")] == pytest.approx(1.0, abs=1e-3)
+    assert at(1030)[names.index("wood")] == pytest.approx(1.0, abs=1e-3)
+    assert at(1080)[names.index("wood")] == pytest.approx(1.0, abs=1e-3)   # the wood wins where both are mapped
+    assert at(1150)[names.index("meadow")] == pytest.approx(1.0, abs=1e-3)
+    assert at(1250)[names.index("country")] == pytest.approx(1.0, abs=1e-3)  # nothing mapped, no house near
+    assert g.raw_shares([1245.0], [1120.0])[0, names.index("town")] == pytest.approx(1.0, abs=1e-3)  # its garden
+    assert np.allclose(raw[:, :5].sum(axis=1), 1.0) and (raw[:, 5] == 0).all()  # no LIDAR: no canopy
+    # The countryside is the surround's: lawn-green pasture and meadow by its fields
+    sh = g.cover_shares(e, n)
+    assert np.allclose(sh.sum(axis=1), 1.0)
+    t = ground.field(e, n)
+    far = e >= 1250
+    assert np.allclose(sh[far, 1 + ground.PRIORITY.index("meadow")], t[far], atol=1e-3)
+    assert np.array_equal(g.colours(e[far], n[far]), ground.countryside(e[far], n[far]))
+    # The wood's west edge (1000) blends over a few metres, not in one step
+    w = raw[:, names.index("wood")]
+    ramp = (w > 0.05) & (w < 0.95) & (e < 1050)
+    assert 2 <= ramp.sum() <= 8
+    c = g.colours(e, n).astype(float)
+    assert c[e == 970, 1] > c[e == 1030, 1] + 30  # lawn far greener than woodland floor
+    assert c.shape[1] == 4 and (c[:, 3] == 255).all()
+
+
+def test_a_woods_floor_is_leaf_litter_under_its_canopy_and_rough_grass_in_its_clearings():
+    """The LIDAR's canopy: the wood (1000-1100) has trees in its west half only; an unmapped copse stands at
+    1200-1260 (in the meadow); a lone crown in the town at 950."""
+    def canopy(e, n):
+        e = np.asarray(e)
+        trees_ = ((e >= 1000) & (e < 1050)) | ((e >= 1200) & (e < 1260)) | (np.abs(e - 950) < 3)
+        return np.where(trees_, 12.0, 0.3)
+    g = ground.Ground([WOOD, MEADOW, TOWN], (900, 900, 1300, 1200), canopy)
+    raw = g.raw_shares(*np.array([[1025.0, 1080.0, 1230.0, 1150.0, 950.0, 970.0], [1050.0] * 6]))
+    wood, scrub, meadow = (1 + ground.PRIORITY.index(c) for c in ("wood", "scrub", "meadow"))
+    assert raw[0, wood] == pytest.approx(1.0, abs=0.02)    # under the wood's canopy: leaf litter
+    assert raw[1, scrub] == pytest.approx(1.0, abs=0.02)   # the wood's clearing: rough grass
+    assert raw[2, wood] > 0.9                               # the copse OSM does not map
+    assert raw[3, meadow] == pytest.approx(1.0, abs=0.02)  # open meadow
+    assert raw[4, 0] > 0.95 and raw[4, -2] > 0.3            # a lone crown in a garden: lawn, shaded
+    c = g.colours([950.0, 970.0], [1050.0, 1050.0]).astype(int)
+    assert (c[0, :3] < c[1, :3]).all()                      # darker under the crown
+
+
+def test_the_noise_is_a_function_of_place_alone_and_breaks_up_large_areas():
+    e, n = np.meshgrid(np.arange(546000, 546400, 2.0), np.arange(120000, 120400, 2.0))
+    b = ground.brightness(e.ravel(), n.ravel())
+    assert np.array_equal(b, ground.brightness(e.ravel().copy(), n.ravel().copy()))
+    assert b.min() >= 1 - textures.GROUND_VARY - 1e-9 and b.max() <= 1 + textures.GROUND_VARY + 1e-9
+    assert 0.03 < b.std() < 0.08
+    d = ground.dryness(e.ravel(), n.ravel())
+    assert 0.15 < (d > 0.5).mean() < 0.5  # dry patches cover some, not most, of a 400 m square
+    # No lattice line: rows and columns of the noise (2 m apart) are as different as any 2 m step
+    B = b.reshape(e.shape)
+    steps = np.abs(np.diff(B, axis=0)).mean(axis=1)
+    assert steps.max() < 3 * np.median(steps)
+
+
+def _square(rid, e0, n0, size=200):
+    return Region(rid, rid, e0, n0, e0 + size, n0 + size, e0 + size / 2, n0 + size / 2, 2.0)
+
+
+class _Flat:
+    def sample(self, e, n):
+        return 30.0 + 0.01 * np.asarray(e) + 0.02 * np.asarray(n)
+
+
+def test_two_regions_colour_their_seam_alike_and_their_uvs_agree_there():
+    """Seams: the colour and texture position of each vertex on a shared edge, drawn by both regions."""
+    a, b = _square("a", 1000, 1000), _square("b", 1200, 1000)
+    areas = [WOOD, _area({"landuse": "meadow"}, (1150, 1020), (1290, 1020), (1290, 1150), (1150, 1150), wid=3)]
+    out = {}
+    for r in (a, b):
+        g = ground.Ground(areas, (r.min_e, r.min_n, r.max_e, r.max_n))
+        m = meshes.terrain_mesh(r, meshes.TerrainSurface(r, _Flat()), None, g)
+        x, y = m.vertices[:, 0] + r.origin_e, -m.vertices[:, 2] + r.origin_n
+        on = np.isclose(x, 1200.0)
+        key = np.round(y[on], 3)
+        order = np.argsort(key)
+        out[r.id] = (key[order], m.visual.vertex_attributes["color"][on][order], m.visual.uv[on][order])
+    assert np.array_equal(out["a"][0], out["b"][0]) and len(out["a"][0]) == 101
+    assert np.array_equal(out["a"][1], out["b"][1])
+    assert np.allclose(np.mod(out["a"][2] - out["b"][2] + 0.5, 1.0), 0.5, atol=1e-6)
+
+
+def test_an_aprons_skirt_takes_the_colour_of_its_top():
+    r = _square("a", 1000, 1000)
+    beyond = meshes.TerrainSurface(r, _Flat(), margin_m=20.0)
+    cells = np.zeros((len(beyond.ns) - 1, len(beyond.es) - 1), bool)
+    cells[30:40, :4] = True  # a patch past the west edge
+    g = ground.Ground([WOOD], (r.min_e, r.min_n, r.max_e, r.max_n))
+    m = meshes.terrain_mesh(r, meshes.TerrainSurface(r, _Flat()), (beyond, cells), g)
+    c = m.visual.vertex_attributes["color"]
+    assert len(c) == len(m.vertices)
+    v = np.round(m.vertices, 4)
+    first = {}
+    for p, col in zip(map(tuple, v[:, [0, 2]]), c):  # (x, z): a skirt vertex and its top share them
+        first.setdefault(p, col)
+        assert np.array_equal(first[p], col)
+
+
+def test_compact_uv_moves_each_piece_by_whole_repeats_only():
+    faces = np.array([[0, 1, 2], [1, 3, 2], [4, 5, 6]])
+    uv = np.array([[300.2, 5.1], [301.3, 5.4], [300.4, 7.0], [302.0, 6.0],
+                   [-80.25, 41.7], [-79.0, 42.2], [-80.0, 43.9]])
+    out = textures.compact_uv("brick_red", uv, faces)
+    assert np.allclose(np.mod(out - uv, 1.0) * (1 - np.isclose(np.mod(out - uv, 1.0), 1.0)), 0, atol=1e-9)
+    assert np.abs(out[:, 0]).max() < 2 and np.abs(out[4:, 1]).max() < 2  # each piece near 0 where it was far
+    assert np.allclose(out[:4, 1], uv[:4, 1])  # v within SMALL_UV: left as it was
+    assert np.allclose(out[:4] - uv[:4], out[0] - uv[0])  # one shift for a piece
+    # a mirrored axis by twos; an axis that does not repeat, not at all; facades not at all
+    mirrored = next(iter(textures.MIRROR_V))
+    assert textures.compact_uv(mirrored, uv, faces) is uv
+    one = next(r for r, a in textures.ONE_TILE.items() if a == "v" and r in textures.RIDGES)
+    big_v = uv + [0, 100]
+    o = textures.compact_uv(one, big_v, faces)
+    assert np.allclose(o[:, 1], big_v[:, 1]) and np.abs(o[:, 0]).max() < 3
+    o = textures.compact_uv("platform_wall", np.array([[1e5 + 0.3, 0.5], [1e5 + 1.3, 0.9], [1e5 + 0.8, 0.1]]),
+                            faces[:1])
+    assert np.abs(o[:, 0]).max() < 2 and np.allclose(o[:, 1], [0.5, 0.9, 0.1])
+
+
+def test_a_mirrored_axis_moves_by_twos(monkeypatch):
+    monkeypatch.setattr(textures, "MIRROR_V", frozenset({"brick_red"}))
+    uv = np.array([[0.2, 41.3], [0.5, 42.9], [0.9, 40.7]])
+    out = textures.compact_uv("brick_red", uv, np.array([[0, 1, 2]]))
+    assert np.allclose(np.mod(out[:, 1] - uv[:, 1], 2.0), 0) or np.allclose(np.mod(out[:, 1] - uv[:, 1], 2.0), 2.0)
+    assert np.abs(out[:, 1]).max() < 2
+
+
+def _glb_uvs_and_colours(path):
+    """Each primitive's (material name, TEXCOORD_0 (k, 2), COLOR_0 or None) read from the glb itself."""
+    data = path.read_bytes()
+    jl = struct.unpack("<I", data[12:16])[0]
+    doc = json.loads(data[20:20 + jl])
+    blob = data[20 + jl + 8:]
+
+    def acc(i):
+        a = doc["accessors"][i]
+        v = doc["bufferViews"][a["bufferView"]]
+        dt = {5126: np.float32, 5121: np.uint8}[a["componentType"]]
+        k = {"VEC2": 2, "VEC4": 4}[a["type"]]
+        off = v.get("byteOffset", 0) + a.get("byteOffset", 0)
+        return np.frombuffer(blob, dt, a["count"] * k, off).reshape(-1, k)
+    out = []
+    for mesh in doc["meshes"]:
+        for p in mesh["primitives"]:
+            att = p["attributes"]
+            name = doc["materials"][p["material"]]["name"] if "material" in p else ""
+            out.append((name, acc(att["TEXCOORD_0"]) if "TEXCOORD_0" in att else None,
+                        acc(att["COLOR_0"]) if "COLOR_0" in att else None))
+    return out
+
+
+def test_an_exported_glb_has_small_uvs_and_the_mesh_keeps_its_own(tmp_path):
+    r = _square("a", 546000, 120000)
+    g = ground.Ground([], (r.min_e, r.min_n, r.max_e, r.max_n))
+    m = meshes.terrain_mesh(r, meshes.TerrainSurface(r, _Flat()), None, g)
+    before = m.visual.uv.copy()
+    assert np.abs(before).max() > 1e5  # BNG metres over GRASS_TILE_M
+    build._export([m], tmp_path / "t.glb", "T")
+    assert np.array_equal(m.visual.uv, before)
+    (name, uv, colour), = _glb_uvs_and_colours(tmp_path / "t.glb")
+    assert name == "M_grass" and colour is not None and len(colour) == len(before)
+    assert np.abs(uv).max() <= 200 / 2 / textures.GRASS_TILE_M + 1.5
+    stored = np.column_stack([uv[:, 0], 1 - uv[:, 1]])  # trimesh writes v flipped
+    d = np.mod(stored - before + 0.5, 1.0) - 0.5
+    assert np.abs(d).max() < 1e-3  # the same place in the texture (to float32's rounding of the old values)
+
+
+REGIONS = [Region("west", "w", 547400.0, 119500.0, 547600.0, 119700.0, 547500.0, 119600.0, 2.0),
+           Region("east", "e", 547600.0, 119500.0, 547800.0, 119700.0, 547700.0, 119600.0, 2.0)]
+
+
+def test_the_surround_meets_the_regions_colours_on_their_outline():
+    """The finest ring's outline vertices carry the regions' edge colours (averaged as its triangles spread them), its
+    skirts the regions' own at each point, and each coarser ring the finer ring's on its outline."""
+    from vuckfield.terrain import Terrain
+
+    def terrain_for(box, cell):
+        w, s, e, n = box
+        return Terrain(np.full((int((n - s) / cell) + 3, int((e - w) / cell) + 3), 40.0), w - cell, n + cell, cell)
+
+    grounds = {r.id: ground.Ground([_area({"natural": "wood"}, (547380, 119520), (547500, 119520), (547500, 119640),
+                                          (547380, 119640))], (r.min_e, r.min_n, r.max_e, r.max_n)) for r in REGIONS}
+    surfaces = {r.id: meshes.TerrainSurface(r, _Flat()) for r in REGIONS}
+    layers = surround.layers(REGIONS, terrain_for, lambda r: surfaces[r.id], colour_for=lambda r: grounds[r.id])
+    edge = surround.regions_colour(REGIONS, lambda r: grounds[r.id])
+    first = layers[0]
+    for (pts, _, _), sc in zip(first.skirts, first.skirt_colours):
+        assert np.array_equal(sc, edge(pts[:, 0], pts[:, 1]))
+    # a ring vertex on the regions' west edge in the wood is woodland-dark, one far out is not
+    g = first.grid
+    j = int(round((547400 - g.es[0]) / g.spacing))
+    i = int(round((119600 - g.ns[0]) / g.spacing))
+    wood = first.colours[i, j, :3].astype(int)
+    far = first.colours[i, j - 8, :3].astype(int)
+    assert wood[1] + 30 < far[1]
+    # coarser rings: along their outline, the finer ring's colour on average (each carries what its cells can)
+    for finer, coarser in zip(layers, layers[1:]):
+        w, s, e, n = finer.box
+        x = np.arange(w, e, 5.0)
+        y = np.full(len(x), float(s))
+        got = surround.ring_colour(coarser)(x, y)[:, :3].astype(float)
+        want = surround.ring_colour(finer)(x, y)[:, :3].astype(float)
+        assert np.abs(got.mean(axis=0) - want.mean(axis=0)).max() < 3
+        assert np.abs(got - want).mean() < 8
+
+
+def test_the_surround_glb_has_colours_and_small_uvs(tmp_path):
+    from vuckfield.terrain import Terrain
+
+    def terrain_for(box, cell):
+        w, s, e, n = box
+        return Terrain(np.full((int((n - s) / cell) + 3, int((e - w) / cell) + 3), 40.0), w - cell, n + cell, cell)
+    surfaces = {r.id: meshes.TerrainSurface(r, _Flat()) for r in REGIONS}
+    wd = {"id": "w", "origin_bng": {"e": 547600, "n": 119600}, "regions": ["west", "east"]}
+    import vuckfield.surround as s
+    orig = s.Region.load
+    try:
+        s.Region.load = staticmethod(lambda rid: next(r for r in REGIONS if r.id == rid))
+        s.build(wd, out_dir=tmp_path, terrain_for=terrain_for, surface_for=lambda r: surfaces[r.id], aprons={},
+                colour_for=lambda r: ground.Ground([], (r.min_e, r.min_n, r.max_e, r.max_n)))
+    finally:
+        s.Region.load = orig
+    prims = _glb_uvs_and_colours(tmp_path / "surround.glb")
+    assert len(prims) == len(surround.RINGS)
+    for ring, (name, uv, colour) in zip(surround.RINGS, prims):  # one primitive per ring, finest first
+        assert name == "M_grass" and colour is not None
+        # float16 keeps each vertex's place in the texture to a few per cent of its cell (BNG overflowed it)
+        err = np.abs(uv.astype(np.float16).astype(np.float64) - uv) * textures.GRASS_TILE_M
+        assert err.max() < 0.05 * ring.cell_m
+
+
+# --- the real build -----------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
+def test_built_terrain_is_tinted_and_its_uvs_small(region_id):
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    prims = _glb_uvs_and_colours(regions.path(region_id) / "terrain.glb")
+    if not any(c is not None for _, _, c in prims):
+        pytest.skip(f"{region_id}: built before the ground batch: rebuild")
+    (name, uv, colour), = prims
+    assert name == "M_grass" and len(colour) == len(uv)
+    r = Region.load(region_id)
+    half = max(r.max_e - r.min_e, r.max_n - r.min_n) / 2 + 100
+    assert np.abs(uv[:, 0]).max() < half / textures.GRASS_TILE_M + 1
+    assert colour[:, :3].std(axis=0).min() > 3  # it varies
+
+
+def test_built_buildings_uvs_survive_16_bit_floats():
+    """Were an import to fall back to 16-bit UVs (Interchange's default until #102): roofs, caps and plain walls each
+    within 2.5 cm (up to 40 cm on e72882f, UVs in metres from the region's origin). What is left is single pieces up
+    to 100 m (a flat buff-brick slab in harlands, a sheet roof)."""
+    built = [p.stem for p in REGIONS_DIR.glob("*.json") if regions.built(p.stem)]
+    if not built:
+        pytest.skip("nothing built")
+    worst = {}
+    for rid in built:
+        for name, uv, _ in _glb_uvs_and_colours(regions.path(rid) / "buildings.glb"):
+            x = name.removeprefix("M_")
+            spec = textures.SPECS.get(x)
+            if uv is None or spec is None or x.startswith(("facade_", "door_", "shopfront_")):
+                continue
+            tile = np.array(spec.tile_m if isinstance(spec.tile_m, tuple) else (spec.tile_m, spec.tile_m))
+            err = np.abs(uv.astype(np.float16).astype(np.float64) - uv) * tile
+            worst[x] = max(worst.get(x, 0.0), float(err.max()))
+    if not worst:
+        pytest.skip("no textured building material built")
+    assert max(worst.values()) < 0.025, worst
+
+
+def test_seams_share_their_ground_colour():
+    """Every seam of the world: the two regions' terrain vertices on the line carry one colour (the raw OSM both
+    read, the same noise). A polygon one region's download lacks shows as a mismatch here."""
+    defn = world.load_definition()
+    built = {rid for rid in defn["regions"] if regions.built(rid)}
+    checked = 0
+    pairs = []
+    rs = {rid: Region.load(rid) for rid in built}
+    for a in rs.values():
+        for b in rs.values():
+            if a.id < b.id:
+                inter = shapely.box(a.min_e, a.min_n, a.max_e, a.max_n).intersection(
+                    shapely.box(b.min_e, b.min_n, b.max_e, b.max_n))
+                if inter.length > 10 and inter.area < 1e-6:
+                    pairs.append((a, b, inter))
+    if not pairs:
+        pytest.skip("no two neighbouring regions built")
+    bad = []
+    for a, b, line in pairs:
+        cols = {}
+        for r in (a, b):
+            prims = _glb_uvs_and_colours(regions.path(r.id) / "terrain.glb")
+            if prims[0][2] is None:
+                pytest.skip(f"{r.id} built before the ground batch")
+            v = trimesh.load(regions.path(r.id) / "terrain.glb", force="mesh", process=False).vertices
+            e, n = v[:, 0] + r.origin_e, -v[:, 2] + r.origin_n
+            on = shapely.contains_xy(line.buffer(1e-3), e, n)
+            cols[r.id] = {(round(x, 2), round(y, 2)): c for x, y, c in zip(e[on], n[on], prims[0][2][on])}
+        common = set(cols[a.id]) & set(cols[b.id])
+        checked += len(common)
+        diff = [k for k in common if np.abs(cols[a.id][k].astype(int) - cols[b.id][k].astype(int)).max() > 1]
+        if diff:
+            bad.append((a.id, b.id, len(diff), len(common)))
+    assert checked > 0
+    assert not bad, bad
+
+
+def test_the_world_edge_blends_into_the_surrounds_countryside():
+    """Past the world's outer edge the surround's finest ring draws countryside without noise under EDGE_WL; a region
+    blends into exactly that over EDGE_FADE_M, so they meet without a step. A seam (inside the world) is untouched."""
+    world_area = shapely.union_all([shapely.box(900, 900, 1100, 1300), shapely.box(1100, 900, 1300, 1300)])
+    g = ground.Ground([WOOD, MEADOW], (900, 900, 1100, 1300), world=world_area)
+    plain = ground.Ground([WOOD, MEADOW], (900, 900, 1100, 1300))
+    n = np.arange(1000.0, 1100.0, 2.0)
+    edge_w = np.full(len(n), 900.0)  # the west edge: outer, through the wood
+    assert np.array_equal(g.colours(edge_w, n), ground.countryside(edge_w, n, ground.EDGE_WL))
+    inside = np.full(len(n), 900.0 + ground.EDGE_FADE_M + 2)
+    assert np.array_equal(g.colours(inside, n), plain.colours(inside, n))
+    seam = np.full(len(n), 1100.0)  # shared with the east region: not an edge
+    assert np.array_equal(g.colours(seam, n), plain.colours(seam, n))
+    assert ground.EDGE_WL == 2 * surround.RINGS[0].cell_m  # the finest ring's noise: what it can draw
+
+
+def test_the_outer_rings_grass_is_drawn_larger_and_its_uvs_stay_in_the_contract():
+    from vuckfield.terrain import Terrain
+    rings = surround.RINGS
+    assert rings[0].uv_scale == 1.0 and rings[-1].uv_scale > 1.0
+    reach = sum(r.reach_m for r in rings[-1:]) + 3000  # the outer ring's corner from a world 3 km across
+    assert reach * 1.414 / (textures.GRASS_TILE_M * rings[-1].uv_scale) < 8192
+
+
+def test_read_areas_takes_multipolygon_buildings_and_land_cover(tmp_path):
+    from vuckfield import osm
+    from vuckfield.region import bng_to_lonlat
+    pts = {i: bng_to_lonlat(547000 + x, 120000 + y) for i, (x, y) in enumerate(
+        [(0, 0), (40, 0), (40, 40), (0, 40), (100, 0), (160, 0), (160, 60), (100, 60)], start=1)}
+    nodes = "".join(f'<node id="{i}" lon="{lon}" lat="{lat}"/>' for i, (lon, lat) in pts.items())
+    xml = (f'<osm>{nodes}'
+           '<way id="10"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/></way>'
+           '<way id="11"><nd ref="5"/><nd ref="6"/><nd ref="7"/><nd ref="8"/><nd ref="5"/></way>'
+           '<relation id="20"><member type="way" ref="10" role="outer"/><tag k="type" v="multipolygon"/>'
+           '<tag k="building" v="yes"/></relation>'
+           '<relation id="21"><member type="way" ref="11" role="outer"/><tag k="type" v="multipolygon"/>'
+           '<tag k="natural" v="wood"/></relation>'
+           '<relation id="22"><member type="way" ref="99" role="outer"/><tag k="type" v="multipolygon"/>'
+           '<tag k="natural" v="wood"/></relation></osm>')
+    (tmp_path / "map.osm").write_text(xml)
+    got = osm.read_areas(tmp_path / "map.osm", ground.wanted)
+    assert sorted(("building" in a.tags, a.tags.get("natural")) for a in got) == [(False, "wood"), (True, None)]
+    assert [w.id for w in osm.read_ways(tmp_path / "map.osm") if w.id < 0] == [-20]  # read_ways: buildings only

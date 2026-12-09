@@ -1,9 +1,11 @@
 """Seamlessly tiling textures. Deterministic, so rebuilds are byte-stable.
 
 Each texture covers `tile_m` metres of surface (or (u, v) metres); meshes write UVs in metres / tile_m.
-Walls are photographic where their CC0 set is in data/cache/textures (D76, photos.py): base colour, normal map and
-occlusion-roughness-metallic, made by `maps`. Everything else, and every wall in a build without the sets (CI), is
-procedural: a 256 px base colour generated here, no licence questions, no binary assets in git.
+Walls, roofs and the ground's grass are photographic where their CC0 set is in data/cache/textures (D76, D87, the
+ground batch; photos.py): base colour, normal map and occlusion-roughness-metallic, made by `maps`. Everything else,
+and all of these in a build without the sets (CI), is procedural: a 256 px base colour generated here, no licence
+questions, no binary assets in git. The ground's colour is per vertex (ground.py); `compact_uv` keeps every glb's UVs
+near 0.
 """
 from __future__ import annotations
 
@@ -52,6 +54,16 @@ RIDGES = {"roof_ridge_clay": "roof_clay", "roof_ridge_slate": "roof_slate"}  # c
 RIDGE_COLOURS = {"roof_ridge_clay": (128, 62, 46), "roof_ridge_slate": (62, 64, 70)}
 
 
+# Ground (ground batch, ground.py). All open ground is one grass texture, GRASS_TILE_M a repeat with nothing in it wider
+# than a tuft (photos.Kind.flatten_m), tinted per vertex (glTF COLOR_0, which multiplies the base colour) by its land
+# cover and by noise from a few metres to a hundred, so it neither tiles from the air nor reads as one lawn. COVERS:
+# each land cover's colour (sRGB, as the walls' and roofs' are given); DRY: the colour the noise dries grass towards,
+# by up to DRY_MAX (linear blend); GROUND_VARY: the noise's brightness, +-. The texture's mean is photos.GRASS_MEAN.
+GRASS_TILE_M = 1.4
+COVERS = {"lawn": (80, 112, 54), "meadow": (94, 112, 56), "scrub": (70, 86, 48), "wood": (104, 88, 62)}
+DRY, DRY_MAX, GROUND_VARY = (112, 112, 62), 0.25, 0.10
+
+
 def ridge_of(covering: str) -> str | None:
     """The cap material over a covering's ridges and hips, or None (felt and sheet have none)."""
     return next((r for r, c in RIDGES.items() if c == covering), None)
@@ -63,7 +75,7 @@ def ground_wall(wall: str) -> str:
 
 
 SPECS = {
-    "grass": Spec(6.0, 0.95),
+    "grass": Spec(GRASS_TILE_M, 0.92),
     "tarmac": Spec(4.0, 0.9),
     "paving": Spec(1.8, 0.85),
     # Plain walls (gables, walls without windows): one bay by one storey, the tile the facades are painted on.
@@ -275,9 +287,10 @@ def _shopfront(k: int) -> np.ndarray:
 
 
 def _make(name: str) -> np.ndarray:
-    if name == "grass":
-        n = _fbm(11, octaves=(4, 16, 64), gains=(0.4, 0.35, 0.25))
-        return _colour((86, 112, 60), n, 0.45)
+    if name == "grass":  # GRASS_TILE_M: tufts and blades only, nothing wide enough to be seen repeating from the air
+        n = _fbm(11, octaves=(32, 64, 128), gains=(0.3, 0.4, 0.3))
+        a = _colour(photos.GRASS_MEAN, n, 0.5)
+        return a * (np.array(photos.GRASS_MEAN, float) / a.reshape(-1, 3).mean(axis=0))
     if name == "tarmac":
         n = _fbm(21, octaves=(8, 64, 128), gains=(0.3, 0.4, 0.3))
         return _colour((62, 62, 66), n, 0.35)
@@ -484,7 +497,7 @@ JOINT_M = 0.075  # a soldier course's bricks stand 65 mm wide with a 10 mm joint
 def _wall_kinds(name: str) -> tuple[str, ...]:
     """The photographic kinds (photos.KINDS) a material is made from (both storeys of a clad facade, a roof's covering
     under its caps); () if none: it is procedural."""
-    if name in ROOF_TILE:
+    if name in ROOF_TILE or name == "grass":
         return (name,)
     if name in RIDGES:  # drawn, in its covering's photographic company: with it, or procedural with it
         return (RIDGES[name],)
@@ -496,6 +509,47 @@ def _wall_kinds(name: str) -> tuple[str, ...]:
     if name.startswith("door_") and name[len("door_"):].rsplit("_", 1)[0] in GROUND_WALLS:
         return (name[len("door_"):].rsplit("_", 1)[0],)
     return ()
+
+
+# A glb's UVs are shifted by whole repeats, piece by piece (compact_uv): a texture that repeats looks the same, and
+# every UV is within about half its piece's size of 0. Unreal stored UVs as 16-bit floats until #102 (D90 imports them
+# at full precision): a UV of 300 repeats was off by up to 1/8 of one, and past 65,504 (the surround's, in BNG metres)
+# gone. Small UVs still keep float32 fine and every glb within test_unreal_contract.UV_MAX, and hold if an import
+# ever falls back to 16 bits.
+SMALL_UV = 8.0  # repeats: a piece whose UVs all lie this close to 0 is left as it is (float16 keeps them to 1/256
+                # of a repeat; a roof's v, up the slope from its eave, stays as drawn)
+
+
+def compact_uv(name: str, uv: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """uv shifted, for each connected piece of the mesh (vertices joined by faces) and each axis, by the whole number
+    of repeats nearest its centre, where any of it lies past SMALL_UV: what the glb stores. Untouched: an axis whose
+    texture does not repeat (ONE_TILE), facades, shopfronts and doors (laid out from 0 in bays and storeys), foliage
+    cards; a mirrored axis (MIRROR_V) moves by an even number."""
+    if name not in SPECS or name in ALPHA or name.startswith(("facade_", "shopfront_", "door_")) or not len(uv):
+        return uv
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    f = np.asarray(faces, np.int64).reshape(-1, 3)
+    k = len(uv)
+    if len(f):
+        a = np.concatenate([f[:, 0], f[:, 1], f[:, 2]])
+        b = np.concatenate([f[:, 1], f[:, 2], f[:, 0]])
+        _, label = connected_components(coo_matrix((np.ones(len(a)), (a, b)), shape=(k, k)), directed=False)
+    else:
+        label = np.arange(k)
+    out = np.array(uv, np.float64, copy=True)
+    for axis, which in ((0, "u"), (1, "v")):
+        if ONE_TILE.get(name) == which:
+            continue
+        period = 2.0 if (axis == 1 and name in MIRROR_V) else 1.0
+        lo = np.full(label.max() + 1, np.inf)
+        hi = np.full(label.max() + 1, -np.inf)
+        np.minimum.at(lo, label, out[:, axis])
+        np.maximum.at(hi, label, out[:, axis])
+        centre = (lo + hi) / 2
+        shift = np.where(np.maximum(np.abs(lo), np.abs(hi)) > SMALL_UV, period * np.round(centre / period), 0.0)
+        out[:, axis] -= shift[label]
+    return out
 
 
 def is_photo(name: str) -> bool:
@@ -568,6 +622,9 @@ RIDGE_PX = (PHOTO_PX, PHOTO_PX // 8)  # 1.8 m along by 0.16 m across: about 1.8 
 
 
 def _photo_arrays(name: str) -> list[np.ndarray]:
+    if name == "grass":  # the ground's (ground batch): the set's own scale, flattened (photos.Kind.flatten_m)
+        base, nrm, rough, occ = photos.wall_tile(name, GRASS_TILE_M, GRASS_TILE_M, PHOTO_PX, PHOTO_PX)
+        return [base * 255, nrm, rough, occ, np.zeros_like(rough)]
     if name in ROOF_TILE:  # a roof's covering (#95): its tile, ROOF_TILE metres, from its photograph
         base, nrm, rough, occ = photos.wall_tile(name, *ROOF_TILE[name], PHOTO_PX, PHOTO_PX)
         return [base * 255, nrm, rough, occ, np.zeros_like(rough)]
@@ -619,7 +676,11 @@ def encoded(name: str, role: str) -> bytes | None:
         return None
     im = maps(name)[("base", "normal", "orm").index(role)]
     out = io.BytesIO()
-    im.save(out, format="JPEG", optimize=True, **JPEG[role])
+    try:
+        im.save(out, format="JPEG", optimize=True, **JPEG[role])
+    except OSError:  # Pillow optimises in a buffer of one byte a pixel: the grass's fine detail takes more
+        out = io.BytesIO()
+        im.save(out, format="JPEG", **JPEG[role])
     return out.getvalue()
 
 

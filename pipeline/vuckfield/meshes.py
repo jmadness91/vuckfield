@@ -83,10 +83,14 @@ def _tile(material: str) -> float:
     return textures.SPECS[material].tile_m if material in textures.SPECS else 1.0
 
 
-def _finish(mesh: trimesh.Trimesh, material: str, uv_m: np.ndarray | None = None) -> trimesh.Trimesh:
-    """uv_m: texture coordinates in metres (scaled here to the material's tile size)."""
+def _finish(mesh: trimesh.Trimesh, material: str, uv_m: np.ndarray | None = None,
+            colours: np.ndarray | None = None) -> trimesh.Trimesh:
+    """uv_m: texture coordinates in metres (scaled here to the material's tile size). colours: (vertices, 4) uint8
+    vertex colours (glTF COLOR_0, linear), which multiply the base colour (the ground's, ground.py)."""
     uv = None if uv_m is None else uv_m / _tile(material)
     mesh.visual = trimesh.visual.TextureVisuals(uv=uv, material=_material(material))
+    if colours is not None:
+        mesh.visual.vertex_attributes["color"] = np.asarray(colours, np.uint8)
     mesh.apply_transform(Z_UP_TO_Y_UP)
     return mesh
 
@@ -124,21 +128,24 @@ class TerrainSurface:
         return np.where(fx >= fy, lower, upper)
 
 
-def terrain_mesh(region: Region, surface: TerrainSurface, apron: tuple | None = None) -> trimesh.Trimesh:
+def terrain_mesh(region: Region, surface: TerrainSurface, apron: tuple | None = None, ground=None) -> trimesh.Trimesh:
     """The region's grid, and with `apron` = (grid, cells) (apron_cells) those cells of the wider grid past its
     edge too, with a skirt APRON_SKIRT_M deep round the apron's open edge (in the world level the surround's coarse
     ring lies under it, metres lower in places). Vertices: the region's grid first, row-major south -> north, then
     the apron's own, then the skirt's; an apron cell on the edge uses the region's edge vertices, so the two are one
-    surface with no crack."""
+    surface with no crack. UVs are BNG metres (a seam's two sides agree; the glb keeps them small, build._export);
+    ground (ground.Ground): each vertex's colour, which tints the grass (the skirt's, its top's)."""
     x, y = region.to_local(surface.E, surface.N)
     verts = np.column_stack([x.ravel(), y.ravel(), surface.Z.ravel()])
+    bng = np.column_stack([surface.E.ravel(), surface.N.ravel()])
+    skirt_of = None
     rows, cols = surface.E.shape
     idx = np.arange(rows * cols).reshape(rows, cols)
     a, b = idx[:-1, :-1].ravel(), idx[:-1, 1:].ravel()
     c, d = idx[1:, :-1].ravel(), idx[1:, 1:].ravel()
     # Counter-clockwise seen from above (+z) so normals face up. Must match TerrainSurface.sample.
     faces = np.concatenate([np.column_stack([a, b, d]), np.column_stack([a, d, c])])
-    uv = verts[:, :2]
+    uv = bng
     if apron is not None and apron[1].any():
         grid, cells = apron
         j0 = int(round((region.min_e - grid.es[0]) / grid.spacing))
@@ -151,6 +158,7 @@ def terrain_mesh(region: Region, surface: TerrainSurface, apron: tuple | None = 
         wide[new[:, 0], new[:, 1]] = rows * cols + np.arange(len(new))
         nx, ny = region.to_local(grid.E[new[:, 0], new[:, 1]], grid.N[new[:, 0], new[:, 1]])
         verts = np.vstack([verts, np.column_stack([nx, ny, grid.Z[new[:, 0], new[:, 1]]])])
+        bng = np.vstack([bng, np.column_stack([grid.E[new[:, 0], new[:, 1]], grid.N[new[:, 0], new[:, 1]]])])
         a, b, c, d = wide[ii, jj], wide[ii, jj + 1], wide[ii + 1, jj], wide[ii + 1, jj + 1]
         first = len(faces)
         faces = np.concatenate([faces, np.column_stack([a, b, d]), np.column_stack([a, d, c])])
@@ -167,8 +175,14 @@ def terrain_mesh(region: Region, surface: TerrainSurface, apron: tuple | None = 
         faces = np.concatenate([faces, np.column_stack([ia, ia + 2 * k, ib + 2 * k]),
                                 np.column_stack([ia, ib + 2 * k, ib])])
         skirt = verts[n0:]
-        uv = np.vstack([verts[:n0, :2], np.column_stack([skirt[:, 0] + skirt[:, 1], skirt[:, 2]])])
-    return _finish(trimesh.Trimesh(verts, faces, process=False), "grass", uv_m=uv)
+        uv = np.vstack([bng, np.column_stack([skirt[:, 0] + skirt[:, 1], skirt[:, 2]])])
+        skirt_of = np.concatenate([rim.ravel(), rim.ravel()])  # each skirt vertex's top on the apron
+    colours = None
+    if ground is not None:
+        colours = ground.colours(bng[:, 0], bng[:, 1])
+        if skirt_of is not None:
+            colours = np.vstack([colours, colours[skirt_of]])
+    return _finish(trimesh.Trimesh(verts, faces, process=False), "grass", uv_m=uv, colours=colours)
 
 
 APRON_PAD_M = 2.0    # ground drawn this far round the part of a building past the world's edge
