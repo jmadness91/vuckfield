@@ -180,8 +180,9 @@ def measure(d: dict, only_graded: bool) -> tuple[dict, np.ndarray]:
           "carriageway_steepest_deg": round(float(np.degrees(np.arctan(sg[big].max()))), 1)}
     # paving: kerb heights from the ground as it was (U) and from the kerbs' ground as shaped
     v, f = streets.conform(plan.paved, region)
-    zu = np.minimum(U.sample(*v.T), streets._kerb_cap(v, plan.roads_near, beyond)) + streets.LIFT_PAVED_M
-    zg = np.minimum(G.sample(*v.T), streets._kerb_cap(v, plan.roads_near, kerb)) + streets.LIFT_PAVED_M
+    lift = streets._ramped(v, streets.LIFT_PAVED_M, plan.band_ends)  # #89: lower at a band's end (none: older capture)
+    zu = np.minimum(U.sample(*v.T), streets._kerb_cap(v, plan.roads_near, beyond)) + lift
+    zg = np.minimum(G.sample(*v.T), streets._kerb_cap(v, plan.roads_near, kerb)) + lift
     Tu, Tg = np.dstack([v[f], zu[f]]), np.dstack([v[f], zg[f]])
     a, su = _slopes(Tu)
     _, sg = _slopes(Tg)
@@ -204,7 +205,8 @@ def measure(d: dict, only_graded: bool) -> tuple[dict, np.ndarray]:
     # kerbs
     q_in, q_out, length, where = _kerbs(plan, region)
     road = G.sample(*q_in.T) + streets.LIFT_CARRIAGEWAY_M
-    walk = np.minimum(G.sample(*q_out.T), streets._kerb_cap(q_out, plan.roads_near, kerb)) + streets.LIFT_PAVED_M
+    walk = (np.minimum(G.sample(*q_out.T), streets._kerb_cap(q_out, plan.roads_near, kerb))
+            + streets._ramped(q_out, streets.LIFT_PAVED_M, plan.band_ends))
     step = walk - road
     swing = kerb_swing(step, where)
     worst = int(np.nanargmax(swing)) if np.isfinite(swing).any() else None

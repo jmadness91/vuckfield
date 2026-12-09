@@ -245,6 +245,158 @@ def test_on_a_main_road_the_pavement_runs_up_to_any_building_close_to_it():
     assert plan.paved.contains(Point(27, edge + 1.9))
 
 
+def _ends(plan):
+    return sorted((round(g.centroid.x), round(g.centroid.y)) for g in shapely.get_parts(plan.band_ends)
+                  if not g.is_empty)
+
+
+def test_where_a_pavement_ends_with_nothing_past_it():
+    """#89: a pavement band that ends with nothing carried on past it (at a no-room strip's ends, #85, or its road's
+    dead end) is found there, both sides; not where two ways of one road meet at a bend, nor at a side road's mouth."""
+    street = road(1, [(-50, 100), (250, 100)])
+    half = meshes.road_width(street) / 2
+    narrow = {"ways": [1], "floor": [[50.0, 100.0], [150.0, 100.0]], "floor_width_m": 2 * half + 1.0}
+    ends = _ends(streets.plan([street], [], [], region(), floor_lines=[narrow]))
+    assert ends == [(50, 96), (50, 104), (150, 96), (150, 104)], ends
+    assert all(g.length == pytest.approx(streets.PAVEMENT_M, abs=0.05)
+               for g in shapely.get_parts(streets.plan([street], [], [], region(), floor_lines=[narrow]).band_ends))
+    assert _ends(streets.plan([road(2, [(20, 20), (100, 20)])], [], [], region())) == [(20, 16), (20, 24), (100, 16),
+                                                                                       (100, 24)]
+    bend = [road(3, [(-50, 100), (100, 100)]), road(4, [(100, 100), (250, 130)])]
+    assert _ends(streets.plan(bend, [], [], region())) == []
+    tee = [street, road(5, [(100, 100), (100, 250)])]
+    assert _ends(streets.plan(tee, [], [], region())) == []
+
+
+def test_a_pavement_that_ends_ramps_down_to_the_road():
+    """#89: where a band ends with nothing past it, it stopped as a block a kerb (0.12 m) over the road, its kerb face
+    showing across the end (Rocks Road at #85's strips, 546745/121647). Over the last RAMP_M its top falls to the
+    road's (LIFT_CARRIAGEWAY_M over the ground): no kerb face across the end, and the full kerb RAMP_M back."""
+    r = region()
+    street = road(1, [(-50, 100), (250, 100)])
+    half = meshes.road_width(street) / 2
+    narrow = {"ways": [1], "floor": [[50.0, 100.0], [150.0, 100.0]], "floor_width_m": 2 * half + 1.0}
+    plan = streets.plan([street], [], [], r, floor_lines=[narrow])
+    flat = meshes.TerrainSurface(r, _Cutting())  # level south of n = 103.5; the north band climbs a little
+    m = streets.surface_mesh(plan.paved, r, flat, streets.LIFT_PAVED_M, "paving", ends=plan.band_ends)
+    v = np.asarray(m.vertices)
+    e, n = v[:, 0] + r.origin_e, -v[:, 2] + r.origin_n  # glTF y-up: north = -z
+    over = v[:, 1] - flat.sample(e, n)
+    top = over > -1e-6  # the top's vertices and the skirts' upper ones
+    south = (n < 100) & (n > 100 - half - streets.PAVEMENT_M) & top
+    at_end = south & (np.abs(e - 50) < 1e-3)
+    # (the end's corner at the kerb, 2 cm past the chord's end, reads as on it)
+    assert at_end.sum() >= 2 and over[at_end].max() == pytest.approx(streets.LIFT_CARRIAGEWAY_M, abs=2e-3)
+    back = south & (e < 50 - streets.RAMP_M - 0.01) & (e > 20)
+    assert over[back].min() == pytest.approx(streets.LIFT_PAVED_M, abs=1e-4)
+    ramp = south & (e > 50 - streets.RAMP_M) & (e < 50)
+    want = streets.LIFT_CARRIAGEWAY_M + streets.KERB_M * (50 - e[ramp]) / streets.RAMP_M
+    assert over[ramp] == pytest.approx(want, abs=1e-4)
+
+
+def test_a_pavement_carries_on_where_its_road_narrows():
+    """#89: where two ways of one road meet and the road narrows (North Row, town-centre 547446/121746: 4 m, then
+    2 m), the wider band's cap stands out past the narrower band's back edge. Nothing lies past that piece's middle,
+    but the pavement carries on beside it: not an end, so no dip in a pavement that goes on."""
+    for angle in (0, 23, 61):
+        def rot(x, y, a=math.radians(angle)):
+            return 100 + (x - 100) * math.cos(a) - (y - 100) * math.sin(a), 100 + (x - 100) * math.sin(a) + (y - 100) * math.cos(a)
+        ways = [road(1, [rot(-50, 100), rot(100, 100)], width="4"), road(2, [rot(100, 100), rot(250, 100)], width="2")]
+        assert _ends(streets.plan(ways, [], [], region())) == [], angle
+
+
+@pytest.mark.parametrize("turn", [25, 45, 80])
+def test_a_sharp_bend_leaves_a_notch_not_two_ends(turn):
+    """#89's review: two ways of one road meeting at a bend leave a notch on its outer side. Past about 20 degrees it is
+    wider than END_PROBE_M, and both its sides were ramped (nursery-lane 547665/119922, 25 deg; harlands
+    547958/119789, 82 deg): the pavement dipped to the road on both sides of the gap. Two ends facing each other
+    within NOTCH_M are a notch, not ends."""
+    a = math.radians(turn)
+    bend = [road(3, [(-50, 100), (100, 100)]), road(4, [(100, 100), (100 + 150 * math.cos(a), 100 + 150 * math.sin(a))])]
+    assert _ends(streets.plan(bend, [], [], region())) == []
+
+
+def test_two_dead_ends_facing_each_other_across_a_gap_are_ends():
+    """Teal Lane (harlands 548024/120508) and Red Clover Road / Wheatsheaf Avenue (ridgewood 547313/119480): two roads
+    end nose to nose a few metres apart. Their four pavement ends face each other in pairs within NOTCH_M, as a notch's
+    sides do, but they are ends: their caps are parallel, with no node between them."""
+    for gap in (4.0, 6.0):
+        ways = [road(1, [(-50, 100), (100, 100)]), road(2, [(100 + gap, 100), (250, 100)])]
+        assert len(_ends(streets.plan(ways, [], [], region()))) == 4, gap
+
+
+def test_a_side_road_that_stops_short_of_a_road_has_no_end_there():
+    """A side road OSM stops 0.8 m short of a road with no pavements: past its bands' ends lies that road's
+    carriageway (a mouth, END_PROBE_M past the middle), not grass. Not an end."""
+    main = road(1, [(-50, 100), (250, 100)], sidewalk="no")
+    half = meshes.road_width(main) / 2
+    side = road(2, [(100, 100 + half + 0.8), (100, 250)])
+    plan = streets.plan([main, side], [], [], region())
+    assert [e for e in _ends(plan) if e[1] < 110] == []
+
+
+def test_a_ramps_sides_rise_back_without_a_step():
+    """#89's review: the ramp stopped dead END_SIDE_M past its chord's ends, so paving touching its side (a footway
+    crossing the corner, town-centre 547083/121949; an end cut at a slant) rose 0.12 m within 0.1-0.2 m. Its sides now
+    rise back to the full lift over END_TAPER_M: never faster than that, and full past it."""
+    chord = shapely.MultiLineString([[(50.0, 100.0), (50.0, 102.0)]])  # the band on its left: west of e = 50
+    behind = 0.3  # m into the band
+    side = np.linspace(0.0, 0.8, 81)
+    xy = np.column_stack([np.full(len(side), 50.0 - behind), 102.0 + side])  # past the chord's north end
+    share = streets._ramp_share(xy, chord)
+    on = side <= streets.END_SIDE_M  # the rim's corners, within 2 cm: on the chord
+    assert share[on] == pytest.approx(behind / streets.RAMP_M)
+    assert (np.diff(share) <= 0.01 / streets.END_TAPER_M + 1e-9).all()  # no faster than over END_TAPER_M
+    assert share[side >= streets.END_SIDE_M + streets.END_TAPER_M].min() == pytest.approx(1.0)
+    assert share[side < streets.END_SIDE_M + 0.9 * streets.END_TAPER_M].max() < 1.0
+
+
+def test_no_bank_or_verge_stands_over_a_ramped_end():
+    """#89's review: grading took the ground behind a pavement's back edge to VERGE_M over the pavement's ground, and
+    kept it SHOW_M under a top at the full lift; at a ramped end the top is LIFT_CARRIAGEWAY_M over that ground, so
+    the grass stood up to 7 cm over it (town-centre 547306/121770). Grading now takes the ramp's share of both: the
+    ground stands no higher than the ramp's top less LIFT_CARRIAGEWAY_M at the end, and nowhere over its top."""
+    r = region()
+    street = road(1, [(20, 100), (120, 100)])  # a dead end at e = 120, its north band up the bank (_Bank, from 103.5)
+    plan, surface, graded, Z0, Z = _graded(r, _Bank(), [street])
+    assert any(abs(e - 120) <= 1 and n > 100 for e, n in _ends(plan))
+    mesh = streets.surface_mesh(plan.paved, r, graded, streets.LIFT_PAVED_M, "paving", kerb=plan.roads_near,
+                                kerb_ground=surface, ends=plan.band_ends)
+    up, _ = _top_and_side(mesh)
+    v = mesh.triangles[up].reshape(-1, 3)
+    e, n = _bng(r, v)
+    near = (e > 120 - streets.RAMP_M - 0.5) & (n > 100)
+    over = v[near, 1] - graded.sample(e[near], n[near])
+    assert near.sum() > 10 and over.min() >= streets.LIFT_CARRIAGEWAY_M - 0.005
+    half = meshes.road_width(street) / 2
+    m = np.linspace(100 + half + 0.05, 100 + half + streets.PAVEMENT_M - 0.05, 9)
+    end_top = np.minimum(graded.sample(np.full(9, 119.98), m),
+                         streets._kerb_cap(np.column_stack([np.full(9, 119.98), m]), plan.roads_near, surface))
+    # the grass just past the end (the bank rises on beyond it, as beside a road's edge): not over the ramp's top
+    assert (graded.sample(np.full(9, 120.05), m) <= end_top + streets.LIFT_CARRIAGEWAY_M + 0.005).all()
+
+
+def test_a_ramp_lowers_only_its_own_band():
+    """#89: a path passing beside a pavement's end (Lashbrooks Road, west-park 546611/121479) keeps its level; the
+    ramp lowers the band's own last RAMP_M, not everything within RAMP_M of the end."""
+    r = region()
+    street = road(1, [(20, 100), (120, 100)])  # a dead end at e = 120
+    half = meshes.road_width(street) / 2
+    out = 100 + half + streets.PAVEMENT_M
+    path = Way(3, {"highway": "footway"}, [(110.0, out + 1.6), (140.0, out + 1.6)])  # 0.6 m off the band's back
+    plan = streets.plan([street, path], [], [], r)
+    assert (120, round(100 + half + streets.PAVEMENT_M / 2)) in _ends(plan)
+    flat = meshes.TerrainSurface(r, _Level())
+    m = streets.surface_mesh(plan.paved, r, flat, streets.LIFT_PAVED_M, "paving", ends=plan.band_ends)
+    v = np.asarray(m.vertices)
+    e, n = v[:, 0] + r.origin_e, -v[:, 2] + r.origin_n
+    top = v[:, 1] - 10.0 > -1e-6
+    on_path = top & (n > out + 0.5) & (e > 118) & (e < 124)
+    assert on_path.sum() >= 4 and v[on_path, 1].min() == pytest.approx(10.0 + streets.LIFT_PAVED_M, abs=1e-6)
+    at_end = top & (np.abs(e - 120) < 1e-3) & (n > 100 + half) & (n < out)
+    assert at_end.sum() >= 2 and v[at_end, 1].max() == pytest.approx(10.0 + streets.LIFT_CARRIAGEWAY_M, abs=1e-6)
+
+
 def test_what_a_building_faces_is_not_cut_at_the_region_edge():
     """A road just across the seam must still count as the street a house faces (doors near seams)."""
     across = road(1, [(-50, 205), (250, 205)])                     # 5 m north of the region's north edge
@@ -253,6 +405,11 @@ def test_what_a_building_faces_is_not_cut_at_the_region_edge():
     assert plan.carriageway.intersection(shapely.box(0, 201, 200, 210)).is_empty    # drawn by the neighbour
     assert plan.roads_near.contains(Point(100, 205))                                 # but faced from here
     assert plan.public_near.contains(Point(100, 205)) and not plan.public_near.contains(Point(50, 170))
+
+
+class _Level:
+    def sample(self, e, n):
+        return 10.0 + 0 * np.asarray(e, float) + 0 * np.asarray(n, float)
 
 
 class _Cutting:

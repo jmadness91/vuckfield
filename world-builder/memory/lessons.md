@@ -343,3 +343,10 @@ Append-only. Things that cost time once and must not cost it twice.
   end, beside a neck of the slope. Keep a direction you already have (`directed=True`) rather than probe for it.
   Also: `building_meshes(ways, region, surface, fitted, ...)` takes `fitted` positionally; a measure that read it from
   the capture's kwargs saw every roof a default gable.
+- 2026-12-09 (town, #89, D88): when a constant becomes a value per point, its other readers still read the
+  constant. The ramp lowered the pavement's drawn top at its ends, but grading read LIFT_PAVED_M to decide how far to
+  take the ground down behind a pavement, so the grass stood up to 7 cm over five ramp ends. Only the reviewer's
+  measure of the ground against the drawn top found it. Grep every reader of a constant before making it vary, and
+  give them one function (`_ramp_share`). Also test a pair rule against its look-alikes: "two ends facing each other
+  within 8 m" caught every notch at a bend, and also two pairs of dead ends facing each other across a gap (Teal
+  Lane). Only listing what the rule dropped, and looking at each, showed it.

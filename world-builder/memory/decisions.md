@@ -2440,3 +2440,79 @@ reviewer's on the built glbs in `s4\review\`):
   404.7 -> 439.4 MB. A full build 21 min at below-normal priority beside an Unreal check.
 - UNVERIFIED in Unreal until the unreal lane's check. Befores: `experiments\before-95-5886c88\` (10 cameras). Blender
   pairs: `previews\t95-after\pairs\` (against main's build), `t95-vA\pairs\` (the stretch).
+
+## D88: A pavement that ends with nothing past it ramps down to the road over its last 1.5 m
+2026-12-09. #89. Where a pavement band ends and nothing is carried on past it, its top falls from the kerb's height
+(LIFT_PAVED_M) to the road's (LIFT_CARRIAGEWAY_M over its ground) over its last `streets.RAMP_M` (1.5 m, 1:12.5), as
+a dropped kerb does: no kerb face across the end, and the kerb beside it runs down to nothing.
+
+What is an end (`streets.band_ends`, kept on the plan as `Streets.band_ends`, as chords with the band on their left):
+- the drawn paving's rim along a line a band was cut square on: its own ends (`band_caps`), or a no-room strip's
+  edges (D78);
+- off the carriageway, with no carriageway END_PROBE_M (1 m) past its middle (a side road's mouth);
+- no drawn paving anywhere in the strip END_PROBE_M past it, nor END_SIDE_M (0.1 m) to either side of that strip
+  (the pavement carries on beside it);
+- and not one of two ends facing each other within NOTCH_M (8 m): those are the sides of a notch at a bend (#101).
+
+What ramps (`streets._ramp_share`, read by `_ramped` in `surface_mesh`):
+- only the band behind an end: the strip RAMP_M deep behind its chord;
+- the ramp's sides rise back to the full lift over END_TAPER_M (0.5 m), beyond END_SIDE_M past the chord's ends;
+- the skirt follows the top, so the kerb face shrinks to nothing at the end;
+- grading (D58, D61) takes the same share of what it leaves behind a pavement (`VERGE_M`, and `_just_enough`'s
+  `LIFT_PAVED_M - SHOW_M`). At an end the grass then lies at the pavement's ground, 3 cm under the ramp's top, as
+  beside a road's edge.
+
+Why: a band stopped as a block 0.12 m over the road, its kerb face showing across the end. This showed at #85's Rocks
+Road strips (546745/121647) and at every dead end.
+
+Rejected:
+- **A probe at the end's middle only** (the first version). 12 of 615 ends were places where the pavement carries on,
+  and ramping them dipped a pavement that goes on:
+  - North Row's step where the road narrows from 4 to 2 m (town-centre 547446/121746);
+  - wedge gaps at bends (Mallard Drive, Bullfinch Gardens);
+  - a footway leaving from a band's end corner (Farriers Way, Downsview Crescent, Downland Copse);
+  - Oak Tree Court's band running on into a mapped sidewalk.
+- **Ramping everything within RAMP_M of an end.** It lowered 24.7 m^2 of paths and other paving town-wide besides the
+  bands' own ends, up to 2.9 m^2 at Lashbrooks Road (west-park 546611/121479), where a path passes a turning head.
+- **A ramp with hard sides, grading as before, no notch rule** (the reviewed version, PASS-WITH-NOTES):
+  - 12 cm creases inside the paving where a footway touched a ramp's side (4 spots, town-centre 547083/121949);
+  - grass up to 7 cm over a ramped end (5 ends, town-centre 547306/121770);
+  - both sides of 4 notches at bends of 20 degrees or more ramped (8 chords, nursery-lane 547665/119922).
+- **Leaving it** (#89's other option): every one of the ends showed the block.
+
+Consequences (ten regions; main d7b9ad7 -> this, both built from the same inputs):
+- 595 ends: 570 a band's own end, 25 at no-room strips.
+- Read on the built roads.glb and terrain.glb (scratchpad s14 `glbends.py`):
+  - the kerb at an end, more than 2 cm: 591 -> 5 of 591. Four are a 1:3 cross-slope read across 18 cm (within
+    2 cm either side of the kerb they meet); the fifth is Snatts Road's strip end, on a bank (3.6 cm: the cap's
+    PAVEMENT_RISE_M);
+  - the face across an end, more than 2 cm over the road's own edge: 595 -> 0 (the worst 2.0 cm);
+  - every paving face that runs across a band towards the road and shows over 8 cm, counted whether or not the rule
+    found an end there: 3,024 -> 1,907 m. Of those at ends: 1,121 -> 10 m. The rest are notches (#101), driveway
+    mouths and paths;
+  - the ground just past an end over the ramp's top, by more than 1 cm: 2 -> 3. Two are no-room strip ends whose back
+    corner was already in a bank that the hold (D85) keeps; the ramp takes them 12 cm deeper (Eastbourne Road N,
+    harlands 547931/119838, 0.07 -> 0.19 m; Snatts Road, west-park 546797/121660, 0.45 -> 0.57 m). The third is
+    Lewes Road's bridge band (#42), 1 cm.
+- What stands on the ground (buildings.glb, terrain.glb and trees.json against main's build):
+  - four front doors' sills come down onto the ramped paving their doorstep reads (D86): harlands 548243/119791
+    -9.2 cm, ridgewood 547314/119484 -6.2, town-centre 547368/120798 -4.6, ridgewood 547376/119225 -3.7. Two more
+    move under 1 cm;
+  - two short flights go, at harlands 548243/119791 and town-centre 547368/120798, whose doors now stand on their
+    ground (front_steps 133 -> 132 and 192 -> 191);
+  - no other door, flight or wall changed; door counts are as main's;
+  - terrain: 17 vertices lowered, none raised, at most 0.27 m, all within 6 m of an end (town-centre 10, west-park 4,
+    hempstead 2, ringles-cross 1);
+  - one tree re-seated (west-park); water, landmarks and the world manifest as main's.
+- Seams: every seam test passes; both neighbours keep the ends ENDS_REACH_M (8 m) past their edge, so they ramp and
+  grade a seam vertex alike.
+
+Not met, and left as on main:
+- notches at bends keep their block faces (#101);
+- a band ending at a driveway's mouth keeps its kerb against the driveway (Forge Close's slab): a vehicle crossover
+  would be its own rule;
+- a dead end where a footway runs off beside the end is not ramped (Farriers Way, new-town 547255/120595);
+- the pavements beside a bridge's deck lie on the ground under it (#42), and their ends are ramped as found.
+
+UNVERIFIED in Unreal. Revisit if a ramp reads wrong at eye height, or if #42 puts pavements on decks or #101 closes
+the notches (their ends then change).
