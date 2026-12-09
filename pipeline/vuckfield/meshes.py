@@ -838,14 +838,32 @@ def _walled(door: roofs.Part, origin: tuple[float, float], outline, buildings) -
     return bool(hit.any())
 
 
-def door_ground(door: roofs.Part, origin: tuple[float, float], surface) -> float:
+DOORSTEP_M = 0.6  # a door's sill stands on the highest ground drawn this far in front of it (#94; steps.LANDING_M)
+
+
+def door_ground(door: roofs.Part, origin: tuple[float, float], surface, drawn=None, outline=None) -> float:
     """The highest ground across a drawn front door (roofs.building_part_groups' "door" part, local metres): along
     its foot, from one jamb to the other (its first two corners: roofs._wall_bands lists the door foot first, and a
     building has one door). Read at 9 points, so where the ground peaks between them at a terrain triangle's edge
-    the sill can sit up to a few cm low (10 doors by 1-3 cm in the nine regions)."""
+    the sill can sit up to a few cm low (10 doors by 1-3 cm in the nine regions).
+    With the ground as drawn (`drawn`, steps.DrawnGround: the terrain and the street surfaces drawn on it, read from
+    their own triangles, kerb caps included) and the building's outline, also the highest of it over a doorstep's
+    depth in front (DOORSTEP_M, from steps.READ_M out: paving drawn up to a wall ends on it), at the same 9 points
+    across (#94): read on the terrain alone, drawn paving stood over 424 sills by more than 5 cm, and ground raised
+    against a wall (D74) climbed up to 0.55 m over a sill within a doorstep of it. Over a street surface the sill
+    stands steps.CLEAR_M higher, so a landing under it stands clear of the paving (D83); level with it, 29 treads
+    stood within 2 cm over part of a pavement."""
     foot = np.asarray(door.verts)[:2, :2] + np.asarray(origin, dtype=float)
     q = foot[0] + np.linspace(0.0, 1.0, 9)[:, None] * (foot[1] - foot[0])
-    return float(np.max(surface.sample(q[:, 0], q[:, 1])))
+    on_wall = float(np.max(surface.sample(q[:, 0], q[:, 1])))
+    dirs = steps._outward(foot, outline) if drawn is not None and outline is not None else None
+    if dirs is None:
+        return on_wall
+    ds = np.arange(steps.READ_M, DOORSTEP_M + steps.READ_M / 2, steps.READ_M)
+    pts = (q[None, :, :] + ds[:, None, None] * dirs[0]).reshape(-1, 2)
+    terrain = float(np.max(drawn.ground.sample(pts[:, 0], pts[:, 1])))
+    street = float(np.max(drawn.streets(pts[:, 0], pts[:, 1])))  # -inf where none is drawn
+    return max(on_wall, terrain, street + steps.CLEAR_M)
 
 
 def has_windows(way: Way) -> bool:
@@ -955,10 +973,11 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         # floor can move the door (storeys count from it, and with them which wing's walls run on as one), so this is
         # repeated until it stays; where it goes back and forth between two bays, the floor tried whose door is not
         # buried and stands least over its ground. Unless the higher floor leaves no storey under the eaves for the
-        # door: then the door stays where it was.
+        # door: then the door stays where it was. The ground is the ground as drawn, paving included, at the door and
+        # over a doorstep in front of it (door_ground, #94); a flight fills under the sill where that leaves it high.
         if door is not None and len(g["door"].faces):
-            def sill_of(parts_):
-                return max(lowest, door_ground(parts_["door"], (ox, oy), surface))
+            def sill_of(parts_, drawn_=drawn):  # on the ground as drawn, over a doorstep in front (#94)
+                return max(lowest, door_ground(parts_["door"], (ox, oy), surface, drawn_, outlines[k]))
             tried = [(floor_z, g)]
             for _ in range(DOOR_TRIES):
                 sill = sill_of(g)
@@ -966,7 +985,15 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                     break
                 moved = parts(sill)
                 if not len(moved["door"].faces):
-                    if sill > floor_z and stats is not None:
+                    # raised to the ground as drawn, the door has no storey under the eaves: on the terrain alone, as
+                    # D74 had it, if that leaves one (#94)
+                    on_terrain = sill_of(g, None)
+                    lower = parts(on_terrain) if floor_z + 1e-6 < on_terrain < sill - 1e-6 else None
+                    if lower is not None and len(lower["door"].faces):
+                        floor_z, g = on_terrain, lower
+                        if stats is not None:
+                            stats["doors_on_terrain"] = stats.get("doors_on_terrain", 0) + 1
+                    elif sill > floor_z and stats is not None:
                         stats["doors_kept_low"] = stats.get("doors_kept_low", 0) + 1
                     break
                 floor_z, g = sill, moved

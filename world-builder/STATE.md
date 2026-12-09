@@ -63,8 +63,8 @@ re-checked in Unreal and which it carried over, and from which commit.
   ridge, #74 run-on gables (`roofs-72-74-01a4fd5\`); #78 (`walls-78-d01a57c\`); #79 catslides (D79, `roofs-79-946da0e\`);
   #81 front steps (D80, `steps-81-946da0e\`; 03: 5 flights capped at 8 risers down a bank end in a block: keep, or run
   on to the ground?). Answered 2026-12-09: The Highlands is the pub (#8), Lion Mews' sawtooth kept, Holy Cross on grass.
-- Buildings, UNVERIFIED in Unreal: #92 steps on the drawn paving, a flight ending where a pavement meets it (D83;
-  `...-buildings\previews\b92\after\pairs\`); #91 321 doors moved off party walls to a free wall (D84; `b91\`).
+- Buildings, Unreal PASS on 57152eb: #92 steps on the drawn paving (D83, `landings-92-5886c88\`); #91 321 doors moved
+  off party walls (D84). UNVERIFIED: #94 sills on the drawn paving and ground a doorstep out (D86: 430 were buried).
 - Textures, UNVERIFIED in Unreal: walls batch 2 + #88 (D81, D82): brick one size at every joint, no window heads
   under floors or windows in banks, doors 1.94 m+, tile-hanging clay-red, weatherboard white (Blender `...-textures\
   previews\t80-after\pairs\`, `t88-after\`). Your #76 answers recorded. The thin shadow under tile-hanging: keep?

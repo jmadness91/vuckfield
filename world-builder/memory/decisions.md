@@ -2326,3 +2326,40 @@ terrace). What still swings is:
 
 UNVERIFIED in Unreal. Revisit LEVEL_CUT_MAX_M if a shot shows a cut bank too tall beside a street, and the hold if a
 kerb next to a house reads wrong.
+
+## D86: A front door's sill stands on the ground as drawn, paving included, at the door and over a doorstep in front
+2026-12-09. #94. Refines D74 (town agreed, with conditions) and D81. `meshes.door_ground` read the highest terrain across
+the drawn door; now it also reads the ground as drawn (`steps.DrawnGround`, D83: the terrain and the street surfaces
+drawn on it, read from roads.glb's own triangles, kerb caps included) at the same 9 points across the door, from
+`steps.READ_M` (0.05 m) out to a doorstep's depth (`DOORSTEP_M`, 0.6 m, D80's landing): the sill stands on the
+highest terrain there, and `steps.CLEAR_M` (0.03 m, D83's) over the highest street surface, so a landing under it stands
+clear of the paving. The floor follows it as D81's loop has it. Floors only: the ground stays as D74 leaves it. Where the floor raised to it leaves the door no storey
+under the eaves, the floor goes to the terrain's sill as before (`doors_on_terrain`), and failing that the door stays
+where it was (`doors_kept_low`, D74). D80's flights then fill under a sill that stands over the ground at the wall.
+Why: drawn paving lies a kerb's height (0.15 m) over the terrain, so where it runs up to a door the paving buried the
+door's foot; with D81's floors following the drawn door down too, 424 doors by more than 5 cm, 291 by more than 15 cm
+(36 before D81). And ground raised against a wall (D74) is spread over the 2 m grid, so it climbed over the sill within
+a doorstep of the door (16 doors by more than 0.3 m, up to 0.55 m; town's Q2: no flattening there, it would undo D74).
+Rejected:
+- the terrain plus 0.15 m: the paving is lower where the kerb caps it (town's condition: read what draws it);
+- the paving at the door alone (5 cm out): the 16 doors whose ground climbs within a doorstep stay buried in front;
+- keeping a door low where the drawn sill leaves no storey (the first version): one door, hempstead w782453252, then
+  stood 0.23 m under even the terrain's sill;
+- the sill level with the highest paving in front (the first build): the landings D80 then drew under raised sills lay
+  on that paving, 29 treads within 2 cm over part of a pavement and 21 within 1 cm (#92's test failed in nine regions).
+Consequences (ten regions; the full build of this change against building_meshes on its inputs captured from main
+at 990e851 (D84, #91; D85, #75: the same counts as before #75): `scratchpad\b11\m94.py` sills by building, `paveover.py`, `seam94.py`, test_steps'
+`flush_treads`; test_facades' `buried_doors` reads the glbs alone):
+- front doors 6,181 -> 6,181, none lost; new-town w454072647 (Garden Cottage) keeps its door, raised 0.45 m;
+- drawn paving at the door over the sill by more than 1 / 5 / 15 cm: 475 / 430 / 295 -> 2 / 2 / 2, doors left on
+  the terrain's sill (3 in all: hempstead w782453252, ridgewood w452763311 and one more); drawn ground within a
+  doorstep over the sill by more than 0.3 m: 16 -> 2, both on the terrain's sill;
+- floors raised by more than 1 / 5 / 15 / 30 cm: 2,475 / 1,143 / 587 / 18 doors, at most 0.58 m (harlands
+  w454072659, its paving's peak); 1 lowered (D81's loop settling in another bay);
+- D80's flights: doors over their ground 317 -> 719, flights 314 -> 712 (most of the new ones a landing block
+  filling under a sill raised to the paving or ground in front, cut back to a pavement where it meets one, D83),
+  short 3 -> 21, none 3 -> 7; treads standing within 2 cm over level paving 0, within 1 cm of it 0 (#92's test);
+- seams (D22: a building is drawn by one region): 60 doors' doorsteps reach past their region's edge, 11 of them
+  onto street surface the neighbour draws, which this region's drawn ground cannot read (it is cut at the edge);
+  those 11 may stay up to a kerb's height under that paving. A known limit (accepted by the coordinator).
+- UNVERIFIED in Unreal.

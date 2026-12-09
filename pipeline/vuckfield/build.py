@@ -366,6 +366,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             "front_doors": door_stats.get("front_doors", 0),  # drawn, not just placed
             # #91: doors moved off a wall with a building straight in front of them, and those with no free wall
             **{k: door_stats.get(k, 0) for k in ("front_doors_moved", "front_doors_walled")},
+            # #94: doors whose floor stayed on the terrain's sill, the ground as drawn leaving them no storey
+            "doors_on_terrain": door_stats.get("doors_on_terrain", 0),
             # #81: doors whose sill stands over the lowest ground across them by more than steps.STEP_MIN_M; the
             # flights drawn under them, those that could not reach the ground in the room in front, and the doors with
             # no room for even a doorstep (on a party wall, at a carriageway's edge)

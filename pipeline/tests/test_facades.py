@@ -870,8 +870,11 @@ def test_built_doors_are_not_drawn_against_a_building(region_id):
     counts as having no free wall (front_doors_walled)."""
     if not regions.built(region_id):
         pytest.skip(f"{region_id} not built")
+    counts = regions.manifest(region_id)["counts"]
+    if "front_doors_walled" not in counts:  # a build from before #91: it draws doors against buildings
+        pytest.skip(f"{region_id} built before #91 (no front_doors_walled): rebuild")
     walled = drawn_against(regions.path(region_id))
-    assert walled <= regions.manifest(region_id)["counts"].get("front_doors_walled", 0)
+    assert walled <= counts["front_doors_walled"]
 
 
 def drawn_against(directory) -> int:
@@ -903,3 +906,118 @@ def drawn_against(directory) -> int:
             pts = (q[None] + np.arange(0.05, 0.201, 0.05)[:, None, None] * out).reshape(-1, 2)
             walled += bool(shapely.contains_xy(footprints, pts[:, 0], pts[:, 1]).any())
     return walled
+
+
+
+def _paved(e0, n0, e1, n1, z):
+    """A level paved rectangle (BNG) at height z, as roads.glb holds it: glTF y-up, local to region()'s origin."""
+    v = np.array([[e0 - 50, z, 50 - n0], [e1 - 50, z, 50 - n0], [e1 - 50, z, 50 - n1], [e0 - 50, z, 50 - n1]], float)
+    mesh = trimesh.Trimesh(v, [[0, 1, 2], [0, 2, 3]], process=False)
+    if mesh.face_normals[0, 1] < 0:
+        mesh.invert()
+    return mesh
+
+
+def _door_sill(p):
+    door = next(m for n, m in p.items() if n.startswith("M_door_"))
+    return float(door.vertices[:, 1].min())  # D81: the door is drawn from the floor
+
+
+def test_a_door_onto_paving_stands_on_the_paving():
+    # #94: the sill stood on the terrain while the paving in front of the door is drawn a kerb's height over it, so the
+    # paving buried the door's foot (424 doors by more than 5 cm). On the ground as drawn, the sill stands on the
+    # paving, by D83's clearance over it (a landing under it would lie flush on the paving)
+    from vuckfield import steps
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar")}
+    paving = _paved(30.0, 34.0, 62.0, 40.0, GROUND + 0.15)  # from the street up to the south wall
+    plain = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), surface(), fitted,
+                                                                        street=STREET_SOUTH)}
+    assert _door_sill(plain) == pytest.approx(GROUND)
+    drawn = steps.DrawnGround(surface(), [paving], (50.0, 50.0))
+    stats = {}
+    p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), surface(), fitted,
+                                                                    street=STREET_SOUTH, drawn=drawn, stats=stats)}
+    assert _door_sill(p) == pytest.approx(GROUND + 0.15 + 0.03)
+    assert stats["front_doors"] == 1 and not stats.get("front_doors_over_ground")  # on the paving: no step
+
+
+class _DoorstepBank:
+    """Ground climbing 0.4 m over the 0.6 m south of the house's south wall (n = 40), level beyond and under it."""
+
+    def sample(self, e, n):
+        return GROUND + 0.4 * np.clip((40.0 - np.asarray(n, dtype=float)) / 0.6, 0.0, 1.0)
+
+
+def test_a_door_stands_on_ground_climbing_within_a_doorstep():
+    # #94, town's Q2: ground raised against a wall (D74) and spread over the 2 m grid climbs within a doorstep of the
+    # door; the sill stands on the highest ground drawn over that doorstep (0.6 m), and a landing fills under it
+    from vuckfield import steps
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND + 0.4, 5.6, 3.0, "lidar")}
+    stats = {}
+    drawn = steps.DrawnGround(_DoorstepBank(), [], (50.0, 50.0))
+    p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), _DoorstepBank(), fitted,
+                                                                    street=STREET_SOUTH, drawn=drawn, stats=stats)}
+    assert _door_sill(p) == pytest.approx(GROUND + 0.4)
+    assert stats.get("front_steps") == 1  # 0.4 m over the ground on the wall: a landing under it
+
+
+
+def buried_doors(directory, over=0.05) -> int:
+    """The doors in a built region's buildings.glb (D81: each drawn from its floor) with a street surface drawn in
+    roads.glb standing more than `over` over their sill, 0.05 m out from the wall at 9 points across the door (#94).
+    A door's outside is the side its building's floors (buildings.glb's faces looking down) are not on."""
+    from test_steps import _street_tops
+    scene = trimesh.load(directory / "buildings.glb", force="scene", process=False)
+    floors, doors = [], []
+    for g in scene.geometry.values():
+        name = g.visual.material.name
+        if name.startswith("M_door_"):
+            doors.append(g)
+        elif not name.startswith("M_roof") and name != "M_paving":
+            down = g.face_normals[:, 1] < -0.99
+            floors += [shapely.Polygon(t[:, [0, 2]] * [1, -1]) for t in g.triangles[down]]
+    footprints = shapely.union_all(shapely.make_valid(np.array(floors, dtype=object)), grid_size=1e-4)
+    plan, top, _ = _street_tops(directory / "roads.glb")
+    tree = shapely.STRtree(shapely.polygons(np.concatenate([plan, plan[:, :1]], axis=1)))
+    buried = 0
+    for g in doors:
+        for c in trimesh.graph.connected_components(g.face_adjacency, min_len=1, nodes=np.arange(len(g.faces))):
+            v = g.vertices[np.unique(g.faces[c])]
+            sill = float(v[:, 1].min())
+            foot = v[np.argsort(v[:, 1])[:2]][:, [0, 2]] * [1, -1]
+            t = (foot[1] - foot[0]) / np.hypot(*(foot[1] - foot[0]))
+            n = np.array([t[1], -t[0]])
+            q = foot[0] + np.linspace(0.0, 1.0, 9)[:, None] * (foot[1] - foot[0])
+            if shapely.contains_xy(footprints, *(q + 0.1 * n).T).sum() > shapely.contains_xy(footprints, *(q - 0.1 * n).T).sum():
+                n = -n
+            p = q + 0.05 * n
+            pi, ti = tree.query(shapely.points(p), predicate="intersects")
+            if not len(pi):
+                continue
+            a, b, cc = plan[ti, 0], plan[ti, 1], plan[ti, 2]
+            u, w, x = b - a, cc - a, p[pi] - a
+            den = u[:, 0] * w[:, 1] - w[:, 0] * u[:, 1]
+            ok = np.abs(den) > 1e-12
+            den = np.where(ok, den, 1.0)
+            l1 = (x[:, 0] * w[:, 1] - w[:, 0] * x[:, 1]) / den
+            l2 = (u[:, 0] * x[:, 1] - x[:, 0] * u[:, 1]) / den
+            h = top[ti, 0] + l1 * (top[ti, 1] - top[ti, 0]) + l2 * (top[ti, 2] - top[ti, 0])
+            inside = ok & (l1 >= -1e-6) & (l2 >= -1e-6) & (l1 + l2 <= 1 + 1e-6)
+            buried += bool((h[inside] > sill + over).any())
+    return buried
+
+
+@pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
+def test_built_doors_are_not_buried_by_the_drawn_paving(region_id):
+    """#94 on the built regions, read from the glbs alone: no street surface drawn in front of a front door stands more
+    than 5 cm over its sill (424 doors did, D81's floors on D74's terrain sill), but at the doors the build counts as
+    left on the terrain's sill, the ground as drawn leaving them no storey (doors_on_terrain)."""
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    counts = regions.manifest(region_id)["counts"]
+    if "doors_on_terrain" not in counts:  # a build from before #94: its sills read the terrain alone
+        pytest.skip(f"{region_id} built before #94 (no doors_on_terrain): rebuild")
+    buried = buried_doors(regions.path(region_id))
+    assert buried <= counts["doors_on_terrain"]

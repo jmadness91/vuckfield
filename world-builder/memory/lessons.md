@@ -310,3 +310,23 @@ Append-only. Things that cost time once and must not cost it twice.
   - A rule judged once per merged polygon acts on its worst part: "pave a frontage gap only where its ground is within
     1 m of the street", taken over whole merged gaps, dropped 1,098 m^2 of town-centre forecourts where one end
     climbed. Before keeping a rule, count everything it changes, everywhere, not only the spot it was written for.
+- 2026-12-09 (buildings, #94): a test module is one namespace. A helper class named `_Bank`, appended to
+  test_facades.py for a new test, replaced textures' `_Bank` further up, and two of their tests failed. Running only
+  the new tests (`-k doorstep`) passed and hid it. After adding helpers to a shared test file, grep for the name and
+  run the whole module.
+- 2026-12-09 (buildings, #94): when a loop raises a value towards a new, higher target and keeps the current value
+  where the target fails, the current value can be lower than the old rule gave. #94's sill read the drawn paving
+  over a doorstep; where that left a door no storey, D74's loop kept the floor where it stood: hempstead w782453252
+  ended 0.23 m under its terrain sill. Fall back to the old rule's target before keeping the current value, and
+  count the fallbacks (`doors_on_terrain`).
+- 2026-12-09 (buildings, #91, #92): another lane's batch landing mid-test changes the base your numbers describe.
+  Batch 2 (D81: floors follow the door down) cut the doors over their ground from 743 to 298 and raised paving over
+  sills from 36 to 291 by more than 15 cm. #92's consequences were re-measured on it and #94 became urgent. Before
+  recording a change's numbers, check what main gained since the base you measured on, and measure again on it.
+- 2026-12-09 (buildings, #94): a fix that raises one surface can recreate the fault another fix removed. #94 set
+  sills level with the highest paving in front; D80 then drew a landing under each raised sill, and 29 of those lay
+  within 2 cm over a pavement, the very z-fight #92 had just removed. #92's real-data test caught it, in nine regions.
+  When a change moves what another rule plans against, rerun that rule's measure on the built glbs.
+- 2026-12-09 (buildings, #91): a real-data test must skip a build made before its change. Another lane ran pytest on
+  an older build/ and #91's glb test failed eight times. Gate such a test on a manifest key its change writes
+  (`front_doors_walled`, `doors_on_terrain`), so an older build skips with "rebuild" instead of failing.
