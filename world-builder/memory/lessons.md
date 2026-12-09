@@ -330,3 +330,16 @@ Append-only. Things that cost time once and must not cost it twice.
 - 2026-12-09 (buildings, #91): a real-data test must skip a build made before its change. Another lane ran pytest on
   an older build/ and #91's glb test failed eight times. Gate such a test on a manifest key its change writes
   (`front_doors_walled`, `doors_on_terrain`), so an older build skips with "rebuild" instead of failing.
+- 2026-12-09 (textures, #95): a shapely geometry keeps the precision grid it was made on, and operations on it snap
+  to that grid. The roof faces come from `set_precision(..., GRID_M)` (0.1 mm), so `face.buffer(1e-6)` was EMPTY and a
+  side test through it always failed: the first caps went on 235 of 366 buildings, none on a plain gable or hip, with
+  no error. And GEOS's `union_all` of several pieces returns a clockwise ring where one piece's stays counter-clockwise,
+  so pairing edges by exact reversal missed 12 % of creases; a test read at a slope's `representative_point()` put
+  caps in valleys where a slope wraps round. Strip the grid (`set_precision(g, 0.0)`) before working finer than it;
+  read shared lines as `intersection(a.boundary, b.boundary)`, not by matching ring edges; and judge a crease beside
+  it, not from anywhere in the face. The reviewer's measure on the drawn triangles found all three; mine, through the
+  same `_creases`, could not (#63's lesson again). Buildings' review then found half-caps: the band's side read once
+  per merged line, off its first segment, by a 1 cm probe; `line_merge` is undirected and may start a line at either
+  end, beside a neck of the slope. Keep a direction you already have (`directed=True`) rather than probe for it.
+  Also: `building_meshes(ways, region, surface, fitted, ...)` takes `fitted` positionally; a measure that read it from
+  the capture's kwargs saw every roof a default gable.

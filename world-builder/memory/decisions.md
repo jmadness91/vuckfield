@@ -2363,3 +2363,80 @@ at 990e851 (D84, #91; D85, #75: the same counts as before #75): `scratchpad\b11\
   onto street surface the neighbour draws, which this region's drawn ground cannot read (it is cut at the edge);
   those 11 may stay up to a kerb's height under that paving. A known limit (accepted by the coordinator).
 - UNVERIFIED in Unreal.
+
+## D87: Photographic roofs, their courses from each slope's eaves; no tiles under 12 degrees, felt or profiled sheet there; ridge and hip caps a part of their own
+2026-12-09 (textures lane, #95). Roofs batch 3 of D70, on D76's sets and tiles. Which roof is clay, slate or felt is
+unchanged (D35, D39, D60; felt for flat roofs and every flat part of a roof).
+- **Sets** (`photos.py`, sources.md, CC0):
+  - clay: Poly Haven ceramic_roof_01 (plain tiles, weathered), a weathered red-brown (134, 68, 50) darker than the
+    brick under it, most of its moss's tint taken to the clay's; roof_3 stays the tile-hanging's, so a house's roof
+    and walls share no pixels;
+  - slate: Poly Haven roof_slates_03, dark blue-grey (72, 75, 82), roughness 0.72;
+  - felt: Poly Haven bitumen (rolls, laps about 1 m apart), weathered dark grey;
+  - profiled sheet: ambientCG CorrugatedSteel005, its ribs in the normal map, painted goosewing grey (146, 151, 150).
+  - Rejected: Poly Haven roof_tiles (ribbed, not plain), ambientCG RoofingTiles011-015 (flat procedural images),
+    clay_roof_tiles_03 (large decorated tiles).
+  - No CC0 set of ridge tiles exists (both libraries searched). Caps are drawn (`textures._ridge`): half-round tiles
+    450 mm long, a mortar joint at each and their bedding at the foot, the round in the normal map; red clay over clay,
+    dark grey (blue-black clay) over slate (the owner's question: red on some Victorian slate roofs?).
+- **Tiles.** Both roof photographs have a ridge band at their top and do not tile up and down. Their courses are found
+  where they are (`photos._found_joints`: the darkest rows, the shadow under each course's lower edge, within
+  `Kind.span` of the image) and rebuilt course by course as D76's bricks: clay 20 courses of 110 mm by 2.2 m, slate 11
+  of 200 mm by 2.2 m, each tile starting at its foot; felt 8 x 8 m and sheet 2.5 x 2.5 m (one photograph exactly, so its
+  ribs wrap) at their photographs' scale.
+  - Where two courses that are not neighbours in the photograph meet (its courses come round again), each is carried
+    on past the cut in the crossfade, its rows as well as its columns: the slate tile's wrap joint differed 23 from row
+    to row against at most 10 for any other joint, now 5.2; clay's mid-tile join 28 -> 15.5.
+  - The clay photograph's tiles are taller than wide (a UK plain tile shows 165 x 100 mm): drawn 1.4 times as wide
+    (`Kind.stretch`; Blender pairs: wider tiles, nothing smeared at 20 m).
+- **UVs** (`roofs._roof_uv`): u level along the eaves; v the distance up the slope from the face's own wing's eave line
+  (its rise over the sine of its pitch), not from a line through the origin, so every slope starts with a whole course
+  at its eaves and a wing's slopes of one pitch meet course for course at their hips. A flat piece (its plane's, within
+  0.06 deg) is laid in its wing's frame: felt's rolls along the building.
+- **Low slopes** (`roofs.LOW_PITCH`, 12 deg; group `roof_low`): plain tiles need about 35 deg and slate about 20, so a
+  slope under 12 deg is felt, or profiled sheet on a building over 200 m^2 that is no house (`meshes.METAL_MIN_M2`:
+  supermarkets, schools, units). They were 13 % of the tiled area: 0.5 % of houses', 49 % of other buildings'.
+- **Caps** (`roofs.ridge_caps`, `_caps`, `_creases`): a part of their own, apart from `building_part_groups`' shell;
+  no roof or wall vertex moves and none is added.
+  - A crease is a line two tiled slopes share at one height, their normals at least 20 deg apart, each slope falling
+    away from it on its own side, read right beside it: ridges and hips; not valleys, steps, a change of pitch where
+    both fall the same way (a catslide's kink), or pieces of one plane. Read on the slopes' shared boundary, since a
+    slope in pieces is split at other points than its neighbour.
+  - Each slope gets a band 0.16 m down it along each crease line, mitred where a ridge turns into a hip, clipped to the
+    slope, 9 cm over the roof at the crease and 2.5 cm at its foot. The two slopes' bands meet on the crease with the
+    same u there (along the crease from the origin), so the tiles' joints line up. The band's outline, off the crease,
+    is closed down to the roof (a gable's or a hip's end, its foot). A crease line under 0.3 m gets none.
+Why: the owner chose photographic textures (D70); this is the roofs' share. The coordinator chose raised caps (not
+none) and felt or sheet under 12 deg. Rejected:
+- caps painted on the roof faces: one UV set cannot carry a repeating tile and a band along a crease;
+- caps in `building_part_groups`' dict: every shell test (watertight, drawn once) joins its parts, and caps are open;
+- one course origin per semi or terrace: the two halves' roofs stand 12.5 cm apart at the party wall (median; 6 %
+  within 1 cm), so no origin lines their courses up (21 % within a tenth of a course; 22 % on main).
+Consequences (10 regions; captured `building_meshes` inputs, scripts in the session's scratchpad `s4\scripts\`; the
+reviewer's on the built glbs in `s4\review\`):
+- Area: clay 226,432 m^2, slate 289,758, felt 52,276, sheet 68,241 (112 buildings; 95 smaller ones or houses take
+  felt on low slopes). Every tiled triangle 5 cm wide or more: 1 m a metre at the tile scale, courses level.
+- UVs: of 23,868 tiled slopes none goes below v = 0, and all 16,757 that reach their wing's eave start a course
+  there. About 1 % of open eave length (the review's 450 m, where a slope's foot is not its wing's eave line, e.g. a
+  wing's box past the outline) starts mid-course.
+- Caps: 62.1 km of crease on 6,042 of 6,362 tiled buildings, capped on 6,041 (one has only creases under 0.3 m);
+  28,500 m^2 of cap. No two buildings' caps overlap (party walls included); none floats, sinks or crosses an eave
+  (buildings' review). 423 buildings have a cap end 5 cm or more inside a higher slope or a step: a lower ridge running
+  into a higher roof, closed by a mortared end. #79's catslides and D73's run-ons are capped along their ridges (9
+  Harlands Mews, harlands 442957842, nursery-lane 430027303 and 430027308, new-town 424502950, town-centre 460204931,
+  ringles-cross 874824086, west-park 424326289).
+- Two reviews:
+  - the reviewer (FAIL, then PASS-with-notes) found 12 % of creases uncapped (a union's ring turned), caps in valleys
+    and on pitch breaks (judged from a point anywhere in a slope), felt smeared on flat pieces tilted 1e-5 by rounding,
+    and a house all sheet;
+  - buildings (FAIL, then the fix) found half-caps: the band's side was read off a merged line's first segment by a
+    1 cm probe, and an undirected merge could start a line beside a neck of the slope; the merge is now directed.
+  - After both, by the reviewer's measures on the drawn roofs: caps in valleys 0, one-sided 12 m, on a change of pitch
+    19 m, uncapped convex creases 110 m (the largest checked: false hits); buildings' open cap edges 115.7 -> 67.6 m
+    (apex notches, short slots at junctions). The rest is #100.
+- Walls, facades and every roof triangle are as on main (buildings: byte-identical on the same inputs); only materials
+  and the caps differ.
+- glb: buildings.glb 186.2 -> 220.6 MB over the 10 regions (+3.4 MB each: about 20 new maps), all region glbs
+  404.7 -> 439.4 MB. A full build 21 min at below-normal priority beside an Unreal check.
+- UNVERIFIED in Unreal until the unreal lane's check. Befores: `experiments\before-95-5886c88\` (10 cameras). Blender
+  pairs: `previews\t95-after\pairs\` (against main's build), `t95-vA\pairs\` (the stretch).

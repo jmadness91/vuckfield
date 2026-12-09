@@ -39,6 +39,24 @@ WALL_ROUGHNESS = {"brick_red": 0.85, "brick_buff": 0.85, "render": 0.9, "render_
                   "weatherboard": 0.75}
 
 
+# Roofs (#95): each covering's tile is a whole number of courses up the slope from the eaves (photos.KINDS: clay 20
+# of 110 mm, slate 11 of 200 mm); felt and sheet at the photograph's own scale, the sheet one photograph exactly (its
+# ribs then wrap). UVs are metres along the eaves and up the slope from them (roofs._roof_uv).
+ROOF_TILE = {"roof_clay": (2.2, 2.2), "roof_slate": (2.2, 2.2), "roof_felt": (8.0, 8.0), "roof_metal": (2.5, 2.5)}
+ROOF_ROUGHNESS = {"roof_clay": 0.75, "roof_slate": 0.72, "roof_felt": 0.9, "roof_metal": 0.5}  # as photos.KINDS' roofs
+# Ridge and hip caps (roofs._caps): half-round tiles RIDGE_TILE_M long, u along the crease, v across one slope's half
+# of the cap, 0 at the apex and RIDGE_CAP_M at its foot (one tile across: it never wraps there). Red clay over clay;
+# dark grey (blue-black clay) over slate (owner's question open: red on some Victorian slate roofs).
+RIDGE_TILE_M, RIDGE_CAP_M, RIDGE_BED_M = 0.45, 0.16, 0.025
+RIDGES = {"roof_ridge_clay": "roof_clay", "roof_ridge_slate": "roof_slate"}  # cap -> the covering it is drawn over
+RIDGE_COLOURS = {"roof_ridge_clay": (128, 62, 46), "roof_ridge_slate": (62, 64, 70)}
+
+
+def ridge_of(covering: str) -> str | None:
+    """The cap material over a covering's ridges and hips, or None (felt and sheet have none)."""
+    return next((r for r, c in RIDGES.items() if c == covering), None)
+
+
 def ground_wall(wall: str) -> str:
     """The wall of the ground storey (where the front door is)."""
     return UPPER.get(wall, wall)
@@ -50,9 +68,8 @@ SPECS = {
     "paving": Spec(1.8, 0.85),
     # Plain walls (gables, walls without windows): one bay by one storey, the tile the facades are painted on.
     **{w: Spec((BAY_M, STOREY_M), WALL_ROUGHNESS[w]) for w in WALLS},
-    "roof_clay": Spec(2.0, 0.8),
-    "roof_slate": Spec(2.0, 0.7),
-    "roof_felt": Spec(2.0, 0.95),
+    **{r: Spec(t, ROOF_ROUGHNESS[r]) for r, t in ROOF_TILE.items()},
+    **{r: Spec((4 * RIDGE_TILE_M, RIDGE_CAP_M), ROOF_ROUGHNESS[c]) for r, c in RIDGES.items()},
     # Foliage cards (#0024): one texture per card, alpha cut out (ALPHA), both sides drawn.
     "leaves": Spec(1.0, 0.8),
     "needles": Spec(1.0, 0.85),
@@ -77,7 +94,7 @@ MIRROR_V = frozenset(f"facade_{w}" for w in UPPER)  # glTF wrapT MIRRORED_REPEAT
 ALPHA = {"leaves", "needles"}  # cut-out (glTF alphaMode MASK) and double-sided
 # Textures whose UVs never leave one tile along an axis, so they need not wrap along it: "u" (across the coping
 # strip, 0 at the track edge) or "v" (down a platform wall, 0 at its top).
-ONE_TILE = {"platform_edge": "u", "platform_wall": "v"}
+ONE_TILE = {"platform_edge": "u", "platform_wall": "v", **{r: "v" for r in RIDGES}}
 WINDOW = {"x": (0.9, 2.1), "y": (0.9, 2.25)}  # metres within a bay, from the floor
 FASCIAS = [(32, 72, 52), (28, 42, 78), (98, 28, 38), (36, 36, 40)]  # green, navy, burgundy, black
 DOORS = [(236, 236, 230), (30, 34, 40), (40, 52, 84), (122, 32, 36)]  # white uPVC, black, navy, red
@@ -268,12 +285,18 @@ def _make(name: str) -> np.ndarray:
         return _courses(3, 3, 3, (150, 146, 138), (110, 106, 100), 31, stagger=False)
     if name in WALLS:  # one bay by one storey: the tile the facades are painted on
         return np.flipud(_wall_base(name))
-    if name == "roof_clay":   # 8 rows x 7 tiles per 2 m
-        return _courses(8, 7, 3, (140, 66, 44), (90, 44, 30), 71)
-    if name == "roof_slate":
-        return _courses(10, 8, 2, (70, 74, 82), (40, 42, 48), 81)
+    if name == "roof_clay":   # 20 courses of 110 mm x 13 tiles of 170 mm per 2.2 m (ROOF_TILE)
+        return _courses(20, 13, 2, (140, 66, 44), (90, 44, 30), 71)
+    if name == "roof_slate":  # 11 courses of 200 mm x 8 slates of 275 mm
+        return _courses(11, 8, 2, (70, 74, 82), (40, 42, 48), 81)
     if name == "roof_felt":
         return _colour((58, 58, 60), _fbm(91), 0.25)
+    if name == "roof_metal":  # ten ribs across, lit from one side
+        x = np.mgrid[0:SIZE, 0:SIZE][1]
+        rib = 0.5 + 0.5 * np.sin(2 * np.pi * 10 * (x + 0.5) / SIZE)
+        return _colour((146, 151, 150), 0.7 * rib + 0.3 * _fbm(97), 0.2)
+    if name in RIDGES:  # no normal map here: the round is shaded into the colour
+        return np.clip(_ridge(name, SIZE, SIZE // 4, shaded=True)[0], 0, 255)
     if name == "leaves":
         return _leaves()
     if name == "needles":
@@ -338,6 +361,57 @@ def _platform_wall() -> np.ndarray:
     a = np.flipud(_courses(int(round(tile / 0.075)), 11, 2, (104, 66, 56), (92, 88, 82), 171)).copy()
     _paint(a, (0.0, tile), (0.0, 0.12), (184, 181, 172), (tile, tile))
     return np.flipud(a)
+
+
+def _wave_noise(u: np.ndarray, v: np.ndarray, period_u: float, seed: int, scales=(0.3, 0.1, 0.03)) -> np.ndarray:
+    """Smooth noise about 0 (roughly -1..1) in metres, periodic in u over period_u: a sum of waves of about each
+    scale's wavelength, so it tiles along u exactly."""
+    rng = np.random.default_rng(seed)
+    out = np.zeros(np.broadcast(u, v).shape)
+    for s in scales:
+        for _ in range(6):
+            ku = max(1, round(period_u / s * rng.uniform(0.6, 1.4))) * rng.choice([-1, 1])
+            kv = rng.uniform(-1, 1) / s
+            out += np.sin(2 * np.pi * (ku * u / period_u + kv * v) + rng.uniform(0, 2 * np.pi)) / len(scales) / 3
+    return out
+
+
+def _ridge(name: str, px_u: int, px_v: int, shaded: bool = False) -> list[np.ndarray]:
+    """[base 0..255 RGB, normal (encoded 0..1, OpenGL), roughness, occlusion, metallic] of a cap's texture (#95), row 0
+    at the top: four half-round ridge tiles along u, each RIDGE_TILE_M with a mortar joint at its start and its
+    socket's lip after it, and v across one slope's half of the cap: the round from the apex (the image's bottom row,
+    v = 0) to its foot, then its mortar bedding (the top rows, up to RIDGE_CAP_M). The round is in the normal map;
+    `shaded` paints it into the colour as well (the procedural texture has no normal map)."""
+    length = 4 * RIDGE_TILE_M
+    u = (np.arange(px_u) + 0.5) / px_u * length
+    v = (px_v - np.arange(px_v) - 0.5) / px_v * RIDGE_CAP_M  # row 0 at the top: the bedding
+    U, V = np.meshgrid(u, v)
+    k = np.floor(U / RIDGE_TILE_M).astype(int) % 4
+    at = U - k * RIDGE_TILE_M  # metres into its tile
+    round_m = RIDGE_CAP_M - RIDGE_BED_M
+    phi = np.radians(-30 + 75 * np.clip(V / round_m, 0, 1))  # the surface's tilt across the round
+    joint = at < 0.012
+    lip = (at >= 0.012) & (at < 0.03)  # the next tile's socket stands proud of this one's end
+    bed = V > round_m
+    colour = np.array(RIDGE_COLOURS[name], float)
+    tone = np.array([1.0, 0.94, 1.05, 0.97])[k] * (1 + 0.12 * _wave_noise(U, V, length, 3 + len(name)))
+    base = colour * tone[..., None]
+    grain = (1 + 0.06 * _wave_noise(U, V, length, 17))[..., None]
+    # the joints' mortar, and the bedding darker (weathered, in the tiles' shadow): pale, the bedding and the closing
+    # face under it read as two light lines along every ridge from afar (buildings' review)
+    base = np.where(joint[..., None], np.array([150, 144, 134], float) * grain, base)
+    base = np.where(bed[..., None], np.array([112, 107, 99], float) * grain, base)
+    n = np.stack([np.zeros_like(phi), np.sin(phi), np.cos(phi)], axis=-1)
+    n[lip] = [-0.45, 0.0, 0.89]
+    n[joint] = [0.0, 0.0, 1.0]
+    n[bed] = [0.0, 0.25, 0.97]
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    rough = np.where(joint | bed, 0.92, ROOF_ROUGHNESS[RIDGES[name]] - 0.05)
+    occ = np.where(joint, 0.6, 1.0) * np.where(bed, 0.85, 1.0) * np.where(lip, 0.8, 1.0)
+    if shaded:
+        sun = np.array([0.0, -0.35, 0.94])
+        base = base * (0.55 + 0.45 * np.clip(n @ sun, 0, 1))[..., None] * occ[..., None]
+    return [base, (n + 1) / 2, rough, occ, np.zeros_like(rough)]
 
 
 def _leaves() -> np.ndarray:
@@ -408,7 +482,12 @@ JOINT_M = 0.075  # a soldier course's bricks stand 65 mm wide with a 10 mm joint
 
 
 def _wall_kinds(name: str) -> tuple[str, ...]:
-    """The wall kinds a material is made from (both storeys of a clad facade); () if it is not a wall."""
+    """The photographic kinds (photos.KINDS) a material is made from (both storeys of a clad facade, a roof's covering
+    under its caps); () if none: it is procedural."""
+    if name in ROOF_TILE:
+        return (name,)
+    if name in RIDGES:  # drawn, in its covering's photographic company: with it, or procedural with it
+        return (RIDGES[name],)
     if name in WALLS:
         return (name,)
     if name.startswith("facade_") and name[len("facade_"):] in WALLS:
@@ -425,14 +504,17 @@ def is_photo(name: str) -> bool:
 
 
 def source(name: str) -> str:
-    """Where a material's texture comes from: the CC0 sets it is made from, or "procedural"."""
+    """Where a material's texture comes from: the CC0 sets it is made from, "drawn" (ridge caps, with their covering
+    photographic), or "procedural"."""
     if not is_photo(name):
         return "procedural"
+    if name in RIDGES:
+        return "drawn"
     return "+".join(dict.fromkeys(photos.SETS[photos.KINDS[k].set_id].label() for k in _wall_kinds(name)))
 
 
 def sources() -> dict[str, str]:
-    """source() of every wall material, for the manifest."""
+    """source() of every wall and roof material, for the manifest."""
     return {name: source(name) for name in sorted(SPECS) if _wall_kinds(name)}
 
 
@@ -482,7 +564,15 @@ def _photo_storey(wall: str, parts: list[tuple]) -> list[np.ndarray]:
     return [b, nrm, r, o, m]
 
 
+RIDGE_PX = (PHOTO_PX, PHOTO_PX // 8)  # 1.8 m along by 0.16 m across: about 1.8 mm by 1.3 mm a pixel
+
+
 def _photo_arrays(name: str) -> list[np.ndarray]:
+    if name in ROOF_TILE:  # a roof's covering (#95): its tile, ROOF_TILE metres, from its photograph
+        base, nrm, rough, occ = photos.wall_tile(name, *ROOF_TILE[name], PHOTO_PX, PHOTO_PX)
+        return [base * 255, nrm, rough, occ, np.zeros_like(rough)]
+    if name in RIDGES:
+        return _ridge(name, *RIDGE_PX)
     if name in WALLS:
         base, nrm, rough, occ = photos.wall_tile(name, BAY_M, STOREY_M, PHOTO_PX, PHOTO_PX)
         return [base * 255, nrm, rough, occ, np.zeros_like(rough)]

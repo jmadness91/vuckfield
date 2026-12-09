@@ -611,19 +611,29 @@ def _triangulate(poly: Polygon) -> tuple[np.ndarray, np.ndarray]:
     return np.asarray(v2, dtype=np.float64), np.asarray(f, dtype=np.int64)
 
 
-def _roof_uv(v3: np.ndarray, f: np.ndarray) -> np.ndarray:
-    """UVs in metres for one planar roof piece: u along the eaves (horizontal), v up the slope,
-    both true surface distances, so tile courses run level whichever way the piece faces."""
+def _roof_uv(v3: np.ndarray, f: np.ndarray, eave_z: float | None = None, frame: "Frame | None" = None,
+             flat: bool = False) -> np.ndarray:
+    """UVs in metres for one planar roof piece: u along the eaves (horizontal), v up the slope, both true surface
+    distances, so tile courses run level whichever way the piece faces. eave_z: the height of its wing's eaves, where v
+    is 0 (#95), so every slope starts with a whole course at its eaves and the courses of a wing's slopes of one pitch
+    meet at their hips; without it, v counts from the line through the origin. A flat piece (`flat`: its plane's, exact;
+    its corners' heights, made one with its neighbours', can tilt it by 1e-5, and v over that sine smeared felt: #95
+    review) takes plan metres, along and across `frame` (its wing's: felt laid along the building) if given."""
     if not len(f):
         return v3[:, :2].copy()
     n = np.cross(v3[f[:, 1]] - v3[f[:, 0]], v3[f[:, 2]] - v3[f[:, 0]])
     n = n[np.argmax(np.linalg.norm(n, axis=1))]
     n = n / np.linalg.norm(n)
     horizontal = math.hypot(n[0], n[1])
-    if horizontal < 1e-6:  # flat roof: plan coordinates
-        return v3[:, :2].copy()
+    if flat or horizontal < 1e-6:  # flat roof: plan coordinates
+        if frame is None:
+            return v3[:, :2].copy()
+        a, b = frame.to_ab(v3[:, 0], v3[:, 1])
+        return np.column_stack([a, b])
     down = n[:2] / horizontal                    # the normal leans downhill
     eave = np.array([-down[1], down[0]])
+    if eave_z is not None:  # the slope's distance from the eave line: its rise over sin(pitch)
+        return np.column_stack([v3[:, :2] @ eave, (v3[:, 2] - eave_z) / horizontal])
     stretch = math.sqrt(1 + (horizontal / n[2]) ** 2)  # plan distance -> distance along the slope
     return np.column_stack([v3[:, :2] @ eave, -(v3[:, :2] @ down) * stretch])
 
@@ -642,10 +652,170 @@ DOOR_STOREY_M = 2.5  # the storey a door is drawn at, at least: its leaf (2.1 of
 BLANK_MARGIN_M = 0.05  # plain wall kept round a buried window's reach (#88)
 
 
+LOW_PITCH = math.tan(math.radians(12))  # #95: a slope under this is no place for tiles: felt or sheet (meshes)
+# Ridge and hip caps (#95, _caps): over each convex crease between two tiled slopes, RIDGE_CAP_M down each (textures),
+# CAP_RISE_M proud at the crease and CAP_FOOT_M at their foot.
+CAP_RISE_M, CAP_FOOT_M = 0.09, 0.025
+CAP_MIN_TURN_DEG = 20.0  # the slopes' normals at least this far apart (pieces nearly in one plane are no crease)
+CAP_MIN_LINE_M = 0.3     # a crease line shorter than this gets no cap
+
+
 def building_parts(footprint: Polygon, roof: Roof, base: float, origin: tuple[float, float]) -> tuple[Part, Part]:
     """(walls incl. floor, roof) for a footprint in BNG metres. Output in local metres (minus origin)."""
     g = building_part_groups(footprint, roof, base, origin)
-    return Part.join([g["plain"], g["ground"], g["facade"], g["shopfront"]]), Part.join([g["roof"], g["roof_flat"]])
+    return (Part.join([g["plain"], g["ground"], g["facade"], g["shopfront"]]),
+            Part.join([g["roof"], g["roof_low"], g["roof_flat"]]))
+
+
+def _plane_z(plane, p):
+    p = np.asarray(p, float)
+    return plane[0] + p[..., 0] * plane[1] + p[..., 1] * plane[2]
+
+
+def _cap_slopes(faces: list[tuple[Polygon, np.ndarray]], ks: list[int]) -> list[tuple[Polygon, np.ndarray]]:
+    """The roof's slopes: each wing's pieces in one plane joined (the network cuts a slope where other wings' lines
+    cross it), without the network's precision grid (a cap's offsets are finer than it)."""
+    groups: dict[tuple, list] = {}
+    for (poly, plane), k in zip(faces, ks):
+        key = (k, round(float(plane[0]), 3), round(float(plane[1]), 4), round(float(plane[2]), 4))
+        groups.setdefault(key, []).append((poly, plane))
+    out = []
+    for items in groups.values():
+        joined = shapely.set_precision(shapely.union_all([p for p, _ in items]), 0.0)
+        # every ring counter-clockwise (holes clockwise): a union of several pieces comes back clockwise (GEOS), and a
+        # crease is found only where one slope's edge runs the other's backwards (#95 review: 12 % of creases missed)
+        parts = [orient(q, 1.0) for q in shapely.get_parts(joined) if isinstance(q, Polygon) and not q.is_empty]
+        if parts:
+            out.append((parts[0] if len(parts) == 1 else shapely.MultiPolygon(parts), items[0][1]))
+    return out
+
+
+def _creases(slopes: list[tuple[Polygon, np.ndarray]]) -> dict[int, list[tuple[np.ndarray, np.ndarray]]]:
+    """Ridges and hips: {slope: [(p0, p1)]}, the lines two tiled slopes share at one height (not a step), turning by
+    CAP_MIN_TURN_DEG or more, each slope falling away from the line on its own side (not a valley, nor a change of
+    pitch where both fall the same way). Read on the slopes' shared boundary, not by matching their rings' edges: a
+    slope in pieces is split at other points than its neighbour, and the union of pieces turns its ring (#95 review:
+    12 % of creases went unpaired). Each segment is given with its slope on its left."""
+    out: dict[int, list] = {}
+    tiled = [i for i, (_, pl) in enumerate(slopes) if math.hypot(pl[1], pl[2]) >= LOW_PITCH]
+    up = {i: np.array([-slopes[i][1][1], -slopes[i][1][2], 1.0]) / math.hypot(slopes[i][1][1], slopes[i][1][2], 1.0)
+          for i in tiled}
+    for x, i in enumerate(tiled):
+        for j in tiled[x + 1:]:
+            (si, pi), (sj, pj) = slopes[i], slopes[j]
+            if si.distance(sj) > 1e-6 or math.degrees(math.acos(np.clip(up[i] @ up[j], -1, 1))) < CAP_MIN_TURN_DEG:
+                continue
+            shared = shapely.line_merge(shapely.intersection(si.boundary, sj.boundary))
+            for line in shapely.get_parts(shared):
+                if not isinstance(line, shapely.LineString) or line.length < 1e-6:
+                    continue
+                c = np.asarray(line.coords)[:, :2]
+                for p0, p1 in zip(c[:-1], c[1:]):
+                    length = float(np.hypot(*(p1 - p0)))
+                    if length < 1e-6 or max(abs(_plane_z(pi, p) - _plane_z(pj, p)) for p in (p0, p1)) > 2e-3:
+                        continue  # a step: a wall closes it
+                    left = np.array([p0[1] - p1[1], p1[0] - p0[0]]) / length
+                    if not si.covers(shapely.Point((p0 + p1) / 2 + 1e-3 * left)):
+                        p0, p1, left = p1, p0, -left  # slope i on the left
+                    # downhill across the line, into each slope: i lies to its left, j to its right
+                    if np.array([pi[1], pi[2]]) @ left < -1e-6 and np.array([pj[1], pj[2]]) @ left > 1e-6:
+                        out.setdefault(i, []).append((p0, p1))
+                        out.setdefault(j, []).append((p1, p0))
+    return out
+
+
+def _mitred(c: np.ndarray, normals: np.ndarray, d: np.ndarray) -> np.ndarray:
+    """Points d[s] off each segment s of polyline c along normals[s], mitred where it turns (a sharp turn's point
+    kept within four widths)."""
+    o = np.empty_like(c)
+    o[0], o[-1] = c[0] + normals[0] * d[0], c[-1] + normals[-1] * d[-1]
+    for i in range(1, len(c) - 1):
+        a0, b0 = c[i - 1] + normals[i - 1] * d[i - 1], c[i] + normals[i] * d[i]
+        d1, d2 = c[i] - c[i - 1], c[i + 1] - c[i]
+        den = d1[0] * d2[1] - d1[1] * d2[0]
+        m = (a0 + ((b0[0] - a0[0]) * d2[1] - (b0[1] - a0[1]) * d2[0]) / den * d1) if abs(den) > 1e-12 else b0
+        if np.linalg.norm(m - c[i]) > 4 * max(d[i - 1], d[i]):
+            bis = normals[i - 1] + normals[i]
+            m = c[i] + bis / max(np.linalg.norm(bis), 1e-9) * max(d[i - 1], d[i])
+        o[i] = m
+    return o
+
+
+def _caps(faces: list[tuple[Polygon, np.ndarray]], ks: list[int]) -> Part:
+    """Ridge and hip caps (#95), their own part: no vertex of the roof or the walls moves, and none is added.
+    Over each crease line (_creases; a ridge running into a hip is one line), each slope gets a band RIDGE_CAP_M down
+    the slope on its side, mitred where the line turns and clipped to the slope, CAP_RISE_M over the roof at the crease
+    and CAP_FOOT_M at its foot; the two slopes' bands meet at the crease. Every edge of a band that is neither on the
+    crease nor shared with another piece of it is closed down to the roof (its ends at a gable or a hip's foot, its
+    foot). UVs in metres: u along the crease (measured from the origin along it, so both slopes agree), v across from
+    the crease; the closing faces show the cap's foot (its mortar bedding)."""
+    from . import textures
+    if not faces:
+        return Part(np.empty((0, 3)), np.empty((0, 3), int), np.empty((0, 2)))
+    slopes = _cap_slopes(faces, ks)
+    out = []
+    for i, segs in _creases(slopes).items():
+        poly, plane = slopes[i]
+        g = np.array([plane[1], plane[2]])
+        # directed: _creases gives each segment with this slope on its left, and a merged line keeps their direction
+        # (undirected, a line could start at either end, and the side read off its first segment by a 1 cm probe
+        # went wrong beside a neck of the slope: half a cap missing along a whole ridge, buildings' review)
+        lines = shapely.line_merge(shapely.MultiLineString([[p0, p1] for p0, p1 in segs]), directed=True)
+        bands = []
+        for line in shapely.get_parts(lines):
+            if line.length < CAP_MIN_LINE_M:
+                continue
+            c = np.asarray(line.coords)[:, :2]
+            t = np.diff(c, axis=0)
+            t /= np.linalg.norm(t, axis=1, keepdims=True)
+            nrm = np.column_stack([-t[:, 1], t[:, 0]])  # into the slope: its left
+            d = textures.RIDGE_CAP_M / np.sqrt(1 + (nrm @ g) ** 2)  # plan width of RIDGE_CAP_M down the slope
+            o = _mitred(c, nrm, d)
+            for s in range(len(c) - 1):
+                quad = shapely.make_valid(Polygon([c[s], c[s + 1], o[s + 1], o[s]]))
+                along = t[s] if (t[s][0], t[s][1]) > (0.0, 0.0) else -t[s]  # one way along a crease, either slope
+                bands.append((quad, c[s], nrm[s], d[s], along, math.sqrt(1 + float(t[s] @ g) ** 2)))
+        placed, drawn = None, []
+        for quad, a, nrm, d, along, scale in bands:
+            shape = quad.intersection(poly)
+            if placed is not None:
+                shape = shape.difference(placed)  # where crease lines meet, no two bands overlap
+            pieces = [p for p in shapely.get_parts(shape) if isinstance(p, Polygon) and p.area > 1e-6]
+            if not pieces:
+                continue
+            placed = shape if placed is None else shapely.union(placed, shape)
+            drawn += [(orient(p, 1.0), a, nrm, d, along, scale) for p in pieces]
+
+        def lift(v2, a, nrm, d):  # over the slope, falling from the crease to the band's foot
+            w = np.clip(((v2 - a) @ nrm) / d, 0, 1)
+            return _plane_z(plane, v2) + CAP_RISE_M + (CAP_FOOT_M - CAP_RISE_M) * w, w
+
+        crease = shapely.MultiLineString([[p0, p1] for p0, p1 in segs])
+        outline = placed.boundary if placed is not None else None  # the band's own edge: its pieces' inner ones not
+        for p, a, nrm, d, along, scale in drawn:
+            v2, f = _triangulate(p)
+            z, w = lift(v2, a, nrm, d)
+            v3 = np.column_stack([v2, z])
+            n = np.cross(v3[f[:, 1]] - v3[f[:, 0]], v3[f[:, 2]] - v3[f[:, 0]])
+            if len(f) and n[:, 2].sum() < 0:
+                f = f[:, ::-1]
+            out.append(Part(v3, f, np.column_stack([(v2 @ along) * scale, w * textures.RIDGE_CAP_M])))
+            ring = np.asarray(p.exterior.coords)
+            for p0, p1 in zip(ring[:-1], ring[1:]):
+                if outline.distance(shapely.Point((p0 + p1) / 2)) > 1e-5:
+                    continue  # inside the band: shared with another of its pieces (a hidden face otherwise)
+                if all(crease.distance(shapely.Point(q)) < 1e-4 for q in (p0, p1, (p0 + p1) / 2)):
+                    continue  # on the crease: the other slope's band meets it there
+                e = np.array([p0, p1])
+                top, we = lift(e, a, nrm, d)
+                bottom = _plane_z(plane, e)
+                foot = 0.97 * textures.RIDGE_CAP_M  # the bedding's colour, short of the tile's edge
+                # a counter-clockwise ring's outside is to the right of each edge: the face looks out there
+                out.append(Part(np.array([[*p0, top[0]], [*p1, top[1]], [*p1, bottom[1]], [*p0, bottom[0]]]),
+                                np.array([[0, 2, 1], [0, 3, 2]]),
+                                np.array([[(p0 @ along) * scale, we[0] * foot], [(p1 @ along) * scale, we[1] * foot],
+                                          [(p1 @ along) * scale, foot], [(p0 @ along) * scale, foot]])))
+    return Part.join(out).without_slivers()
 
 
 @dataclass(frozen=True)
@@ -1263,6 +1433,28 @@ def _key(p) -> tuple[float, float]:
     return (round(float(p[0]), 5), round(float(p[1]), 5))
 
 
+def _local_roof(footprint: Polygon, roof: Roof, origin: tuple[float, float]):
+    """(outline, wings, faces) of a building in local metres (minus origin): its outline on the GRID_M grid, its
+    roof's wings, and the planar faces covering it (_roof_faces)."""
+    ox, oy = origin
+    local = Polygon([(x - ox, y - oy) for x, y in footprint.exterior.coords],
+                    [[(x - ox, y - oy) for x, y in r.coords] for r in footprint.interiors]).buffer(0)
+    raw = local  # several wings: snapped with them in their own frame (_roof_faces), not on its own here
+    local = shapely.set_precision(local, GRID_M)
+    if roof.wings:
+        wings = [Wing(w.frame.shifted(-ox, -oy), w.shape, w.eave, w.rise) for w in roof.wings]
+    else:
+        wings = [Wing(Frame.of(local), roof.shape, roof.eave, roof.rise)]
+    return local, wings, _roof_faces(local if len(wings) == 1 else raw, wings, roof.ground)
+
+
+def ridge_caps(footprint: Polygon, roof: Roof, origin: tuple[float, float]) -> Part:
+    """The caps over a building's ridges and hips (#95, _caps), in local metres: a part of their own, apart from
+    building_part_groups' shell (they sit on it and close only down onto it)."""
+    _, _, faces = _local_roof(footprint, roof, origin)
+    return _caps([(f, plane) for f, plane, _ in faces], [k for _, _, k in faces])
+
+
 def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tuple[float, float],
                          floor_z: float | None = None, facade: bool = False,
                          shop_band: float | None = None, street_wall=None,
@@ -1280,18 +1472,11 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
     wall_ground(x, y) (local metres): the ground's height, for windows not to be drawn under it (#88)."""
     from . import textures
     ox, oy = origin
-    local = Polygon([(x - ox, y - oy) for x, y in footprint.exterior.coords],
-                    [[(x - ox, y - oy) for x, y in r.coords] for r in footprint.interiors]).buffer(0)
-    raw = local  # several wings: snapped with them in their own frame (_roof_faces), not on its own here
-    local = shapely.set_precision(local, GRID_M)
-    if roof.wings:
-        wings = [Wing(w.frame.shifted(-ox, -oy), w.shape, w.eave, w.rise) for w in roof.wings]
-    else:
-        wings = [Wing(Frame.of(local), roof.shape, roof.eave, roof.rise)]
+    local, wings, faces = _local_roof(footprint, roof, origin)
     boundary = local.boundary
 
     groups: dict[str, list[Part]] = {"plain": [], "ground": [], "facade": [], "shopfront": [], "door": [],
-                                     "roof": [], "roof_flat": []}
+                                     "roof": [], "roof_low": [], "roof_flat": []}
     floors = []
     door_xy = None if door is None else np.array([door[0] - ox, door[1] - oy])
     floor_z = base if floor_z is None else floor_z
@@ -1304,7 +1489,6 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
         st = shop_top_of(k)
         return floor_z if st is None else st
 
-    faces = _roof_faces(local if len(wings) == 1 else raw, wings, roof.ground)
     # One storey height for the building (#80), so storeys and courses keep their size from wing to wing, chosen so
     # each wing keeps its own rows of windows where it can (_building_storey).
     storey = textures.STOREY_M
@@ -1374,7 +1558,9 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
         if len(f) and n[:, 2].sum() < 0:
             f = f[:, ::-1]
         flat = abs(plane[1]) < 1e-9 and abs(plane[2]) < 1e-9
-        groups["roof_flat" if flat else "roof"].append(Part(v3, f, _roof_uv(v3, f)))
+        low = not flat and math.hypot(plane[1], plane[2]) < LOW_PITCH  # #95: no tiles on it
+        groups["roof_flat" if flat else "roof_low" if low else "roof"].append(
+            Part(v3, f, _roof_uv(v3, f, eaves[k], wings[k].frame, math.hypot(plane[1], plane[2]) < 1e-3)))
         floors.append(Part(np.column_stack([v2, np.full(len(v2), base)]), f[:, ::-1] if len(f) else f, v2.copy()))
         for ring in [face.exterior, *face.interiors]:
             pts = np.asarray(ring.coords)
@@ -1456,6 +1642,7 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
             "shopfront": Part.join(groups["shopfront"]).without_slivers(),
             "door": Part.join(groups["door"]).without_slivers(),
             "roof": Part.join(groups["roof"]).without_slivers(plan=True),
+            "roof_low": Part.join(groups["roof_low"]).without_slivers(plan=True),
             "roof_flat": Part.join(groups["roof_flat"]).without_slivers(plan=True)}
 
 

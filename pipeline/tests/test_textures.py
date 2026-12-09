@@ -380,3 +380,101 @@ def test_paint_keeps_the_photographs_light_and_shade_in_the_targets_hue(photo_wa
     assert np.abs(chroma - tgt / tgt.sum()).max() < 0.005
     assert lin.sum(axis=1).std() > 0.05                                    # the grain and the laps' shadows stay
 
+
+
+# --- roofs (#95) ---------------------------------------------------------------------------------------------------
+
+def _roof_photo(d, courses=9, w=512, h=512, band=60):
+    """A synthetic roof photograph: a green ridge band across its top (nothing of it may be drawn), then `courses`
+    courses of uneven heights, each with the dark shadow under its lower edge, its tiles 40 px wide, staggered."""
+    rng = np.random.default_rng(9)
+    heights = rng.uniform(0.85, 1.15, courses)
+    tops = band + np.concatenate([[0.0], np.cumsum(heights / heights.sum() * (h - band - 8))])
+    y, x = np.mgrid[0:h, 0:w]
+    colour = np.zeros((h, w, 3)) + [160, 80, 60]
+    ao = np.full((h, w), 240.0)
+    colour[y < band] = [40, 200, 40]
+    for c in range(courses + 1):
+        shadow = (y >= tops[c] - 5) & (y < tops[c])
+        colour[shadow], ao[shadow] = [50, 25, 20], 90
+    for c in range(courses):
+        gap = (y >= tops[c]) & (y < tops[c + 1]) & (((x + 20 * c) % 40) < 3)
+        colour[gap], ao[gap] = [60, 30, 24], 110
+    maps = {"color": colour, "normal": np.zeros((h, w, 3)) + [128, 128, 255], "roughness": np.full((h, w), 200.0),
+            "ao": ao}
+    d.mkdir(parents=True)
+    pins = {}
+    for role, a in maps.items():
+        Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB" if a.ndim == 3 else "L").save(d / f"{role}.png")
+        pins[role] = hashlib.sha256((d / f"{role}.png").read_bytes()).hexdigest()
+    return pins
+
+
+@pytest.fixture
+def photo_roofs(photo_walls, tmp_path, monkeypatch):
+    """Every roof covering made from one synthetic roof photograph (its ridge band above its courses)."""
+    pins = _roof_photo(tmp_path / "test-roof")
+    s = photos.PhotoSet("test-roof", "test", "roof", "", "CC0 1.0", "", tuple((r, f"{r}.png", pins[r])
+                                                                              for r in photos.ROLES))
+    monkeypatch.setattr(photos, "SETS", {**photos.SETS, s.id: s})
+    kinds = dict(photos.KINDS)
+    kinds["roof_clay"] = photos.Kind(s.id, 10, 0.11, (3.5, 3.5), None, 0.75, True, span=(0.15, 0.99))
+    kinds["roof_slate"] = photos.Kind(s.id, 10, 0.2, (3.0, 3.0), None, 0.6, True, span=(0.15, 0.99))
+    kinds["roof_felt"] = photos.Kind(s.id, None, None, (20.0, 20.0), (64, 64, 66), 0.9, False)
+    kinds["roof_metal"] = photos.Kind(s.id, None, None, (2.5, 2.5), (146, 151, 150), 0.5, False, paint=1.0)
+    monkeypatch.setattr(photos, "KINDS", kinds)
+    textures.clear_caches()
+    yield s
+    textures.clear_caches()
+
+
+def test_a_roof_tile_is_whole_courses_from_below_the_photographs_ridge(photo_roofs):
+    """The roof photograph's courses are found where they are (uneven), below its ridge band: the tile is 20 courses
+    of 110 mm, each ending in its shadow at the tile's foot and every 1/20 of it above, and nothing of the band."""
+    base = photos.wall_tile("roof_clay", 2.2, 2.2, 160, 160)[0] * 255
+    assert ((base[..., 1] - base[..., 0]) > 40).mean() < 1e-3            # no ridge band: it was green
+    luma = base.mean(axis=2).mean(axis=1)
+    for k in range(20):  # each course's shadow on the joint at its edges (cut through its middle), light between
+        rows = luma[k * 8:(k + 1) * 8]
+        assert max(rows[0], rows[7]) < rows[2:6].min() - 10, k
+    assert _seam_ok(base)
+
+
+def test_roofs_are_photographic_with_their_sets_and_procedural_without(photo_roofs, monkeypatch):
+    for name in ("roof_clay", "roof_slate", "roof_felt", "roof_metal", "roof_ridge_clay", "roof_ridge_slate"):
+        base, normal, orm = textures.maps(name)
+        assert normal is not None and orm is not None, name
+        assert textures.source(name) == ("drawn" if name in textures.RIDGES else "test:roof")
+    assert textures.maps("roof_clay")[0].size == (textures.PHOTO_PX, textures.PHOTO_PX)
+    assert textures.maps("roof_ridge_clay")[0].size == textures.RIDGE_PX
+    monkeypatch.setenv("VUCKFIELD_PHOTOS", "0")
+    textures.clear_caches()
+    for name in ("roof_clay", "roof_metal", "roof_ridge_slate"):
+        assert textures.maps(name)[1] is None and textures.source(name) == "procedural"
+
+
+def test_a_ridge_tile_is_round_from_its_apex_to_its_bedding():
+    """The cap's texture (v from the apex, the image's bottom row, to its bedding, the top rows): the normal map leans
+    the surface back towards the apex there and away from it at the round's foot; tiles RIDGE_TILE_M long, each with a
+    mortar joint, so four repeat exactly along the tile."""
+    base, normal, rough, occ, metal = textures._ridge("roof_ridge_clay", 360, 64)
+    ny = normal[..., 1] * 2 - 1
+    assert ny[-1].mean() < -0.3 and ny[int(64 * 0.25)].mean() > 0.4      # rows run from the bedding to the apex
+    cols = np.abs(np.diff(base.mean(axis=2)[-10], append=base.mean(axis=2)[-10, :1])) > 30
+    assert cols.sum() == 8                                                 # 4 joints, each with two edges
+
+
+def test_a_stretched_roof_draws_its_tiles_wider(photo_roofs, monkeypatch):
+    """Kind.stretch (#95: the clay photograph's tiles are taller than a UK plain tile's 165 x 100 mm face): the same
+    courses, their tiles drawn that much wider, so half as many gaps across the tile at 2."""
+    import dataclasses
+
+    def gaps(stretch):
+        monkeypatch.setitem(photos.KINDS, "roof_clay", dataclasses.replace(photos.KINDS["roof_clay"], stretch=stretch))
+        photos.wall_tile.cache_clear()
+        base = photos.wall_tile("roof_clay", 2.2, 2.2, 320, 320)[0] * 255
+        row = base[4 * 16 + 8].mean(axis=1)  # the middle of the fifth of 20 courses (16 px each)
+        dark = row < row.mean() - 20
+        return int((dark & ~np.roll(dark, 1)).sum())
+    plain, wide = gaps(1.0), gaps(2.0)
+    assert plain >= 8 and wide == pytest.approx(plain / 2, abs=1)

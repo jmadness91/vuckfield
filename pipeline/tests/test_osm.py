@@ -80,8 +80,10 @@ def test_courtyard_is_open_with_walls_facing_into_it(tmp_path):
     (b,) = osm.buildings(osm.read_ways(osm_file(tmp_path)), region())
     parts = meshes.building_meshes([b], region(), Flat())
     v = np.vstack([m.vertices for m in parts])
-    # Plan area under upward-facing faces (any roof shape; floors face down, walls sideways).
-    plan = sum((m.area_faces * m.face_normals[:, 1])[m.face_normals[:, 1] > 0.05].sum() for m in parts)
+    # Plan area under upward-facing faces (any roof shape; floors face down, walls sideways), the ridge caps on the
+    # roof left out (#95: they stand on it, over its own plan area).
+    plan = sum((m.area_faces * m.face_normals[:, 1])[m.face_normals[:, 1] > 0.05].sum() for m in parts
+               if "ridge" not in m.visual.material.name)
     assert plan == pytest.approx(40 * 30 - 10 * 10, rel=1e-3)  # no roof over the courtyard
     # Courtyard walls (x 15..25, y 10..20 local; glTF z = -north) face inward, toward the courtyard centre.
     walls = np.vstack([np.c_[m.triangles_center, m.face_normals] for m in parts])

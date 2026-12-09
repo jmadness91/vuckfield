@@ -767,6 +767,9 @@ def test_built_buildings_have_no_slivers_and_their_normals_face_out(region_id):
         area = np.linalg.norm(n, axis=1) / 2
         assert area.min() >= roofs.SLIVER_M2 * (1 - 1e-6), f"{region_id} {name}: {(area < roofs.SLIVER_M2).sum()} slivers"
         big = area > 0.01
+        if not big.any():  # a material whose only triangles are specks (#95), and a speck in all, not hidden slivers
+            assert area.sum() < 1e-3, f"{region_id} {name}: {len(area)} triangles, none over 0.01 m^2"
+            continue
         unit = n[big] / (2 * area[big])[:, None]
         dots = np.einsum("fij,fj->fi", g.vertex_normals[g.faces[big]], unit)
         assert dots.min() > np.cos(np.radians(8)), f"{region_id} {name}: {(dots.min(1) <= np.cos(np.radians(8))).sum()} triangles"

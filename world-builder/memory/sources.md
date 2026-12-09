@@ -26,6 +26,12 @@ Universal License" (docs.ambientcg.com/license); Poly Haven "Our assets are all 
 | `ambientcg-PaintedPlaster017` | ambientCG, [PaintedPlaster017](https://ambientcg.com/view?id=PaintedPlaster017) (photogrammetry) | White and cream render (tinted) | CC0 1.0 |
 | `ambientcg-WoodSiding009` | ambientCG, [WoodSiding009](https://ambientcg.com/view?id=WoodSiding009) (photogrammetry) | Weatherboarding (tinted white) | CC0 1.0 |
 | `polyhaven-roof_3` | Poly Haven, [Roof 3](https://polyhaven.com/a/roof_3), Rob Tuytel (2 x 2 m) | Tile-hanging (plain clay tiles) | CC0 1.0 |
+| `polyhaven-ceramic_roof_01` | Poly Haven, [Ceramic Roof 01](https://polyhaven.com/a/ceramic_roof_01), Rob Tuytel (3.5 x 3.5 m) | Clay roofs: plain tiles, courses below its ridge row (#95) | CC0 1.0 |
+| `polyhaven-roof_slates_03` | Poly Haven, [Roof Slates 03](https://polyhaven.com/a/roof_slates_03), Rob Tuytel (3 x 3 m) | Slate roofs (#95) | CC0 1.0 |
+| `polyhaven-bitumen` | Poly Haven, [Bitumen](https://polyhaven.com/a/bitumen), Rob Tuytel (20 x 20 m) | Felt: flat roofs, and low slopes of small buildings (#95) | CC0 1.0 |
+| `ambientcg-CorrugatedSteel005` | ambientCG, [CorrugatedSteel005](https://ambientcg.com/view?id=CorrugatedSteel005) (procedural) | Profiled sheet, painted goosewing grey: low slopes of buildings over 200 m^2 (#95) | CC0 1.0 |
+
+Ridge and hip caps (#95) are drawn by `textures._ridge` (half-round tiles, mortar joints and bedding), no set.
 
 Town surveys that choose regions (D33) read the same OpenStreetMap data (ODbL, same attribution) through the
 Overpass API (`overpass.kumi.systems`; `overpass-api.de` answered 502 on 2026-12-07), or the core API `/map` per box

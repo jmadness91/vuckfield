@@ -110,7 +110,8 @@ def test_buildings_export_walls_and_roofs_on_terrain():
     square = [(40, 40), (50, 40), (50, 48), (40, 48), (40, 40)]
     way = Way(1, {"building": "house", "building:material": "brick", "roof:material": "slate"}, square)
     parts = {m.visual.material.name: m for m in meshes.building_meshes([way], region, surface)}
-    assert set(parts) == {"M_brick_red", "M_facade_brick_red", "M_roof_slate"}  # gable walls, facades, roof
+    # gable walls, facades, roof and its ridge's cap (#95)
+    assert set(parts) == {"M_brick_red", "M_facade_brick_red", "M_roof_slate", "M_roof_ridge_slate"}
     walls, roof = trimesh.util.concatenate([parts["M_brick_red"], parts["M_facade_brick_red"]]), parts["M_roof_slate"]
     assert parts["M_facade_brick_red"].visual.material.baseColorTexture is not None
     # glTF y-up: walls start below ground (sunk), roof ridge above the default eave.

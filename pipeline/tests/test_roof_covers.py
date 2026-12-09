@@ -1,0 +1,340 @@
+"""Roof coverings (#95): courses from each slope's eaves, no tiles on low slopes, ridge and hip caps."""
+import math
+
+import numpy as np
+import pytest
+import shapely
+import shapely.affinity
+from shapely.geometry import Polygon
+
+from vuckfield import meshes, roofs, textures
+from vuckfield.osm import Way
+
+import regions  # tests/regions.py: real-data tests need locally built regions (D17)
+from test_roofs import FOOTPRINTS
+from test_wings import CROSS_PLAN, CROSS_ROOF, GROUND, L_PLAN, L_ROOF
+
+FAR = (547_000.0, 121_000.0)  # coordinates the size of a real region's, far from its origin's
+
+
+def _placed(poly, deg):
+    """A test outline turned by `deg` and moved out to FAR (lessons: real outlines, rotated, at the real origin)."""
+    return shapely.affinity.translate(shapely.affinity.rotate(poly, deg, origin=(0, 0)), *FAR)
+
+
+def _slope_sin(part):
+    """Per triangle: sin of its pitch."""
+    t = part.verts[part.faces]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    return np.hypot(n[:, 0], n[:, 1]) / np.linalg.norm(n, axis=1)
+
+
+@pytest.mark.parametrize("deg", [0, 23, 61, 137])
+@pytest.mark.parametrize("shape", ["gabled", "gabled_x", "hipped"])
+def test_every_slope_starts_a_whole_course_at_its_eaves(shape, deg):
+    """v is the distance up each slope from its own eave line: 0 along the eaves (a whole course there, not one cut
+    anywhere, as when v counted from a line through the origin), never below, and the true slope length above."""
+    roof = roofs.Roof(shape, 30.0, 5.0, 3.0, "lidar")
+    top = roofs.building_part_groups(_placed(FOOTPRINTS["rectangle"], deg), roof, 29.5, FAR)["roof"]
+    at_eave = np.isclose(top.verts[:, 2], 35.0, atol=1e-6)
+    assert at_eave.sum() >= 4 and np.allclose(top.uv[at_eave, 1], 0.0, atol=1e-4)  # (the 0.1 mm grid)
+    assert (top.uv[:, 1] >= -1e-6).all()
+    sin = _slope_sin(top)
+    for k, f in enumerate(top.faces):
+        assert np.allclose(top.uv[f, 1], (top.verts[f, 2] - 35.0) / sin[k], atol=1e-3)  # (slivers' pitch: grid)
+
+
+def test_courses_meet_at_a_hip():
+    """A hip's two slopes of one pitch put the same course at the same height: v agrees at every corner they share."""
+    top = roofs.building_part_groups(_placed(FOOTPRINTS["rectangle"], 31), roofs.Roof("hipped", 30.0, 5.0, 3.0,
+                                                                                         "lidar"), 29.5, FAR)["roof"]
+    by_point: dict[tuple, set] = {}
+    for p, (_, v) in zip(np.round(top.verts, 4), top.uv):
+        by_point.setdefault(tuple(p), set()).add(round(float(v), 4))
+    assert all(len(vs) == 1 for vs in by_point.values())
+
+
+def test_a_flat_roof_is_laid_along_its_building():
+    """Felt's rolls run along the building's length, whatever way it is turned: u along its frame's long side."""
+    poly = _placed(FOOTPRINTS["rectangle"], 37)
+    flat = roofs.building_part_groups(poly, roofs.Roof("flat", 30.0, 5.0, 0.0, "lidar"), 29.5, FAR)["roof_flat"]
+    u = flat.uv[:, 0]
+    assert np.ptp(u) == pytest.approx(10.0, abs=1e-3) and np.ptp(flat.uv[:, 1]) == pytest.approx(7.0, abs=1e-3)
+
+
+def test_slopes_too_low_for_tiles_are_their_own_group():
+    """Under 12 degrees a slope is no place for plain tiles (about 35) or slate (about 20): 'roof_low'."""
+    rect = FOOTPRINTS["rectangle"]  # 10 x 7: 3.5 m from eaves to ridge
+    for rise, low in ((3.5 * math.tan(math.radians(11.5)), True), (3.5 * math.tan(math.radians(12.5)), False)):
+        g = roofs.building_part_groups(rect, roofs.Roof("gabled", 0.0, 5.0, rise, "lidar"), -0.5, (0.0, 0.0))
+        assert bool(len(g["roof_low"].faces)) is low and bool(len(g["roof"].faces)) is not low
+        caps = roofs.ridge_caps(rect, roofs.Roof("gabled", 0.0, 5.0, rise, "lidar"), (0.0, 0.0))
+        assert (len(caps.faces) > 0) is not low  # no cap on slopes that are not tiled
+
+
+def _meshes(poly, roof, tags=None, override=None, wid=7):
+    from test_pipeline import flat, make_region
+    region = make_region()
+    surface = meshes.TerrainSurface(region, flat())
+    way = Way(wid, tags or {"building": "house"}, list(poly.exterior.coords))
+    roof = roofs.Roof(roof.shape, surface.sample(*poly.centroid.coords[0]).item(), roof.eave, roof.rise, "lidar",
+                      roof.wings)
+    return {m.visual.material.name: m for m in meshes.building_meshes([way], region, surface, {wid: roof},
+                                                                       override=override)}
+
+
+def test_low_slopes_are_felt_on_a_small_building_and_sheet_on_a_big_one():
+    low = roofs.Roof("gabled", 0.0, 4.0, 0.4, "lidar")
+    small = _meshes(shapely.box(30, 30, 40, 37), low)
+    big = _meshes(shapely.box(20, 20, 50, 40), low, {"building": "retail"})
+    assert "M_roof_felt" in small and not {"M_roof_metal", "M_roof_clay", "M_roof_slate"} & set(small)
+    assert "M_roof_metal" in big and not {"M_roof_felt", "M_roof_clay", "M_roof_slate"} & set(big)
+    assert not [m for m in (*small, *big) if "ridge" in m]
+
+
+@pytest.mark.parametrize("material", ["roof_clay", "roof_slate"])
+def test_a_tiled_roofs_caps_take_its_ridge_material(material):
+    roof = roofs.Roof("hipped", 0.0, 5.0, 3.0, "lidar")
+    tag = {"roof_clay": "clay", "roof_slate": "slate"}[material]
+    got = _meshes(shapely.box(30, 30, 40, 37), roof, {"building": "house", "roof:material": tag})
+    assert {f"M_{material}", f"M_{textures.ridge_of(material)}"} <= set(got)
+    landmark = _meshes(shapely.box(30, 30, 40, 37), roof, {"building": "house", "roof:material": tag},
+                       override="landmark")
+    assert set(landmark) == {"M_landmark"}  # a landmark's caps are its red too
+
+
+def _cap_parts(poly, roof, origin=(0.0, 0.0)):
+    caps = roofs.ridge_caps(poly, roof, origin)
+    t = caps.verts[caps.faces]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    top = n[:, 2] > 0.2 * np.linalg.norm(n, axis=1)
+    return caps, t[top], t[~top]
+
+
+def _covered(tops, xy):
+    return any(shapely.Polygon(t[:, :2]).buffer(1e-6).covers(shapely.Point(xy)) for t in tops)
+
+
+def test_caps_run_along_ridges_and_hips_but_not_valleys():
+    """The L roof: its two ridges are capped. Its inner corner's crease is a valley, and so is its outer corner's:
+    the roof drawn is the two wings' upper envelope, where the south slope of one and the west slope of the other
+    both rise away from the diagonal (#95 review: a test read from anywhere in a slope called it a hip). A hipped
+    roof's four hips and its ridge are capped."""
+    roof = roofs.complex_roof(L_ROOF, GROUND)
+    _, tops, _ = _cap_parts(L_PLAN, roof)
+    for xy in ((47.5, 43.0), (43.0, 50.0)):
+        assert _covered(tops, xy), xy
+    for xy in ((44.5, 44.5), (41.5, 41.5)):  # the valleys
+        assert min(shapely.Point(xy).distance(shapely.Polygon(t[:, :2])) for t in tops) > 0.5, xy
+    _, tops, _ = _cap_parts(FOOTPRINTS["rectangle"], roofs.Roof("hipped", GROUND, 5.0, 3.0, "lidar"))
+    for xy in ((5.0, 3.5), (1.75, 1.75), (8.25, 1.75), (1.75, 5.25), (8.25, 5.25)):  # the ridge, the hips
+        assert _covered(tops, xy), xy
+
+
+@pytest.mark.parametrize("deg", [0, 17, 74])
+@pytest.mark.parametrize("case", ["gabled", "hipped", "l_plan", "cross_gable"])
+def test_caps_stand_on_their_own_slopes_and_overlap_nowhere(case, deg):
+    """Each cap's top is CAP_FOOT_M to CAP_RISE_M over the slope it is drawn on, highest on the crease; its closing
+    faces reach down onto that slope; no two pieces of cap cover the same ground (they would flicker)."""
+    if case in ("gabled", "hipped"):
+        poly, roof = FOOTPRINTS["rectangle"], roofs.Roof(case, GROUND, 5.0, 3.0, "lidar")
+    else:
+        poly, ws = {"l_plan": (L_PLAN, L_ROOF), "cross_gable": (CROSS_PLAN, CROSS_ROOF)}[case]
+        roof = roofs.complex_roof(ws, GROUND)
+    if deg:
+        c = poly.centroid
+        poly = shapely.affinity.rotate(poly, deg, origin=c)
+        if roof.wings:
+            turned = []
+            for w in roof.wings:
+                cx, cy = shapely.affinity.rotate(shapely.Point(w.frame.cx, w.frame.cy), deg, origin=c).coords[0]
+                a = math.radians(deg)
+                ux = w.frame.ux * math.cos(a) - w.frame.uy * math.sin(a)
+                uy = w.frame.ux * math.sin(a) + w.frame.uy * math.cos(a)
+                turned.append(roofs.Wing(roofs.Frame(cx, cy, ux, uy, w.frame.hl, w.frame.hw), w.shape, w.eave, w.rise))
+            roof = roofs.complex_roof(turned, GROUND)
+    caps, tops, sides = _cap_parts(poly, roof)
+    assert len(tops)
+    _, _, faces = roofs._local_roof(poly, roof, (0.0, 0.0))
+
+    def roof_z(p):
+        zs = [roofs._plane_z(plane, p[:2]) for f, plane, _ in faces if f.buffer(1e-4).covers(shapely.Point(p[:2]))]
+        return min(zs), max(zs)
+
+    for t in tops:
+        for p in t:
+            lo, hi = roof_z(p)
+            assert lo + roofs.CAP_FOOT_M - 2e-3 <= p[2] <= hi + roofs.CAP_RISE_M + 2e-3
+    for t in sides:
+        assert min(p[2] - roof_z(p)[1] for p in t) < 2e-3  # each closing face reaches down to the roof
+    plan = [shapely.Polygon(t[:, :2]) for t in tops]
+    assert sum(p.area for p in plan) == pytest.approx(shapely.union_all(plan).area, rel=1e-3, abs=1e-4)
+
+
+def test_both_slopes_caps_meet_on_the_ridge_with_one_texture():
+    """The two halves of a cap share the crease: the same corners there, at CAP_RISE_M over the ridge, with the same
+    u (measured along the crease from the origin), so the ridge tiles' joints line up across the apex."""
+    caps = roofs.ridge_caps(_placed(FOOTPRINTS["rectangle"], 29), roofs.Roof("gabled", 30.0, 5.0, 3.0, "lidar"), FAR)
+    apex = np.isclose(caps.verts[:, 2], 38.0 + roofs.CAP_RISE_M, atol=1e-6)
+    assert apex.sum() >= 4
+    pts = {}
+    for p, uv in zip(np.round(caps.verts[apex], 4), caps.uv[apex]):
+        pts.setdefault(tuple(p), set()).add((round(float(uv[0]), 4), round(float(uv[1]), 4)))
+    assert all(len(v) == 1 for v in pts.values()) and all(next(iter(v))[1] == 0.0 for v in pts.values())
+    assert caps.uv[:, 1].max() <= textures.RIDGE_CAP_M + 1e-6  # one texture across: it never wraps there
+
+
+def test_caps_leave_the_roof_and_walls_as_they_were():
+    """A separate part: building_part_groups' shell is the same with or without caps (no vertex added or moved)."""
+    for poly, roof in ((L_PLAN, roofs.complex_roof(L_ROOF, GROUND)),
+                       (FOOTPRINTS["rectangle"], roofs.Roof("hipped", GROUND, 5.0, 3.0, "lidar"))):
+        g = roofs.building_part_groups(poly, roof, GROUND - 0.5, (0.0, 0.0))
+        assert "ridge" not in g and len(roofs.ridge_caps(poly, roof, (0.0, 0.0)).faces)
+
+
+@pytest.mark.parametrize("region", sorted(p.stem for p in __import__("vuckfield.region", fromlist=["x"])
+                                          .REGIONS_DIR.glob("*.json")))
+def test_built_roofs_are_metric_and_capped(region):
+    """On the built buildings.glb: every roof covering's texture at one metre per metre over its tile, courses level;
+    a tiled covering drawn means its caps are drawn too."""
+    import trimesh
+    if not regions.built(region):
+        pytest.skip(f"{region} not built")
+    scene = trimesh.load(regions.path(region) / "buildings.glb", force="scene")
+    names = set()
+    for g in scene.geometry.values():
+        name = g.visual.material.name.removeprefix("M_")
+        names.add(name)
+        if name not in textures.ROOF_TILE or name == "roof_felt":
+            continue
+        P, T, f = g.vertices, g.visual.uv, g.faces
+        dp = np.stack([P[f[:, 1]] - P[f[:, 0]], P[f[:, 2]] - P[f[:, 0]]], axis=2)
+        dt = np.stack([T[f[:, 1]] - T[f[:, 0]], T[f[:, 2]] - T[f[:, 0]]], axis=2)
+        ok = np.abs(np.linalg.det(dt)) > 1e-10
+        J = dp[ok] @ np.linalg.inv(dt[ok])
+        tile = np.asarray(textures.SPECS[name].tile_m, float)
+        # triangles at least 10 cm wide: float32 corners 400 m from the origin sit 3e-5 m apart, which moves a 5 cm wide
+        # one's Jacobian by up to 0.25 % (1 cm: 0.5 %, the review)
+        area = 0.5 * np.linalg.norm(np.cross(dp[ok][:, :, 0], dp[ok][:, :, 1]), axis=1)
+        t3 = P[f[ok]]
+        longest = np.max(np.linalg.norm(t3 - np.roll(t3, 1, axis=1), axis=2), axis=1)
+        big = 2 * area / np.maximum(longest, 1e-12) >= 0.10
+        assert np.allclose(np.linalg.norm(J[big][:, :, 0], axis=1), tile[0], rtol=2e-3), name
+        assert np.allclose(np.linalg.norm(J[big][:, :, 1], axis=1), tile[1], rtol=2e-3), name
+        assert np.allclose(J[big][:, 1, 0], 0.0, atol=2e-3 * tile[0]), name  # glTF y is up: u runs level
+    for covering, ridge in ((c, r) for r, c in textures.RIDGES.items()):
+        assert (covering in names) <= (ridge in names), f"{region}: {covering} drawn without its caps"
+
+
+def _crease_m(faces):
+    """Crease length found per slope (_creases over _cap_slopes), for faces [(polygon, (c, gx, gy))] of one wing."""
+    slopes = roofs._cap_slopes([(p, np.asarray(pl, float)) for p, pl in faces], [0] * len(faces))
+    return sorted(sum(float(np.hypot(*(b - a))) for a, b in s) for s in roofs._creases(slopes).values())
+
+
+def test_creases_are_ridges_and_hips_only():
+    """#95 review: a crease is where each slope falls away from it on its own side, read beside the crease. A valley
+    and a change of pitch where both slopes fall the same way (a catslide's kink) get no cap; a slope the network cut
+    into pieces (its union came back clockwise and its creases went unpaired) gets its whole ridge."""
+    south, north = shapely.box(0, 0, 10, 3), shapely.box(0, 3, 10, 6)
+    assert _crease_m([(south, (0, 0, 1)), (north, (6, 0, -1))]) == pytest.approx([10, 10])        # a ridge
+    assert _crease_m([(south, (3, 0, -1)), (north, (-3, 0, 1))]) == []                           # a valley
+    assert _crease_m([(south, (0, 0, 1)), (north, (2.1, 0, 0.3))]) == []                         # a kink
+    pieces = [(shapely.box(0, 0, 4, 3), (0, 0, 1)), (shapely.box(4, 0, 10, 3), (0, 0, 1)),
+              (shapely.box(0, 3, 7, 6), (6, 0, -1)), (shapely.box(7, 3, 10, 6), (6, 0, -1))]
+    assert _crease_m(pieces) == pytest.approx([10, 10])                                         # slopes in pieces
+
+
+@pytest.mark.parametrize("deg", [0, 41])
+def test_a_cross_gables_ridges_are_capped_and_its_valleys_are_not(deg):
+    """The cross gable: the main wing's ridge either side of the cross wing, and the cross wing's ridge, are capped;
+    none of the four valleys where the cross wing's slopes meet the main roof's is."""
+    roof = roofs.complex_roof(CROSS_ROOF, GROUND)
+    poly = CROSS_PLAN
+    if deg:
+        c = poly.centroid
+        poly = shapely.affinity.rotate(poly, deg, origin=c)
+        turned = []
+        for w in roof.wings:
+            cx, cy = shapely.affinity.rotate(shapely.Point(w.frame.cx, w.frame.cy), deg, origin=c).coords[0]
+            a = math.radians(deg)
+            turned.append(roofs.Wing(roofs.Frame(cx, cy, w.frame.ux * math.cos(a) - w.frame.uy * math.sin(a),
+                                                 w.frame.ux * math.sin(a) + w.frame.uy * math.cos(a), w.frame.hl,
+                                                 w.frame.hw), w.shape, w.eave, w.rise))
+        roof = roofs.complex_roof(turned, GROUND)
+    _, tops, _ = _cap_parts(poly, roof)
+    _, _, faces = roofs._local_roof(poly, roof, (0.0, 0.0))
+    slopes = roofs._cap_slopes([(f, p) for f, p, _ in faces], [k for _, _, k in faces])
+    on = sum(float(np.hypot(*(b - a))) for s in roofs._creases(slopes).values() for a, b in s) / 2
+    # every edge between two tiled slopes that both fall away from it
+    tiled = [(f, p) for f, p, _ in faces if math.hypot(p[1], p[2]) >= roofs.LOW_PITCH]
+    assert on > 0
+    capped = shapely.union_all([shapely.Polygon(t[:, :2]) for t in tops])
+    for s in roofs._creases(slopes).values():
+        for a, b in s:
+            mid = shapely.Point((a + b) / 2)
+            assert capped.buffer(1e-3).covers(mid)
+    # the valleys: points where a cross slope meets a main slope, both rising away from the line
+    valleys = 0
+    for i, (fi, pi) in enumerate(tiled):
+        for fj, pj in tiled[i + 1:]:
+            line = fi.intersection(fj)
+            if line.length < 0.5:
+                continue
+            mid = np.asarray(line.interpolate(0.5, normalized=True).coords[0])
+            ri = np.asarray(fi.representative_point().coords[0])
+            if roofs._plane_z(pj, ri) < roofs._plane_z(pi, ri) - 1e-6:  # j's plane carried over i is below it: valley
+                valleys += 1
+                assert capped.distance(shapely.Point(mid)) > 0.05
+    assert valleys >= 2
+
+
+def test_a_flat_piece_tilted_by_rounding_is_laid_flat():
+    """#95 review: a flat piece whose corners' heights were made one with its neighbours' (1e-5 m apart) had v over its
+    sine of 3e-5: felt smeared, its Jacobians 0.03 to 700. Its plane is flat: plan metres."""
+    v3 = np.array([[0, 0, 5.0], [6, 0, 5.00003], [6, 4, 5.0], [0, 4, 5.00002]])
+    f = np.array([[0, 1, 2], [0, 2, 3]])
+    uv = roofs._roof_uv(v3, f, 4.0, None, True)
+    assert np.allclose(uv, v3[:, :2])
+
+
+def test_a_big_houses_low_roof_is_felt_not_sheet():
+    """#95 review: sheet is for big buildings that are no house (a supermarket, a unit); The Quarry House, a 221 m^2
+    house under a 5 degree lean-to, was all corrugated steel."""
+    low = roofs.Roof("gabled", 0.0, 4.0, 0.4, "lidar")
+    got = _meshes(shapely.box(20, 20, 50, 40), low, {"building": "house"})
+    assert "M_roof_felt" in got and "M_roof_metal" not in got
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_both_halves_of_a_cap_are_drawn_beside_a_sliver_neck(flip):
+    """Buildings' review of #95: the band's side was chosen once per merged crease line by a 1 cm probe off its first
+    segment, and an undirected merge can start a line at either end. Where that segment runs beside a neck of the
+    slope thinner than the probe, the whole band went to the wrong slope and was clipped away: half a cap missing along
+    the ridge. Each segment comes with its slope on its left; the merge keeps their direction."""
+    neck = [(0, 3), (0, 2.995), (0.5, 2.995), (0.5, 0), (10, 0), (10, 3), (0.5, 3)]  # south: 5 mm deep for 0.5 m
+    top = [(0, 3), (0.5, 3), (10, 3), (10, 6), (0, 6)]                                # north, split where the neck ends
+    south = Polygon(neck if not flip else [(10 - x, y) for x, y in neck])
+    north = Polygon(top if not flip else [(10 - x, y) for x, y in top])
+    faces = [(south, np.array([0.0, 0.0, 1.0])), (north, np.array([6.0, 0.0, -1.0]))]
+    caps = roofs._caps(faces, [0, 1])
+    t = caps.verts[caps.faces]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    tops = t[n[:, 2] > 0.2 * np.linalg.norm(n, axis=1)]
+    for xy in ((5.0, 2.95), (5.0, 3.05), (8.0, 2.95), (8.0, 3.05)):  # both halves along the ridge
+        assert _covered(tops, xy), xy
+
+
+def test_caps_leave_the_roof_and_walls_as_they_were_in_the_build(monkeypatch):
+    """Buildings' review of #95: compare the meshes drawn with caps against those drawn without them: every other
+    material's vertices, faces and UVs are the same."""
+    roof = roofs.complex_roof(CROSS_ROOF, GROUND)
+    with_caps = _meshes(CROSS_PLAN, roof)
+    monkeypatch.setattr(roofs, "ridge_caps", lambda *a, **k: roofs.Part(np.empty((0, 3)), np.empty((0, 3), int),
+                                                                        np.empty((0, 2))))
+    without = _meshes(CROSS_PLAN, roof)
+    assert set(with_caps) - set(without) == {f"M_{textures.ridge_of(m)}" for m in ("roof_clay", "roof_slate")
+                                             if f"M_{m}" in with_caps}
+    for name, m in without.items():
+        assert np.array_equal(m.vertices, with_caps[name].vertices) and np.array_equal(m.faces, with_caps[name].faces)
+        assert np.array_equal(m.visual.uv, with_caps[name].visual.uv), name

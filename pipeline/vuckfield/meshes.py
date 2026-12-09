@@ -747,6 +747,8 @@ FRONT_REACH_M = 25.0   # a wall faces the street if a street or path lies this c
 SHOP_REACH_M = 15.0
 DOOR_AT = (0.5, 0.25, 0.75)  # where along the front wall the door goes, varied by building
 DOOR_TRIES = 4  # floors tried for a front door's sill to stand on the ground across it as drawn (building_meshes)
+METAL_MIN_M2 = 200.0  # #95: a footprint over this, no house's, with slopes too low for tiles has profiled sheet on them
+LOW_SPECK_M2 = 0.01  # #95: a building's low slopes under this in all (a speck the network left) take its covering
 
 
 def _facing(p0: np.ndarray, p1: np.ndarray, street, reach: float) -> np.ndarray:
@@ -1023,6 +1025,20 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         material = choices[way.id][0] if way.id in choices else roof_material(way, roof, seen.get(way.id))
         groups.setdefault(override or material, []).append(g["roof"])
         groups.setdefault(override or "roof_felt", []).append(g["roof_flat"])  # flat parts of any roof: felt
+        # #95: slopes too low for tiles are felt, or profiled sheet on a big building that is no house (a supermarket, a
+        # unit, a school; a big house's low roof is felt: the review found The Quarry House all sheet)
+        sheet_roof = way.polygon().area > METAL_MIN_M2 and not _house_kind(way, shops)
+        low_cover = "roof_metal" if sheet_roof else "roof_felt"
+        low_part = g["roof_low"]
+        if len(low_part.faces):
+            low_tris = low_part.verts[low_part.faces]
+            low_m2 = 0.5 * float(np.linalg.norm(np.cross(low_tris[:, 1] - low_tris[:, 0],
+                                                         low_tris[:, 2] - low_tris[:, 0]), axis=1).sum())
+            if low_m2 < LOW_SPECK_M2:  # a speck of low slope goes with the roof round it, not a material of its own
+                low_cover = material
+        groups.setdefault(override or low_cover, []).append(low_part)
+        if (cap_material := textures.ridge_of(material)) is not None:  # its ridges' and hips' caps
+            groups.setdefault(override or cap_material, []).append(roofs.ridge_caps(way.polygon(), roof, (ox, oy)))
     flights, trimmed, touching = steps.apart([f for f in flights if f is not None])
     groups.setdefault("paving", []).extend(steps.part(f, (ox, oy)) for f in flights if f.treads)
     if stats is not None:  # drawn; short of the ground; none (no room for even a doorstep, or a pavement at the sill)

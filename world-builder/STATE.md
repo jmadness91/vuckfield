@@ -65,9 +65,9 @@ re-checked in Unreal and which it carried over, and from which commit.
   on to the ground?). Answered 2026-12-09: The Highlands is the pub (#8), Lion Mews' sawtooth kept, Holy Cross on grass.
 - Buildings, Unreal PASS on 57152eb: #92 steps on the drawn paving (D83, `landings-92-5886c88\`); #91 321 doors moved
   off party walls (D84, `doors-91-57152eb\`). UNVERIFIED: #94 sills on the paving as drawn (D86; 430 were buried).
-- Textures, Unreal PASS on 57152eb: walls batch 2 + #88 (D81, D82): brick one size at every joint, no window heads
-  under floors or windows in banks, doors 1.94 m+, tile-hanging clay-red, weatherboard white (Blender `...-textures\
-  previews\t80-after\pairs\`, `t88-after\`). Your #76 answers recorded. The thin shadow under tile-hanging: keep?
+- Textures, UNVERIFIED in Unreal: roofs (#95, D87): photographic clay, slate and felt, profiled sheet on low roofs of
+  big buildings, ridge and hip caps (Blender `...-textures\previews\t95-final\pairs\`). Walls batch 2 + #88 PASS
+  (57152eb). Ridges on slate roofs: grey everywhere, or red on some? The thin shadow under tile-hanging: keep?
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08/09, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
   - Verified by 57152eb's PASS: `doors-91-57152eb\` (#91), `forge-rise-join-5886c88\` (01, 06, 07: region 10 fills

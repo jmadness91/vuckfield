@@ -87,6 +87,26 @@ SETS: dict[str, PhotoSet] = {s.id: s for s in (
                    "normal": "e6b3e971d7164427c8be45be35493cbfcbf838c44d9441a6aa8d169e0a862764",
                    "roughness": "c7243054082081e48922ba2e4bb7ac8b46469f6a0c8f6951dba79c57fbeb74b0",
                    "ao": "d76c4106bc78a0fbd0044900bb69600aeff7479f4c4bd6ef99c0db3541552a6d"}),
+    # Roofs (#95, batch 3). Plain clay tiles, weathered, mossy (Poly Haven: 3.5 x 3.5 m; its top row is a ridge).
+    _ph("ceramic_roof_01", {"color": "c379cae4c7443b5d0b47a351e8b8ede8bf70ed986b7fbad8ac92ef3717605609",
+                            "normal": "6be43ec2513045a1bf20073e1be5d77bad6d58bbb6e7d95de4facee24328c620",
+                            "roughness": "6701a1c67dbc4639961449f861278ae378627f0c2a052bdbf0b185250b436c4e",
+                            "ao": "a01539eec3ef2d20e2a88f9c559c63a4cfd8869a0d3fb10ccf1bd600a570b5a3"}),
+    # Natural slate, even courses (3 x 3 m; its top rows are a ridge).
+    _ph("roof_slates_03", {"color": "955eb467fc609e4509c2354f0b88755ffa137dac352b651efed95026f4a6aa5c",
+                           "normal": "f797ad9756e6584736831cf07f79872440a6a4811c80f9bcedd3b20b05c7596d",
+                           "roughness": "bd583b73aa9c496f0d8012c2d6acaa704d6acce912d7de1d5af723bbeffa9942",
+                           "ao": "bb9fead7c988e5ae9df406a7daa3bb6a2e10156dd41fa1f954a52d50ea15a426"}),
+    # Bitumen roofing felt in rolls, their laps across (20 x 20 m): flat roofs.
+    _ph("bitumen", {"color": "709bf2bd8753197f90c0ea1fc3a735c1e06ffd7cb4aabdb9bd9401f9df607e31",
+                    "normal": "9b7c1c1f5d1b99eadc652b4b1553305cff3285f4621aab23de3dff7357b7ecb6",
+                    "roughness": "0e1ad6b7542b826ae084d373eec033db9578368d3769ce51101e275230516e78",
+                    "ao": "ccd0e7517b4d7966badbb666a788ec7fbdb92bde4b2df37a4c98187b63a3452f"}),
+    # Corrugated steel sheet, its profile in the normal map (ambientCG: ten ribs across): low roofs of big buildings.
+    _acg("CorrugatedSteel005", {"color": "02712624718790be0d84d8ec3ed7cdf5240a94f46d1fac670a62c6cb6f66bb0f",
+                                "normal": "bd785f2c7be529e23d4afff642614819c02f023e0c8481abb243bf795c5e6c91",
+                                "roughness": "4beef4bbb697d6bab7c7b8c1460ab056576b58b0025fc4be10cba4ba7167faa7",
+                                "ao": "b1f83d8a70b62ccec632677ab55c84f95cda902b0f70175423e5c0336504153e"}),
 )}
 
 
@@ -149,6 +169,10 @@ class Kind:
                         # only; its grain's tints, yellow-green in WoodSiding009 and roof_3's lichen, go)
     mortar: tuple[int, int, int] | None = None  # bricks and mortar pulled apart: colour for the bricks, this for the
                                                 # mortar (told apart by saturation), so neither tints the other
+    span: tuple[float, float] | None = None  # roofs (#95): the share of the photograph's height whose courses are
+    # used, each found where it is (_found_joints), not assumed even: a roof photograph has a ridge band at its top
+    # and does not tile up and down. `courses` is then about how many the whole image holds.
+    stretch: float = 1.0  # units drawn this much wider than photographed (a roof photo's tiles are taller than ours)
 
 
 KINDS = {
@@ -169,6 +193,20 @@ KINDS = {
     # hue, its occlusion lighter and a shadow under each course, so the courses read at 10-20 m, not brown noise.
     "tile_hung": Kind("polyhaven-roof_3", 11, 2.7 / 22, (2.0, 2.0), (182, 98, 66), 0.8, True, ao=0.25, laps=0.35,
                       lap_m=0.012, paint=0.6),
+    # Roofs (#95). Plain clay tiles at a 110 mm gauge, weathered red-brown (darker than the brick walls under them;
+    # 150, 84, 62 read salmon in sun in Blender), most of the moss's tint taken to the clay's; the courses below the
+    # photograph's ridge row and above its dark bottom edge. Its tiles are taller than wide (a UK plain tile shows
+    # 165 x 100 mm): drawn 1.4 times as wide (Blender pairs: wider tiles, nothing smeared at 20 m).
+    "roof_clay": Kind("polyhaven-ceramic_roof_01", 12, 0.11, (3.5, 3.5), (134, 68, 50), 0.75, True, ao=0.6,
+                      paint=0.6, span=(0.1, 0.99), stretch=1.4),
+    # Slate at a 200 mm gauge (a Welsh 500 x 250 mm slate's is 212), dark blue-grey (86, 88, 94 at roughness 0.6 read
+    # silver in sun, lighter than the sheet).
+    "roof_slate": Kind("polyhaven-roof_slates_03", 29, 0.2, (3.0, 3.0), (72, 75, 82), 0.72, True, ao=0.8, paint=0.3,
+                       span=(0.05, 0.99)),
+    # Felt, weathered dark grey, and profiled sheet painted goosewing grey (#95: low roofs of big buildings), each at
+    # the photograph's own scale; the sheet's ribs (its profile is in the normal map alone) run down the slope.
+    "roof_felt": Kind("polyhaven-bitumen", None, None, (20.0, 20.0), (64, 64, 66), 0.9, False),
+    "roof_metal": Kind("ambientcg-CorrugatedSteel005", None, None, (2.5, 2.5), (146, 151, 150), 0.5, False, paint=1.0),
 }
 FADE_M = 0.12  # crossfade at the seam of a kind without joints
 
@@ -267,6 +305,24 @@ def _joint(luma: np.ndarray, phi: float, hs: float) -> tuple[float, float]:
     return phi + (t[lo] + t[hi]) / 2, (hi - lo + 1) / 2
 
 
+ROOF_BAND = 0.1  # a roof's courses crossfade over this share of a course either side of the joint between them
+
+
+def _found_joints(colour: np.ndarray, span: tuple[float, float], courses: int) -> np.ndarray:
+    """A roof photograph's course boundaries (#95), in source rows, increasing: the darkest rows, the shadow under each
+    course's lower edge, at least 0.6 of an even course apart, within `span` of the image's height (below its ridge
+    band, above its edge). Courses run from one to the next, so there is one fewer course than rows returned."""
+    from scipy.ndimage import gaussian_filter1d
+    from scipy.signal import find_peaks
+    h = colour.shape[0]
+    profile = gaussian_filter1d(colour.mean(axis=2).mean(axis=1).astype(np.float64), 2, mode="wrap")
+    rows, _ = find_peaks(-profile, prominence=0.01, distance=max(1, int(0.6 * h / courses)))
+    rows = rows[(rows >= span[0] * h) & (rows <= span[1] * h)]
+    if len(rows) < 3:
+        raise ValueError(f"found {len(rows)} course joints in the span {span}: not a coursed roof photograph")
+    return rows.astype(np.float64)
+
+
 @lru_cache(maxsize=None)
 def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
     """One tile of the wall kind, exactly width_m x height_m (one bay by one storey), so it repeats seamlessly bay to
@@ -275,7 +331,9 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
 
     Courses are taken whole from the photograph, scaled so a course is course_m high (a whole number of them per
     storey, starting at a bed joint, so the storey's seam lies in a joint). Each course is cut between two perpend
-    joints about width_m apart and stretched to fit (a few per cent), so the seam between bays is a joint too."""
+    joints about width_m apart and stretched to fit (a few per cent), so the seam between bays is a joint too.
+    A roof (span set, #95) is made the same way from the courses found below its photograph's ridge band, in turn:
+    width_m by height_m is then a whole number of courses up the slope, the first starting at the tile's foot."""
     k = KINDS[kind]
     s = SETS[k.set_id]
     colour, normal, rough = load(k.set_id, "color"), load(k.set_id, "normal"), load(k.set_id, "roughness")
@@ -283,7 +341,15 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
     h, w = rough.shape
     ov = 2 if k.courses else 1  # courses are built at twice the size, then averaged 2 x 2 (render: smooth)
     wo, ho = ov * px_w, ov * px_h
-    if k.courses:
+    K = k.courses  # the photograph's courses used
+    if k.span is not None:  # a roof: its courses found where they are, below the ridge band (_found_joints)
+        jc = _found_joints(colour, k.span, k.courses)
+        K = len(jc) - 1
+        hs = float(np.median(np.diff(jc)))
+        n = max(1, round(height_m / k.course_m))
+        src_per_m = hs / (height_m / n)
+        phi, band = float(jc[0]), ROOF_BAND
+    elif k.courses:
         hs = h / k.courses                                   # a course in source pixels
         n = max(1, round(height_m / k.course_m))             # courses per tile
         src_per_m = hs / (height_m / n)                      # source pixels per metre drawn
@@ -300,7 +366,7 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
         n, hs = None, None
         src_per_m = h / k.size_m[1]
         phi = 0.0
-    lt, ht = width_m * src_per_m, height_m * src_per_m       # the tile's extent in source pixels
+    lt, ht = width_m * src_per_m / k.stretch, height_m * src_per_m  # the tile's extent in source pixels
     maps = [colour, normal, rough, ao]
     maps = [_blur_wrap(m, 0.5 * max(lt / wo, ht / ho) - 0.25) for m in maps]  # pre-filter for the resampling
 
@@ -309,7 +375,7 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
     if n:  # source rows: course j of the tile is the photograph's course j % courses, from its bed joint to the next
         jt = np.floor(rows * n / ho).astype(int)  # the tile's course (0 .. n-1)
         ft = rows * n / ho - jt                    # and how far down it
-        src_course = jt % k.courses
+        src_course = jt % K
         ys = jc[src_course] + ft * (jc[src_course + 1] - jc[src_course])
     else:
         ys = phi + rows * ht / ho
@@ -327,11 +393,11 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
         # its place and the half-brick stagger between courses survives (cutting all at 0 lined the joints up into
         # one vertical seam); boards: a = 0, b = lt, the last FADE_M crossfaded, and d staggered by the golden ratio
         # so each board's seam lies elsewhere, like the butt joints of real weatherboarding.
-        a_c, b_c, d_c = np.zeros(k.courses), np.full(k.courses, lt), np.zeros(k.courses)
+        a_c, b_c, d_c = np.zeros(K), np.full(K, lt), np.zeros(K)
         if k.joints:
             half = 1.5 * hs  # half a brick: a stretcher is about three courses long
             aoj = _blur_wrap(ao, 1.0)
-            for c in range(k.courses):
+            for c in range(K):
                 p = aoj[(np.arange(max(1, int(0.4 * hs))) + int(jc[c] + 0.3 * hs)) % h].mean(axis=0)
                 for i, at in enumerate((0.0, lt)):
                     xs = np.arange(int(np.floor(at - half)), int(np.ceil(at + half)) + 1)
@@ -344,7 +410,7 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
             margin = fw + 24
             a_c[:] = joint_x + margin
             b_c[:] = joint_x + w - margin
-            d_c = (np.arange(k.courses) * 0.6180339887 % 1.0) * lt
+            d_c = (np.arange(K) * 0.6180339887 % 1.0) * lt
         def columns(course):  # source columns for each row, cut as its course is
             a, b, d = a_c[course][:, None], b_c[course][:, None], d_c[course][:, None]
             rel = (u[None, :] - d) % lt
@@ -358,8 +424,15 @@ def wall_tile(kind: str, width_m: float, height_m: float, px_w: int, px_h: int):
             nb = np.where(f < 0.5, j - 1, j + 1) % n
             wgt = np.clip(0.5 - np.minimum(f, 1 - f) / (2 * band), 0, 0.5)
             rows_b = np.nonzero(wgt > 0)[0]
-            xb, _, _ = columns(nb[rows_b] % k.courses)
-            yb = np.broadcast_to(ys[rows_b, None], xb.shape)
+            xb, _, _ = columns(nb[rows_b] % K)
+            y_nb = ys[rows_b]
+            if k.span is not None:  # roofs: where two courses that are not neighbours in the photograph meet (its
+                # courses taken in turn come round again), each is carried on past the cut, its rows as well as its
+                # columns, as a neighbour's are (for neighbours this is the same row). Else the seam's joint showed
+                # twice as strong as any other (roof_slates_03: 23 against 10).
+                here, there = src_course[rows_b], nb[rows_b] % K
+                y_nb = np.where(ft[rows_b] < 0.5, jc[there + 1] + (y_nb - jc[here]), jc[there] - (jc[here + 1] - y_nb))
+            yb = np.broadcast_to(y_nb[:, None], xb.shape)
             for i, m in enumerate(maps):
                 other = _sample(m, yb, xb)
                 ww = wgt[rows_b][:, None] if other.ndim == 2 else wgt[rows_b][:, None, None]
