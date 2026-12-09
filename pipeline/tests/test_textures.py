@@ -225,6 +225,27 @@ def test_a_clad_house_has_its_door_in_the_brick_below():
     assert any(n.startswith("M_door_brick_red_") for n in names)
 
 
+def test_a_clad_houses_plain_walls_are_brick_below_its_first_floor():
+    """#84: a clad house's narrow end wall (too short for windows) was clad from its eaves to the ground. Its plain
+    walls below the first floor are its ground storey's brick, the cladding above; nothing clad below that line."""
+    from test_pipeline import flat, make_region
+    region = make_region()
+    surface = meshes.TerrainSurface(region, flat())
+    # a 1.2 m step in the outline at the north-east corner: two short walls without windows
+    way = Way(7, {"building": "house"}, [(40, 40), (50, 40), (50, 46.8), (48.8, 46.8), (48.8, 48), (40, 48), (40, 40)])
+    ground = surface.sample(45, 44).item()
+    fitted = {7: roofs.Roof("gabled", ground, 5.4, 3.0, "lidar")}
+    parts = {m.visual.material.name: m for m in meshes.building_meshes([way], region, surface, fitted,
+                                                                         walls={7: "tile_hung"})}
+    first = ground + 5.4 / 2  # two storeys of 2.7 m from the floor
+    clad = parts["M_tile_hung"]
+    walls = np.abs(clad.face_normals[:, 1]) < 0.5
+    assert clad.triangles[walls][:, :, 1].min() >= first - 1e-6               # cladding only above the first floor
+    brick = parts["M_brick_red"]
+    up = brick.triangles[np.abs(brick.face_normals[:, 1]) < 0.5][:, :, 1]
+    assert up.max() == pytest.approx(first) and (up.min(axis=1) < first - 1).any()  # brick below it, to the plinth
+
+
 def test_a_clad_facade_three_storeys_high_is_clad_to_its_eaves_not_mirrored():
     """Review of #76: a clad house's facade can count three storeys (a taller wing's eave, a slope at its front), and
     a two-storey texture mirrored past its top drew the third upside down. The texture holds CLAD_STOREYS of

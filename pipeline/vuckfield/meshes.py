@@ -879,11 +879,13 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         door = None if shop else front
         # The ground floor is at the street, not at the lowest corner: on a slope the front door would be buried.
         floor_z = max(lowest, float(surface.sample(*front))) if front else lowest
+        wall = override or walls.get(way.id) or wall_material(way, roof, shops)
 
         def parts(floor):
             return roofs.building_part_groups(way.polygon(), roof, base, (ox, oy), floor_z=floor, facade=facade,
                                               shop_band=textures.SHOP_BAND_M if shop else None,
-                                              street_wall=street_wall if street is not None else None, door=door)
+                                              street_wall=street_wall if street is not None else None, door=door,
+                                              clad=wall in textures.UPPER)
         g = parts(floor_z)
         # And a door's sill is on the highest ground across the door as drawn, not only at its point: ground sloping
         # along the front wall, or raised against it (#73), buried 1,286 sills by more than 5 cm, up to 0.945 m. Unless
@@ -896,8 +898,9 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                     floor_z, g = sill, raised
                 elif stats is not None:
                     stats["doors_kept_low"] = stats.get("doors_kept_low", 0) + 1
-        wall = override or walls.get(way.id) or wall_material(way, roof, shops)
         groups.setdefault(wall, []).append(g["plain"])
+        if len(g["ground"].faces):  # a clad house's plain walls below its first floor: its ground storey's brick (#84)
+            groups.setdefault(textures.ground_wall(wall), []).append(g["ground"])
         if facade:
             groups.setdefault(f"facade_{wall}", []).append(g["facade"])
             groups.setdefault(_pick(way, 13, SHOP_MIX), []).append(g["shopfront"])

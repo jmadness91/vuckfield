@@ -36,19 +36,63 @@ def test_house_walls_get_windows_below_the_eaves_and_plain_gables_above():
     facade, gable = p["M_facade_brick_red"], p["M_brick_red"]
     up = lambda m: m.vertices[:, 1]  # glTF y-up
     assert up(facade).max() == pytest.approx(GROUND + 5.6)                 # facades stop at the eaves
+    assert up(facade).min() == pytest.approx(GROUND)                       # and start at the floor (#83)
     wall_faces = np.abs(gable.face_normals[:, 1]) < 0.5                    # not the floor
-    assert gable.triangles[wall_faces][:, :, 1].min() >= GROUND + 5.6 - 1e-6  # gable walls only above it
+    z = gable.triangles[wall_faces][:, :, 1]
+    above, below = z.min(axis=1) >= GROUND + 5.6 - 1e-6, z.max(axis=1) <= GROUND + 1e-6
+    assert (above | below).all()               # plain walls: the gables above the eaves, the plinth below the floor
 
 
-def test_every_wall_has_whole_bays_and_storeys_count_from_the_ground():
-    f = parts(house())["M_facade_brick_red"]
-    u, v = f.visual.uv[:, 0], f.visual.uv[:, 1]
-    assert np.allclose(u, np.round(u))                                    # whole bays: no cut-off windows
-    # 12 m side walls: 4 bays; the 8 m gable ends are split at the ridge into 4 m halves of 1 bay each
-    assert set(np.round(u).astype(int)) == {0, 1, 4}
+def _jacobians(m):
+    """(|u| per metre along the wall, v per metre up) for each wall triangle of a glTF mesh (y up)."""
+    walls = np.abs(m.face_normals[:, 1]) < 0.5
+    t, uv, nrm = m.triangles[walls], m.visual.uv[m.faces[walls]], m.face_normals[walls]
+    along = np.column_stack([-nrm[:, 2], np.zeros(len(nrm)), nrm[:, 0]])  # horizontal, in the wall
+    along /= np.linalg.norm(along, axis=1, keepdims=True)
+    e1, e2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+    d1, d2 = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]
+    a1, a2, z1, z2 = (e1 * along).sum(axis=1), (e2 * along).sum(axis=1), e1[:, 1], e2[:, 1]
+    det = a1 * z2 - a2 * z1  # solve the uv differences in (along, up)
+    ok = np.abs(det) > 1e-6
+    du_da = (d1[:, 0] * z2 - d2[:, 0] * z1) / np.where(ok, det, 1)
+    dv_dz = (a1 * d2[:, 1] - a2 * d1[:, 1]) / np.where(ok, det, 1)
+    return np.abs(du_da[ok]), dv_dz[ok]
+
+
+def test_every_wall_has_the_same_bays_and_storeys_and_windows_whole():
+    """#80: bays of BAY_M on every wall and one storey height for the building, so brick keeps one size where wall
+    pieces meet; the windows centred on each wall, none cut at its ends."""
+    p = parts(house())
+    f = p["M_facade_brick_red"]
+    du, dv = _jacobians(f)
+    assert np.allclose(du, 1 / textures.BAY_M)                            # 3 m bays everywhere
     storey = 5.6 / 2  # eaves 5.6 m above the floor: two storeys of 2.8 m, so no window row is cut by the roof
-    assert v.min() == pytest.approx(-meshes.BUILDING_SINK_M / storey)    # floor at v = 0
-    assert v.max() == pytest.approx(2.0)
+    assert np.allclose(dv, 1 / storey)
+    v = f.visual.uv[:, 1]
+    assert v.min() == pytest.approx(0.0) and v.max() == pytest.approx(2.0)  # from the floor (#83) to the eaves
+    plain_du, plain_dv = _jacobians(p["M_brick_red"])                     # plain walls: the same scale
+    assert np.allclose(plain_du, 1 / textures.BAY_M) and np.allclose(plain_dv, 1 / storey)
+    # 12 m side walls: 4 whole bays; the 8 m gable ends, split at the ridge, laid out as one wall: 3 bays overhanging
+    # each end by 0.5 m (two would leave 1 m margins showing part of a third window)
+    e, n, _ = _bng(f)
+    corner = (np.isclose(e, 40) | np.isclose(e, 52)) & (np.isclose(n, 40) | np.isclose(n, 48))
+    u = f.visual.uv[corner, 0]
+    reach = textures.WINDOW_REACH["x"][0] / textures.BAY_M
+    frac = u - np.floor(u)
+    edge = np.isclose(frac, 0) | np.isclose(frac, 1)
+    assert (edge | (frac <= reach + 1e-9) | (frac >= 1 - reach - 1e-9)).all()  # a wall's ends show no window
+    assert sorted(set(np.round(frac[~edge], 6))) == [round(0.5 / 3, 6), round(2.5 / 3, 6)]
+
+
+def test_collinear_pieces_carry_one_layout():
+    """#80: a wall whose outline has an extra node part way along is one wall to the texture: u runs on across the
+    node."""
+    square = ((40, 40), (44.5, 40), (52, 40), (52, 48), (40, 48), (40, 40))
+    f = parts(house(square=square))["M_facade_brick_red"]
+    e, n, z = _bng(f)
+    south = np.unique(f.faces[np.isclose(n[f.faces], 40.0).all(axis=1)])  # the south wall's own vertices
+    assert np.isclose(e[south], 44.5).any()                              # (the node is a vertex of the wall)
+    assert np.allclose(f.visual.uv[south, 0], (e[south] - 40.0) / textures.BAY_M)  # as if the wall were one piece
 
 
 def test_shop_has_a_shopfront_band_with_upper_floor_windows_above_it():
@@ -120,14 +164,44 @@ def _geometry(part):
     return part.verts, part.faces
 
 
-@pytest.mark.parametrize("eave, storeys", [(2.5, 1), (5.6, 2), (6.9, 3), (8.0, 3), (1.0, 0)])
-def test_facade_bands_hold_whole_storeys(eave, storeys):
-    scale = roofs._storey_scale(GROUND, GROUND + eave)
+@pytest.mark.parametrize("eave, storeys", [(2.5, 1), (5.6, 2), (6.9, 3), (8.0, 3), (4.3, 2), (1.0, 0)])
+def test_a_buildings_storeys_fill_its_main_eaves(eave, storeys):
+    h = roofs._storey_height(eave)
+    assert roofs.STOREY_RANGE_M[0] <= h <= roofs.STOREY_RANGE_M[1]      # storeys stay storey-sized
+    assert roofs._storeys(eave, h) == storeys                           # every row of windows under the eaves
     if storeys:
-        assert eave * scale == pytest.approx(storeys)                    # the top of the band is a storey line
-        assert 2.2 < 1 / scale < 3.5                                     # storeys stay storey-sized
+        assert roofs._facade_top(GROUND, GROUND + eave, h) == pytest.approx(GROUND + eave)
     else:
-        assert eave * scale <= 0.3 + 1e-9                                # too low for a storey: no window
+        assert roofs._facade_top(GROUND, GROUND + eave, h) is None       # too low for a window: plain
+
+
+def test_a_lower_wing_whose_eaves_cut_its_top_window_ends_its_facade_at_a_storey():
+    """#80: a wing 4.6 m to its eaves in a building of 2.8 m storeys holds one row of windows (a second would be cut
+    by its roof): its facade ends at the first floor, plain wall above."""
+    assert roofs._storeys(4.6, 2.8) == 1
+    assert roofs._facade_top(GROUND, GROUND + 4.6, 2.8) == pytest.approx(GROUND + 2.8)
+    # eaves under the next storey's sill: the facade goes up to them
+    assert roofs._facade_top(GROUND, GROUND + 3.4, 2.8) == pytest.approx(GROUND + 3.4)
+
+
+@pytest.mark.parametrize("length, bays, margin", [(12.0, 4, 0.0), (8.0, 3, -0.5), (7.0, 2, 0.5), (4.0, 1, 0.5),
+                                                  (4.7, 2, -0.65), (2.0, 1, -0.5), (1.5, 1, -0.75)])
+def test_bays_centre_the_windows_and_show_no_part_of_one(length, bays, margin):
+    assert roofs._bays(length) == (bays, pytest.approx(margin))
+    assert abs(margin) <= textures.WINDOW_REACH["x"][0] + 1e-9
+
+
+def test_no_facade_below_the_floor():
+    """#83: the wall below a raised ground floor repeated the facade tile's top downwards (a window's head half in the
+    ground). It is plain wall now: no facade, shopfront or door below the floor, and v = 0 at the floor."""
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND + 1.8, 5.6, 3.0, "lidar")}
+    for tags in ({}, {"building": "retail"}):
+        p = {m.visual.material.name: m for m in meshes.building_meshes([house(tags)], region(), _AlongSlope(), fitted,
+                                                                        street=STREET_SOUTH)}
+        for name, m in p.items():
+            if name.startswith(("M_facade_", "M_shopfront_", "M_door_")):
+                assert m.visual.uv[:, 1].min() >= -1e-9, name
 
 
 # --- front doors and street-facing shopfronts (#0026) ---------------------------------------------
@@ -149,8 +223,10 @@ def test_a_house_gets_one_front_door_in_the_ground_storey_of_the_wall_facing_the
     assert np.allclose(n, 40.0)                                    # on the south wall, facing the street
     assert [e.min(), e.max()] == pytest.approx([43.6, 45.4])       # the middle of the 3 m bay a quarter along
     assert z.max() == pytest.approx(GROUND + 5.6 / 2)              # one storey of the two
-    assert doors[0].visual.uv.min() == pytest.approx(-meshes.BUILDING_SINK_M / 2.8) and \
-        doors[0].visual.uv.max() == pytest.approx(1.0)              # the door tile over that bay and storey
+    assert z.min() == pytest.approx(GROUND)                        # from the floor (#83)
+    uv = doors[0].visual.uv
+    assert [uv[:, 0].min(), uv[:, 0].max()] == pytest.approx(list(roofs.DOOR_SPAN))  # the door tile over that bay
+    assert [uv[:, 1].min(), uv[:, 1].max()] == pytest.approx([0.0, 1.0])              # and storey
     plain = parts(house())["M_facade_brick_red"]
     assert p["M_facade_brick_red"].area + doors[0].area == pytest.approx(plain.area)  # no hole, no overlap
 
@@ -159,8 +235,9 @@ def test_the_door_adds_no_vertex_on_the_buildings_corners():
     f = parts(house(), street=STREET_SOUTH)["M_facade_brick_red"]
     e, n, z = _bng(f)
     corner = np.isclose(n, 40.0) & (np.isclose(e, 40.0) | np.isclose(e, 52.0))
-    # Only floor and eaves: a vertex half way up a corner would be a T-junction against the side wall.
-    assert set(np.round(z[corner], 6)) == {round(GROUND - meshes.BUILDING_SINK_M, 6), round(GROUND + 5.6, 6)}
+    # Only the floor (#83: below it the plinth, plain; the side wall is cut there too) and the eaves: a vertex half
+    # way up a corner would be a T-junction against the side wall.
+    assert set(np.round(z[corner], 6)) == {GROUND, round(GROUND + 5.6, 6)}
 
 
 def test_a_shop_has_shopfronts_only_on_walls_facing_the_street():
@@ -182,8 +259,7 @@ def test_a_door_in_the_end_bay_leaves_the_corners_and_the_eaves_clean():
     e, n, z = _bng(p["M_facade_brick_red"])
     south = np.isclose(n, 40.0)
     for x in (40.0, 49.0):
-        assert set(np.round(z[south & np.isclose(e, x)], 6)) == {round(GROUND - meshes.BUILDING_SINK_M, 6),
-                                                                  round(GROUND + 5.6, 6)}
+        assert set(np.round(z[south & np.isclose(e, x)], 6)) == {GROUND, round(GROUND + 5.6, 6)}
     assert sorted(np.round(e[south & np.isclose(z, GROUND + 5.6)], 6).tolist()) in ([40.0, 49.0], [40.0, 40.0, 49.0, 49.0])
 
 
