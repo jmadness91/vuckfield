@@ -7,8 +7,8 @@ lighting, the player, `Scripts/build_headless.ps1`, `Scripts/check_plan.py`, `Sc
 only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- Main is verified in Unreal up to d01a57c (#78, #19 step (a); STATE.md, "Unreal check"). The coordinator batches
-  the next pushes (buildings #87 #79 #81, town #85 #75, textures #83 #80 #84) and says go; no editor run until then.
+- Main is verified in Unreal up to 946da0e (#87, #79, #81, #85; STATE.md, "Unreal check"). The coordinator batches
+  the next pushes (town's normals; textures' batch 2 #83 #80 #84 and #88) and says go; no editor run until then.
   The next check is full after 23:43 on 2026-12-09 (24 h, D57).
 - How to run and record a check: `unreal\Scripts\build_headless.ps1 -Changed` after rebasing. Launched from Claude
   Code as a background command, give it a timeout over the run's length (6000000 ms), not the 10-minute default.
@@ -25,13 +25,15 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   - Pick cameras with `python -I unreal\Scripts\pick_cameras.py <id>=way:<osm id>[+<id>] | <id>=bng:<E>,<N>`; an
     eye-from/look-at camera with its sight test: `pending-scripts\cams19a.py` pattern. Its grid fills each triangle's
     box with its top, so it can call a clear line blocked: confirm on the real triangles (`pending-scripts\ray80.py`,
-    rays up and round a camera show one inside a house; `cam80tc.py` re-places one to see a given wall).
+    rays up and round a camera show one inside a house; `cam80tc.py` re-places one to see a given wall). The mesh
+    sight test for given cameras is `pending-scripts\cams7981.py` (`cams7981_lib.py`; `hit92.py` names the first hit).
 - Don't run the full pytest during a check (it slowed one from ~34 to 46 min). Run it before, or after the pipeline
   step only the tests the change touches.
-- Befores waiting for their afters, on d01a57c's world level (shoot the afters with `-CamerasFrom <dir>\spec.json`):
-  - `experiments\before-85-d01a57c\`: town's #85, r85-snatts-rocks-junction-eye and the 12 r19 cameras;
-  - `experiments\before-80-83-84-d01a57c\`: textures' walls batch 2, walls-76's 01 02 08 09 11 13, house-fronts-73's
-    07 08 10, and two t80 door cameras (t80-towncentre is re-placed: the given spot was inside 22 Hughes Way).
+- Befores waiting for their afters (shoot the afters with `-CamerasFrom <dir>\spec.json`):
+  - `experiments\before-80-83-84-d01a57c\` (d01a57c's level): textures' walls batch 2, walls-76's 01 02 08 09 11 13,
+    house-fronts-73's 07 08 10, two t80 door cameras (t80-towncentre re-placed: the given spot was inside a house);
+  - `experiments\before-92-946da0e\` (946da0e's level): buildings' #92, 8 b92 door cameras, as given;
+  - `experiments\before-forge-rise-946da0e\` (946da0e's level): town's region 10, 7 cameras as given (the hole).
 - Time budget: a full check with every glb re-imported took Unreal 62.4 of the automation's 90 min (3069c77).
 
 ## Done this session (10)
@@ -40,6 +42,11 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
 - One experiment run (12:28-12:32): #19 (a) afters, #78 afters, and the befores above. Pairs `roads-19a-d01a57c\` (12)
   and `walls-78-d01a57c\` (5), captions. 3 Shepherds Way's dark line is gone in all five views. #19 (a)'s cost shows on
   Rocks Road W (01, 02: the pavement on the bank, the grass in a sawtooth through its edge; #85).
+- Befores for #79/#81 on d01a57c's level (10, all clear as given on the meshes). Check of 946da0e (#87, #85, #73's
+  tests, #79, #81): PASS, changed, all 9, world 30/30 and 14/14 (walks as on d01a57c), 46.2 min (pipeline 8.8, Unreal
+  37.4). Afters in one run, every camera twice: pairs `roofs-79-`, `steps-81-`, `pavements-85-`, `landings-92-946da0e\`.
+  #92: no flicker between two still shots at the bottom treads (max 12 of 255); the paving crosses some treads in clean
+  lines, and at harlands 454072659 it lies 0.35-0.5 m over the door's foot.
 
 ## Done earlier (sessions 4-9; detail in this file at 0eb56c7, 1207d0c and 0123eb0)
 - Checks PASS from 20cd5dd to 3069c77 (STATE). Built `pick_cameras.py` and `experiment.ps1 -CamerasFrom`; fixed #16,

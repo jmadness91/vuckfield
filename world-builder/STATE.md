@@ -30,20 +30,18 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-09 11:42 to 12:20 on d01a57c (buildings' #78 212610c..f458d11, no wall normal facing in; town's
-  #19 step (a) 9e09af0, 75a278f, D77; `-Changed`, changed mode): **AUTOMATION PASS**. All 9 regions re-checked, none
-  carried; world all 30 viewpoints and 14 walks, each within 2 m of its last recorded reach (high-street-to-west-park's
-  route 949 -> 947 m with #19 (a), reached 945; nursery-lane-to-health-boutique 1346 of 1360, was 1348). 32 imported,
-  197 reused. 37.8 min (pipeline 0.1: build/ was already d01a57c's; Unreal 37.7). Pairs `roads-19a-d01a57c\` (12),
-  `walls-78-d01a57c\` (5: 3 Shepherds Way's dark line gone). Befores on its level: `experiments\before-85-d01a57c\`
-  (13), `before-80-83-84-d01a57c\` (11, textures' walls batch 2).
+- Last run: 2026-12-09 14:53 to 15:40 on 946da0e (buildings' #87, #79 D79, #81 D80 front steps; town's #85 D78, #73's
+  tests; changed mode): **AUTOMATION PASS**. All 9 regions re-checked, none carried; world all 30 viewpoints and 14
+  walks, each as long as on d01a57c. 46.2 min (pipeline 8.8, Unreal 37.4). Pairs: Owner asks. Befores on its level:
+  `experiments\before-92-946da0e\` (8, #92), `before-forge-rise-946da0e\` (7, town's region 10).
 - Earlier, all PASS (each run's detail, the world walks' lengths and pairs: this file at 0eb56c7, 1207d0c, c404b21,
-  7883952, d01a57c; `unreal\Saved\Vuckfield\verified.json`): 3069c77 (full; the map check's first run clean; 71.6
-  min, Unreal 62.4 of 90), 01a4fd5, bfc138a, f13abb8, ba08aa9, 5956fe6, b5f391e (D57's first partial), bf47b2e,
-  c9b74c2, 1b8bfac, c40c3b4 (full), 20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253, 7a8b4ef, 33479c1, 29615e0,
-  316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9. Still unverified: the world spawn check when no
-  world walk is due. Unchecked (no viewpoint shows them): Buckswood Grange, town-centre way 424171404 (#18).
-- **Main is verified up to d01a57c** (#78, #19 step (a)). The next check is full after 23:43 on 2026-12-09 (24 h, D57).
+  7883952, d01a57c, fdcedaa; `unreal\Saved\Vuckfield\verified.json`): d01a57c (37.8 min), 3069c77 (full; 71.6 min),
+  01a4fd5, bfc138a, f13abb8, ba08aa9, 5956fe6, b5f391e (D57's first partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4
+  (full), 20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253, 7a8b4ef, 33479c1, 29615e0, 316b726, c309a4b, 27273e0,
+  5db6a4a, 0958504, 44cd7b0, 253f1a9. Unverified: the world spawn check with no world walk due. Unchecked (in no
+  viewpoint): Buckswood Grange, town-centre way 424171404 (#18).
+- **Main is verified up to 946da0e** (#87, #79, #81, #85); UNVERIFIED after it: normals (1bcdce3), walls batch 2 and
+  #88 (15a8b0b). Next check full after 23:43 (D57). Befores to use, on d01a57c's level: `before-80-83-84-d01a57c\`.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -56,37 +54,38 @@ re-checked in Unreal and which it carried over, and from which commit.
   pairs (lane's judgment): ground raised against house fronts (#73, D74, `house-fronts-73-01a4fd5\`); Hempstead Lane up
   to the rails, the station track level (#51, #64 closed, D75); roads on their sunken lanes' floors (#19 step (a), D77,
   `roads-19a-d01a57c\`; #19 open for the town-wide offset). Paths stay at 1:1 (#65).
-- Town, UNVERIFIED in Unreal: no pavement along the six sunken lanes (#85, D78, 0ad1d59); normals (1bcdce3).
+- Town: no pavement along the six sunken lanes (#85, D78, 0ad1d59; Unreal PASS on 946da0e, `pavements-85-946da0e\`,
+  08-10 Eastbourne Road); UNVERIFIED in Unreal: normals (1bcdce3).
   **Is there a pavement on Eastbourne Road S (548338-548484/119584-119476)?** #85 dropped both sides. #88 step 2
   (ground cut back from uphill walls) waits on your look at the blank uphill walls.
 - Buildings (Unreal PASS, looks yours): #41 the Swindells row; #63 semis one colour; #61 52 New Town's hip; #55 fewer
   ledges, #52, #53 Holy Cross's spire; #69 seam semis one material (`roofs-71-69-f13abb8\`); #72 floored eaves keep the
   ridge, #74 run-on gables (`roofs-72-74-01a4fd5\`); #78 3 Shepherds Way's black line gone (`walls-78-d01a57c\`).
   Answered 2026-12-09: The Highlands reads as the pub (#8 closed), Lion Mews' sawtooth kept, Holy Cross on grass (#47).
-- Buildings, UNVERIFIED in Unreal: #79 ledges run on as catslides (D79, af1b8bc; Blender `...-buildings\previews\b79\
-  after\pairs\`); #81 front steps (D80, 946da0e; `previews\b81\after2\pairs\`): the 5 flights capped at 8 risers
-  down a bank end in a block (new-barn-lane 1355275717): keep, or run on to the ground?
+- Buildings, Unreal PASS on 946da0e: #79 ledges run on as catslides (D79, `roofs-79-946da0e\`); #81 front steps (D80,
+  `steps-81-946da0e\`): the 5 flights capped at 8 risers down a bank end in a block (new-barn-lane 1355275717, 03):
+  keep, or run on to the ground? #92: no flicker in still shots (`landings-92-946da0e\`); walk past in Play to be sure.
 - Textures, UNVERIFIED in Unreal: walls batch 2 + #88 (D81, D82): brick one size at every joint, no window heads
   under floors or windows in banks, doors 1.94 m+, tile-hanging clay-red, weatherboard white (Blender `...-textures\
   previews\t80-after\pairs\`, `t88-after\`). Your #76 answers recorded. The thin shadow under tile-hanging: keep?
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08/09, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
-  - `roads-19a-d01a57c\` (#19 step (a): 07, 08, 10 the pavements now run along the lane's floor; 01, 02 Rocks Road W's
-    pavement on the bank, #85; 12 the control, unchanged) and `walls-78-d01a57c\` (#78: 3 Shepherds Way's line gone);
+  - `steps-81-946da0e\` (01 hempstead's row on its own flights; 03 the 8-step flight ending in a block),
+    `roofs-79-946da0e\` (03, 04 ledges gone), `pavements-85-946da0e\` (01 pavements end in a square cut; 08-10 the A22),
+    `landings-92-946da0e\` (#92: the same camera twice, no flicker);
+  - `roads-19a-d01a57c\` (#19 step (a); its banked pavements, 01-02, #85 took off) and `walls-78-d01a57c\` (#78);
   - `walls-76-3069c77\` (#76 photographic walls; 08-13 the clad houses: no seam every two storeys; #80 #83 #84 marked)
     and `crossing-station-51-64-3069c77\` (01: Hempstead Lane up to the rails; the station's hump shows in no view);
   - `house-fronts-73-01a4fd5\` (#73 D74: pavements along house fronts, doors on them; 07, 08, 10: a window head half in
     the ground below a raised floor, #82; 11: a door high over steep ground) and `roofs-72-74-01a4fd5\` (#72, #74);
   - `new-barn-lane-join-bfc138a\` (the join: Brome Grove's seam bank, 3 Shepherds Way's ledge, 30 Red Clover Road);
-  - `roofs-71-69-f13abb8\` (#71 tagged ridges turned, Lion Mews 1, 4, 7 keep their gables; #69 seam semis one material);
-  - `roads-19-b95fe0b\` (#19 D66: streets levelled across; 11-17 the three spots D66 makes worse, #73);
+  - `roofs-71-69-f13abb8\` (#71, #69) and `roads-19-b95fe0b\` (#19 D66; 11-17 its worse spots, #73);
   - `roofs-55-52-53-c16837d\` (#55 ledges gone, #52 offset roofs, #53 Holy Cross's spire; 01: the garages' tall slope?);
   - `roofs-61-b5f391e\` (#61) and `grading-d61-fa9beba\` (#65: 01 is the footway to judge 1:1 against 1:2 by);
   - `semis-63-c9b74c2\` (#63): semis and terraces one roof material (Trefoil Way, Framfield Road); shops unchanged.
   - `pavements-d58-1b8bfac\` (#40 Rocks Road, Snatts Road, flat streets) and `outlines-41-1b8bfac\` (the Swindells
     row): do they read right? `rail-d56-0c1cec9\`: the shoulders, the crossing, the platform's east end (raised).
-  - `fog-off-d55-20cd5dd\`: no fog (#38); is region levels' black past the edge (08, #62) fine as it is?
-  - `buildings-d54-20cd5dd\`: the Hereford Way tower gone; Trefoil Way (half-slate semis: fixed, #63).
+  - `fog-off-d55-20cd5dd\` (#38 no fog; 08 the black past an edge, #62) and `buildings-d54-20cd5dd\` (Hereford Way).
   - `town-checklist-20cd5dd\`: Rocks Road (#40), the rails (#49), the crossing, the pub's front (#46), the Uck seams.
 - Unreal (2026-12-07): `...\pairs\hempstead-join-7a8b4ef\` (seams; trunks off pavements; the flat green past the
   edge, #54: woods, fields or aerial imagery?); `ridgewood-join-4bc4d60\`; `buildings-d50-f427253\`;
