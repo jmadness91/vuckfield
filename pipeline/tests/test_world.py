@@ -157,6 +157,27 @@ def _seams():
 SEAMS = _seams() if (ROOT / "world.json").exists() else []
 
 
+def _shared_line(ra, rb, axis, value):
+    """The stretch of the line axis=value that two regions share (forge-rise meets west-park on E 546900 only from
+    N 120500 to 120700; the line goes on, along west-park|town-centre's seam), and its range along the line."""
+    import shapely
+    lo, hi = ((max(ra.min_n, rb.min_n), min(ra.max_n, rb.max_n)) if axis == "e"
+              else (max(ra.min_e, rb.min_e), min(ra.max_e, rb.max_e)))
+    ends = [(value, lo), (value, hi)] if axis == "e" else [(lo, value), (hi, value)]
+    return shapely.LineString(ends), lo, hi
+
+
+def _raw_ways(ra, rb):
+    """Both regions' raw OSM ways (ownership and crossings are decided on raw OSM, D21), by id."""
+    from vuckfield import osm
+    out = {}
+    for r in (ra, rb):
+        if not (r.cache_dir / "map.osm").exists():
+            pytest.skip(f"{r.id}: OSM not cached")
+        out.update({w.id: w for w in osm.read_ways(r.cache_dir / "map.osm")})
+    return out
+
+
 @pytest.mark.parametrize("a, b, axis, value", SEAMS, ids=[f"{a}|{b}" for a, b, _, _ in SEAMS])
 def test_terrain_meets_without_a_step_at_every_seam(a, b, axis, value):
     if not (regions.built(a) and regions.built(b)):
@@ -171,27 +192,22 @@ def test_terrain_meets_without_a_step_at_every_seam(a, b, axis, value):
 @pytest.mark.parametrize("a, b, axis, value", SEAMS, ids=[f"{a}|{b}" for a, b, _, _ in SEAMS])
 def test_no_building_is_drawn_twice_or_dropped_at_a_seam(a, b, axis, value):
     """On what the builds actually drew (manifest building_ids): no building in both regions, and every
-    building whose raw-OSM centroid lies in either region, among those crossing the seam, drawn by one."""
+    building whose raw-OSM centroid lies in either region, among those crossing the stretch of the seam the two
+    share, drawn by one. Raw OSM puts no building across some seams (new-barn-lane|forge-rise, west-park|forge-rise):
+    there is then nothing to drop."""
     if not (regions.built(a) and regions.built(b)):
         pytest.skip(f"{a} and {b} must be built")
     import shapely
-    from vuckfield import osm
     from vuckfield.region import Region
     A, B = set(regions.manifest(a)["building_ids"]), set(regions.manifest(b)["building_ids"])
     twice = sorted(A & B)
     assert not twice, f"drawn by both {a} and {b}: {twice}"
     ra, rb = Region.load(a), Region.load(b)
-    line = shapely.LineString([(value, -1e7), (value, 1e7)] if axis == "e" else [(-1e7, value), (1e7, value)])
+    line, _, _ = _shared_line(ra, rb, axis, value)
     covered = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n) for r in (ra, rb)])
-    candidates = {}
-    for r in (ra, rb):
-        if not (r.cache_dir / "map.osm").exists():
-            pytest.skip(f"{r.id}: OSM not cached")
-        for w in osm.read_ways(r.cache_dir / "map.osm"):
-            if ("building" in w.tags and w.closed and w.polygon().is_valid and w.polygon().area >= 4.0
-                    and w.polygon().intersects(line) and covered.contains(w.polygon().centroid)):
-                candidates[w.id] = w
-    assert candidates, "no buildings cross this seam: is the seam where the test thinks it is?"
+    candidates = {i: w for i, w in _raw_ways(ra, rb).items()
+                  if "building" in w.tags and w.closed and w.polygon().is_valid and w.polygon().area >= 4.0
+                  and w.polygon().intersects(line) and covered.contains(w.polygon().centroid)}
     dropped = sorted(i for i in candidates if i not in A and i not in B)
     assert not dropped, f"cross the {a}|{b} seam inside the world but neither region draws them: {dropped}"
 
@@ -265,25 +281,27 @@ def _cover(tris, along, axis, value):
 @pytest.mark.parametrize("a, b, axis, value", SEAMS, ids=[f"{a}|{b}" for a, b, _, _ in SEAMS])
 def test_roads_carry_on_across_every_seam_without_a_gap_or_step(a, b, axis, value):
     """Along the seam line, both regions draw road over exactly the same stretches, at the same height.
-    Found 2 m of New Barn Lane missing when each region shifted OSM by its own offset (D22)."""
+    Found 2 m of New Barn Lane missing when each region shifted OSM by its own offset (D22). Where raw OSM takes no
+    road across the shared stretch (west-park|forge-rise), both must still draw alike, but nothing need be drawn."""
     if not (regions.built(a) and regions.built(b)):
         pytest.skip(f"{a} and {b} must be built")
+    from vuckfield import osm
     from vuckfield.region import Region
     ra, rb = Region.load(a), Region.load(b)
-    lo, hi = ((max(ra.min_n, rb.min_n), min(ra.max_n, rb.max_n)) if axis == "e"
-              else (max(ra.min_e, rb.min_e), min(ra.max_e, rb.max_e)))
+    line, lo, hi = _shared_line(ra, rb, axis, value)
     step = 0.02
     along = np.arange(lo + step / 2, hi, step)
     ha, za = _cover(_road_triangles(a, axis, value), along, axis, value)
     hb, zb = _cover(_road_triangles(b, axis, value), along, axis, value)
-    assert ha.sum() > 100, "no road crosses this seam: is the seam where the test thinks it is?"
+    if any(w.line().intersects(line) for w in osm.roads(list(_raw_ways(ra, rb).values()))):
+        assert ha.sum() > 100, "no road crosses this seam: is the seam where the test thinks it is?"
     differ = np.flatnonzero(ha != hb)
     runs = np.split(differ, np.flatnonzero(np.diff(differ) > 1) + 1) if len(differ) else []
     worst = max((len(r) for r in runs), default=0) * step
     where = along[max(runs, key=len)[0]] if runs else None
     assert worst <= 0.1, f"road drawn on one side only for {worst:.2f} m at {axis}={value}, {where:.1f} along"
     both = ha & hb
-    step_m = np.abs(za[both] - zb[both]).max()
+    step_m = np.abs(za[both] - zb[both]).max(initial=0.0)
     assert step_m < 0.02, f"road surface steps {step_m:.3f} m across the {a}|{b} seam"
 
 
