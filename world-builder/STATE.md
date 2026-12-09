@@ -30,22 +30,22 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-08 22:10-22:58 on 01a4fd5 (buildings' #72 D72 and #74 D73, town's #73 D74; `-Changed`):
-  **AUTOMATION PASS**. All 9 regions re-checked, none carried. World all 30 viewpoints and 14 walks, every walk as long
-  as before (the 11 old as since 1b8bfac; highlands-to-farm-drive 756/760, hereford-way-to-pasture-place 798/816,
-  shepherds-way-to-new-barn-lane 231/239). 34 imported (299 s of Interchange import), 195 reused. 48.4 min (pipeline
-  8.4, Unreal 40.0). Pairs `roofs-72-74-01a4fd5\` (18), `house-fronts-73-01a4fd5\` (11). Befores on its level:
-  `experiments\before-76-01a4fd5\` (#76 walls, 13), `before-51-64-01a4fd5\` (#51/#64, 5).
-- bfc138a (new-barn-lane joined, #32): **PASS**, 4 re-checked, 5 carried, world all; 38.9 min. Pairs
-  `new-barn-lane-join-bfc138a\`. f13abb8 (#71 D67, #69 D69): **PASS**, all 9; 39.6 min (recorded by hand: the script's
-  parent died). Pairs `roofs-71-69-f13abb8\`.
-- Earlier, all PASS (each run's detail, the world walks' lengths and pairs: this file at 1207d0c, c404b21, 7883952;
-  `unreal\Saved\Vuckfield\verified.json`): ba08aa9, 5956fe6, b5f391e (D57's first partial), bf47b2e, c9b74c2,
-  1b8bfac, c40c3b4 (the last full check, 2026-12-08 12:43), 20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253,
-  7a8b4ef, 33479c1, 29615e0, 316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9. Still unverified: the
-  world spawn check when no world walk is due. Unchecked (no viewpoint shows them): Buckswood Grange, town-centre way 424171404 (#18).
-- **Main is verified up to 01a4fd5** (#72, #74, #73). Pushed after it, UNVERIFIED in Unreal: town's ada10cd (#51,
-  #64, D75; hempstead and town-centre), for the next check with textures' #76 (full: it changes the Unreal side).
+- Last run: 2026-12-08 23:34 to 00:46 on 3069c77 (textures' #76 D76 walls; town's ada10cd #51/#64 D75, c66d47e; the
+  map check 91b0801; `-Changed`, full: the Unreal side changed): **AUTOMATION PASS**. All 9 regions re-checked, none
+  carried, their 31 walks; world all 30 viewpoints and 14 walks, every walk as long as on 01a4fd5. The map check's first
+  run: in every region each glb material's normal and ORM maps are used and tiled as in the glb (clad facades mirrored
+  in v); no unmapped, untiled or mismatched slot. 115 imported, 114 reused. 71.6 min (pipeline 9.2, Unreal 62.4 of the
+  90-min limit: +8.3 re-importing every glb once, +13.8 the full mode's region walks; the maps add ~10 s of import, the
+  DDC compiles each shared map once). Pairs `walls-76-3069c77\` (13), `crossing-station-51-64-3069c77\` (5). Befores
+  on its level for town's #19 step (a): `experiments\before-19a-3069c77\` (12 cameras).
+- Earlier, all PASS (each run's detail, the world walks' lengths and pairs: this file at 0eb56c7, 1207d0c, c404b21,
+  7883952; `unreal\Saved\Vuckfield\verified.json`): 01a4fd5, bfc138a, f13abb8, ba08aa9, 5956fe6, b5f391e (D57's first
+  partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4 (full), 20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253, 7a8b4ef,
+  33479c1, 29615e0, 316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9. Still unverified: the world spawn
+  check when no world walk is due. Unchecked (no viewpoint shows them): Buckswood Grange, town-centre way 424171404 (#18).
+- **Main is verified up to 3069c77** (#76, #51, #64, the map check). Pushed after it, UNVERIFIED in Unreal: buildings'
+  #78 (212610c..f458d11, normals) and town's #19 step (a) (9e09af0, 75a278f, D77). Lanes paused (owner, 2026-12-09):
+  no check runs until the next session.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -71,7 +71,9 @@ re-checked in Unreal and which it carried over, and from which commit.
   photographic walls: red and buff brick, white and cream render, tile-hung and weatherboarded upper storeys on two-
   storey houses, by a draw (no wall or age tags in OSM; EPC age bands by UPRN: worth a registered download?). #80 #83 #84.
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
-- Unreal (2026-12-08, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+- Unreal (2026-12-08/09, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+  - `walls-76-3069c77\` (#76 photographic walls; 08-13 the clad houses: no seam every two storeys; #80 #83 #84 marked)
+    and `crossing-station-51-64-3069c77\` (01: Hempstead Lane up to the rails; the station's hump shows in no view);
   - `house-fronts-73-01a4fd5\` (#73 D74: pavements along house fronts, doors on them; 07, 08, 10: a window head half in
     the ground below a raised floor, #82; 11: a door high over steep ground) and `roofs-72-74-01a4fd5\` (#72, #74);
   - `new-barn-lane-join-bfc138a\` (the join: Brome Grove's seam bank, 3 Shepherds Way's ledge, 30 Red Clover Road);

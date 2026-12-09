@@ -1,71 +1,64 @@
 # Lane: unreal
 
-Last updated: 2026-12-08 (session 8)
+Last updated: 2026-12-09 (session 9, paused by the owner)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/build_headless.ps1`, `Scripts/check_plan.py`, `Scripts/experiment.ps1`,
 `Scripts/compare_shots.py`; and `pipeline/vuckfield/surround.py` (#17). Runs the Unreal check for every lane: the
 only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- Main is verified in Unreal up to 01a4fd5 (#72, #74, #73; STATE.md, "Unreal check"). Next check, FULL (it lands
-  `wip/unreal-normals`, Next 2): textures' #76 walls with town's ada10cd (#51/#64, D75), maybe buildings' #78 fix.
+- PAUSED (owner, 2026-12-09): no check runs until the next session. Main is verified in Unreal up to 3069c77 (#76,
+  #51, #64, the map check; STATE.md, "Unreal check"). UNVERIFIED after it: buildings' #78 (212610c..f458d11), town's
+  #19 step (a) (9e09af0, 75a278f, D77), and anything pushed during the pause. The next check is full anyway after
+  23:43 on 2026-12-09 (24 h, D57).
 - How to run and record a check: `unreal\Scripts\build_headless.ps1 -Changed` after rebasing. Launched from Claude
   Code as a background command, give it a timeout over the run's length (6000000 ms), not the 10-minute default.
   Message the coordinator before launching: the textures lane's previews and a Blender renderer share the PC.
   - Copy the last run's `screenshots\` to `before-<sha>\` first (a copy, never a move: D57 carries world shots).
   - Record in STATE's "Unreal check": regions re-checked/carried and (D57) world walks and viewpoints re-done/carried.
-    A check is full when the last full one is over 24 h old (last full: c40c3b4, 2026-12-08 12:43).
   - If the script's parent dies (a coordinator restart kills background parents) the editor runs on: wait for it to
     exit, read `automation.json`, then `check_plan.py record` by hand (it refuses a stale or failed run).
   - Owner pairs: `compare_shots.py` into `unreal\Saved\Vuckfield\pairs\<name>\` with a `captions.txt`.
   - Close views: `experiment.ps1 -Level world -Camera "id=x,y,z,pitch,yaw"` (world cm: x = (E - 547400) * 100,
     y = (120750 - N) * 100, z = AOD m * 100; yaw 0 east, 90 south). Shoot any "before" on the old level BEFORE the
     check that rebuilds it; shoot its "after" with `-CamerasFrom <before>\spec.json` (the same cameras, exactly).
-  - Pick cameras with `python -I unreal\Scripts\pick_cameras.py <id>=way:<osm id>[+<id>] | <id>=bng:<E>,<N>`: clear
-    sight lines past crowns and buildings (roofs from above; road spots along and across). Hand-placed street cameras
-    missed twice (a gable wall; the shop in front).
+    Afters and new befores can share one editor run (`pending-scripts\afters9.ps1` splits the befores' spec out).
+  - Pick cameras with `python -I unreal\Scripts\pick_cameras.py <id>=way:<osm id>[+<id>] | <id>=bng:<E>,<N>`; an
+    eye-from/look-at camera with its sight test: `pending-scripts\cams19a.py` pattern.
 - Don't run the full pytest during a check (it slowed one from ~34 to 46 min). Run it before, or after the pipeline
   step only the tests the change touches.
-- Befores for the next check, on 01a4fd5's world level: `experiments\before-76-01a4fd5\` (#76: the 7 w76 views and
-  textures' 6 t76 cameras: tile-hung = the mirroring and seam check, weatherboard = long boards) and
-  `before-51-64-01a4fd5\` (#51 level crossing, #64 station and the platform's east part; viewpoints as fixed cameras).
-  After the check: `experiment.ps1 -CamerasFrom` each spec, then pair (`pending-scripts\mkpairs.ps1` pattern,
-  `compare_shots.py`, `diffpairs.py`). Import-time baseline for #76: `pending-scripts\buildtimes.py` on 01a4fd5's log
-  (all 9 re-imported): 34 glbs 299 s, buildings.glb 98 s.
+- Befores waiting for their afters, on 3069c77's world level: `experiments\before-19a-3069c77\` (town's #19 step (a):
+  7 eye cameras, 3 from above, the west-park viewpoints rocks-road and school as world cameras; 12 in all).
+- Time budget: a full check with every glb re-imported took Unreal 62.4 of the automation's 90 min (3069c77).
 
-## Done this session (8)
-- STATE's Unreal check condensed (99 -> 90 lines). Check of 01a4fd5 (#72 D72, #74 D73, #73 D74): PASS, all 9
-  re-checked, world 30/30 and 14/14, 48.4 min. Pairs `roofs-72-74-01a4fd5\` (18), `house-fronts-73-01a4fd5\` (11;
-  found: below a raised floor the facade's downward repeat draws a window head half in the ground).
-- #78 (3 Shepherds Way's dark line) is no Unreal lighting: a vertex NORMAL in the glb points into the house, so the
-  interpolated normal crosses zero inside the triangle; 351 such triangles in the nine regions, 1,133 zero-area
-  ones. Evidence and scripts on #78 (experiment `shep78`: every lighting cvar left the line as it was).
+## Done this session (9)
+- Landed the map check (`wip/unreal-normals`) on main as 91b0801: rebased from the scratch worktree; pytest there
+  575 passed, the 3 build-dependent ones passed in the lane worktree; check.py OK.
+- Check of 3069c77 (textures' #76 D76; town's ada10cd #51/#64 D75, c66d47e; the map check): PASS, full, all 9
+  re-checked with their 31 walks, world 30/30 and 14/14, 71.6 min (pipeline 9.2, Unreal 62.4). The map check's first
+  real run: no unmapped, untiled or mismatched slot in any region (clad facades MIRRORED in v pass as tiled).
+- Import time (#76's question): buildings.glb 98.2 -> 107.9 s in all (Interchange), whole slot 192 -> 202 s over
+  the same 8 regions; identical maps compile once (DDC). The extra 22 min of the run: re-importing all 115 glbs
+  (+8.3, a one-off) and the full mode's region walks (+13.8). Disk: each region holds its own ~85 MB of maps
+  (`T_*.uasset`, ~760 of 934 MB). Scripts: `pending-scripts\buildtimes.py`, `bslot.py`, `phases.py`.
+- Pairs `walls-76-3069c77\` (13) and `crossing-station-51-64-3069c77\` (5), captions. No seam every two storeys on the
+  clad houses; #80, #83, #84 marked where they show. c64-platform-east-south's camera stands inside a crown.
+- Befores for town's #19 step (a) (above), shot in the afters' editor run.
 
-## Done session (7)
-- Took over session 6's check of f13abb8 after the coordinator's restart killed its script: the editor ran on and
-  passed; recorded by hand (`check_plan.py record`). PASS, all 9 re-checked, 39.6 min. Afters for #71/#69 by
-  `-CamerasFrom`; pairs `roofs-71-69-f13abb8\` (28).
-- Check of bfc138a (new-barn-lane joined): PASS, 4 re-checked, 5 carried, world 30/30 and 14/14, 38.9 min. Pairs
-  `new-barn-lane-join-bfc138a\` (6 before/after from befores on f13abb8's level, 6 after-only new viewpoints).
-- Textures lane's ask: the map check, reviewed twice, parked on `wip/unreal-normals` (Next 2).
-
-## Done earlier (sessions 4-6; detail in this file at 1207d0c)
-- Checks PASS from 20cd5dd to ba08aa9 (STATE). Built `pick_cameras.py` (line-of-sight camera picker) and
-  `experiment.ps1 -CamerasFrom`; fixed #16, #38 (D55), #33, D57's partial checks; #29: the smudge is distance-field AO
-  alone (D36 stays).
+## Done earlier (sessions 4-8; detail in this file at 0eb56c7 and 1207d0c)
+- Checks PASS from 20cd5dd to 01a4fd5 (STATE). Built `pick_cameras.py` and `experiment.ps1 -CamerasFrom`; fixed #16,
+  #38 (D55), #33, D57's partial checks; #29: the smudge is distance-field AO alone (D36 stays). #78 traced to vertex
+  normals facing into the house (buildings fixed it in 212610c..f458d11, unverified in Unreal).
 
 ## Next
-1. Keep main verified: the next check (Now) with its afters and pairs (walls, crossing/station). The next check
-   after 12:43 on 2026-12-09 is full anyway (24 h, D57). Still UNVERIFIED in Unreal: the world spawn check when no
-   world walk is due. Message the coordinator before each launch (shared PC).
-2. The textures lane's map check is on origin `wip/unreal-normals` (428a57b; reviewer PASS-WITH-NITS twice, fixed;
-   rebases cleanly on 01a4fd5): a slot fails as "unmapped" when its glb material's T_x_N or T_x_ORM is not sampled
-   or not in its own parameter, "untiled" when a map's Interchange `<map>_TilingMethod` differs from the glb sampler (mirrored facades). On hold
-   (coordinator): it changes the Unreal side, so the check after it is full. Land it from a scratch worktree (pytest
-   VUCKFIELD_TEST_BUILD=0, Blender off) on the coordinator's word, just before textures' #76 pushes; that check is
-   the first to run it in Unreal (all maps REPEAT until then).
-3. Measure the import time in batch 1's check: each region's buildings.glb carries its own copies of the same ~60
-   maps (~+11 MB a region). Then decide on a cross-region texture dedupe on import (one shared texture folder).
+1. Next session: one check of main as it is then (#78, #19 step (a) and whatever the lanes pushed during the pause;
+   full after 23:43 on 2026-12-09). Then afters by `-CamerasFrom before-19a-3069c77\spec.json` (r19-london-rd-eye
+   is now a control: 75a278f dropped London Road), and an after for #78 (3 Shepherds Way's dark line: experiment
+   `shep78`'s camera). Message the coordinator before each launch.
+2. Re-place c64-platform-east-south (inside a crown) with pick_cameras if #64's hump needs a view: the five views
+   show none.
+3. Cross-region texture dedupe (one shared texture folder): not for import time (+10 s); only if disk (~85 MB a
+   region) or the world level's texture memory becomes a problem. No streaming-pool warnings so far (pool 1000 MB).
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.

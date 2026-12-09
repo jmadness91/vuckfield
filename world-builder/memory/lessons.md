@@ -251,3 +251,9 @@ Append-only. Things that cost time once and must not cost it twice.
 - 2026-12-09 (town): a commit whose subject starts with `#` (an issue number) loses that line when git opens an editor
   for it (`rebase --continue` after a conflict, with GIT_EDITOR=true): the default cleanup strips `#` lines as comments,
   and the body became the subject. Restore it with `git commit --amend --cleanup=verbatim -F <file>` before pushing.
+- 2026-12-09 (unreal, #76): split a check's time into phases before blaming the change. 3069c77's Unreal step took
+  62.4 min against 40.0 the run before, and #76's maps looked to blame. By phase (`pending-scripts\phases.py`), most
+  of it was the full mode's 31 region walks (+13.8 min; a changed-only run walks 2) and a one-off re-import of all
+  115 glbs (+8.3). The maps added about 10 s: the DDC compiles each identical map once. And Interchange's "import
+  completed" line comes before part of the work: one buildings.glb "took" 4.3 s, then 28 s passed before the next file.
+  Time from one file's start to the next (`bslot.py`). Also read the total against the automation's 90-min limit.
