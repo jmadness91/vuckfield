@@ -351,6 +351,13 @@ def main():
         k, g = seq[-1]
         if k.get("door") is not None and not len(g["door"].faces):  # a floor tried that left no door: the one before
             k, g = next(((kk, gg) for kk, gg in reversed(seq) if len(gg["door"].faces)), (k, g))
+        elif len(seq) == 1 + getattr(meshes, "DOOR_TRIES", -9) and all(len(gg["door"].faces) for _, gg in seq):
+            # every floor tried (the door went back and forth): building_meshes keeps the one whose door stands least
+            # over its ground, unburied
+            st = [(kk["floor_z"] - meshes.door_ground(gg["door"], origin, surface), kk, gg) for kk, gg in seq]
+            st = [x for x in st if x[0] >= -1e-6]
+            if st:
+                _, k, g = min(st, key=lambda x: x[0])
         wid = ids.get(wkb)
         wall = walls.get(wid)
         clad = wall in textures.UPPER

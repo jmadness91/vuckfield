@@ -462,6 +462,25 @@ def test_a_door_drawn_away_from_its_point_stands_on_the_ground_across_it(ground)
     assert bottom == pytest.approx(ground.sample(span, np.full(9, 40.0)).max())
 
 
+def test_a_door_keeps_a_persons_height_on_low_storeys():
+    """Review of #80 batch 2: one storey per building drew the door at it, so a house of two 2.1 m storeys had a
+    1.63 m door (707 doors under 1.71 m, against 474 on main). The door is drawn at a storey of DOOR_STOREY_M at
+    least, its notch rising into the storey above, under that row's window sills."""
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND, 4.2, 3.0, "lidar")}  # eaves 4.2 m: two storeys of 2.1 m
+    p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), surface(), fitted,
+                                                                    street=STREET_SOUTH)}
+    door = next(m for n, m in p.items() if n.startswith("M_door_"))
+    _, _, z = _bng(door)
+    v = door.visual.uv[:, 1]
+    storey = (z.max() - z.min()) / (v.max() - v.min())
+    assert storey == pytest.approx(roofs.DOOR_STOREY_M)                    # a 1.94 m leaf, not 1.63 m
+    assert v.min() == pytest.approx(0.0) and v.max() == pytest.approx(1.0)
+    first_sill = GROUND + 2.1 * (1 + textures.WINDOW_REACH["y"][0] / textures.STOREY_M)
+    assert z.max() < first_sill                                            # under the first floor's window sills
+    assert np.allclose(_jacobians(p["M_facade_brick_red"])[1], 1 / 2.1)    # the walls keep the building's storey
+
+
 def test_a_door_is_not_lost_to_its_sill():
     """#73: where the ground across the door stands so high over the ground at its point that a floor raised to it
     leaves no storey under the eaves, the door stays, on the floor at its point (new-town w454072647 lost its door

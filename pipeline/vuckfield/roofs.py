@@ -639,6 +639,7 @@ STOREY_RANGE_M = (2.0, 3.4)  # a building's storey: its main wing's eaves over w
 RUN_TURN_DEG = 5.0  # outline pieces that turn by less than this where they meet are one wall to the texture
 DOOR_EDGE_M = 0.05  # wall kept between a door's notch and its wall piece's end
 DOOR_HEAD_M = 0.05  # and between its top and its facade's top (a notch up to the eaves is no polygon)
+DOOR_STOREY_M = 2.5  # the storey a door is drawn at, at least: its leaf (2.1 of 2.7) 1.94 m (#80 review)
 
 
 def building_parts(footprint: Polygon, roof: Roof, base: float, origin: tuple[float, float]) -> tuple[Part, Part]:
@@ -912,7 +913,13 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
             # T-junction against the side walls or the roof).
             j, s0, s1 = door
             top0, top1 = (z0, z1) if hi is None else (min(hi, z0), min(hi, z1))
-            z_d = min(start + h, top0 - DOOR_HEAD_M)  # (under the facade's top, the door and its lintel whole)
+            # The door is drawn at a storey of its own, DOOR_STOREY_M at least, so its leaf stays a person's height
+            # where the building's storey is low (#80 review: one storey per building made 707 doors under 1.71 m);
+            # under the facade's top and the next row's sills, with its lintel whole.
+            hd = max(h, DOOR_STOREY_M)
+            sill = start + h * (1 + textures.WINDOW_REACH["y"][0] / textures.STOREY_M)
+            z_d = min(start + hd, top0 - DOOR_HEAD_M, sill - DOOR_HEAD_M)
+            hd = min(hd, (z_d - start) * textures.STOREY_M / textures.DOOR_REACH["y"][1])
             notched = [(0, foot), (s0, foot), (s0, z_d), (s1, z_d), (s1, foot), (length, foot), (length, top1),
                        (0, top0)]
             notched, _ = _with_joins(notched, length, joins)
@@ -924,7 +931,7 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
                 uv = np.array([uv_of("facade", sv, zv) for sv, zv in v2])
                 out.append(("facade", Part(place(v2[:, 0], v2[:, 1]), f, uv)))
             k_door = [(s0, foot), (s1, foot), (s1, z_d), (s0, z_d)]
-            uv = np.array([uv_of("facade", sv, zv) for sv, zv in k_door]) - [j, 0.0]
+            uv = np.array([[uv_of("facade", sv, zv)[0] - j, (zv - start) / hd] for sv, zv in k_door])
             out.append(("door", Part(place(*np.array(k_door).T), np.array([[0, 1, 2], [0, 2, 3]]), uv)))
             return
         if role != "plain":
