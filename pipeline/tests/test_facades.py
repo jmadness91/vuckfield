@@ -136,13 +136,27 @@ def test_two_wings_fronts_in_line_with_the_same_windows_are_one_wall():
 def test_a_low_wing_brings_the_buildings_storey_down_to_hold_its_windows():
     """#80, batch 2: a wing too low for a row of windows at the building's storey kept a storey of its own, so its
     bricks were another size (the owner: course height may differ between buildings, never within one). The building's
-    storey now comes down for it, by STOREY_GIVE under STOREY_M at most; a porch lower than that keeps its own."""
-    lintel = textures.WINDOW_REACH["y"][1] / textures.STOREY_M
+    storey comes down for it while that costs the house less than the wing's row; a porch too low for any keeps its
+    own, and the house its storey."""
     g = _wings(5.4, 2.3)
-    assert _storey_heights(g["facade"]) == [round(2.3 / lintel, 4)]     # one storey, the low wing's top row fits
+    assert len(_storey_heights(g["facade"])) == 1                       # one storey: the low wing's row fits under it
     x = g["facade"].verts[g["facade"].faces][:, :, 0]
     assert (x.min(axis=1) >= 48 - 1e-6).any()                           # and the low wing keeps its windows
     assert len(_storey_heights(_wings(5.4, 1.6)["facade"])) == 2         # a 1.6 m porch: too low, its own storey
+    assert roofs._building_storey([(5.4, 1.0), (1.6, 1.0)]) == pytest.approx(2.7)  # and the house keeps 2.7 m
+
+
+@pytest.mark.parametrize("wings, rows", [
+    ([(5.01, 1.0), (5.50, 1.0), (5.02, 1.0)], [2, 2, 2]),  # harlands w424502933: the main wing's 2.75 m cut a row
+    ([(5.14, 1.0), (3.95, 2.0)], [2, 1]),                  # w431989795: a 3.95 m main wing's 3.4 m storey cut one
+    ([(5.4, 1.0)], [2]), ([(8.1, 1.0)], [3]), ([(2.5, 1.0)], [1]),
+])
+def test_the_buildings_storey_keeps_every_wings_rows_of_windows(wings, rows):
+    """Review of #80 batch 2: one storey per building from its main wing alone cost 1,020 wings in 901 buildings a
+    row of windows, where a taller wing stood beside a lower main one. The storey is chosen over all the wings."""
+    h = roofs._building_storey(wings)
+    assert roofs.STOREY_RANGE_M[0] <= h <= roofs.STOREY_RANGE_M[1]
+    assert [roofs._storeys(e, h) for e, _ in wings] == rows
 
 
 def test_plain_walls_courses_start_where_the_facade_storeys_do():
@@ -185,6 +199,19 @@ def test_shop_has_a_shopfront_band_with_upper_floor_windows_above_it():
     assert facade.visual.uv[:, 1].min() == pytest.approx(0.0)              # first floor windows start there
 
 
+def test_a_shopfront_lays_whole_bays_on_its_wall():
+    """Review of #80 batch 2: shopfronts took the walls' centred 3 m bays, whose ends can stop up to 0.8 m into a bay,
+    and a shop window's glass reaches to 0.16 m of its bay's ends: 321 of 432 shop wall ends cut a window. A
+    shopfront fits whole bays to each wall piece, as before #80 (its own tile: its scale need not match the brick)."""
+    ten = ((40, 40), (50, 40), (50, 48), (40, 48), (40, 40))  # 10 m: three bays centred would overhang 0.5 m
+    p = parts(house({"building": "retail"}, square=ten))
+    shop = next(m for n, m in p.items() if n.startswith("M_shopfront_"))
+    e, n, _ = _bng(shop)
+    corner = (np.isclose(e, 40) | np.isclose(e, 50)) & (np.isclose(n, 40) | np.isclose(n, 48))
+    u = shop.visual.uv[corner, 0]
+    assert corner.any() and np.allclose(u, np.round(u), atol=1e-6)    # every wall end on a bay's edge
+
+
 def test_shop_point_inside_makes_a_shopfront():
     w = house()
     shops = build._buildings_containing([w, house(id_=2, square=((0, 0), (5, 0), (5, 5), (0, 5), (0, 0)))],
@@ -217,6 +244,27 @@ def test_split_walls_still_close_the_building(name, shape, shop_band):
     m.merge_vertices(digits_vertex=5)
     assert m.is_watertight, f"{name}/{shape} has holes"
     assert m.volume > 0
+
+
+@pytest.mark.parametrize("clad", [False, True])
+@pytest.mark.parametrize("shape", ["gabled", "hipped"])
+@pytest.mark.parametrize("name", list(FOOTPRINTS) + ["stepped"])
+def test_a_house_with_a_door_on_a_raised_floor_still_closes(name, shape, clad):
+    """Review of #80 batch 2: the plinth cut (#83), the door's notch on it and a clad house's cut at its first floor
+    (#84c) were closed by no test: removing the plinth's door corners opened 6,000 edges in two regions unnoticed."""
+    # stepped: a 1.2 m step at a corner, two short walls without windows: plain, cut at the first floor on a clad
+    # house where they meet facades that are not
+    poly = FOOTPRINTS.get(name) or Polygon([(40, 40), (50, 40), (50, 46.8), (48.8, 46.8), (48.8, 48), (40, 48)])
+    ring = np.asarray(poly.exterior.coords)
+    i = int(np.argmax(np.linalg.norm(np.diff(ring, axis=0), axis=1)))
+    door = tuple((ring[i] + ring[i + 1]) / 2)  # the middle of the longest wall
+    roof = roofs.Roof(shape, GROUND, 5.6, 3.0, "lidar")
+    g = roofs.building_part_groups(poly, roof, GROUND - 1.2, (0.0, 0.0), floor_z=GROUND, facade=True, door=door,
+                                   clad=clad)
+    assert len(g["door"].faces) and (len(g["ground"].faces) > 0) == clad
+    m = trimesh.Trimesh(*_geometry(roofs.Part.join(list(g.values()))), process=False)
+    m.merge_vertices(digits_vertex=5)
+    assert m.is_watertight, f"{name}/{shape}/clad={clad} has holes"
 
 
 def test_short_walls_get_no_windows():
@@ -388,6 +436,30 @@ def test_a_front_door_stands_on_the_highest_ground_across_it():
     assert bottom == pytest.approx(_AlongSlope().sample(span, np.full(9, 40.0)).max())
     front = meshes.front_door(way, None, STREET_SOUTH)
     assert bottom > _AlongSlope().sample(*front) + 0.05  # over the ground at its point, where the floor stood before
+
+
+class _DownSlope:
+    """Ground falling 0.15 m per metre eastwards along the house's south wall."""
+
+    def sample(self, e, n):
+        return GROUND + 1.8 - 0.15 * (np.asarray(e, dtype=float) - 40.0)
+
+
+@pytest.mark.parametrize("ground", [_AlongSlope(), _DownSlope()])
+def test_a_door_drawn_away_from_its_point_stands_on_the_ground_across_it(ground):
+    """Review of #80 batch 2: the door is drawn in its wall's bay nearest its point, up to a bay or more from it, and
+    the floor, read at the point, was only ever raised to the ground across the drawn door: 50 sills stood more than
+    0.1 m over it (up to 0.55 m). The floor follows the drawn door down as well as up."""
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND + 1.8, 5.6, 3.0, "lidar")}
+    p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), ground, fitted,
+                                                                    street=STREET_SOUTH)}
+    door = next(m for n, m in p.items() if n.startswith("M_door_"))
+    e, n, z = _bng(door)
+    v = door.visual.uv[:, 1]
+    bottom = z.min() + (0 - v.min()) / (v.max() - v.min()) * (z.max() - z.min())
+    span = np.linspace(e.min(), e.max(), 9)
+    assert bottom == pytest.approx(ground.sample(span, np.full(9, 40.0)).max())
 
 
 def test_a_door_is_not_lost_to_its_sill():

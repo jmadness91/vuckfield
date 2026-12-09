@@ -639,7 +639,6 @@ STOREY_RANGE_M = (2.0, 3.4)  # a building's storey: its main wing's eaves over w
 RUN_TURN_DEG = 5.0  # outline pieces that turn by less than this where they meet are one wall to the texture
 DOOR_EDGE_M = 0.05  # wall kept between a door's notch and its wall piece's end
 DOOR_HEAD_M = 0.05  # and between its top and its facade's top (a notch up to the eaves is no polygon)
-STOREY_GIVE = 0.15  # a building's storey may come down (below STOREY_M) by this share for a lower wing's windows (#80)
 
 
 def building_parts(footprint: Polygon, roof: Roof, base: float, origin: tuple[float, float]) -> tuple[Part, Part]:
@@ -680,6 +679,32 @@ def _storey_height(eave: float) -> float:
     from . import textures
     n = round(eave / textures.STOREY_M)
     return textures.STOREY_M if n < 1 else min(max(eave / n, STOREY_RANGE_M[0]), STOREY_RANGE_M[1])
+
+
+def _building_storey(wings: list[tuple[float, float]]) -> float:
+    """A building's one storey height (#80) from its wings' (eaves over where their storeys start, weight: roof
+    area). Each wing alone would take _storey_height (whole storeys of about STOREY_M filling it, its rows of windows
+    round(eaves / STOREY_M)). Of those heights, the ones that just fit each wing's rows, and STOREY_M, the one that
+    costs least: for each wing, by its weight, the rows it gains or loses plus how far its storey (and bricks) move
+    from its own, as a share; a wing too low for one row at it keeps a storey of its own (storey_of), at a cost of
+    one. Taking the main wing's alone (the first version) cost 1,020 wings in 901 buildings a row of windows (review)."""
+    from . import textures
+    lo, hi = STOREY_RANGE_M
+    lintel = textures.WINDOW_REACH["y"][1] / textures.STOREY_M
+    own = [(e, w, round(e / textures.STOREY_M), _storey_height(e)) for e, w in wings]
+    own = [(e, w, n, s) for e, w, n, s in own if n >= 1]
+    if not own:
+        return textures.STOREY_M
+    candidates = {textures.STOREY_M} | {s for *_, s in own} | {
+        min(max(e / (n - 1 + lintel), lo), hi) for e, _, n, _ in own}
+
+    def cost(h):
+        total = 0.0
+        for e, w, n, s in own:
+            rows = _storeys(e, h)
+            total += w * (1.0 if rows == 0 else abs(rows - n) + abs(h - s) / s)
+        return total
+    return min(sorted(candidates), key=lambda h: (round(cost(h), 9), abs(h - textures.STOREY_M)))
 
 
 def _storeys(eave: float, storey: float) -> int:
@@ -835,8 +860,9 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
         u = s_off + s - margin  # metres from the run's first bay
         if role in ("plain", "ground"):
             return [u, (z - origin) * textures.STOREY_M / h]
-        if role == "shopfront":
-            return [u / textures.BAY_M, (z - floor_z) / textures.SHOP_BAND_M]
+        if role == "shopfront":  # its own tile, whole bays fitted to each piece as before #80: its glass reaches to
+            # 0.16 m of a bay's ends, so a run's end margin (up to 0.8 m) would cut a shop window (#80 review)
+            return [s / length * max(1, round(length / textures.BAY_M)), (z - floor_z) / textures.SHOP_BAND_M]
         return [u / textures.BAY_M, (z - start) / h]
 
     def place(sv, zv):
@@ -1146,20 +1172,14 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
         return floor_z if st is None else st
 
     faces = _roof_faces(local if len(wings) == 1 else raw, wings, roof.ground)
-    # One storey height for the building (#80), so storeys and courses keep their size from wing to wing: its main
-    # wing's (the most roof), lowered for a lower wing's row of windows to fit under its eaves: to STOREY_M, and by
-    # STOREY_GIVE below the lesser of the two at most.
+    # One storey height for the building (#80), so storeys and courses keep their size from wing to wing, chosen so
+    # each wing keeps its own rows of windows where it can (_building_storey).
     storey = textures.STOREY_M
     if facade and faces:
         area: dict[int, float] = {}
         for face, _, k in faces:
             area[k] = area.get(k, 0.0) + face.area
-        main = max(area, key=lambda k: (area[k], -k))
-        storey = _storey_height(eaves[main] - start_of(main))
-        lowest = max(STOREY_RANGE_M[0], min(storey, textures.STOREY_M) * (1 - STOREY_GIVE))
-        lintel = textures.WINDOW_REACH["y"][1] / textures.STOREY_M
-        storey = min([storey] + [e / lintel for e in (eaves[k] - start_of(k) for k in area)
-                                 if e >= textures.STOREY_M / 2 and lowest <= e / lintel < storey])
+        storey = _building_storey([(eaves[k] - start_of(k), area[k]) for k in sorted(area)])
     ground_top = floor_z + storey if clad else None
 
     def storey_of(k):

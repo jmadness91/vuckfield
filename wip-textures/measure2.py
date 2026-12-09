@@ -349,8 +349,8 @@ def main():
     t1 = time.time()
     for wkb, seq in by.items():
         k, g = seq[-1]
-        if len(seq) > 1 and k.get("door") is not None and not len(g["door"].faces) and len(seq[0][1]["door"].faces):
-            k, g = seq[0]
+        if k.get("door") is not None and not len(g["door"].faces):  # a floor tried that left no door: the one before
+            k, g = next(((kk, gg) for kk, gg in reversed(seq) if len(gg["door"].faces)), (k, g))
         wid = ids.get(wkb)
         wall = walls.get(wid)
         clad = wall in textures.UPPER

@@ -193,9 +193,9 @@ def test_textures_and_uv_scale_survive_glb_round_trip(tmp_path):
     path.write_bytes(glb.name_images(trimesh.Scene([walls]).export(file_type="glb")))
     [m] = trimesh.load(path, force="scene").geometry.values()
     assert m.visual.material.baseColorTexture.size == textures.image("brick_red").size  # 256 px, or 1K photographic
-    # Plain wall UVs (here: the gable triangles) are metres / tile, starting at 0 along each wall: the 8 m gable end,
-    # split at its ridge into two 4 m halves, spans 4 m / the tile's width (one bay, D76) along the wall.
-    assert m.visual.uv[:, 0].max() == pytest.approx(4 / textures.SPECS["brick_red"].tile_m[0], abs=1e-3)
+    # Plain wall UVs (the gable triangles, the plinth under the floor, #83) are metres / tile along each wall's run
+    # from its first bay (#80): the 10 m long walls' three 3 m bays are centred, so they run from -0.5 m to 9.5 m.
+    assert m.visual.uv[:, 0].max() == pytest.approx(9.5 / textures.SPECS["brick_red"].tile_m[0], abs=1e-3)
 
 
 def test_textures_tile_seamlessly():
