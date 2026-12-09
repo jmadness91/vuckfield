@@ -63,8 +63,8 @@ re-checked in Unreal and which it carried over, and from which commit.
   cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - Buildings (Unreal PASS, looks yours): #41 the Swindells row; #63 semis one colour; #61 52 New Town's hip; #55 fewer
   ledges, #52, #53 Holy Cross's spire; #71 tagged ridges turned (Lion Mews' sawtooth kept?), #69 seam semis one material
-  (`roofs-71-69-f13abb8\`). Awaiting their check (ecc84ce): #72 floored eaves keep the ridge (D72, Oaklea Way lower),
-  #74 run-on gables (D73: the garages' west catslide, 7 Harlands Mews' cross gable; Blender pairs `previews\a74\`).
+  (`roofs-71-69-f13abb8\`); #72 floored eaves keep the ridge, #74 run-on gables (`roofs-72-74-01a4fd5\`). UNVERIFIED in
+  Unreal: #78 no wall normal facing in (3 Shepherds Way's black line; Blender pair `...-buildings\previews\b78\after\pairs\`).
 - Textures (#76, D76, 3069c77, UNVERIFIED in Unreal; Blender pairs `c:\source\vuckfield-textures\previews\t76e-after\pairs\`):
   photographic walls: red and buff brick, white and cream render, tile-hung and weatherboarded upper storeys on two-
   storey houses, by a draw (no wall or age tags in OSM; EPC age bands by UPRN: worth a registered download?). #80 #83 #84.

@@ -1,63 +1,57 @@
 # Lane: buildings
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 Folder `c:\source\vuckfield-buildings`, branch `lane/buildings`. Owns building geometry: `pipeline/vuckfield/`
 roofs, wings, outlines, facades and doors (placement; textures are the textures lane's, D70) and the
 building parts of meshes (shared with care: build.py,
 meshes.py). Queue: `gh issue list --label lane:buildings`.
 
 ## Now
-- Session 8 handed off after pushing #72 (D72) and #74 (D73) to main (e4591a6..ecc84ce), UNVERIFIED in Unreal. The
-  unreal lane shot befores (`experiments\before-72-73-74-76-bfc138a\`); its next check also waits for town's #73.
+- Paused by the owner after #78 went to main (212610c..f458d11), UNVERIFIED in Unreal. #79 is on `wip/buildings-79` (b6246ec),
+  its review FAILed; the fixes to make are listed on #79.
 
-## Done this session (eighth buildings session, 2026-12-08)
-- **#69's review fixes re-reviewed: PASS-WITH-UNVERIFIED.** Five weaknesses, none changing output (the world test would
-  catch each), are commented on #69. **#71 and #69 closed** on the Unreal PASS of f13abb8 (`pairs\roofs-71-69-f13abb8\`).
-  Pair 01's new footway at Oaklea Way is occlusion: the before's gable ends hid it (02 shows it in both).
-- **#72, D72 (7196152): an eave fitted under the 2 m floor is raised to it and the rise refitted there**
-  (`roofs._trimmed_rise`), so the ridge is not lifted with it. 20 roofs move, all better (mean -0.122 m rms). Oaklea
-  Way 9-17's ridges come down from 6.12-6.33 to 5.70-5.79 m, 0.04-0.14 m over the LIDAR's highest sample. Review
-  PASS-WITH-UNVERIFIED.
-- **#74, D73 (77e3a0e; fixes 5977fc0, ecc84ce): run-on gables.** A strip ending where the outline turns (30 degrees or
-  more), less than a wing short of its side, is offered as a gable whose slope runs on to that side. It is an extra
-  option, chosen only if it costs less, fits with at most 0.9 of the old error, hides nothing and draws no ledge.
-  - 9 roofs move, all better (mean -0.067 m): the garages 0.396 -> 0.301 (the N-S arm gabled, its west slope run on);
-    7 Harlands Mews 0.269 -> 0.226 (a cross gable, the flat top gone); ledged roofs 105 -> 104.
-  - The first version's review FAILed it: run-ons offered at party-wall points, and an `_improve` path. Both fixed;
-    re-review PASS-WITH-UNVERIFIED.
-  - Left: the garages' east arm (#77), 7 Harlands Mews' 2.05 m face, Hempstead Road 470803646's phantom cross gable.
-- **Opened:**
-  - #77: a dropped flat base frees a wing. The accounting fix moves 113 roofs, 43 of them worse.
-  - #79: ordinary wings draw ledges. The new-barn-lane join's 0.03-0.12 m outline shifts flipped 3 and 35 Shepherds
-    Way and nursery-lane 430027303 to ledged sets.
-- **#78 (the zig-zag on 3 Shepherds Way's wall) is not ours.** Blender at the same camera shows no line, and `defects`
-  finds no crack, so it is Unreal-side lighting (commented on #78; it is still labelled lane:buildings).
-- **Decisions and lessons.** D69 gets an appended Sand Ridge note. Two lessons: a new hypothesis kind wins on the
-  penalty before the fit; `gh` comments with backticks.
-- **Checks before the push:**
-  - all nine regions rebuilt on the rebased tree;
-  - pytest 737 passed, 2 skipped, with `VUCKFIELD_BLENDER` at a missing file; check.py OK;
-  - roof_report fit, compare and defects on the pushed code;
-  - Blender preview pairs in `previews\a74\pairs\`, main's build against mine.
-- **Correction to session 7's Done:** "full pytest before the push" was not quite true. The fixture test went green only
-  at f13abb8, and main was never red.
+## Done this session (ninth buildings session, 2026-12-08/09)
+- **#78 (p2, back from the unreal lane): wall and roof vertex normals facing into the building.** Three causes, fixed in
+  roofs.py and meshes.py; `_wall_bands` untouched for the textures lane's #80/#83/#84:
+  - `_clip_band`'s crossing extrapolated past an edge's end (t > 1) when a point within EPS_M of the cut was kept: a
+    sliver folded back over the wall (3 Shepherds Way: -1.06e-6 m). t is clamped.
+  - zero-area triangles (fans and earcut across collinear points, a door notch at the eave): `Part.without_slivers`
+    removes those under 1e-6 m^2 (float64 and float32; roofs also in plan) by an edge flip, so the part stays closed.
+    The first version deleted them; its review FAILed (T-junctions, a watertight test red).
+  - needles tilted neighbours' normals up to 30 deg: `_from_part` weights vertex normals by area.
+  - nine regions: flipped normals 351 -> 0, faces off > 8 deg 533 -> 0, zero-area 1,141 -> 0, non-manifold edges
+    town-centre 144 -> 1; open edges +2.6-7.6 % (T-junctions within 1e-5 m, mostly); doors unchanged. Re-review
+    PASS-WITH-UNVERIFIED. Blender pair `previews\b78\after\pairs\` (eye height: the wedge is gone).
+  - side finding passed to town: flipped normals in roads (55), water (43), rail (1), trees (450) glbs.
+- **#79: ledges from ordinary wings.** Refusing ledged sets (D63-style) fails town-wide (56 roofs > 0.1 m worse, 24
+  flat); preferring ledge-free sets moves 46, 41 worse. The run-on (draft D77): 13 roofs, none worse, ledged 106 -> 92.
+  Review FAIL (false ledges from the `ledges` fix, `_open_sides` vs `ledges`, LIDAR never read under 1 m, numbering).
+- **#77 closed, not planned** (coordinator's call): on today's code charging the free wing moves 93 roofs, 42 worse,
+  ledged 106 -> 121, the garages not at all. A narrower idea (free only if no box runs past the footprint) is drafted
+  in `b9\code_x77n`, unmeasured.
+- **#72 closed** on the Unreal PASS of 01a4fd5; #74 noted (PASS; open for 7 Harlands Mews' face and Hempstead Road
+  470803646's phantom gable).
+- **#47 re-measured** on 41c940c: 573 -> 453 m^2 of paving, unchanged; the decision stays the owner's.
+- **#41**: contact sheets redrawn (21 shared walls, 31 rejected), commented: two likely offsets (town-centre 471248309,
+  488343698) and two one-sided trims (421838035, 479583825) to try.
 
 ## Next
-1. The Unreal check of ecc84ce. Close #72 on PASS. #74 stays open for its two leftovers, unless #77 settles the
-   garages' east arm.
-2. #79 (ledges from ordinary wings) and #77 (the free wing), measured town-wide together: both are about which set
-   wins. Then #41's remainder (needs `tools/outline_sheet.py` and an eye), #47, #59, #8, #30.
+1. #79: fix the review's findings on `wip/buildings-79` (comment on #79 lists them; rebase, renumber D77 if taken),
+   re-fit nine regions, re-review, push.
+2. Review textures' `_wall_bands` batch (#80 #83 #84c: door and window moves) when the coordinator relays it.
+3. #41's four candidates; then #59, #8, #30 (read their last comments first).
 
-Helpers in the scratchpad `b8\` (may be gone):
-- **Fitting and comparing:** `fitall.sh TAG CODE` (roof_report fit of nine regions from a code copy), `run.py`, `moved.py A B`.
-- **Inputs:** `rb.py` (region inputs before the join, cached as rb5_*.pkl); `main\rb.py` (main's inputs after the join).
-- **Probes:** `show.py REGION ID` (CODE=dir: outline and wings in the building's frame); `probe.py` (SETS=... forces sets
-  into the finalists); `recheck.py`, `defects_some.py`, `ridgeband.py`, `syn74b.py`, `where.py`.
-- **Fits:** `fit_head.json` (97465c3), `fit_rf.json` (the pushed code), `fit_x74ra.json` (#77's experiment).
+Helpers in the scratchpad `b9\` (may be gone):
+- **Fitting:** `fitall.sh TAG CODE` (roof_report fit of nine regions from a code copy), `run.py`, `moved.py A B`;
+  fits `fit_base.json` (41c940c), `fit_c79m.json` (ledges fix alone), `fit_c79b.json` (wip/buildings-79), `fit_x77f.json`.
+- **Inputs and probes:** `rb.py` (region inputs, cached `rb9_*.pkl`), `show.py`, `plotroof.py OUT.png REGION/ID...`
+  (CODE=dir: LIDAR, wings, drawn - LIDAR), `ledgeclass.py` (each ledge's side and kind), `defects_some.py`.
+- **Meshes (#78):** `allglb.py BUILD` (normals and zero-area per glb kind); the reviewer's `r78\` (open78, tj78,
+  hole78b, count78).
 
-Lane venv: `pipeline\.venv\Scripts\python -I`. For previews, ask main for a GPU slot; render befores with
-`--build c:\source\vuckfield\build`.
+Lane venv: `pipeline\.venv\Scripts\python -I`. Blender befores: `--build c:\source\vuckfield-unreal\build` (main's).
 
 ## Blocked / waiting on user
 - #8: does The Highlands read as the pub? Unreal PASS on f427253 (pair `buildings-d50-f427253\01`).
 - Lion Mews' alternating ridges (#71, `roofs-71-69-f13abb8\` 07-08): do they look right?
+- #47: should Holy Cross's forecourt paving come back (573 -> 453 m^2 since its outline was redrawn)?

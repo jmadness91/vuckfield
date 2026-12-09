@@ -225,3 +225,20 @@ Append-only. Things that cost time once and must not cost it twice.
   could lose before trusting the rest: one storey height per building, clamped to 2.4 m, dropped 9 of 593 front doors
   while every geometry test passed; a wider range and a storey of its own for a wing too low for the building's
   brought all 593 back.
+- **2026-12-09 (buildings, #78): a black line Unreal draws on a wall can be the glb's normals.** A vertex normal at
+  3 Shepherds Way's eave corner pointed into the house (dot -1 against its face). Two causes:
+  - a sliver folded back over the wall: a clip that keeps points within a tolerance of its level extrapolated its
+    crossing past the edge's end (t > 1);
+  - zero-area triangles carry noise normals, which trimesh weights by their 180-degree corner.
+  Session 8 blamed lighting because Blender showed no line from a high camera; at eye height Blender shows the wedge
+  too. When a line follows no edge, compare the glb's NORMAL attribute with each face's own normal, signed (an
+  unsigned angle hides a flip). Clamp any interpolation parameter that a tolerance lets past 0..1.
+- **2026-12-09 (buildings, #78): a zero-area triangle can be what closes a mesh.** Deleting slivers opened
+  T-junctions: a watertight test went red, and new-town's open edges rose 26 %. A sliver's long side was the edge its
+  neighbour shared, and its short sides met the faces beyond. Remove one by an edge flip (split the triangle across its
+  longest side at the sliver's third corner), and let a row of slivers flip in turn.
+- 2026-12-09 (buildings, #79): a fix to a measure that a rule also accepts by can create what it measures.
+  - Reading a ray from an end on the outline as 0, but skipping the "covered" test that other rays get, made three
+    false 2 m ledges (the median of 0, 0, 4, 4).
+  - A run-on accepted because "the count fell" can lower the count without closing the ledge counted.
+  Give the rule and the measure one ray reader, and check that the thing counted is the thing changed.
