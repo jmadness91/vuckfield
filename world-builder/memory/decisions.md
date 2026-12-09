@@ -1903,3 +1903,70 @@ m75.py, mandiff.py; the review's `scratchpad\rv85`):
 UNVERIFIED in Unreal. Revisit if a line is kept whose floor has room for a pavement (none yet), or if the owner knows a
 pavement on one of these stretches (Eastbourne Road S's bands were not buried: its banks are 0.8 / 1.9 m and grading
 had cut them in; asked).
+
+## D79: A ledge the LIDAR does not show is run on to the outline, down to the base at most; a roof is not refused for one
+2026-12-09. #79. Refines D50, D63 and D73. A gable or lean-to of the chosen set may end short of the outline with the
+flat base showing beyond it (a ledge, D50). Once the set is chosen, such a part is run on to the outline at its own
+pitch (`wings._run_on`):
+- a gable's eave side becomes its two slopes, the one on that side run on (a catslide, drawn as two lean-tos meeting
+  at the ridge, like D73's run-on gable);
+- a gable's or lean-to's end runs on along its ridge; a gable drawn as two lean-tos runs on both together;
+- a lean-to's low side runs on down its slope.
+A slope runs on no lower than the base under the gap: where it would pass under it, only to where it meets it. It runs
+on only if all of these hold:
+- the fit's samples fit no worse. They start 1 m inside the outline on a 0.5 m grid, so a gap narrower than about
+  1.25 m holds none (5 of the 13 first run on, 3 Shepherds Way's among them) and is decided on geometry alone: the
+  rim's 1 m LIDAR blends roof, gutter and ground (why the fit leaves it out), and a flat strip that narrow beside a
+  pitched roof is no roof. A wider gap holds samples; where they read the lower roof, the ledge stays;
+- the side run on is a ledge no more, and `ledges` finds fewer in all (`_closes`);
+- its foot stands at least `RUNON_LOW_M` (1 m) up, and an end runs on only over a flat roof no higher than its eave
+  (or its ridge would stand through it);
+- it hides no wing (#61).
+Hips stay as they are: a hip run on is no shape roofs draws. The set is not chosen again, so no other roof moves.
+
+`wings.ledges` (and `_run_on`, which reads sides through the same `_ledge_sides`) counts a side as a ledge when two or
+more of its five rays read a gap within LEDGE_M with no other pitched wing just past them. A ray from a point on the
+outline or past it reads no gap (before, 4 m: no hit from a point a hair outside), and every ray, whatever it reads,
+is tested for a wing past it (before, rays reading 4 m never were). D50 took the median of three or more open rays: two
+covered 4 m rays with two at 0 made a 2 m ledge, and a side left the count when a wing came to cover one ray that read
+4 m, its strip of base still showing over the other two (3 Shepherds Way's west gable). D63's refusal (`_wall_ledge`)
+keeps D50's count (three or more open rays, their median), with the two ray fixes above: on all nine regions it chooses
+as before (no roof differs). On the count of two it chose otherwise for four roofs (The Highlands' front gables turned
+hips, town-centre 460094886 0.443 -> 0.496).
+
+Why: the new-barn-lane join moved 3 Shepherds Way's outline by 0.09 m, and its fit flipped to a set with a 1.01 m
+ledge. The gap lies in the 1 m rim the fit leaves unsampled, so nothing in the fit saw it.
+
+Rejected:
+- refusing any set with a ledge, as D63 refuses one from a wall box. Measured on nine regions (41c940c): ledged roofs
+  106 -> 1, but 56 roofs fit worse by more than 0.1 m and 24 complex roofs went flat (nursery-lane 430027303 from
+  0.390 to 0.698): where every set of wings draws one, only the single roof is left;
+- preferring sets without a ledge when one passes: 46 roofs move, 41 of them worse (8 by more than 0.05 m), 11 gain a
+  step, and two of #79's three roofs are unchanged (their ledge-free option is the single roof);
+- a cost for ledges (D50: the rim is left out on purpose);
+- the first version (review FAIL): a slope could end under the base if it stood over it over half the gap
+  (`RUNON_BASE_SHARE`), which left the base showing over its foot, a ledge `ledges` no longer saw, and lowered the
+  roof's eave (which `meshes.roof_pairs` reads) under the base; `_run_on` read sides its own way; a gable drawn as two
+  lean-tos ran its end on half by half. The second (review FAIL): `ledges` still took D50's median, so 3 Shepherds
+  Way's west gable left the count with its 0.7 m strip showing, and the count fell by three ledges never run on.
+
+Consequences (roof_report, nine regions, on 61c49fd's inputs (#87's frame); code without the change, with `ledges`'
+change alone, and with both; `scratchpad\b10\fit_f87.json`, `fit_c79d.json`, `fit_c79c.json`):
+- `ledges`' change alone moves no roof. Ledge records change on 97 roofs; ledged roofs 105 -> 127, ledges 140 -> 188
+  (8 roofs lose a false ledge, 30 gain one the median missed).
+- The run-on moves 20 roofs, none worse; 2 better by more than 0.01 m: nursery-lane 430027308 0.301 -> 0.255 (its
+  0.92 m step gone), town-centre 460204931 0.236 -> 0.226. Ledged roofs 127 -> 115, ledges 188 -> 165; steps over
+  0.3 m 231 -> 229; roofs hiding a higher wing over more than 10 % of it (#61) 43 -> 43. `defects` on the 20 finds
+  nothing drawn twice and no cracks. Every run-on on real data is a gable's eave side run on as a catslide; 9 Harlands
+  Mews' (harlands 442957853, #87's test roof) is one: its cross gable a catslide, the 0.49 m step it left gone, rms as
+  fitted.
+- #79's roofs: 3 Shepherds Way (new-town 424502950, rms 0.271, as fitted): its 1.01 m ledge is run on; its west
+  gable's end keeps a 0.72 m strip over two of its rays (that end run on fits the samples worse). nursery-lane
+  430027303 (0.390) draws none, its catslide stopping at the base 0.23 m short of the outline (a strip under
+  LEDGE_M). 35 Shepherds Way keeps its two: 1.05 m, where the base stands 0.18 m under the cross gable's eave, so the
+  slope would meet it within 0.25 m and leave 0.8 m showing; 0.56 m, on its hip, as before the join.
+- Ledges left: 115 roofs, mostly hips' sides and ends, gable ends whose gap the LIDAR shows lower or whose run fits
+  worse, and slopes that would meet the base well short of the outline.
+- 3 Shepherds Way's dark line down its gable wall (#79's other part) was #78's inward normals, fixed and confirmed in
+  Unreal (d01a57c).
+- UNVERIFIED in Unreal.

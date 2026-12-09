@@ -670,7 +670,9 @@ def test_a_gable_whose_slope_runs_on_where_the_building_turns(deg):
 @pytest.mark.parametrize("region_id, wid, most, shapes", [
     ("ringles-cross", 874824086, 0.32, ("shed_x", "shed_x")),  # the garages: their N-S gable, its west slope run on
     ("harlands", 442957842, 0.24, ("gabled_x",)),              # 7 Harlands Mews: its wing a cross gable, not flat
-    ("harlands", 442957853, 0.17, ("gabled_x", "hipped")),     # 9 Harlands Mews: kept (a run-on fits it worse)
+    # 9 Harlands Mews: kept (a run-on fits it worse); its cross gable's eave side run on as a catslide (#79): the step
+    # it left over the flat base (0.49 m) gone, rms as fitted
+    ("harlands", 442957853, 0.17, ("shed_x", "shed_x", "hipped")),
 ])
 def test_roofs_at_a_turn_follow_their_lidar(region_id, wid, most, shapes):
     # #74 on the LIDAR: two roofs D63 (#55) made worse than the ledges they lost (rms 0.40 and 0.27), now without a
@@ -723,3 +725,212 @@ def test_no_run_on_where_the_outline_does_not_turn_on_real_data():
     roof = roofs.fit_roof(way, dtm, dsm, way.id not in roof_report.UNSEEN["hempstead"],
                           roof_report.SHIFTS["hempstead"].get(way.id, (0.0, 0.0)))
     assert roof.shape == "gabled_x" and not roof.wings
+
+
+FRAME_79 = roofs.Frame(100.0, 200.0, 1.0, 0.0, 5.0, 4.0)
+PLOT_79 = Polygon([(95, 196), (105, 196), (105, 204), (95, 204)])  # 10 x 8 m: a -5..5, b -4..4 in FRAME_79
+
+
+def _samples(truth, inset=roofs.FIT_INSET_M):
+    """The fit's samples of a roof drawn as `truth` (_Box parts, their envelope), every 0.5 m from `inset` in."""
+    a, b = (g.ravel() for g in np.meshgrid(np.arange(-5 + inset, 5 - inset + 0.01, 0.5),
+                                           np.arange(-4 + inset, 4 - inset + 0.01, 0.5)))
+    return a, b, wings._envelope(truth, a, b)
+
+
+def _ledged_gable(gap: float = 1.0, base_eave: float = 3.0):
+    """A flat base and a gable (eave 4, rise 2) along the 10 x 8 m plot, its south eave side `gap` short of the
+    outline (b = -4): a ledge (D50). Samples as the fit takes them, of that roof."""
+    base = wings._Box(-5, 5, -4, 4, None, "flat", 0.0, base_eave, 0.0)
+    gable = wings._Box(-5, 5, -4 + gap, 4, "a", "gabled", 0.0, 4.0, 2.0)
+    return [base, gable], *_samples([base, gable])
+
+
+def _ledged(parts):
+    return wings.ledges([wings._to_wing(FRAME_79, p) for p in parts], PLOT_79)
+
+
+def _cost(parts, a, b, h):
+    return wings._cost(wings._envelope(parts, a, b), h)
+
+
+def test_a_ledge_the_lidar_does_not_show_is_run_on_to_the_outline():
+    # #79: a gap under 1 m lies in the rim the fit leaves out, so nothing there chose the set: the geometry alone decides,
+    # and the slope runs on to the outline at its pitch (a catslide, as two lean-tos meeting at the ridge)
+    parts, a, b, h = _ledged_gable()
+    assert len(_ledged(parts)) == 1
+    out = wings._run_on(parts, a, b, h, FRAME_79, PLOT_79)
+    assert not _ledged(out) and _cost(out, a, b, h) == pytest.approx(_cost(parts, a, b, h))
+    south = min((p for p in out if p.shape == "shed"), key=lambda p: p.b0)
+    assert (south.b0, south.b1, south.high) == pytest.approx((-4.0, 0.5, 0.5))
+    assert south.z(0.0, -3.0) == pytest.approx(4.0) and south.z(0.0, -4.0) == pytest.approx(4.0 - 2.0 / 3.5)
+
+
+@pytest.mark.parametrize("lower", [2.5, 2.7])
+def test_a_ledge_the_lidar_shows_stays(lower):
+    # ... but a gap wider than the rim has samples in it: where they read the lower roof, the ledge is the building's
+    # (a flat-roofed front), and stays. 2 m here, so the fit's first row (1 m in) lies in it; the catslide's foot
+    # would be 4 - 2 * 2 / 3 = 2.67 m, over the base at 2.5 m.
+    parts, a, b, _ = _ledged_gable(gap=2.0, base_eave=2.5)
+    h = wings._envelope([replace_box(parts[0], eave=lower), parts[1]], a, b)
+    assert len(_ledged(parts)) == 1
+    assert wings._run_on(parts, a, b, h, FRAME_79, PLOT_79) == parts
+    # (and where they read the slope run on, it runs on: the samples decide, not the gap's width)
+    run = [parts[0], *wings._run_one(parts, 1, "b", -1, 2.0)[0][1:]]
+    h = wings._envelope(run, a, b)
+    assert not _ledged(wings._run_on(parts, a, b, h, FRAME_79, PLOT_79))
+
+
+def replace_box(p, **kw):
+    return dataclasses.replace(p, **kw)
+
+
+@pytest.mark.parametrize("base_eave, runs_on", [(3.5, True), (3.9, False)])
+def test_a_run_on_foot_stops_at_the_base(base_eave, runs_on):
+    # Review of #79: a slope run on to a foot under the flat base left the base showing over it, a ledge `ledges` no
+    # longer saw, and lowered the roof's eave under the base. The catslide's foot at the outline would be 4 - 2 / 3.5 =
+    # 3.43 m. It runs on only to where it meets the base: a base at 3.5 m leaves a 0.125 m strip, no ledge (LEDGE_M);
+    # one at 3.9 m leaves 0.825 m, still a ledge, so nothing runs on.
+    parts, a, b, h = _ledged_gable(base_eave=base_eave)
+    assert len(_ledged(parts)) == 1
+    out = wings._run_on(parts, a, b, h, FRAME_79, PLOT_79)
+    assert (out != parts) == runs_on
+    if runs_on:
+        assert not _ledged(out) and min(p.eave for p in out[1:]) == pytest.approx(base_eave)
+        south = min(out[1:], key=lambda p: p.b0)
+        assert south.b0 == pytest.approx(-3.0 - (4.0 - base_eave) / (2.0 / 3.5))
+
+
+def test_an_end_runs_on_along_its_ridge():
+    # a gable's end 1 m short of the outline runs on along its ridge; its eaves and ridge stay at their heights
+    base = wings._Box(-5, 5, -4, 4, None, "flat", 0.0, 3.0, 0.0)
+    gable = wings._Box(-5, 4, -4, 4, "a", "gabled", 0.0, 4.0, 2.0)
+    a, b, h = _samples([base, gable])
+    assert len(_ledged([base, gable])) == 1
+    out = wings._run_on([base, gable], a, b, h, FRAME_79, PLOT_79)
+    assert out == [base, dataclasses.replace(gable, a1=5.0)] and not _ledged(out)
+
+
+def test_a_gable_drawn_as_two_lean_tos_runs_on_its_end_as_one():
+    # Review of #79: a gable drawn as two lean-tos (a run-on gable, #74, or a catslide) ran its end on half by half. Here
+    # only the south half's end is a ledge (a lean-to past the north half's end covers its rays): run on alone, its
+    # ridge would end past the north half's, an upright face over the lean-to. Both halves run on together.
+    base = wings._Box(-5, 5, -4, 4, None, "flat", 0.0, 3.0, 0.0)
+    south = wings._Box(-5, 4, -4, 0, "a", "shed", 0.0, 4.0, 2.0)
+    north = wings._Box(-5, 4, 0, 4, "a", "shed", 0.0, 4.0, 2.0)
+    porch = wings._Box(4, 5, 0, 4, "b", "shed", 4.0, 3.0, 1.0)  # high against the north half's end
+    parts = [base, south, north, porch]
+    assert wings._partner(parts, 1) == 2 and wings._partner(parts, 2) == 1 and wings._partner(parts, 3) is None
+    assert [i for i, *_ in wings._open_sides(parts, FRAME_79, PLOT_79)] == [1]
+    a, b, h = _samples(parts)
+    out = wings._run_on(parts, a, b, h, FRAME_79, PLOT_79)
+    assert [p.a1 for p in out[1:3]] == [5.0, 5.0] and out[3] == porch and not _ledged(out)
+
+
+def test_an_end_is_not_run_on_into_a_higher_flat_roof():
+    # Review of #79: a gable's end (eave 4, ridge 6) 1 m short of the outline, a flat block 5 m up in the gap: run on, its
+    # ridge would stand through the block's roof. A slope stops where it meets a flat roof; an end does not run on over
+    # one higher than its eave.
+    base = wings._Box(-5, 5, -4, 4, None, "flat", 0.0, 3.0, 0.0)
+    block = wings._Box(4, 5, -4, 4, None, "flat", 0.0, 5.0, 0.0)
+    gable = wings._Box(-5, 4, -4, 4, "a", "gabled", 0.0, 4.0, 2.0)
+    parts = [base, block, gable]
+    a, b, h = _samples(parts)
+    assert wings._run_on(parts, a, b, h, FRAME_79, PLOT_79) == parts
+    low = dataclasses.replace(block, eave=3.5)  # one under its eave: the end runs on over it
+    assert wings._run_on([base, low, gable], a, b, _samples([base, low, gable])[2], FRAME_79, PLOT_79)[2].a1 == 5.0
+
+
+def test_a_lean_to_runs_on_down_its_slope():
+    # a lean-to (high at b = 4) whose low side stops 1 m short of the outline runs on in its own plane
+    base = wings._Box(-5, 5, -4, 4, None, "flat", 0.0, 2.5, 0.0)
+    shed = wings._Box(-5, 5, -3, 4, "a", "shed", 4.0, 3.0, 1.4)
+    a, b, h = _samples([base, shed])
+    out = wings._run_on([base, shed], a, b, h, FRAME_79, PLOT_79)
+    r = out[1]
+    assert (r.b0, r.b1) == (-4.0, 4.0) and not _ledged(out)
+    for bb in (-3.0, 0.0, 4.0):
+        assert r.z(0.0, bb) == pytest.approx(shed.z(0.0, bb))
+    assert r.z(0.0, -4.0) == pytest.approx(3.0 - 1.4 / 7)
+
+
+@pytest.mark.parametrize("eave, runs_on", [(1.1, False), (1.5, True)])
+def test_a_run_on_foot_stays_runon_low_m_up(eave, runs_on):
+    # with no base under the gap, a lean-to's foot run on must still end RUNON_LOW_M up (1.1 - 2 / 7 = 0.81 m: no)
+    shed = wings._Box(-5, 5, -3, 4, "a", "shed", 4.0, eave, 2.0)
+    a, b, h = _samples([shed])
+    out = wings._run_on([shed], a, b, h, FRAME_79, PLOT_79)
+    assert (out != [shed]) == runs_on
+
+
+def test_a_run_on_that_would_hide_a_wing_stays(monkeypatch):
+    # #61's veto holds for a run-on too
+    parts, a, b, h = _ledged_gable()
+    monkeypatch.setattr(wings, "_hides", lambda boxes: True)
+    assert wings._run_on(parts, a, b, h, FRAME_79, PLOT_79) == parts
+
+
+def test_covered_rays_make_no_ledge():
+    # Review of #79: a ray that read 0 (the end on the outline) or 4 m (the outline further) skipped the "covered by
+    # another wing" test. A gable's east end on the outline for two rays, 2 m short for one, and 4 m short for two that
+    # a wing beyond it covers made a median of 2.0: a false ledge. Every ray is tested now: (0, 0, 2) is no ledge.
+    poly = Polygon([(-5, -2.5), (5, -2.5), (5, -0.5), (7, -0.5), (7, 0.5), (12, 0.5), (12, 2.5), (-5, 2.5)])
+    gable = roofs.Wing(roofs.Frame(0.0, 0.0, 1.0, 0.0, 5.0, 2.5), "gabled", 4.0, 2.0)
+    beyond = roofs.Wing(roofs.Frame(8.5, 1.5, 1.0, 0.0, 3.5, 1.0), "gabled", 4.0, 1.0)
+    assert wings.ledges([gable, beyond], poly) == []
+    assert wings.ledges([gable, beyond], poly, d50=True) == []  # D63's reading too: (0, 0, 2) has a median of 0
+
+
+def test_a_run_on_closes_its_side_and_the_count_falls():
+    # Review of #79: a run-on counts only if the side run on is a ledge no more (not merely out of the count because
+    # another side left it) and `ledges` finds fewer in all (not one closed and another opened)
+    before = [(1, "b", -1, 1.0), (2, "a", 1, 0.7)]
+    assert wings._closes(before, [(2, "a", 1, 0.7)], [1], "b", -1)
+    assert not wings._closes(before, [(1, "b", -1, 0.4)], [1], "b", -1)  # fewer, but the side run on still a ledge
+    assert not wings._closes(before, [(2, "a", 1, 0.7), (3, "a", -1, 0.5)], [1], "b", -1)  # closed, another opened
+    assert wings._closes(before, [(2, "a", 1, 0.7)], [1, 2], "a", -1)  # part 2 keeps its other side's ledge
+
+
+def test_a_side_stays_a_ledge_while_two_of_its_rays_read_one():
+    # Review of #79: 3 Shepherds Way's west gable ends 0.7 m short of the outline over two of its five rays, a wing
+    # covers the others. Read as the median of three or more open rays, it left the count when a catslide came to cover
+    # the third (it read 4 m), its strip of base still showing. Two open rays reading a gap within LEDGE_M make a ledge.
+    poly = Polygon([(-5, -2.5), (4.7, -2.5), (4.7, -0.5), (9.5, -0.5), (9.5, 2.5), (-5, 2.5)])
+    gable = roofs.Wing(roofs.Frame(-0.5, 0.0, 1.0, 0.0, 4.5, 2.5), "gabled", 4.0, 2.0)
+    for b0 in (0.5, -0.5):  # beyond it, a wing covering two rays (one open ray reads 4 m), then three
+        beyond = roofs.Wing(roofs.Frame(6.75, (b0 + 2.5) / 2, 1.0, 0.0, 2.75, (2.5 - b0) / 2), "gabled", 4.0, 1.0)
+        assert (0, 0.7) in wings.ledges([gable, beyond], poly)
+
+
+@pytest.mark.parametrize("region_id, wid, left", [
+    # 3 Shepherds Way: the new-barn-lane join's outline shift flipped it to a set with a 1.01 m ledge, run on; its west
+    # gable's end keeps a 0.7 m strip over two rays (its end run on fits the samples worse), as the review of #79 found
+    ("new-town", 424502950, [0.72]),
+    ("nursery-lane", 430027303, []),  # its west arm's south eave, 0.92 m short: run on to the base, 0.23 m short
+])
+def test_ledges_the_join_drew_are_run_on(region_id, wid, left):
+    # #79 on the LIDAR: each keeps the set it was fitted (rms as chosen), its ledge run on as a catslide
+    import importlib.util
+    from test_outlines import _need_classes
+    if not (REGION_CACHE.parent / region_id / "dsm_lz_1m.tif").exists():
+        pytest.skip(f"needs {region_id} LIDAR")
+    _need_classes(region_id)
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    _, dtm, dsm, ways = roof_report.region_buildings(region_id)
+    way = next(w for w in ways if w.id == wid)
+    shift = roof_report.SHIFTS[region_id].get(wid, (0.0, 0.0))
+    roof = roofs.fit_roof(way, dtm, dsm, wid not in roof_report.UNSEEN[region_id], shift)
+    assert roof.shape == "complex"
+    assert [g for _, g in wings.ledges(roof.wings, way.polygon())] == pytest.approx(left, abs=0.02)
+    assert sum(w.shape == "shed" or w.shape == "shed_x" for w in roof.wings) >= 2  # a gable's two slopes, one run on
+
+
+def test_an_end_on_the_outline_reads_no_gap():
+    # #79: a ray from a wing's end lying on the outline, or a hair past it, read 4 m (no hit from a point just outside):
+    # two such rays, two on it and one into a 2 m bay made a median of 2.0, a ledge where the end meets the outline
+    poly = Polygon([(0, -4), (10 - 4e-9, -4), (10 + 2.5e-9, 2.5), (12, 2.5), (12, 4), (0, 4)])
+    gable = roofs.Wing(roofs.Frame(5.0, 0.0, 1.0, 0.0, 5.0, 4.0), "gabled", 4.0, 2.0)
+    assert wings.ledges([gable], poly) == [] and wings.ledges([gable], poly, d50=True) == []

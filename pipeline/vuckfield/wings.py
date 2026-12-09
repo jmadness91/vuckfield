@@ -18,6 +18,8 @@ decomposition approach"), chosen greedily against the LIDAR:
    at the main ridge, a wing runs on to a gable end); drop wings the others cover.
 4. Acceptance: the wings must cut the error of the best single roof (or of the gable with its ridge off the middle
    that roofs.fit_roof chose, #31), refitted on the same samples, by ACCEPT.
+5. Run-ons: a gable or lean-to of the chosen set that ends short of the outline with the flat base showing past it (a
+   ledge, D50) is run on to the outline at its own pitch where the LIDAR does not show the step (#79).
 
 Heights are above the local ground; LIDAR ground inside a footprint (an outline drawn too big, a yard) is left
 out, as for a single roof.
@@ -659,10 +661,26 @@ def _improve(picked: tuple[int, ...], hyps: list[_Box], Z: np.ndarray, h: np.nda
     return tuple(sorted(cur))
 
 
-def ledges(ws, poly: Polygon) -> list[tuple[int, float]]:
-    """A roof's ledges (D50): pitched wing ends whose median gap to the outline, over five rays along the end, is
-    within LEDGE_M, with no other pitched wing just past the end, so the flat base shows there as a step. They lie in
-    the rim the fit never samples, so its error does not see them. (pitched wing index, gap in m); `ws`: roofs.Wing."""
+def ledges(ws, poly: Polygon, d50: bool = False) -> list[tuple[int, float]]:
+    """A roof's ledges (D50): pitched wing sides short of the outline by a gap within LEDGE_M, with no other pitched
+    wing just past them, so the flat base shows there as a step (`_ledge_sides`). They lie in the rim the fit never
+    samples, so its error does not see them. (pitched wing index, gap in m: the median of the side's rays that read
+    one); `ws`: roofs.Wing. d50: read as D50 did, for D63's refusal (_wall_ledge)."""
+    return [(i, round(float(np.median(gaps)), 2)) for i, _, gaps in _ledge_sides(ws, poly, d50)]
+
+
+def _ledge_sides(ws, poly: Polygon, d50: bool = False) -> list[tuple[int, np.ndarray, list[float]]]:
+    """The sides `ledges` counts: (pitched wing index, the side's outward direction (BNG), the gaps its open rays read
+    within LEDGE_M). Five rays go out from a side; one that starts outside the outline is not read. Each reads the gap
+    to the outline: 0 from a point on it or past it (#79: a hair outside, it read 4 m), 4 if the outline is further. A
+    ray is open unless another pitched wing lies just past the side (within 0.2 m, or half the gap); every ray is tested
+    so (#79: one that read 0 or 4 m was not, and two covered 4 m rays with two at 0 made a 2 m ledge). Two or more open
+    rays reading a gap within LEDGE_M make a ledge, whatever the others read (#79's review: the median of three or more
+    open rays let a side leave the count when another wing came to cover one ray that read 4 m, its 0.7 m strip of base
+    still showing over the other two: 3 Shepherds Way's west gable). `_run_on` reads sides only through this. d50:
+    as D50 read them, for D63 (_wall_ledge): three or more open rays whose median lies within LEDGE_M (and the
+    median's gaps); read so, D63's choices stay as they were (the count of two moved four roofs: The Highlands' front
+    gables turned hips, town-centre 460094886 0.443 -> 0.496)."""
     out = []
     pitched = [k for k in ws if k.shape != "flat"]
     for i, k in enumerate(pitched):
@@ -675,31 +693,38 @@ def ledges(ws, poly: Polygon) -> list[tuple[int, float]]:
                 p0 = c + d * half + perp * s
                 if not poly.contains(Point(*(p0 - d * 0.1))):
                     continue
-                hit = LineString([p0, p0 + d * 4.0]).intersection(poly.exterior)
-                if hit.is_empty:
-                    gaps.append(4.0)
-                    continue
-                g = min(Point(*p0).distance(q) for q in getattr(hit, "geoms", [hit]))
+                if not poly.contains(Point(*p0)):
+                    g = 0.0  # the end reaches the outline here (on it, or past it)
+                else:
+                    hit = LineString([p0, p0 + d * 4.0]).intersection(poly.exterior)
+                    g = 4.0 if hit.is_empty else min(Point(*p0).distance(q) for q in getattr(hit, "geoms", [hit]))
                 q = p0 + d * min(0.2, g / 2)  # covered by another pitched wing just past the end?
                 covered = any(abs((q[0] - o.frame.cx) * o.frame.ux + (q[1] - o.frame.cy) * o.frame.uy)
                               <= o.frame.hl + 1e-3
                               and abs(-(q[0] - o.frame.cx) * o.frame.uy + (q[1] - o.frame.cy) * o.frame.ux)
                               <= o.frame.hw + 1e-3 for j, o in enumerate(pitched) if j != i)
-                gaps.append(None if covered else g)
-            gs = [g for g in gaps if g is not None]
-            if len(gs) >= 3 and LEDGE_M[0] < np.median(gs) < LEDGE_M[1]:
-                out.append((i, round(float(np.median(gs)), 2)))
+                if not covered:
+                    gaps.append(g)
+            if d50:
+                if len(gaps) >= 3 and LEDGE_M[0] < np.median(gaps) < LEDGE_M[1]:
+                    out.append((i, d, gaps))
+                continue
+            inside = [g for g in gaps if LEDGE_M[0] < g < LEDGE_M[1]]
+            if len(inside) >= 2:
+                out.append((i, d, inside))
     return out
 
 
 def _wall_ledge(boxes: list[_Box], frame: roofs.Frame, poly: Polygon) -> bool:
     """#55: whether a wing from a wall inside the footprint (`wall`, _wall_boxes) draws a ledge (D50, `ledges`). A
-    ledge another wing draws is not the wall box's, so does not count against it."""
+    ledge another wing draws is not the wall box's, so does not count against it. Read as D50 did (`ledges`' d50),
+    so #79's count leaves D63's choices as they were."""
     if not any(w.wall or w.turn for w in boxes):
         return False
     parts = [p for w in boxes for p in _split(w)]
     pitched = [p for p in parts if p.shape != "flat"]  # `ledges` numbers the pitched wings in this order
-    return any(pitched[i].wall or pitched[i].turn for i, _ in ledges([_to_wing(frame, p) for p in parts], poly))
+    drawn = ledges([_to_wing(frame, p) for p in parts], poly, d50=True)
+    return any(pitched[i].wall or pitched[i].turn for i, _ in drawn)
 
 
 def _hides(boxes: list[_Box]) -> bool:
@@ -928,4 +953,119 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
         best = best_runon
     if best is None:
         return None
-    return [_to_wing(frame, p) for w in best[1] for p in _split(w)]
+    return [_to_wing(frame, p) for p in _run_on([p for w in best[1] for p in _split(w)], a, b, h, frame, poly)]
+
+
+def _open_sides(parts: list[_Box], frame: roofs.Frame, poly: Polygon) -> list[tuple[int, str, int, float]]:
+    """#79: the sides `ledges` counts (read by _ledge_sides, so the two never disagree), as (index in parts, the axis
+    the side lies across, +1 or -1, how far to run it on: its longest open gap under LEDGE_M[1], so the part reaches
+    the outline all along over them; it is drawn only inside it)."""
+    pitched = [j for j, p in enumerate(parts) if p.shape != "flat"]  # _ledge_sides numbers them in this order
+    u, v = np.array([frame.ux, frame.uy]), np.array([-frame.uy, frame.ux])
+    out = []
+    for k, d, gaps in _ledge_sides([_to_wing(frame, p) for p in parts], poly):
+        da, db = float(d @ u), float(d @ v)
+        axis, sign = ("a", 1 if da > 0 else -1) if abs(da) > 0.5 else ("b", 1 if db > 0 else -1)
+        out.append((pitched[k], axis, sign, max(gaps)))
+    return out
+
+
+def _partner(parts: list[_Box], i: int) -> int | None:
+    """The other slope of the gable lean-to i is drawn as half of (_split of a run-on gable, or a catslide): a lean-to
+    along the same ridge, over the same length, meeting it there at the same height."""
+    p = parts[i]
+    if p.shape != "shed":
+        return None
+    ends = (p.a0, p.a1) if p.along == "a" else (p.b0, p.b1)
+    across = (p.b0, p.b1) if p.along == "a" else (p.a0, p.a1)
+    for j, q in enumerate(parts):
+        if j == i or q.shape != "shed" or q.along != p.along or abs(q.high - p.high) > 1e-9:
+            continue
+        q_ends = (q.a0, q.a1) if q.along == "a" else (q.b0, q.b1)
+        q_across = (q.b0, q.b1) if q.along == "a" else (q.a0, q.a1)
+        if (max(abs(x - y) for x, y in zip(ends, q_ends)) < 1e-9 and abs(p.eave + p.rise - q.eave - q.rise) < 1e-3
+                and (abs(across[1] - q_across[0]) < 1e-9 or abs(across[0] - q_across[1]) < 1e-9)):
+            return j
+    return None
+
+
+def _run_one(parts: list[_Box], i: int, axis: str, sign: int, g: float) -> tuple[list[_Box], list[int]] | None:
+    """#79: part i run on by g past its side (the one across `axis`, at `sign`), at its own pitch: (the parts then,
+    the indices of those run on). A gable's or a lean-to's end runs on along its ridge, a gable drawn as two lean-tos
+    both together (review of #79: one alone left an upright face over the base); a lean-to's low side down its slope;
+    a gable's eave side as its two slopes, the one on that side run on (a catslide, drawn as two lean-tos meeting at
+    the ridge, as a run-on gable is, #74). None for a pair of gables, a hip, a spire or a lean-to's high side."""
+    p = parts[i]
+    key = ("a1" if sign > 0 else "a0") if axis == "a" else ("b1" if sign > 0 else "b0")
+    if p.shape in ("gabled", "shed") and axis == p.along and p.n == 1:  # an end: the ridge runs on
+        both = [i] + [j for j in [_partner(parts, i)] if j is not None]
+        return [replace(q, **{key: getattr(q, key) + sign * g}) if j in both else q
+                for j, q in enumerate(parts)], both
+    if p.shape == "gabled" and p.n == 1:
+        lo, hi = (p.b0, p.b1) if axis == "b" else (p.a0, p.a1)
+        ridge = (lo + hi) / 2
+        halves = [replace(p, shape="shed", high=ridge,
+                          **({"b0": y0, "b1": y1} if axis == "b" else {"a0": y0, "a1": y1}))
+                  for y0, y1 in ((lo, ridge), (ridge, hi))]
+        k = 1 if sign > 0 else 0
+        run, _ = _run_one([halves[k]], 0, axis, sign, g)
+        return parts[:i] + [halves[1 - k]] + run + parts[i + 1:], [i + 1]
+    if p.shape == "shed" and abs(getattr(p, key) - p.high) > 1e-9:  # its low side, down its slope
+        run = abs(getattr(p, key) - p.high)
+        r = replace(p, **{key: getattr(p, key) + sign * g}, eave=p.eave - p.rise * g / run,
+                    rise=p.rise * (run + g) / run)
+        return parts[:i] + [r] + parts[i + 1:], [i]
+    return None
+
+
+def _closes(before: list, after: list, ran: list[int], axis: str, sign: int) -> bool:
+    """#79: whether running a side on did what it was for: the side is a ledge no more (no part run on keeps one
+    facing that way), and `ledges` finds fewer in all. before, after: _open_sides' sides."""
+    return len(after) < len(before) and not any(j in ran and (a, s) == (axis, sign) for j, a, s, _ in after)
+
+
+def _run_on(parts: list[_Box], a, b, h, frame: roofs.Frame, poly: Polygon) -> list[_Box]:
+    """#79: the chosen set's ledges (D50) closed where the LIDAR does not show them. A gable or a lean-to that ends
+    short of the outline, with the flat base showing past it, is run on to the outline at its own pitch (_run_one); a
+    slope runs on no lower than the base under the gap, only to where it meets it (a foot under the base left the base
+    showing over it, a ledge `ledges` no longer saw, and lowered the roof's eave: review of #79, 441976345, 430027303).
+    It is run on if then:
+    - the fit's samples fit no worse. They start FIT_INSET_M inside the outline, on a grid a further 0.25 m or so in,
+      so a gap narrower than about 1.25 m holds none (review of #79: 5 of the 13 run on, 3 Shepherds Way's among them)
+      and is decided on geometry alone: the rim's 1 m LIDAR blends roof, gutter and ground, and a flat strip that
+      narrow beside a pitched roof is no building's roof. A wider gap does hold samples; where they read the lower
+      roof, the ledge stays. Without this a 0.1 m shift of the outline could flip a roof to a set with a ledge;
+    - the side is a ledge no more, and `ledges` finds fewer in all (_closes): what is counted is what changed;
+    - its foot stands at least RUNON_LOW_M up, and no lower than the flat roof under the gap (a slope stops where it
+      meets it, above; an end runs on only over a flat roof no higher than its eave, or its ridge would stand through
+      it: review of #79);
+    - it hides no wing (#61).
+    Hips stay as they are (a hip run on is no shape roofs draws). The set itself is not chosen again, so no other roof
+    moves. parts: the set as drawn (_split), the base first if it has one."""
+    cost = _cost(_envelope(parts, a, b), h)
+    sides = _open_sides(parts, frame, poly)
+    while sides:
+        for i, axis, sign, g in sides:
+            p = parts[i]
+            edge = (p.a1 if sign > 0 else p.a0) if axis == "a" else (p.b1 if sign > 0 else p.b0)
+            mid = ((edge + sign * g / 2, (p.b0 + p.b1) / 2) if axis == "a"
+                   else ((p.a0 + p.a1) / 2, edge + sign * g / 2))  # the gap's middle
+            base = max((q.eave for q in parts if q.shape == "flat" and q.inside(*mid)), default=-np.inf)
+            if axis != p.along and p.shape in ("gabled", "shed") and p.rise > 0:  # down its slope: to the base at most
+                g = min(g, (p.eave - base) / (p.rise / p.run))
+            got = _run_one(parts, i, axis, sign, g) if g > roofs.EPS_M else None
+            if got is None:
+                continue
+            trial, ran = got
+            if any(trial[j].eave < max(RUNON_LOW_M, base - roofs.Z_TOL_M) for j in ran):
+                continue  # too low a foot; or an end run on into a flat roof higher than its eave (a slope stops at it)
+            if _cost(_envelope(trial, a, b), h) > cost + 1e-9 or _hides(trial):
+                continue
+            after = _open_sides(trial, frame, poly)
+            if not _closes(sides, after, ran, axis, sign):
+                continue
+            parts, cost, sides = trial, _cost(_envelope(trial, a, b), h), after
+            break
+        else:
+            break
+    return parts
