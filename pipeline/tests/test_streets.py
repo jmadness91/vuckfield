@@ -713,6 +713,76 @@ def test_the_banks_keep_the_street_and_hold_a_path_to_its_slope():
     assert (slope(streets.banked(Z, grid, plan)) <= np.maximum(slope(Z), streets.SHAPE_PATH_SLOPE) + 1e-6).all()
 
 
+def _open_ground(Z0=10.0):
+    """No streets, and a flat grid at Z0 (2 m cells, 20 m past the region's edge): the banks' own rules alone."""
+    r = region()
+    grid = meshes.TerrainSurface(r, _Hillside(0.0), margin_m=20.0)
+    grid.Z = np.full(grid.Z.shape, Z0)
+    return streets.plan([], [], [], r), grid
+
+
+def test_the_banks_raise_no_spared_vertex():
+    """#73 (test gap): a vertex in `spare` (under a building, or held by water or a deck) does not rise with the banks
+    above where levelling and grading left it, though its neighbour was filled; without `spare` it would follow."""
+    plan, grid = _open_ground()
+    Z = grid.Z.copy()
+    Z[60, :] += 2.0  # a row filled 2 m, as levelling fills a street's low side
+    spare = np.zeros(Z.shape, bool)
+    spare[61, 40:60] = True  # the next row, under a house for 40 m
+    free, held = streets.banked(Z, grid, plan), streets.banked(Z, grid, plan, spare=spare)
+    assert (free[61, 40:60] > Z[61, 40:60] + 0.5).all()  # it would follow the fill
+    assert (held[spare] <= Z[spare] + 1e-12).all()
+    assert (held[61, 70:90] > Z[61, 70:90] + 0.5).all()  # beside the house it still does
+
+
+def test_the_banks_keep_a_natural_bank_as_steep_as_it_was():
+    """#73 (test gap): the open ground follows a moved vertex no steeper than BANK_SLOPE along an edge, "or than it
+    was": a vertex above a natural bank steeper than that moves only as far as the vertex below it (and keeps the
+    bank), instead of being cut back to BANK_SLOPE."""
+    plan, grid = _open_ground()
+    grid.Z[61:, :] += 3.0  # a natural bank 3 m high across one 2 m cell: 1.5, steeper than BANK_SLOPE
+    Z = grid.Z.copy()
+    Z[60, :] -= 0.5  # the row below it cut 0.5 m
+    banked = streets.banked(Z, grid, plan)
+    assert np.allclose(banked[61, 20:100], grid.Z[61, 20:100] - 0.5)  # follows by as much, the bank kept
+    assert 3.0 > streets.BANK_SLOPE * grid.spacing
+
+
+def test_a_vertex_two_neighbours_pull_apart_goes_halfway(monkeypatch):
+    """#73 (test gap): where a filled neighbour and a cut one each allow a vertex a range the other does not reach
+    (lo > hi), it goes halfway between the two limits, not to either (np.clip would take the cut's)."""
+    monkeypatch.setattr(streets, "BANK_ROUNDS", 1)  # one round: the limits as the vertex first meets them
+    plan, grid = _open_ground()
+    Z = grid.Z.copy()
+    Z[:, 49] += 4.0  # a column filled 4 m
+    Z[:, 51] -= 3.0  # and the next but one cut 3 m
+    banked = streets.banked(Z, grid, plan)
+    rise = streets.BANK_SLOPE * grid.spacing
+    lo, hi = 14.0 - rise, 7.0 + rise  # from its west and east neighbours along the row (the diagonals allow more)
+    assert lo > hi and np.allclose(banked[5:-5, 50], (lo + hi) / 2)
+
+
+def test_the_banks_keep_a_path_as_grading_left_it():
+    """#73 (test gap): the path rule's reference is the ground levelling and grading left (`banked`'s input), not the
+    ground as it was: a path grading tilted across a cut may stay as tilted after the banks, and no more, rather than
+    being flattened back to SHAPE_PATH_SLOPE against the untouched ground."""
+    r, plan, grid, Z, cut = _flat_street()
+    banked = streets.banked(Z, grid, plan)
+    v, f = streets.conform(plan.paved.difference(plan.roads_near.buffer(streets.KERB_REACH_M)), r)
+
+    def slope(H):
+        ground = meshes.TerrainSurface(r, _Hillside(0.0))
+        i0, j0 = int(round((r.min_n - grid.ns[0]) / 2)), int(round((r.min_e - grid.es[0]) / 2))
+        ground.Z = H[i0:i0 + ground.Z.shape[0], j0:j0 + ground.Z.shape[1]]
+        t = np.dstack([v[f], ground.sample(v[:, 0], v[:, 1])[f]])
+        nrm = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        return np.hypot(nrm[:, 0], nrm[:, 1]) / np.abs(nrm[:, 2])
+
+    assert slope(grid.Z).max() < 1e-9 and slope(Z).max() > 0.9  # flat as it was; grading tilted it
+    assert slope(banked).max() > streets.SHAPE_PATH_SLOPE + 0.3  # kept as grading left it...
+    assert (slope(banked) <= np.maximum(slope(Z), streets.SHAPE_PATH_SLOPE) + 1e-6).all()  # ...and no steeper
+
+
 def test_both_sides_of_a_seam_shape_its_ground_alike():
     """#19 (D66): levelling, grading and the banks each read what both regions at a seam see, so the two shape the
     vertices on their seam to the same heights."""
