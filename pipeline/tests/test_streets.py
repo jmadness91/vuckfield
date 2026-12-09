@@ -881,6 +881,106 @@ def test_levelling_leaves_no_path_steeper_than_it_was_or_than_the_limit():
     assert np.abs(Z - grid.Z).max() > 0.5
 
 
+def _driveway_and_footway(side=-1.0, gap=2.75, **drive_tags):
+    """A driveway askew to the grid and a footway along it `gap` m off its edge, downhill (side -1) or up (+1) on a
+    _Hillside, as footpath 440496148 runs beside driveway 714065396 (harlands 548109/119788: 5.4 m between them)."""
+    drive = road(1, [(-50, 99.3), (250, 104.1)], highway="service", service="driveway", **drive_tags)
+    off = side * (meshes.ROAD_WIDTH_M["service"] / 2 + gap + meshes.ROAD_WIDTH_M["footway"] / 2)
+    foot = Way(2, {"highway": "footway"}, [(-50, 99.3 + off), (250, 104.1 + off)])
+    return drive, foot
+
+
+def test_paving_beside_a_driveway_alone_is_a_path_not_its_pavement():
+    """#90: a driveway has no pavement of its own unless OSM tags one, so paving beside it alone is a path (`pavements`
+    leaves it out: not levelled with it, graded or capped at its kerb); beside a road, another service way, or a
+    driveway tagged with a sidewalk, it is a pavement as before."""
+    r = region()
+    drive, foot = _driveway_and_footway()
+    plan = streets.plan([drive, foot], [], [], r)
+    assert plan.paved.area > 200 and streets.pavements(plan).is_empty
+    assert not streets.kerbed(drive) and streets.kerbed(road(3, drive.coords))
+    assert streets.kerbed(road(3, drive.coords, highway="service")) and streets.kerbed(
+        road(3, drive.coords, highway="service", service="parking_aisle"))
+    assert streets.kerbed(road(3, drive.coords, service="driveway"))  # a residential road so tagged: its bands
+    assert streets.kerbed(road(3, drive.coords, highway="service", service="driveway", sidewalk="left"))
+    assert not streets.kerbed(road(3, drive.coords, highway="service", service="driveway", sidewalk="no"))
+
+    def within_reach(plan):  # all paving within KERB_REACH_M of any carriageway, as before #90
+        return plan.paved_near.intersection(plan.roads_near.buffer(streets.KERB_REACH_M - 0.01, quad_segs=4)).area
+
+    plan = streets.plan([road(1, drive.coords), foot], [], [], r)  # a residential road: its bands and the footway
+    assert streets.pavements(plan).area == pytest.approx(within_reach(plan), rel=1e-9)
+    plan = streets.plan([road(1, drive.coords, highway="service"), foot], [], [], r)  # an estate's service road
+    assert streets.pavements(plan).area == pytest.approx(within_reach(plan), rel=1e-9) and within_reach(plan) > 50
+    drive, foot = _driveway_and_footway(gap=1.0, sidewalk="separate")  # its sidewalk is mapped as its own way
+    assert streets.kerbed(drive)
+    plan = streets.plan([drive, foot], [], [], r)
+    assert streets.pavements(plan).area == pytest.approx(within_reach(plan), rel=1e-9) and within_reach(plan) > 100
+    # where a driveway leaves a public road, the road's pavement round the driveway's mouth stays a pavement
+    lane = road(3, [(-50, 60.0), (100.0, 60.0), (250, 60.0)])  # a node at the mouth: its corners are rounded
+    mouth = road(4, [(100.0, 60.0), (100.0, 150.0)], highway="service", service="driveway")
+    path = Way(5, {"highway": "footway"}, [(103.5, 60.0), (103.5, 150.0)])  # along the driveway, off the pavement
+    plan = streets.plan([lane, mouth, path], [], [], r)
+    walk = streets.pavements(plan)
+    bands = plan.paved_near.intersection(box(-50, 0, 250, 60 + 2.75 + streets.PAVEMENT_M))
+    assert walk.intersection(bands).area == pytest.approx(bands.area, rel=1e-9)
+    assert walk.intersection(box(90, 72, 110, 150)).is_empty  # the path beside the driveway, past the road's reach
+    # a driveway mapped along a road, over its edge: the road's own carriageway stays a kerb, its pavement a pavement
+    lane = road(3, [(-50, 100.0), (250, 100.0)])
+    along = road(4, [(-50, 101.5), (250, 101.5)], highway="service", service="driveway")
+    plan = streets.plan([lane, along], [], [], r)
+    bands = plan.paved_near.intersection(box(-50, 103.25, 250, 106))  # the north band, past the driveway's edge
+    assert bands.area > 100 and streets.pavements(plan).intersection(bands).area == pytest.approx(bands.area, rel=1e-9)
+
+
+@pytest.mark.parametrize("side", [-1.0, 1.0])
+def test_a_footway_beside_a_driveway_keeps_its_own_ground(monkeypatch, side):
+    """#90: footpath 440496148 runs 2.75 m from driveway 714065396's edge (harlands 548109/119788). Its edge within
+    KERB_REACH_M made it the driveway's pavement: levelled with it, it was raised 0.55 m, and footway 417724171, leaving
+    it, fell 0.98 m in its first 5 m, at up to 1:2. As a path it keeps its ground; and it is drawn on its ground, not
+    capped at the driveway's kerb (uphill, the cap would have hidden it under the grass)."""
+    r = region()
+    drive, foot = _driveway_and_footway(side)
+    ground = _Hillside(0.2)
+    on = np.asarray(shapely.segmentize(foot.line().intersection(box(10, 0, 190, 200)), 0.5).coords)
+    was = np.asarray(meshes.TerrainSurface(r, ground).sample(on[:, 0], on[:, 1]), float)
+
+    def moved(level):
+        return np.abs(np.asarray(level.sample(on[:, 0], on[:, 1]), float) - was).max()
+
+    plan, grid, Z, level = _levelled(r, ground, [drive, foot])
+    with monkeypatch.context() as m:
+        m.setattr(streets, "kerbed", lambda way: True)  # as before #90: levelled with the driveway, as its pavement
+        old = moved(_levelled(r, ground, [drive, foot])[3])
+    assert np.abs(Z - grid.Z).max() > 0.3  # the driveway is levelled
+    # the driveway's triangles reach under the footway's near edge, but no further (at 548109/119788: not at all)
+    assert old > 0.9 and moved(level) < 0.1
+    v, _ = streets.conform(plan.paved, r)
+    assert np.isinf(streets.kerbside_cap(v, plan.roads_near, level, plan.kerbed_near)).all()
+    assert np.isfinite(streets._kerb_cap(v, plan.roads_near, level)).any()  # which the cap alone would have capped
+    parts, _ = streets.street_meshes(plan, r, level, [drive, foot], kerb_ground=level)  # as build.py draws it
+    paving = [m for m in parts if "paving" in m.visual.material.name.lower()]
+    assert len(paving) == 1
+    up, _ = _top_and_side(paving[0])
+    pts = paving[0].vertices[paving[0].faces[up]].reshape(-1, 3)
+    e, n = _bng(r, pts)
+    assert pts[:, 1] - level.sample(e, n) == pytest.approx(streets.LIFT_PAVED_M, abs=1e-4)
+
+
+def test_the_kerb_cap_is_as_before_wherever_every_carriageway_is_kerbed():
+    """#90: kerbside_cap caps exactly as _kerb_cap does near a kerbed carriageway, its whole reach included (a vertex
+    2.995 m from the kerb, inside _kerb_cap's KERB_REACH_M, is capped as before)."""
+    r = region()
+    plan = streets.plan([road(1, [(-50, 99.3), (250, 104.1)])], [], [], r)
+    ground = meshes.TerrainSurface(r, _Hillside(0.2))
+    v, _ = streets.conform(plan.paved, r)
+    edge = np.array([[100.0, 101.7 + 2.75 + 2.995]])  # 2.995 m north of the kerb, near enough square to it
+    for pts in (v, edge):
+        assert streets.kerbside_cap(pts, plan.roads_near, ground, plan.kerbed_near) == pytest.approx(
+            streets._kerb_cap(pts, plan.roads_near, ground))
+    assert np.isfinite(streets.kerbside_cap(edge, plan.roads_near, ground, plan.kerbed_near)).all()
+
+
 def test_the_open_ground_round_a_levelled_street_follows_it():
     """#19 (D66): levelling a street on a slope cuts its high side and fills its low one, and grading cuts behind the
     pavement, each within one 2 m cell: banks steeper than 45 deg along the street. The open ground round them now

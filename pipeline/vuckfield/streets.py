@@ -50,6 +50,7 @@ MAIN_CLASSES = {"primary", "secondary", "tertiary", "primary_link", "secondary_l
 KERB_OVERLAP_M = 0.3            # a pavement band starts this far inside the carriageway, which then cuts it
 SEPARATE_SIDEWALK_SHARE = 0.5  # a side whose band is this much covered by a mapped sidewalk gets no band
 NO_ROOM_MARGIN_M = 0.5          # no_room's strip reaches this far past a band's outer edge (#85)
+KERBED_SLIVER_M = 0.01          # what only driveways cover is taken this much wider out of the kerbs (#90, `plan`)
 RAMP_M = 1.5                    # a pavement that ends with nothing past it ramps down to the road over this much (#89)
 END_PROBE_M = 1.0               # ...unless paving or carriageway lies this far past its end
 END_SIDE_M = 0.1                # ...or paving this far to either side of that (it carries on beside the end)
@@ -75,6 +76,17 @@ def sidewalks(way: Way) -> tuple[bool, bool]:
     elif s in ("no", "none", "separate"):
         side = {"left": side["left"] or s, "right": side["right"] or s}
     return tuple((v == "yes") if v is not None else default for v in (side["left"], side["right"]))
+
+
+def kerbed(way: Way) -> bool:
+    """Is paving beside this carriageway its pavement (#90)? Not a driveway's (service=driveway: one property's way in)
+    unless it has one: a band of its own (`sidewalks`: by its tags, or by its class, as The Nightingales, a residential
+    road also tagged service=driveway, harlands 548190/120045), or a sidewalk OSM maps on its own. Paving beside a
+    driveway alone is a path, on its own ground. An estate's service road, a yard or a parking aisle may have one: path
+    1342907535 runs 0.3 m from service road 60145736 for 50 m (nursery-lane 547482/119849), a pavement in all but tags."""
+    t = way.tags
+    return (t.get("service") != "driveway" or any(sidewalks(way))
+            or "separate" in (t.get(k) for k in ("sidewalk", "sidewalk:both", "sidewalk:left", "sidewalk:right")))
 
 
 def no_room(floor_lines, widths: dict) -> object:
@@ -195,6 +207,8 @@ class Streets:
     public_near: object = None                # the carriageways of public roads only (not service ways, tracks)
     centrelines: list = field(default_factory=list)  # each carriageway's way as far as roads_near, off any deck
     no_room: object = None                    # where no band is drawn for want of room (no_room, #85), uncut
+    kerbed_near: object = None                # roads_near less what only driveways cover (`kerbed`, #90): paving
+                                              # within KERB_REACH_M of it is a pavement (`pavements`)
 
 
 def _junctions(ways: list[Way]) -> list[tuple[float, float]]:
@@ -307,6 +321,19 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
     carriageway = shapely.union_all(carriage) if carriage else shapely.GeometryCollection()
     junction_ways = [w for w, _, _ in near_roads]
     carriageway = _fillet(carriageway, _junctions(junction_ways), FILLET_M, reach, on_decks)
+    # #90: paving beside a driveway alone is no pavement (`kerbed`): public footpath 440496148, 2.75 m off driveway
+    # 714065396 (harlands 548109/119788), was levelled with it, 0.55 m up, and footway 417724171 then fell 0.98 m in
+    # the first 5 m off it. The kerbs are the carriageway's edges less those of what only driveways cover; at a
+    # driveway's mouth the road's own edge and its rounded corners stay kerbs. What only driveways cover is taken
+    # KERBED_SLIVER_M wider, or the merged carriageway's edge left slivers along them, millimetres wide, each a kerb
+    # whose reach kept paving beside the driveway a pavement (4.6 m^2 of footway 445228695, new-town 547388/120192).
+    alone = [bodies[w.id] for w, _, _ in near_roads if not kerbed(w)]
+    kerbed_near = carriageway
+    if alone:
+        alone = shapely.union_all(alone)
+        rest = [bodies[w.id] for w, _, _ in near_roads if kerbed(w)]
+        only = alone.difference(shapely.union_all(rest)) if rest else alone
+        kerbed_near = carriageway.difference(only.buffer(KERBED_SLIVER_M, join_style="mitre"))
     built = shapely.union_all([b.polygon() for b in buildings if b.closed and b.polygon().is_valid
                                and b.polygon().intersects(reach)]) if buildings else shapely.GeometryCollection()
     shops_near = [w.polygon() for w in frontages if w.closed and w.polygon().is_valid and w.polygon().intersects(reach)]
@@ -353,7 +380,7 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
     out = Streets(carriageway=None, decks=list(decks), roads_near=carriageway, paved_near=paved,
                   public_near=shapely.union_all(public) if public else shapely.GeometryCollection(),
                   centrelines=[c for w, line, _ in near_roads if not (c := off_decks(w, line)).is_empty],
-                  no_room=narrow, band_ends=ends)
+                  no_room=narrow, band_ends=ends, kerbed_near=kerbed_near)
     for lid, ids in (landmark_ways or {}).items():
         mine = [bodies[i] for i in ids if i in bodies]
         if not mine:
@@ -462,6 +489,17 @@ def _kerb_cap(verts: np.ndarray, kerb, ground) -> np.ndarray:
     return cap
 
 
+def kerbside_cap(verts: np.ndarray, kerb, ground, kerbs=None) -> np.ndarray:
+    """_kerb_cap, when `kerbs` (Streets.kerbed_near) is given only at the vertices within KERB_REACH_M of it: paving
+    beside a driveway alone (#90) is a path, not graded down to a cap, and lies on its ground. Where every carriageway
+    is kerbed this is _kerb_cap exactly (it caps nothing further from `kerb`)."""
+    cap = _kerb_cap(verts, kerb, ground)
+    if kerbs is not None and len(verts):
+        shapely.prepare(kerbs)
+        cap[~shapely.dwithin(kerbs, shapely.points(np.asarray(verts)[:, :2]), KERB_REACH_M)] = np.inf
+    return cap
+
+
 GRADE_MAX_M = 1.0               # the ground under and behind a pavement is lowered at most this much (#40, D58)
 VERGE_M = LIFT_PAVED_M - 0.05   # ...behind its back edge, to this far over the pavement's ground: grass to its top
 SHOW_M = 0.05                   # ...or only as far as keeps the ground this far under the pavement's top (D61)
@@ -472,11 +510,12 @@ MIN_HOLD_M2 = 1e-4              # a terrain triangle holds a surface if they sha
 
 def pavements(streets: Streets):
     """The paving beside a kerb, as far past the region's edge as a neighbour sees it: within KERB_REACH_M of a
-    carriageway, where a pavement rises from its kerb no faster than PAVEMENT_CROSSFALL (D52)."""
-    if (streets.paved_near is None or streets.paved_near.is_empty or streets.roads_near is None
-            or streets.roads_near.is_empty):
+    carriageway, where a pavement rises from its kerb no faster than PAVEMENT_CROSSFALL (D52); not of one only a
+    driveway covers (Streets.kerbed_near, #90)."""
+    kerbs = streets.kerbed_near if streets.kerbed_near is not None else streets.roads_near
+    if streets.paved_near is None or streets.paved_near.is_empty or kerbs is None or kerbs.is_empty:
         return shapely.GeometryCollection()
-    return streets.paved_near.intersection(streets.roads_near.buffer(KERB_REACH_M - 0.01, quad_segs=4))
+    return streets.paved_near.intersection(kerbs.buffer(KERB_REACH_M - 0.01, quad_segs=4))
 
 
 def _grid_triangles(grid, i0: int, i1: int, j0: int, j1: int) -> np.ndarray:
@@ -987,18 +1026,21 @@ def _ramped(verts: np.ndarray, lift: float, ends) -> np.ndarray:
 
 
 def surface_mesh(geom, region: Region, surface, lift: float, material: str, kerb=None,
-                 kerb_ground=None, ends=None) -> trimesh.Trimesh | None:
+                 kerb_ground=None, ends=None, kerbs=None) -> trimesh.Trimesh | None:
     """A street surface draped `lift` above the terrain, with a skirt down into the ground along every edge
     except the region's own (the neighbour carries on from there, D22). kerb: the carriageway (as far past the
     edge as a neighbour sees it, Streets.roads_near) beside a pavement, which then rises from its kerb no faster
     than PAVEMENT_CROSSFALL (kerb_ground: the ground there, meshes.GroundBeyond; default `surface`), #40. ends: where
-    a pavement ends with nothing past it (Streets.band_ends): it ramps down to the road's level there (#89)."""
+    a pavement ends with nothing past it (Streets.band_ends): it ramps down to the road's level there (#89).
+    kerbs: the carriageway whose edges are kerbs (Streets.kerbed_near); paving further than KERB_REACH_M from it is
+    not capped at a kerb (#90)."""
     verts, faces = conform(geom, region)
     if not len(faces):
         return None
     ground = np.asarray(surface.sample(verts[:, 0], verts[:, 1]), dtype=float)
     if kerb is not None and not kerb.is_empty:
-        ground = np.minimum(ground, _kerb_cap(verts, kerb, kerb_ground if kerb_ground is not None else surface))
+        ground = np.minimum(ground, kerbside_cap(verts, kerb, kerb_ground if kerb_ground is not None else surface,
+                                                 kerbs))
     x, y = region.to_local(verts[:, 0], verts[:, 1])
     top = trimesh.Trimesh(np.column_stack([x, y, ground + _ramped(verts, lift, ends)]), faces, process=False)
     top.merge_vertices(digits_vertex=4)  # pieces cut from neighbouring terrain triangles meet within 0.1 mm
@@ -1064,7 +1106,7 @@ def street_meshes(streets: Streets, region: Region, surface, roads: list[Way],
     out = [m for m in (surface_mesh(streets.carriageway, region, surface, LIFT_CARRIAGEWAY_M, "tarmac"),
                        surface_mesh(streets.paved, region, surface, LIFT_PAVED_M, "paving", kerb=streets.roads_near,
                                     kerb_ground=kerb_ground if kerb_ground is not None else beyond,
-                                    ends=streets.band_ends)) if m is not None]
+                                    ends=streets.band_ends, kerbs=streets.kerbed_near)) if m is not None]
     landmarks = {lid: [m] for lid, g in streets.landmarks.items()
                  if (m := surface_mesh(g, region, surface, LIFT_CARRIAGEWAY_M, "landmark")) is not None}
     by_id = {w.id: w for w in roads}

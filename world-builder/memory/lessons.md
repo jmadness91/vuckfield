@@ -388,3 +388,14 @@ Append-only. Things that cost time once and must not cost it twice.
   the map. A mapped wood's clearing rendered as sunlit dirt (no trees drawn there), and unmapped sheds as brown
   blotches in lawns. Tie the ground to what is drawn (the LIDAR canopy the trees come from), and preview from the air
   and at eye level both: each found what the other could not.
+- 2026-12-09 (town, #90, D93): read the spot from the data before writing its test, and look at every place a change
+  moves things, not only the totals.
+  - The hand-off note had the two footways' ids the other way round and the gap 1.25 m short. A synthetic test built
+    from it failed for a reason the real spot does not have; the captured inputs (`plan_args`) had the right numbers.
+  - The first build moved terrain in clusters, and one of them, +0.9 m at harlands 548188/120042, was not beside a
+    driveway at all: The Nightingales is `highway=residential` AND `service=driveway`, and a rule keyed on the tag alone
+    took its pavement bands off. Listing the clusters of moved vertices (`s15\tmoved.py`) and plotting each one found
+    it; the town-wide totals had hidden it.
+  - A tolerance used as a mask must match the reach of the rule it masks. The cap's mask read 2.99 m + 1 mm against
+    `_kerb_cap`'s 3 m, and so uncapped paving beside public roads (new-barn-lane 547180/119530, +0.20 m). The
+    reviewer found it.

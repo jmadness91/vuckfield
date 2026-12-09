@@ -1,0 +1,11 @@
+{
+  "issue": 90,
+  "lane": "town",
+  "what": "A driveway has no pavement: paving beside one alone is a path on its own ground (D93)",
+  "cameras": [
+    {"id": "e90-path-east", "camera": "71920,96730,4737,-2.2,-153.9", "note": "Done-when pair. Footway 417724171, 12 m east of its junction with footpath FP 12 (harlands 548108/119788), looking west: before, a 1:2 ramp up to FP 12 raised 0.55 m with driveway 714065396; after, both on their ground"},
+    {"id": "e90-driveway", "camera": "69650,97350,4970,-8.2,-48.8", "note": "Along driveway 714065396 looking NE, footpath FP 12 (440496148) on the right: no longer levelled with the driveway"},
+    {"id": "e90-across", "camera": "72200,95400,4640,2.4,142.6", "note": "Across both footways from the east, looking SW to the junction"},
+    {"id": "e90-nursery-steps", "from": "547673.0,119633.0,1.7", "look": "547663.5,119631.3,1.0", "note": "Nursery-lane: the footway and steps down from driveway 457749018 lie on their ground; the door at 547663.5/119631.3 comes down 0.40 m onto it and loses its flight (front_steps 57 -> 56)"}
+  ]
+}

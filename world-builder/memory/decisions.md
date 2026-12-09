@@ -2783,3 +2783,62 @@ Consequences (10 regions, the final build):
 - UNVERIFIED in Unreal. Blender: `c:\source\vuckfield-textures\previews\ground\final\pairs\` (against main's build,
   `before\`). Unreal befores: `experiments\before-ground-e72882f\`; cameras `world-builder/cameras/ground-batch.json`.
   Colour is judged in Unreal (D71): in Blender the woods' floor under a dense canopy reads near black.
+
+## D93: A driveway has no pavement: paving beside one alone is a path, on its own ground
+2026-12-09. #90. Paving within KERB_REACH_M (3 m) of a carriageway is a pavement (`streets.pavements`): levelled with
+the street (D66), graded behind (D58, D61) and capped at its kerb (D52). A driveway (`service=driveway`: one
+property's way in) no longer counts unless it has a pavement of its own (`streets.kerbed`): a band, by its tags or its
+class (The Nightingales, harlands 548190/120045, is a residential road also tagged service=driveway), or a sidewalk
+OSM maps as its own way. The kerbs are `Streets.kerbed_near`: the carriageway less what only driveways cover, taken
+KERBED_SLIVER_M (1 cm) wider so the merged carriageway leaves no slivers along a driveway's edge. At a driveway's
+mouth the road's own edge and its rounded corners stay kerbs, and so does a road a driveway is mapped along. The
+paving mesh caps only paving within KERB_REACH_M of `kerbed_near` (`kerbside_cap`; exactly `_kerb_cap` where every
+carriageway is kerbed), so a path uphill of a driveway is not drawn under the grass.
+
+Why: public footpath 440496148 (Uckfield FP 12) runs 2.75 m off driveway 714065396's edge (harlands 548109/119788).
+Its near edge lay within 3 m, so the driveway's levelling took the path as the driveway's pavement and raised it
+0.55 m. Footway 417724171, leaving it eastwards, then fell 0.98 m in its first 5 m, at up to 1:2: #90's kink, on the
+world walk `eastbourne-road-to-old-common-way`. Both now lie on the LIDAR's ground: 0.41 and 0.43 m in any 5 m, the
+hillside's own fall. A driveway leads to one house; a path beside it is a public way of its own, not its pavement.
+
+Rejected:
+- **Every private way** (`PRIVATE_CLASSES`: estate service roads, yards, parking aisles and tracks too). Measured on
+  six regions from the same inputs (main -> this): paths more than 10 deg steeper than the ground 895 -> 824 m^2,
+  against 868 for driveways alone. But it took 502 m^2 of paving beside untagged service roads off the pavements,
+  among them path 1342907535, which runs 0.3 m from service road 60145736 for 50 m (nursery-lane 547482/119849): a
+  pavement in all but its tags, which the service road's levelling should carry. Kerb swinging over 5 cm
+  2,170 -> 2,176 m.
+- **A gentler ramp for paths near a levelled street** (SHAPE_PATH_SLOPE under 1:2, #90's other option). Here the
+  ramp was the symptom: the path should not have been raised. Elsewhere paths still meet levelled streets as before:
+  1:1 for grading (#65, the owner's call), 1:2 for shaping (D66).
+- **Leaving it.** The world walk passes the kink.
+
+Consequences. Measured on the captured inputs of all ten regions (main a362807's code -> this; scratchpad `s15`
+m90.py and sum90.py; the review re-planned each region with the code, `rv90`):
+- 143.0 m^2 of paving beside driveways, 19 pieces over 0.05 m^2 (harlands 3, nursery-lane 4, new-town 1,
+  town-centre 11), stops being a pavement; most of it is paths that touch a driveway;
+- paths more than 10 deg steeper than the ground was (#90's town-wide figure): 1,052.9 -> 1,028.7 m^2 (harlands
+  81.3 -> 57.6); paving newly steeper than 1:3 1,116 -> 1,101 m^2, than 1:2 and 1:1 as before;
+- paving under the drawn ground 129.1 m^2 as before; kerbs off by more than 0.1 m 663 -> 664 m, swinging over 5 cm
+  2,770 -> 2,771 m (the kerb measure still counts a driveway's edge with a path against it); carriageway steepness and
+  terrain over 45 deg as before; nothing moves off the world or rises under a building or water.
+Built against main's build:
+- glbs change only in harlands (roads, terrain), new-town (roads, terrain; one wall's foot by 2 cm), nursery-lane
+  (roads, terrain, buildings) and town-centre (roads, terrain); the other six regions are byte-identical;
+- the nursery-lane door at 547663.5/119631.3 comes down 0.40 m onto its ground and loses its flight (front_steps
+  57 -> 56, front_doors_over_ground 58 -> 57): main had raised the footway and steps beside driveway 457749018 by up
+  to 0.8 m, and its sill (D86) with them. No other door or step moves;
+- terrain: 108 vertices move more than 1 cm (harlands 56, town-centre 30, new-town 14, nursery-lane 8), lowered by up
+  to 0.90 m where main had raised a path with a driveway and raised by up to 0.64 m where main had cut one (harlands
+  548124/119818, town-centre 547178/121520, new-town 547398/120196: back to the ground as it was); three trees are
+  re-seated on it; no paving lies under the ground anywhere it did not;
+- the world walk `eastbourne-road-to-old-common-way` comes down 0.28-0.61 m over six points at the spot.
+- Paths beside a driveway now follow the bank round the levelled driveway, at up to SHAPE_PATH_SLOPE (1:2), where main
+  had them level with it (raised or cut). For example nursery-lane 547667/119630 is 18-22 deg (ground 7 deg, main
+  1 deg), and town-centre 547178/121519 is 27 deg (ground 20 deg). Over all changed faces it is still a net gain:
+  paving more than 10 deg steeper than the ground in harlands 27.1 -> 1.5 m^2.
+- Seams: every seam vertex is shaped alike on both sides (|dz| 0).
+
+UNVERIFIED in Unreal (cameras: `world-builder/cameras/90-driveway-paths.json`). Revisit if a driveway with a mapped
+sidewalk turns up, or if a path beside a parking aisle or service road reads wrong where it is levelled with it.
+)
