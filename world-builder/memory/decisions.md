@@ -1357,6 +1357,7 @@ Consequences (eight regions at b5f391e's inputs, D61 as on main -> D66; "newly" 
 - `test_world.py::test_hardly_any_carriageway_is_steep` bounds steep carriageway on the built world;
 - UNVERIFIED in Unreal. Revisit LEVEL_MAX_M, or do step (a) at a place, where a shot shows a road still tilted or a
   bank too high beside it.
+Superseded in part by D85 (open ground is cut by up to 2.5 m; 1 m near buildings, water, decks and no-room lanes).
 
 ## D67: A tagged gable's ridge runs as `roof:orientation` says, unless the LIDAR plainly shows it the other way
 2026-12-08. #71. A building tagged `roof:shape=gabled` (or a shape drawn as a gable) with `roof:orientation=across` is
@@ -2263,3 +2264,65 @@ test_facades' `drawn_against`, which reads buildings.glb alone):
 - front steps: doors over their ground 298 -> 314, flights 292 -> 311, none 6 -> 3 (the party-wall doors among them),
   short 3 -> 3.
 - UNVERIFIED in Unreal.
+
+## D85: Levelling cuts open ground beside a street by up to 2.5 m; 1 m near buildings, water, decks and no-room lanes
+2026-12-09. #75; amends D66's limit for cuts (fills stay at 1 m). `streets.levelled` cuts each corner of a terrain
+triangle that holds carriageway or a pavement down to the street's level by up to `LEVEL_CUT_MAX_M` (2.5 m). The limit
+is `_cut_limit`:
+- 1 m (`LEVEL_MAX_M`, as D66) within `HOLD_M` (5.7 m, two cells and their diagonal) of a corner of a building's,
+  water's or a deck's triangles (`walls`, `spare`), and within a cell of a no-room strip (D78, now kept on the plan as
+  `Streets.no_room`);
+- growing to 2.5 m over `TAPER_M` (4 m) past those.
+Grading (D58, D61) and the banks (D66) run on that as before. A corner can now go down by up to 3.5 m in all
+(levelling, then 1 m of grading behind a pavement).
+
+Why: where a bank stands more than 1 m over the street inside the triangles that hold the road's edge and its
+pavement, those corners stayed up. The road's edge, the kerb (whose cap reads the levelled ground) and the pavement
+then tilted up to them on the 2 m grid. At Eastbourne Road N (harlands 547994/119807) the kerb swung between 0.05 and
+0.48 m along 50 m, and the pavement's back edge ran under the bank in a sawtooth.
+
+Rejected (each measured from the same captured inputs, `tools/street_ground.py`; harlands and hempstead unless all ten):
+- **Grading deeper** (`GRADE_MAX_M` 2): kerb swinging over 5 cm 852 -> 854 m. Grading may not lower a corner of a
+  carriageway's triangle below the road's lowest point in it (D61), so the road's edge stays tilted.
+- **Cutting 4 m:** 599 -> 571 m against 2.5 m. Not worth a deeper notch.
+- **No hold near buildings** (the first version): through the kerbs' caps, the paths' slopes and the banks it still
+  moved what houses stand on. At the Framfield Road terrace (hempstead 547903/120761) a house's ground moved by 0.61 m
+  and a door's by 0.12 m.
+- **Holding only the building's own corners:** a corner cut deep beside one held up tilted the kerb between them
+  (0.12 -> 0.71 m there).
+- **A hold without a taper:** the limit jumped from 1 to 2.5 m within a cell. Snatts Road, past a no-room strip's
+  end (546795/121658): a kerb swinging 0.34 m, now 0.15 m.
+- **Paving a frontage gap only where its ground is within 1 m of the street's** (for the Framfield terrace): judged
+  per merged gap, it dropped 1,098 m^2 of town-centre forecourts where only one end of a gap climbs. The terrace is
+  #97 (a retaining edge, or no pavement there).
+- **Holding building, water and deck corners at a 1 m-rule pass's heights** (a second shaping pass, mixed in): on the
+  real data it changed nothing once the hold was there (the review), so it was taken out.
+
+Consequences (ten regions, captured inputs, main's rule -> this; the review reproduced the first version's):
+- kerbs, every 0.5 m along the 98 km of carriageway edge with paving beside it:
+  - swinging over 5 cm within 2 m: 2,283 -> 1,684 m; over 10 cm: 592 -> 399 m;
+  - off KERB_M by more than 0.1 m: 1,064 -> 483 m;
+  - Eastbourne Road (harlands): 156 -> 71 m swinging, worst 0.22 -> 0.18 m; Castle Rise 58 -> 28 m (0.52 -> 0.13);
+    Snatts Road 55 -> 9 m; Rocks Road (west-park) 90 -> 64 m;
+- carriageway steeper than 15 / 25 deg: 900 / 142 -> 689 / 120 m^2;
+- paving under the drawn ground: 211 -> 129 m^2; more than 1 m under: 3.9 -> 4.7 m^2 (Regency Terrace, town-centre
+  547510/121796, 1.18 -> 1.45 m deep: #67's raised paving, its kerb now lower);
+- terrain newly steeper than 45 deg: 164 -> 238 m^2 (the banks behind the deeper cuts); over 60 deg 2 -> 0;
+- vertices lowered more than 1.5 m: 914 -> 1,716;
+- what stands on the ground (the built glbs, region by region, against main's build):
+  - buildings.glb, water, rail and building landmarks byte-identical in every region; every door and step count,
+    viewpoint and landmark as main's; one walk moves, west-park's rocks-road, by at most 2.3 cm in height;
+  - trees are re-seated on the drawn ground: 82 trunks' ground moved more than 0.3 m, the most 1.44 m (Castle Rise);
+- seams: both regions shape every seam vertex alike (|dz| = 0); nothing moves past the world's edge; inside the
+  no-room strips the ground is as main's.
+
+Not met: #75's done-when (no kerb swinging over 5 cm within 2 m along Eastbourne Road, Rocks Road and the Framfield
+terrace). What still swings is:
+- where the fill side is held at 1 m (Rocks Road W 546190/121588, 0.49 m);
+- next to houses and water (by design);
+- where two streets meet on a slope;
+- the terrace (#97).
+28 m of kerb swings newly, at the holds' edges, against 628 m that no longer does.
+
+UNVERIFIED in Unreal. Revisit LEVEL_CUT_MAX_M if a shot shows a cut bank too tall beside a street, and the hold if a
+kerb next to a house reads wrong.

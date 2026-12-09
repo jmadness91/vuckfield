@@ -302,3 +302,11 @@ Append-only. Things that cost time once and must not cost it twice.
   it is about, and its "am I looking in the right place" guard must come from the data (raw OSM crosses here), not
   from an assumption. Also: a join can be built in a scratch copy of the tree (`git archive` plus a `data/cache`
   junction) while the worktree's build still serves the push before it; copy it in when the code is the same.
+- 2026-12-09 (town, #75, D85): a limit that changes by zone needs a taper, and each guard must be measured alone.
+  - The deeper cut held to 1 m near buildings jumped to 2.5 m within a cell where the hold ended, and set new kerbs
+    swinging there (Snatts Road 0.04 -> 0.34 m), found only by counting kerb newly bad as well as kerb fixed.
+  - A second guard for the same risk (a 1 m-rule pass mixed in at building corners) changed nothing on the real data
+    once the hold was in, and its test passed without it; the review found both.
+  - A rule judged once per merged polygon acts on its worst part: "pave a frontage gap only where its ground is within
+    1 m of the street", taken over whole merged gaps, dropped 1,098 m^2 of town-centre forecourts where one end
+    climbed. Before keeping a rule, count everything it changes, everywhere, not only the spot it was written for.

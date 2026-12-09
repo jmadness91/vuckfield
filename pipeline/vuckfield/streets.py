@@ -20,6 +20,7 @@ import mapbox_earcut
 import numpy as np
 import shapely
 import trimesh
+from scipy import ndimage
 from shapely.geometry import Point, box
 from shapely.ops import substring
 
@@ -106,6 +107,7 @@ class Streets:
                                               # the ground is shaped for (with bands not drawn, #85)
     public_near: object = None                # the carriageways of public roads only (not service ways, tracks)
     centrelines: list = field(default_factory=list)  # each carriageway's way as far as roads_near, off any deck
+    no_room: object = None                    # where no band is drawn for want of room (no_room, #85), uncut
 
 
 def _junctions(ways: list[Way]) -> list[tuple[float, float]]:
@@ -254,7 +256,8 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
 
     out = Streets(carriageway=None, decks=list(decks), roads_near=carriageway, paved_near=paved,
                   public_near=shapely.union_all(public) if public else shapely.GeometryCollection(),
-                  centrelines=[c for w, line, _ in near_roads if not (c := off_decks(w, line)).is_empty])
+                  centrelines=[c for w, line, _ in near_roads if not (c := off_decks(w, line)).is_empty],
+                  no_room=narrow)
     for lid, ids in (landmark_ways or {}).items():
         mine = [bodies[i] for i in ids if i in bodies]
         if not mine:
@@ -415,6 +418,16 @@ def _held(geom, tri: np.ndarray, s: float) -> np.ndarray:
 
 
 LEVEL_MAX_M = 1.0               # a street's ground moves at most this much, up or down, to lie level across (#19, D66)
+# ...but on open ground it is cut down by up to this much (#75): a bank more than 1 m over the street within its
+# triangles held a corner of them up, and the road's edge, the kerb and the pavement tilted up to it on the 2 m grid
+# (Eastbourne Road N 547994/119807: the kerb swinging 0.05-0.48 m). Not against a building or water (`walls`,
+# `spare`), nor in a sunken lane with no room for its pavements (`Streets.no_room`, #85), whose banks stay as D78 left
+# them: a deep cut there is a notch in a bank no pavement runs along (D58).
+LEVEL_CUT_MAX_M = 2.5
+HOLD_M = 5.7     # ...nor within this of them (two cells and their diagonal): a corner cut deep beside one held up
+                 # tilted the kerb between them (the Framfield Road terrace: 0.12 -> 0.71 m)
+TAPER_M = 4.0    # ...and past that, or a cell past a no-room strip, the cut's limit grows to its full depth over this:
+                 # a limit that jumped from 1 to 2.5 m within a cell set a kerb swinging there (Snatts Road: 0.34 m)
 LEVEL_BLEND_M = 4.0             # ...to a blend of the centrelines no further than this past the nearest (junctions)
 BANK_SLOPE = 0.7                # the open ground round what levelling and grading moved follows it no steeper than this
 BANK_ROUNDS = 3                 # ...this many cells out
@@ -482,8 +495,9 @@ def levelled(grid, streets: Streets, world=None, spare=None, walls=None) -> np.n
     """The heights of `grid` (meshes.TerrainSurface: the region's grid carried on past its edge) with every street
     level across (#19). Each corner of a terrain triangle that holds carriageway, or pavement beside it (`pavements`),
     goes to the street's level there (_street_level: the ground at the nearest point of its centreline,
-    Streets.centrelines), by at most LEVEL_MAX_M up or down: the street is then level across, kerb to kerb and to the
-    back of its pavements, and still climbs along the road as its centreline does. The triangles round it take up the
+    Streets.centrelines), by at most LEVEL_MAX_M up or down (on open ground down by LEVEL_CUT_MAX_M: _cut_limit, #75):
+    the street is then level across, kerb to kerb and to the back of its pavements, and still climbs along the road
+    as its centreline does. The triangles round it take up the
     difference: a cut bank on the high side, a fill on the low one. A road's edge lay on the 2 m grid's bank wherever
     OSM draws the road off the LIDAR's flat strip, or wider than it is: 7,420 m^2 of carriageway was steeper than
     15 deg, up to 51 deg (Belmont Road, Eastbourne Road, Rocks Road), 92 % of it across the road.
@@ -525,7 +539,8 @@ def levelled(grid, streets: Streets, world=None, spare=None, walls=None) -> np.n
         corners, pts = corners[inside], pts[inside]
     r, c = corners[:, 0], corners[:, 1]
     z = Z[r, c]
-    rise = np.clip(_street_level(grid, pts, segs, ids) - z, -LEVEL_MAX_M, LEVEL_MAX_M)
+    rise = np.clip(_street_level(grid, pts, segs, ids) - z, -_cut_limit(grid, streets, pts, r, c, spare, walls),
+                   LEVEL_MAX_M)
     if walls is not None:
         rise = np.where(walls[r, c], np.minimum(rise, WALL_RISE_M), rise)
     if spare is not None:
@@ -586,11 +601,33 @@ def shape(grid, streets: Streets, world=None, spare=None, walls=None) -> tuple[n
     return level, banked(graded(kerb, streets, kerb, world), grid, streets, world, spare, walls)
 
 
+def _cut_limit(grid, streets: Streets, pts: np.ndarray, r: np.ndarray, c: np.ndarray, spare=None,
+               walls=None) -> np.ndarray:
+    """How far levelling may cut each corner (r, c) at `pts` down (#75): LEVEL_CUT_MAX_M on open ground; LEVEL_MAX_M
+    within HOLD_M of a corner in `walls` or `spare` (a building's, water's or a deck's triangles) and within a cell of a
+    sunken lane with no room for its pavements (Streets.no_room); growing from one to the other over TAPER_M."""
+    if LEVEL_CUT_MAX_M <= LEVEL_MAX_M:
+        return np.full(len(pts), LEVEL_MAX_M)
+    share = np.ones(len(pts))
+    held = np.zeros(grid.Z.shape, bool)
+    for flags in (walls, spare):
+        if flags is not None:
+            held |= flags
+    if held.any():
+        dist = ndimage.distance_transform_edt(~held) * grid.spacing  # metres to the nearest held vertex
+        share = np.minimum(share, np.clip((dist[r, c] - HOLD_M) / TAPER_M, 0, 1))
+    if streets.no_room is not None and not streets.no_room.is_empty:
+        d = shapely.distance(streets.no_room, shapely.points(pts))
+        share = np.minimum(share, np.clip((d - grid.spacing * np.sqrt(2)) / TAPER_M, 0, 1))
+    return LEVEL_MAX_M + (LEVEL_CUT_MAX_M - LEVEL_MAX_M) * share
+
+
 def banked(Z: np.ndarray, grid, streets: Streets, world=None, spare=None, walls=None) -> np.ndarray:
     """Heights Z of `grid` (levelled and graded from grid.Z: `levelled`, `graded`) with the open ground round what they
     moved following it, BANK_ROUNDS cells out: no mesh edge from a moved vertex is steeper than BANK_SLOPE, or than it
     was, as far as two neighbours that pull apart allow (then halfway between). Levelling a street on a slope cuts its
-    high side and fills its low one by up to LEVEL_MAX_M, and grading cuts up to GRADE_MAX_M more behind a pavement;
+    high side and fills its low one by up to LEVEL_CUT_MAX_M and LEVEL_MAX_M, and grading cuts up to GRADE_MAX_M more
+    behind a pavement;
     within one 2 m cell that drew 4,400 m^2 of new terrain steeper than 45 deg in the eight regions (D58 and D61 alone:
     886 m^2). A vertex moves at most as far as the neighbour it follows. No corner of a terrain triangle that holds
     carriageway or a pavement beside it moves, nor a vertex not inside `world`; none in `spare` rises, and none in
