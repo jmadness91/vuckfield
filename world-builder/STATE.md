@@ -30,17 +30,18 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-09 19:21-20:15 on 57152eb (town's bounds fix; buildings' #91 D84; and all of 5886c88's: normals,
-  forge-rise (region 10), batch 2 + #88, #92 D83): **AUTOMATION PASS**. 10 regions re-checked, none carried; forge-
-  close 0.3 cm off its box (every forge-rise file within 0.3 cm). World 38/38 viewpoints, 17/17 walks, all as on
-  5886c88. 54.5 min (pipeline 10.1, Unreal 44.4). 5886c88 had FAILED on forge-close's box alone (unused vertices).
+- Last run: 2026-12-09 20:48-21:50 on e72882f (town's #75 D85; buildings' #94 D86; textures' #95 D87 roofs): **AUTOMATION
+  PASS**. 10 regions re-checked, none carried; the map check clean on the new roof materials and caps. World 38/38
+  viewpoints, 17/17 walks, all as on 57152eb. 62.4 min (pipeline 10.5, Unreal 51.9: region import and verify 16.4,
+  new roof maps). Before it 57152eb PASS (bounds fix, #91; 5886c88's set; forge-close 0.3 cm off its box).
 - Earlier, all PASS (detail, walk lengths, pairs: this file at 0eb56c7, 1207d0c, c404b21, 7883952, d01a57c, fdcedaa,
-  ce13b32, 3e48499; `unreal\Saved\Vuckfield\verified.json`): 946da0e, d01a57c, 3069c77 (full), 01a4fd5, bfc138a, f13abb8,
-  ba08aa9, 5956fe6, b5f391e (D57's first partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4 (full), 20cd5dd (full), 2db228e,
-  a8ffb03, 4bc4d60, f427253, 7a8b4ef, 33479c1, 29615e0, 316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9.
+  ce13b32, 3e48499, 6556749; `unreal\Saved\Vuckfield\verified.json`): 57152eb, 946da0e, d01a57c, 3069c77 (full),
+  01a4fd5, bfc138a, f13abb8, ba08aa9, 5956fe6, b5f391e (D57's first partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4 (full),
+  20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253, 7a8b4ef, 33479c1, 29615e0, 316b726, c309a4b, 27273e0, 5db6a4a,
+  0958504, 44cd7b0, 253f1a9.
   Unverified: the world spawn check with no world walk due. In no viewpoint: Buckswood Grange, way 424171404 (#18).
-- **Main is verified up to 57152eb** (normals, batch 2 + #88, forge-rise, #92, #91); UNVERIFIED after it: town's #75
-  (D85, 956e764), buildings' #94 (D86, f70e6ba). Next check full after 23:43. Befores: lanes/unreal.md.
+- **Main is verified up to e72882f** (#75, #94, #95 and all before); UNVERIFIED after it: town's #89 (D88, 3164c6d).
+  Next check full after 23:43 (D57); #102 (full-precision UVs) and #103 (check tiers) are the next unreal session's.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -64,12 +65,13 @@ re-checked in Unreal and which it carried over, and from which commit.
   #81 front steps (D80, `steps-81-946da0e\`; 03: 5 flights capped at 8 risers down a bank end in a block: keep, or run
   on to the ground?). Answered 2026-12-09: The Highlands is the pub (#8), Lion Mews' sawtooth kept, Holy Cross on grass.
 - Buildings, Unreal PASS on 57152eb: #92 steps on the drawn paving (D83, `landings-92-5886c88\`); #91 321 doors moved
-  off party walls (D84, `doors-91-57152eb\`). UNVERIFIED: #94 sills on the paving as drawn (D86; 430 were buried).
-- Textures, UNVERIFIED in Unreal: roofs (#95, D87): photographic clay, slate and felt, profiled sheet on low roofs of
-  big buildings, ridge and hip caps (Blender `...-textures\previews\t95-final\pairs\`). Walls batch 2 + #88 PASS
-  (57152eb). Ridges on slate roofs: grey everywhere, or red on some? The thin shadow under tile-hanging: keep?
+  off party walls (D84, `doors-91-57152eb\`); #94 sills on the paving as drawn (D86; PASS e72882f, `sills-94-e72882f\`).
+- Textures, Unreal PASS on e72882f: roofs (#95, D87, `roofs-95-e72882f\`): photographic clay, slate and felt, profiled
+  sheet on low roofs of big buildings, ridge and hip caps. Walls batch 2 + #88 PASS (57152eb). Ridges on slate roofs:
+  grey everywhere, or red on some? The thin shadow under tile-hanging: keep?
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08/09, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+  - e72882f: `kerbs-75-e72882f\` (06, 01, 02 kerbs level), `sills-94-e72882f\` (01), `roofs-95-e72882f\` (05, 06, 01);
   - Verified by 57152eb's PASS: `doors-91-57152eb\` (#91), `forge-rise-join-5886c88\` (01, 06, 07: region 10 fills
     the hole), `walls-80-83-84-5886c88\` (batch 2: 01, 04, 05, 10), `landings-92-5886c88\` (02, 04: no step in paving);
   - `steps-81-946da0e\` (01 hempstead's row on its own flights; 03 the 8-step flight ending in a block),
@@ -87,12 +89,10 @@ re-checked in Unreal and which it carried over, and from which commit.
   - `pavements-d58-1b8bfac\` (#40 Rocks Road, Snatts Road, flat streets) and `outlines-41-1b8bfac\` (the Swindells
     row): do they read right? `rail-d56-0c1cec9\`: the shoulders, the crossing, the platform's east end (raised).
   - `fog-off-d55-20cd5dd\` (#38; 08 #62), `buildings-d54-20cd5dd\`, `town-checklist-20cd5dd\` (#40, #49, #46, the Uck).
-- Unreal (2026-12-07): `...\pairs\hempstead-join-7a8b4ef\` (seams; trunks off pavements; the flat green past the
-  edge, #54: woods, fields or aerial imagery?); `ridgewood-join-4bc4d60\`; `buildings-d50-f427253\`;
-  `station-and-outlines-29615e0\`; `ringles-cross-join\`; `owner-2026-12-07\` (walls in tree shade #29, 09; the
-  land past the edge from the air #17, 05).
-- #13 Street View comparison at three viewpoints (M1 exit test); #22 what Vuckfield becomes.
-- (Push: standing permission since 2026-12-06; every lane pushes after each working step.)
+- Unreal (2026-12-07): `...\pairs\hempstead-join-7a8b4ef\` (seams; the flat green past the edge, #54: woods, fields
+  or aerial imagery?); `ridgewood-join-4bc4d60\`; `buildings-d50-f427253\`; `station-and-outlines-29615e0\`;
+  `ringles-cross-join\`; `owner-2026-12-07\` (walls in tree shade #29, 09; the land past the edge from the air #17, 05).
+- #13 Street View at three viewpoints (M1 exit test); #22 what Vuckfield becomes. (Push: standing permission.)
 
 ## Known issues
 All in GitHub Issues (`priority:p3` for the minor ones). How the world LOOKS is unverified until the owner has

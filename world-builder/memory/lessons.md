@@ -350,3 +350,13 @@ Append-only. Things that cost time once and must not cost it twice.
   give them one function (`_ramp_share`). Also test a pair rule against its look-alikes: "two ends facing each other
   within 8 m" caught every notch at a bend, and also two pairs of dead ends facing each other across a gap (Teal
   Lane). Only listing what the rule dropped, and looking at each, showed it.
+- 2026-12-09 (unreal, 5886c88): a placement check failed by metres on a mesh that was drawn right. Forge-close's glb
+  held 28 vertices no triangle used, 4.6 m outside the drawn mesh. The pipeline's bounds_local_m counted them; Unreal
+  measures only what it draws. The same stray vertices put every other forge-rise file 28-36 cm off, all under the
+  limit. When one file fails by metres and its neighbours by centimetres, compare the glb's bounds over the vertices
+  its triangles use with its bounds over all of them before suspecting Unreal (town fixed _bounds_local, 57152eb).
+- 2026-12-09 (unreal): a camera given as coordinates is not a camera that sees its target. Of about 60 sent by the
+  lanes, one stood inside a house, four had the eye in a tree crown, and one door's foot lay under the paving. Test
+  each one on the drawn triangles: a ray straight up (under a roof?), crowns along the line, and what the line meets
+  first, by glb and material. pick_cameras' grid fills each triangle's bounding box, so it reports clear lines as
+  blocked; use it only to propose cameras.
