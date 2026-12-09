@@ -217,3 +217,11 @@ Append-only. Things that cost time once and must not cost it twice.
 - 2026-12-08 (textures): a Python heredoc turns Windows paths into control characters: `c:\source\vuckfield` in a
   Python string became `c:\source` + vertical tab + `uckfield` in STATE.md (`\v`, `\t`). Use raw strings or `chr(92)`, and scan
   edited files for control characters before committing.
+- 2026-12-09 (textures, #80 #83): capture a stage's inputs once, then iterate on them, and compare like with like. A
+  build stopped at `meshes.building_meshes` (its arguments pickled, outputs in the scratchpad, never `build/`) took 2-3
+  min a region; each try of `_wall_bands` then ran in seconds, against a `git archive` copy of main's pipeline as the
+  baseline. But that copy finds no `data/cache` beside it, so it drew procedural walls: it looked 5x faster than the
+  change, which was only photographic texture synthesis (set `VUCKFIELD_PHOTOS=0` on both). And count what the change
+  could lose before trusting the rest: one storey height per building, clamped to 2.4 m, dropped 9 of 593 front doors
+  while every geometry test passed; a wider range and a storey of its own for a wing too low for the building's
+  brought all 593 back.
