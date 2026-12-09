@@ -59,12 +59,13 @@ re-checked in Unreal and which it carried over, and from which commit.
   #64's E 547302, a 7 cm sag by the buffer stops, is judged on its pair); roads moved onto the floor of their sunken
   lanes (#19 step (a), D77, 9e09af0: Rocks Road, Snatts Road, Eastbourne Road, Bird in Eye Hill; Unreal PASS on
   d01a57c, pairs `roads-19a-d01a57c\`; Rocks Road's pavements on the banks, 01, 02: #85). Paths stay at 1:1 (#65).
-- #8 (buildings): does The Highlands read as the pub now (`...\pairs\buildings-d50-f427253\01`, Unreal PASS)? Point-
-  cloud outline (D44); two front gables side by side, stopping at the main ridge (D48, D50).
 - Buildings (Unreal PASS, looks yours): #41 the Swindells row; #63 semis one colour; #61 52 New Town's hip; #55 fewer
-  ledges, #52, #53 Holy Cross's spire; #71 tagged ridges turned (Lion Mews' sawtooth kept?), #69 seam semis one material
-  (`roofs-71-69-f13abb8\`); #72 floored eaves keep the ridge, #74 run-on gables (`roofs-72-74-01a4fd5\`); #78 no wall
-  normal facing in: 3 Shepherds Way's black line gone (Unreal PASS on d01a57c, `walls-78-d01a57c\`).
+  ledges, #52, #53 Holy Cross's spire; #69 seam semis one material (`roofs-71-69-f13abb8\`); #72 floored eaves keep the
+  ridge, #74 run-on gables (`roofs-72-74-01a4fd5\`); #78 3 Shepherds Way's black line gone (`walls-78-d01a57c\`).
+  Answered 2026-12-09: The Highlands reads as the pub (#8 closed), Lion Mews' sawtooth kept, Holy Cross on grass (#47).
+- Buildings, UNVERIFIED in Unreal: #79 ledges run on as catslides (D79, af1b8bc; Blender `...-buildings\previews\b79\
+  after\pairs\`); #81 front steps (D80, 946da0e; `previews\b81\after2\pairs\`): the 5 flights capped at 8 risers
+  down a bank end in a block (new-barn-lane 1355275717): keep, or run on to the ground?
 - Textures (#76, D76, 3069c77; Unreal PASS, pairs `walls-76-3069c77\`): photographic walls: red and buff brick, white
   and cream render, tile-hung and weatherboarded upper storeys on two-storey houses, by a draw (no wall or age tags
   in OSM; EPC age bands by UPRN: worth a registered download?). #80 #83 #84.

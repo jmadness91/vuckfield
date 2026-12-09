@@ -273,3 +273,14 @@ Append-only. Things that cost time once and must not cost it twice.
   Keep what is drawn apart from what shapes (`Streets.paved` vs `paved_near`). And a script that builds region after
   region imports the pipeline afresh for each: editing the code mid-run mixes versions; stop it and its python
   children, then start again.
+- **2026-12-09 (buildings, #79): a measure that both reports and decides must be changed for one use at a time.**
+  #79's review needed `ledges` to count honestly (a side left the count when a wing came to cover one of its rays,
+  its strip still showing). D63 reads the same function to refuse sets of wings, and on the new count it turned The
+  Highlands' front gables into hips (accepted by the owner that morning). Grep every caller before changing a shared
+  measure; where the decision must stay put, give it the old reading explicitly (`ledges(..., d50=True)`) and prove
+  with a fit of every region that it chooses as before.
+- 2026-12-09 (buildings, #81): read a clearance on every line, not on their union. Steps kept a footway clear on
+  the widest of five lines across the flight; where a kerb runs at an angle, the others had 0.56 m left. And plan
+  what stands on a surface against the surface as drawn: steps planned on the terrain + 0.15 m sat on paving drawn
+  lower (kerb-capped); planned on the terrain, landing blocks sat within 1 cm of it (#92). A reviewer measuring
+  the built glbs, not the plan, found both.
