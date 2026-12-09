@@ -12,6 +12,7 @@ from PIL import Image
 
 from vuckfield import glb, meshes, photos, roofs, textures
 from vuckfield.osm import Way
+from vuckfield.region import REGIONS_DIR
 
 
 def _brick_set(d, courses=8, w=512, h=256):
@@ -262,8 +263,7 @@ def test_a_clad_facade_three_storeys_high_is_clad_to_its_eaves_not_mirrored():
     assert v.max() <= 1.0
 
 
-@pytest.mark.parametrize("region", ["harlands", "hempstead", "new-barn-lane", "new-town", "nursery-lane", "ridgewood",
-                                    "ringles-cross", "town-centre", "west-park"])
+@pytest.mark.parametrize("region", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))  # every region, as defined
 def test_no_built_clad_facade_reaches_past_its_texture(region):
     """The same on the real build (the review's measure: 1,745 m2 past it before the fix): every clad facade's v is
     within its texture's storeys, the plinth below the floor aside (v < 0, mirrored onto the ground storey's brick).
