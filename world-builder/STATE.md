@@ -53,9 +53,9 @@ re-checked in Unreal and which it carried over, and from which commit.
   pairs (lane's judgment): ground raised against house fronts (#73, D74, `house-fronts-73-01a4fd5\`); Hempstead Lane up
   to the rails, the station track level (#51, #64 closed, D75); roads on their sunken lanes' floors (#19 step (a), D77,
   `roads-19a-d01a57c\`; #19 open for the town-wide offset). Paths stay at 1:1 (#65).
-- Town: no pavement along the six sunken lanes (#85, D78, 0ad1d59; Unreal PASS on 946da0e, `pavements-85-946da0e\`,
-  08-10 Eastbourne Road). UNVERIFIED in Unreal: normals (1bcdce3); region 10 `forge-rise` (Forge Rise, the Victoria
-  Pleasure Ground; the interior hole, a0e3314; Blender pairs `c:\source\vuckfield-town\previews\fr\after\pairs\`).
+- Town: no pavement along the six sunken lanes (#85, D78; PASS, `pavements-85-946da0e\` 08-10). `forge-rise` (region
+  10): walks and views PASS on 5886c88 (`forge-rise-join-5886c88\`). UNVERIFIED: #75's deeper street cut (D85, 956e764:
+  level pavements, straight kerbs on cut banks; Blender `c:\source\vuckfield-town\previews\c75\after\pairs\`).
   **Is there a pavement on Eastbourne Road S (548338-548484/119584-119476)?** #85 dropped both sides. #88 step 2
   (ground cut back from uphill walls) waits on your look at the blank uphill walls.
 - Buildings (Unreal PASS, looks yours): #41 the Swindells row; #63 semis one colour; #61 52 New Town's hip; #55 fewer
