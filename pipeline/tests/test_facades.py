@@ -785,3 +785,121 @@ def test_a_sliver_closing_a_face_is_flipped_not_dropped():
     assert (n[:, 2] > 1e-6).all()                                        # all facing up, none a sliver
     edges = {tuple(sorted((int(f[i]), int(f[(i + 1) % 3])))) for f in part.faces for i in range(3)}
     assert {(0, 1), (1, 2)} <= edges and (0, 2) not in edges            # the side passes through b, as its neighbours'
+
+
+def _door_feet(meshes_by_name):
+    """The middle of each drawn door's foot (BNG), one per door quad."""
+    out = []
+    for name, m in meshes_by_name.items():
+        if not name.startswith("M_door_"):
+            continue
+        for c in trimesh.graph.connected_components(m.face_adjacency, min_len=1, nodes=np.arange(len(m.faces))):
+            e, n, z = _bng(trimesh.Trimesh(m.vertices[np.unique(m.faces[c])], process=False))
+            low = np.argsort(z)[:2]
+            out.append((float(e[low].mean()), float(n[low].mean())))
+    return out
+
+
+def test_front_door_skips_the_walls_it_is_given():
+    way = house()
+    front = meshes.front_door(way, None, STREET_SOUTH)
+    assert front[1] == pytest.approx(40.0)  # the south wall, facing the street
+    other = meshes.front_door(way, None, STREET_SOUTH, skip=[front])
+    assert other is not None and other[1] != pytest.approx(40.0)
+    ring = list(way.coords)
+    mids = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(ring, ring[1:])]
+    assert meshes.front_door(way, None, STREET_SOUTH, skip=mids) is None
+
+
+def test_a_door_on_a_party_wall_goes_to_the_next_best_wall():
+    # #91: front_door chose the wall with a road straight out in front, through the next house: A's east wall, shared
+    # with B. The door was drawn against B's wall; it goes to A's next best wall, B's stays on its own east wall
+    a = house(id_=1)
+    b = house(square=((52, 40), (64, 40), (64, 48), (52, 48), (52, 40)), id_=2)
+    road = shapely.box(70, -10, 76, 110)
+    fitted = {w.id: roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar") for w in (a, b)}
+    stats = {}
+    p = {m.visual.material.name: m for m in meshes.building_meshes([a, b], region(), surface(), fitted, street=road,
+                                                                    roads=road, stats=stats)}
+    feet = _door_feet(p)
+    assert len(feet) == 2 and stats["front_doors"] == 2
+    assert stats.get("front_doors_moved") == 1 and "front_doors_walled" not in stats
+    assert not [f for f in feet if abs(f[0] - 52.0) < 0.01]  # none on the party wall
+    assert [f for f in feet if abs(f[0] - 64.0) < 0.01]       # B's on its east wall, facing the road
+
+
+def test_a_door_with_no_free_wall_stays_counted():
+    # every wall of A has a building (garages: no door of their own) within 0.2 m in front of it: its door stays where
+    # front_door put it, counted
+    a = house(id_=1)
+    around = [house({"building": "garage"}, square=s, id_=i) for i, s in enumerate((
+        ((52.1, 38), (60, 38), (60, 50), (52.1, 50), (52.1, 38)), ((32, 38), (39.9, 38), (39.9, 50), (32, 50), (32, 38)),
+        ((39.9, 48.1), (52.1, 48.1), (52.1, 56), (39.9, 56), (39.9, 48.1)),
+        ((39.9, 30), (52.1, 30), (52.1, 39.9), (39.9, 39.9), (39.9, 30))), start=2)]
+    fitted = {w.id: roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar") for w in [a, *around]}
+    stats = {}
+    p = {m.visual.material.name: m for m in meshes.building_meshes([a, *around], region(), surface(), fitted,
+                                                                    street=STREET_SOUTH, stats=stats)}
+    assert stats["front_doors"] == 1 and stats.get("front_doors_walled") == 1 and "front_doors_moved" not in stats
+    feet = _door_feet(p)
+    assert len(feet) == 1 and feet[0][1] == pytest.approx(40.0)  # on the south wall, as front_door put it
+
+
+def test_a_door_moved_off_a_party_wall_goes_where_its_wall_faces_a_street():
+    # #91: picking again, a wall faces a street if one lies straight out from a quarter, the middle or three quarters
+    # along it: here a path in front of only the west end of A's north wall (from its middle the ray misses it, and the
+    # door went to the wall's middle bays, facing a garden)
+    a = house(id_=1)
+    b = house(square=((52, 40), (64, 40), (64, 48), (52, 48), (52, 40)), id_=2)
+    road, path = shapely.box(70, -10, 76, 110), shapely.box(38, 60, 44, 62)
+    fitted = {w.id: roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar") for w in (a, b)}
+    stats = {}
+    p = {m.visual.material.name: m for m in meshes.building_meshes([a, b], region(), surface(), fitted,
+                                                                    street=shapely.union_all([road, path]),
+                                                                    roads=road, stats=stats)}
+    feet = [f for f in _door_feet(p) if f[0] < 52.0]
+    assert stats.get("front_doors_moved") == 1 and len(feet) == 1
+    assert feet[0][1] == pytest.approx(48.0) and 38.0 < feet[0][0] < 44.0
+
+
+@pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
+def test_built_doors_are_not_drawn_against_a_building(region_id):
+    """#91 on the built regions, read from buildings.glb alone: the buildings' footprints are its floors (faces looking
+    down) joined, so a party wall lies inside them. A door whose step's width (1.3 m on its middle) has footprint on
+    both sides of its wall, or within 0.2 m in front of it, is drawn against a building: no more of them than the build
+    counts as having no free wall (front_doors_walled)."""
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    walled = drawn_against(regions.path(region_id))
+    assert walled <= regions.manifest(region_id)["counts"].get("front_doors_walled", 0)
+
+
+def drawn_against(directory) -> int:
+    """The doors in a built region's buildings.glb drawn against a building (see the test above)."""
+    scene = trimesh.load(directory / "buildings.glb", force="scene", process=False)
+    floors, doors = [], []
+    for g in scene.geometry.values():
+        name = g.visual.material.name
+        if name.startswith("M_door_"):
+            doors.append(g)
+        elif not name.startswith("M_roof") and name != "M_paving":
+            down = g.face_normals[:, 1] < -0.99
+            floors += [shapely.Polygon(t[:, [0, 2]] * [1, -1]) for t in g.triangles[down]]
+    footprints = shapely.union_all(shapely.make_valid(np.array(floors, dtype=object)), grid_size=1e-4)
+    shapely.prepare(footprints)
+    walled = 0
+    for g in doors:
+        for c in trimesh.graph.connected_components(g.face_adjacency, min_len=1, nodes=np.arange(len(g.faces))):
+            v = g.vertices[np.unique(g.faces[c])]
+            foot = v[np.argsort(v[:, 1])[:2]][:, [0, 2]] * [1, -1]
+            t = (foot[1] - foot[0]) / np.hypot(*(foot[1] - foot[0]))
+            n = np.array([t[1], -t[0]])
+            q = foot.mean(axis=0) + np.linspace(-0.65, 0.65, 9)[:, None] * t
+            sides = [shapely.contains_xy(footprints, *(q + s * 0.1 * n).T) for s in (1.0, -1.0)]
+            if sides[0].any() and sides[1].any():
+                walled += 1  # footprint on both sides: a party wall
+                continue
+            out = n if not sides[0].any() else -n
+            pts = (q[None] + np.arange(0.05, 0.201, 0.05)[:, None, None] * out).reshape(-1, 2)
+            walled += bool(shapely.contains_xy(footprints, pts[:, 0], pts[:, 1]).any())
+    return walled

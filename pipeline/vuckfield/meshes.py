@@ -769,25 +769,38 @@ def _facing(p0: np.ndarray, p1: np.ndarray, street, reach: float) -> np.ndarray:
     return out
 
 
-def front_door(way: Way, roads, street=None, public=None) -> tuple[float, float] | None:
+def front_door(way: Way, roads, street=None, public=None, skip=()) -> tuple[float, float] | None:
     """Where the front door goes (BNG), on the front wall: the one with the nearest public road straight in front
     of it; failing that any road (a service lane), then the nearest street or path; failing that (nothing within
     FRONT_REACH_M), the wall turned most towards the nearest road. Ties go to the longer wall. None only if there
-    is no street at all."""
+    is no street at all, or every wall long enough is in `skip` (points on walls not to use: #91, `_walled`). Picking
+    again past a skipped wall, a wall faces a street if one lies straight out from a quarter, the middle or three
+    quarters along it (REPICK_AT), and the door goes there: a road in front of only one end of a wall was missed from
+    its middle, and the door went to a wall facing a back garden."""
     ring = np.asarray(orient(way.polygon(), 1.0).exterior.coords)
     p0, p1 = ring[:-1], ring[1:]
     length = np.hypot(*(p1 - p0).T)
     long = length >= roofs.FACADE_MIN_M
+    for q in skip:  # the walls these points lie on
+        d = p1 - p0
+        t = np.clip(np.einsum("ij,ij->i", np.asarray(q) - p0, d) / np.maximum(length ** 2, 1e-18), 0.0, 1.0)
+        long &= np.hypot(*(p0 + t[:, None] * d - np.asarray(q)).T) > 1e-6
     if not long.any():
         return None
-    i = None
+    i, at = None, None
     for target in (public, roads, street):
         if target is None or target.is_empty:
             continue
-        dist = _facing(p0, p1, target, FRONT_REACH_M)
+        if not skip:
+            dist = _facing(p0, p1, target, FRONT_REACH_M)
+        else:  # each wall read at REPICK_AT along it (a short piece there, so _facing reads from its middle)
+            reads = np.stack([_facing(p0 + (p1 - p0) * (f - 0.01), p0 + (p1 - p0) * (f + 0.01), target, FRONT_REACH_M)
+                              for f in REPICK_AT])
+            dist, best = reads.min(axis=0), reads.argmin(axis=0)
         dist[~long] = np.inf
         if np.isfinite(dist).any():
             i = int(np.lexsort((-length, np.round(dist, 1)))[0])
+            at = REPICK_AT[int(best[i])] if skip else None
             break
     if i is None:
         target = next((g for g in (public, roads, street) if g is not None and not g.is_empty), None)
@@ -800,8 +813,29 @@ def front_door(way: Way, roads, street=None, public=None) -> tuple[float, float]
         score = np.einsum("ij,ij->i", normal, towards / np.maximum(np.linalg.norm(towards, axis=1), 1e-9)[:, None])
         score[~long] = -np.inf
         i = int(np.argmax(score))
-    t = DOOR_AT[way.id % len(DOOR_AT)]
+    t = DOOR_AT[way.id % len(DOOR_AT)] if at is None else at
     return float(p0[i, 0] + (p1[i, 0] - p0[i, 0]) * t), float(p0[i, 1] + (p1[i, 1] - p0[i, 1]) * t)
+
+
+REPICK_AT = (0.5, 0.25, 0.75)  # where along a wall front_door looks for a street when picking again (#91)
+FRONT_CLEAR_M = 0.2  # a front door with a building (another, or its own) this close in front of it cannot be seen (#91)
+
+
+def _walled(door: roofs.Part, origin: tuple[float, float], outline, buildings) -> bool:
+    """Whether a drawn front door ("door" part, local metres; its first two corners its foot) has a building within
+    FRONT_CLEAR_M straight in front of it, anywhere across the width its step would take (steps.WIDTH_M, on its
+    middle): `buildings` (shapely, BNG: other buildings near it) or its own outline turning back across it. A door
+    front_door put on a wall shared with the next house was drawn against that house's wall (#91)."""
+    foot = np.asarray(door.verts)[:2, :2] + np.asarray(origin, dtype=float)
+    dirs = steps._outward(foot, outline)
+    if dirs is None:
+        return False
+    q = foot.mean(axis=0) + np.linspace(-steps.WIDTH_M / 2, steps.WIDTH_M / 2, 9)[:, None] * dirs[1]
+    pts = (q[None, :, :] + np.arange(0.05, FRONT_CLEAR_M + 1e-9, 0.05)[:, None, None] * dirs[0]).reshape(-1, 2)
+    hit = shapely.contains_xy(outline, pts[:, 0], pts[:, 1])
+    if buildings is not None:
+        hit |= shapely.contains_xy(buildings, pts[:, 0], pts[:, 1])
+    return bool(hit.any())
 
 
 def door_ground(door: roofs.Part, origin: tuple[float, float], surface) -> float:
@@ -896,6 +930,24 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                                               street_wall=street_wall if street is not None else None, door=door,
                                               clad=wall in textures.UPPER, wall_ground=wall_ground if facade else None)
         g = parts(floor_z)
+        # #91: a door drawn against a building (the next house's wall: front_door's wall shares it) goes to the next
+        # best wall; with none free it stays where it was, counted. Then its floor follows it (below).
+        if door is not None and len(g["door"].faces):
+            near = [outlines[j] for j in near_tree.query(outlines[k].buffer(FRONT_CLEAR_M)) if j != k]
+            near = shapely.union_all(near) if near else None
+            if _walled(g["door"], (ox, oy), outlines[k], near):
+                skipped, kept = [front], (front, floor_z, g)
+                while (door := front_door(way, roads, street, public, skip=skipped)) is not None:
+                    floor_z = max(lowest, float(surface.sample(*door)))
+                    g = parts(floor_z)
+                    if len(g["door"].faces) and not _walled(g["door"], (ox, oy), outlines[k], near):
+                        break
+                    skipped.append(door)
+                if door is None:
+                    door, floor_z, g = kept
+                key = "front_doors_walled" if door is kept[0] else "front_doors_moved"
+                if stats is not None:
+                    stats[key] = stats.get(key, 0) + 1
         # And a door's sill is on the highest ground across the door as drawn, not only at its point: ground sloping
         # along the front wall, or raised against it (#73), buried 1,286 sills by more than 5 cm, up to 0.945 m. The
         # door is drawn in its wall's bay nearest the point, up to a bay or more from it (#80), so the floor follows

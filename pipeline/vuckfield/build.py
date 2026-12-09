@@ -361,6 +361,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             "shopfronts": sum(1 for w in buildings if meshes.has_windows(w) and meshes.is_shop(w, shops)),
             "with_windows": sum(1 for w in buildings if meshes.has_windows(w)),
             "front_doors": door_stats.get("front_doors", 0),  # drawn, not just placed
+            # #91: doors moved off a wall with a building straight in front of them, and those with no free wall
+            **{k: door_stats.get(k, 0) for k in ("front_doors_moved", "front_doors_walled")},
             # #81: doors whose sill stands over the lowest ground across them by more than steps.STEP_MIN_M; the
             # flights drawn under them, those that could not reach the ground in the room in front, and the doors with
             # no room for even a doorstep (on a party wall, at a carriageway's edge)

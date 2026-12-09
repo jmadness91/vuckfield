@@ -7,8 +7,8 @@ D80, D83), and the building parts of meshes (shared with care: build.py, meshes.
 lane:buildings`.
 
 ## Now
-- Session 11. #92 pushed (D83), UNVERIFIED in Unreal. #79 and #81 closed (Unreal PASS on 946da0e, pairs read right).
-  Next: #91 (scratch fix measured, see below), then #94 after textures' batch 2 lands.
+- Session 11. #92 (D83) and #91 (D84) pushed, UNVERIFIED in Unreal. #79 and #81 closed (Unreal PASS on 946da0e).
+  Next: #94 (batch 2 has landed; town's conditions are on the issue).
 
 ## Done this session (eleventh buildings session, 2026-12-09)
 - **#92 (D83):** steps planned on the ground as drawn (`steps.DrawnGround`: the terrain and roads.glb's own top
@@ -20,19 +20,20 @@ lane:buildings`.
   door_ground reads the terrain), 11 by more than 0.3 m within 0.6 m. Town agreed a fix with conditions (the
   issue's comment): door_ground reads the drawn ground at the door and over a doorstep in front; after batch 2.
 - Closed #79, #81 (owner's question on the 5 capped flights stays in STATE).
+- **#91 (D84):** 322 doors (not the 10 filed) were drawn with a building within 0.2 m in front: front_door's ray
+  from a wall's middle runs through the next house. building_meshes reads the drawn door (`_walled`) and front_door
+  picks again past that wall (`skip`, three readings along each wall, `REPICK_AT`): 322 -> 1 (no free wall,
+  `front_doors_walled`), 321 moved, front doors unchanged; 84 moved doors face gardens (their street walls shared).
 
 ## Next
-1. **#91 (p3, bigger than filed):** 322 doors (not 10) are drawn with a building within 0.2 m in front: front_door's
-   ray from a wall's middle runs through the next house. Scratch fix in `b11\code_91\` (patch `b11\p91.diff` against
-   b0c16b8; tests in its test_facades.py): building_meshes reads the drawn door (`_walled`), front_door picks again
-   past that wall (`skip`, three readings along each wall, `REPICK_AT`); 322 -> 1 (town-centre w460210757, counted
-   `front_doors_walled`), 321 moved, front doors unchanged; 85 moved doors face gardens (their street walls are
-   shared), 7 of them miss a free street-facing stretch. Draft decision `b11\d91.md`. Port, add the two manifest
-   counts to build.py, rebuild, Blender (befores on 946da0e: send the coordinator 6-8 cameras first), push.
-2. **#94** after textures' batch 2 (#80 #83 #84 #88) lands: re-measure #81/#92 on it too; the real-data step test can
-   then read each sill from the door quad's foot.
-3. #41's four candidates; then #86, #59, #30, #74. Housekeeping: delete remote `wip/buildings-79` (af1b8bc supersedes
-   it) and `wip/buildings-92` once main has #92.
+1. **#94 (p2):** drawn paving over door sills. On batch 2's floors (D81 follows the door down): 424 doors by more
+   than 5 cm at the door, 291 by more than 15 cm; 16 more than 0.3 m within 0.6 m. Town's conditions (issue comment):
+   door_ground reads the drawn ground (`steps.DrawnGround`) at the door and over a doorstep (0.6 m) in front; floors
+   only, within D74's limit; measure doors lost, sills under paving, D80's counts, raises, seam doors; new D citing
+   D74. `b11\paveover.py` (FLOOR_QUAD=1 for batch 2's door quads).
+2. Re-measure #81 on batch 2: the real-data step test can read each sill from the door quad's foot (D81 draws it
+   from the floor). 3. #41's four candidates; then #86, #59, #30, #74. 4. Review textures' roofs batch 3 (#95, ridge
+   caps) when asked. Housekeeping: delete remote `wip/buildings-92` and `wip/buildings-91` once on main.
 
 Helpers in the scratchpad `b11\` (may be gone):
 - `run92.py CODE CAP BUILD OUT regions` (building_meshes on captured inputs, drawn ground from a build's roads.glb,

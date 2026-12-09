@@ -2230,3 +2230,36 @@ Blender pairs `previews\b92\after\pairs\`, at the unreal lane's eight before-cam
   back, 2 with fewer risers, 1 with its treads moved, 2 meeting a pavement at the first reading; treads standing
   within 2 cm over level paving 6 -> 0, within 1 cm of it 6 -> 0. The full build of this tree gives the same counts.
 - UNVERIFIED in Unreal.
+
+## D84: A front door drawn against a building goes to the house's next best wall
+2026-12-09. #91. Refines #0026's front_door. `meshes.front_door` picks the wall with a street straight out from its
+middle, and that ray runs on through the next house: it put front doors on party walls (the long side walls of
+terraces and semis), drawn against the next house's wall where nobody can see them. Now building_meshes reads the
+drawn door: where a building, another or its own outline, stands within `FRONT_CLEAR_M` (0.2 m) straight in front of
+it anywhere across a step's width (`steps.WIDTH_M`, 1.3 m on its middle; `_walled`), front_door picks again past that
+wall (`skip`), and the building is drawn again with the door there, until a door is free. Picking again, a wall faces a
+street if one lies straight out from a quarter, the middle or three quarters along it (`REPICK_AT`), and the door goes
+there. With no free wall, the door stays where it was, counted (`front_doors_walled`); `front_doors_moved` counts the
+rest.
+Why: #81's steps found 10 such doors (a doorstep had no room before the next house); counted on the drawn doors they
+are 322 of 6,094. Rejected:
+- testing the wall at the door's point before drawing: the wall draws the door in its bay, not at the point (#73's
+  lesson), and textures' batch 2 moves doors within their wall;
+- reading every wall from several points in every front_door call: it would move doors that are not walled;
+- the quad's whole width (1.8 m) for the test: it counted the same doors (a staggered terrace's next front stands
+  within 0.2 m of a quad's edge no more often than of its step).
+Consequences (nine regions, building_meshes on inputs captured from 946da0e's build, on main's code with D81 and
+D83 (15a8b0b + #92); door quads read from the built buildings.glb, `scratchpad\b11\m91.py`, `a91.py`, and
+test_facades' `drawn_against`, which reads buildings.glb alone):
+- doors with a building within 0.2 m straight in front: 322 -> 1 (town-centre w460210757, no free wall); 321 moved
+  (ringles-cross 90, town-centre 86, hempstead 47, harlands 34, new-town 33, nursery-lane 20, west-park 11); front
+  doors 6,094 as before, none lost;
+- where the moved doors face (296 read on the drawn doors): a public road 62, another road 70, a street or footpath
+  80, nothing within FRONT_REACH_M (25 m) 84: those houses' free walls face gardens or yards (their only walls facing
+  a street are shared). Of the 84, 7 have a free stretch facing a street that the three readings miss (the drawn bay
+  stands off the point read);
+- floors move with the door (D81: the floor follows the drawn door): by more than 0.3 m for 40 houses, at most 1.34 m
+  (town-centre);
+- front steps: doors over their ground 298 -> 314, flights 292 -> 311, none 6 -> 3 (the party-wall doors among them),
+  short 3 -> 3.
+- UNVERIFIED in Unreal.
