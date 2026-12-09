@@ -7,7 +7,9 @@ Hill lay 2-4.6 m off theirs. Such stretches are decided one by one: `tools/road_
 proposes each one's floor line, and the region whose box holds the stretch keeps the ones taken in its JSON
 (`road_floors`). The line runs along the floor's centre and leaves it, at each end, for the road as drawn, so the
 road joins it without a step. Every region's build moves the listed ways onto the lines of all the regions near it,
-from the same lines and the same warped ways (D22), so neighbours at a seam draw a moved road alike.
+from the same lines and the same warped ways (D22), so neighbours at a seam draw a moved road alike. Each line also
+keeps its floor's width as the tool read it (`floor_width_m`): where that leaves no room beside the road for a
+pavement, none is drawn along the line (streets.no_room, #85).
 """
 from __future__ import annotations
 

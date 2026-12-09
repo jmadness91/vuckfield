@@ -4,7 +4,7 @@ import math
 import numpy as np
 import pytest
 import shapely
-from shapely.geometry import Point
+from shapely.geometry import Point, box
 
 from vuckfield import meshes, streets
 from vuckfield.osm import Way
@@ -83,6 +83,66 @@ def test_a_roundabout_has_no_pavement_round_its_island():
     half = meshes.road_width(rb) / 2
     assert not plan.paved.contains(Point(100 + 15 - half - 1, 100))  # island side
     assert plan.paved.contains(Point(100 + 15 + half + 1, 100))       # outside
+
+
+def test_no_pavement_band_where_a_sunken_lanes_floor_leaves_no_room():
+    """#85: a road moved onto a kept floor line (#19 step (a)) whose floor is narrower than the road and a pavement
+    each side gets no band drawn along the line, a side road's band included; its bands run on past the line's ends,
+    a path across the strip stays, and a floor with room for them keeps them. The ground is still shaped for the bands
+    (paved_near), so the carriageway's edge stays cut out of the bank."""
+    street = road(1, [(-50, 100), (250, 100)])
+    side = road(2, [(100, 100), (100, 190)])  # joins mid-line, from the north
+    half, sh = meshes.road_width(street) / 2, meshes.road_width(side) / 2
+    floor = [[50.0, 100.0], [100.0, 100.0], [150.0, 100.0]]
+    path = Way(3, {"highway": "footway"}, [(130.0, 90.0), (130.0, 100.0 - half)])  # up to the kerb from the south
+    narrow = {"ways": [1], "floor": floor, "floor_width_m": 2 * half + 1.0}
+    plan = streets.plan([street, side, path], [], [], region(), floor_lines=[narrow])
+    for x in (55, 90, 120, 145):
+        for y in (100 + half + 1, 100 - half - 1):
+            assert not plan.paved.contains(Point(x, y)), (x, y)  # no band beside the line, either side
+            assert plan.paved_near.contains(Point(x, y)), (x, y)  # but the ground is shaped for one
+    assert plan.paved.contains(Point(130, 100 - half - 1))  # the path still reaches the road
+    assert not plan.paved.contains(Point(100 + sh + 1, 100 + half + 1))  # nor the side road's, inside the strip
+    assert plan.paved.contains(Point(100 + sh + 1, 100 + half + streets.PAVEMENT_M + 3))  # beyond it, as before
+    for x in (47, 153):  # 3 m past the line's ends: the strip is cut square there, not rounded
+        assert plan.paved.contains(Point(x, 100 + half + 1)) and plan.paved.contains(Point(x, 100 - half - 1))
+    roomy = dict(narrow, floor_width_m=2 * half + 2 * streets.PAVEMENT_M)
+    assert streets.plan([street, side], [], [], region(), floor_lines=[roomy]).paved.contains(Point(90, 100 + half + 1))
+    unknown = dict(narrow, ways=[99])  # none of its ways in this map: too far away to matter
+    assert streets.plan([street, side], [], [], region(), floor_lines=[unknown]).paved.contains(Point(90, 100 + half + 1))
+
+
+def test_no_frontage_gap_is_paved_up_to_a_band_left_undrawn():
+    """#85 (review): a house close to a main road's pavement gets the gap between them paved (the High Street); where
+    the band is not drawn, the gap's paving would float 2 m off the road, so it is not drawn either (the ground is
+    still shaped for it)."""
+    street = road(1, [(-50, 100), (250, 100)], highway="tertiary")
+    half = meshes.road_width(street) / 2
+    y0 = 100 + half + streets.PAVEMENT_M + 3.0  # the house's front, 3 m behind the band
+    house = Way(5, {"building": "house"}, [(80.0, y0), (100.0, y0), (100.0, y0 + 9), (80.0, y0 + 9), (80.0, y0)])
+    gap = Point(90, y0 - 1.5)
+    assert streets.plan([street], [house], [], region()).paved.contains(gap)  # as on the High Street
+    narrow = {"ways": [1], "floor": [[50.0, 100.0], [150.0, 100.0]], "floor_width_m": 2 * half}
+    plan = streets.plan([street], [house], [], region(), floor_lines=[narrow])
+    assert not plan.paved.contains(gap) and plan.paved_near.contains(gap)
+    assert plan.paved.intersection(box(50, 0, 150, 200)).area < 1e-6  # nothing drawn along the line
+
+
+def test_neighbours_draw_no_band_alike_where_a_line_crosses_their_seam():
+    """#85: both regions at a seam leave out the same paving along a kept line that crosses it (D22): on the seam
+    line, what each draws is the same, and none in the strip."""
+    a = region()
+    b = Region(id="u", name="u", min_e=200, min_n=0, max_e=400, max_n=200, origin_e=300, origin_n=100,
+               mesh_spacing_m=2.0)
+    street = road(1, [(-50, 100), (450, 100)])
+    side = road(2, [(205, 100), (185, 190)])  # joins just past the seam and crosses it at a slant
+    half = meshes.road_width(street) / 2
+    narrow = {"ways": [1], "floor": [[150.0, 100.0], [260.0, 100.0]], "floor_width_m": 2 * half}
+    seam = shapely.LineString([(200, 0), (200, 200)])
+    pa, pb = (streets.plan([street, side], [], [], r, floor_lines=[narrow]).paved for r in (a, b))
+    on_a, on_b = pa.intersection(seam), pb.intersection(seam)
+    assert on_a.length > 0 and abs(on_a.length - on_b.length) < 1e-6 and on_a.symmetric_difference(on_b).length < 1e-6
+    assert on_a.intersection(shapely.LineString([(200, 100 - half - 2.5), (200, 100 + half + 2.5)])).length < 1e-6
 
 
 def _top_and_side(mesh):

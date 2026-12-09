@@ -42,13 +42,13 @@
     "In the joined world, a walker goes from Nursery Lane along Eastbourne Road into Harlands, and from the Ridgewood roundabout along Mallard Drive into the estate, with no visible step at either seam"
   ],
   "road_floors": [
-    {"road": "Eastbourne Road", "ways": [29144468],
+    {"road": "Eastbourne Road", "ways": [29144468], "floor_width_m": 7.5,
      "why": "#19 step (a): floor 7.5 m wide between banks 1.7/3.2 m; drawn 1.8 m off it (up to 2.1), its far edge 0.7 m up the bank (up to 1.5); 68 m from E547871/119869 to E547934/119842 (tools/road_floors.py)",
      "floor": [
       [547871.40, 119868.63], [547875.31, 119867.73], [547879.22, 119866.62], [547883.00, 119865.30], [547886.80, 119863.99], [547890.58, 119862.67],
       [547894.31, 119861.20], [547898.00, 119859.66], [547901.73, 119858.22], [547905.46, 119856.75], [547909.14, 119855.20], [547912.78, 119853.54],
       [547916.39, 119851.80], [547920.01, 119850.10], [547923.45, 119847.98], [547926.94, 119845.96], [547930.47, 119844.05], [547933.90, 119841.93]]},
-    {"road": "Eastbourne Road", "ways": [139072643],
+    {"road": "Eastbourne Road", "ways": [139072643], "floor_width_m": 6.5,
      "why": "#19 step (a): floor 6.5 m wide between banks 0.8/1.9 m; drawn 2.4 m off it (up to 3.5), its far edge 1.2 m up the bank (up to 2.3); 182 m from E548338/119584 to E548484/119476 (tools/road_floors.py)",
      "floor": [
       [548337.96, 119584.39], [548341.43, 119582.35], [548344.90, 119580.32], [548348.29, 119578.17], [548351.60, 119575.92], [548354.84, 119573.57],

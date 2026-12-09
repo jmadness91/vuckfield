@@ -182,7 +182,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags or rail.is_line(w) or rail.is_platform(w))
     # A road OSM draws beside the floor of the sunken lane it runs in goes onto it (#19 step (a)), on the lines this
     # region and its neighbours keep, so both sides of a seam move it alike.
-    ways = floors.snap(ways, floors.stretches(region, world.nearby_regions(region, floors.NEARBY_M)))
+    floor_lines = floors.stretches(region, world.nearby_regions(region, floors.NEARBY_M))
+    ways = floors.snap(ways, floor_lines)
     # Outlines the 2020 point cloud shows are wrong are redrawn from it (D44, #18); every building, owned or not, so
     # pavements stop at the same walls in both regions at a seam. Ownership stays with the raw OSM centroid (D21).
     bbox = (region.min_e, region.min_n, region.max_e, region.max_n)
@@ -238,7 +239,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     every_building = [w for w in ways if "building" in w.tags and w.closed]  # owned or not: pavements stop at all
     shop_like = _buildings_containing(every_building, shop_points)  # every building, so neighbours agree (D22)
     frontages = [w for w in every_building if meshes.has_windows(w) and meshes.is_shop(w, shop_like)]
-    street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks, frontages=frontages)
+    # No pavement band where a kept floor line's floor leaves no room for one (#85).
+    street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks, frontages=frontages,
+                               floor_lines=floor_lines)
     # The world's regions as far as this region's ground reaches past its edge (meshes.REACH_BEYOND_M).
     world_area = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n)
                                     for r in [region, *world.nearby_regions(region, meshes.REACH_BEYOND_M)]])

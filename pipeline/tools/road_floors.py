@@ -12,7 +12,8 @@ Each stretch's line runs along the floor's centre (the offset median-filtered ov
 leaves it for the road as drawn over floors.TAPER_M at each end (longer where the offset there is larger, by
 floors.TAPER_SLOPE): its ends lie on the road, so the build's move (floors.snap) joins it without a step. Printed as
 a table and written as JSON objects ready for a region's `road_floors` (the region whose box holds the line's middle
-keeps it): each is a decision, taken stretch by stretch (D-numbered in memory/decisions.md).
+keeps it), with the floor's median width (`floor_width_m`: is there room for pavements, #85): each is a decision,
+taken stretch by stretch (D-numbered in memory/decisions.md).
 
 Usage (pipeline dir, the lane's venv): python -I tools/road_floors.py <region> [...] [--out proposals.json]
 Reads the region's cached OSM and DTM, and the alignment as a build would (build/regions/<id>/alignment.json).
@@ -148,6 +149,7 @@ def propose(region: Region, ways, dtm) -> list[dict]:
                    and w.line().intersection(shapely.LineString(np.column_stack([qx, qy])).buffer(0.01)).length > 0.5]
             out.append({
                 "road": name, "ways": sorted(ids), "floor": pts.tolist(),
+                "floor_width_m": round(float(np.median(s["width"][idx])), 1),  # room for pavements? (#85)
                 "why": (f"floor {np.median(s['width'][idx]):.1f} m wide between banks "
                         f"{np.median(s['bank_left'][idx]):.1f}/{np.median(s['bank_right'][idx]):.1f} m; drawn "
                         f"{np.median(np.abs(dd)):.1f} m off it (up to {np.abs(dd).max():.1f}), its far edge "

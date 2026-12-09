@@ -105,7 +105,7 @@ def _slopes(T: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def _kerbs(plan, region):
     """(a point 0.5 m into the road, one 0.5 m out on the paving, length m) every 0.5 m along carriageway edges with
-    paving beside them, inside the region."""
+    paving drawn beside them (`paved`, not a band left undrawn, #85), inside the region."""
     rings = [r for p in streets._polygons(plan.roads_near) for r in [p.exterior, *p.interiors]]
     segs = []
     for r in rings:
@@ -118,7 +118,7 @@ def _kerbs(plan, region):
         m[:, 1] > region.min_n + 1) & (m[:, 1] < region.max_n - 1)
     m, t, length = m[ok], t[ok] / length[ok, None], length[ok]
     a, b = m + 0.5 * np.column_stack([-t[:, 1], t[:, 0]]), m - 0.5 * np.column_stack([-t[:, 1], t[:, 0]])
-    pa, pb = shapely.contains_xy(plan.paved_near, *a.T), shapely.contains_xy(plan.paved_near, *b.T)
+    pa, pb = shapely.contains_xy(plan.paved, *a.T), shapely.contains_xy(plan.paved, *b.T)
     ra, rb = shapely.contains_xy(plan.roads_near, *a.T), shapely.contains_xy(plan.roads_near, *b.T)
     one, two = pa & rb & ~pb & ~ra, pb & ra & ~pa & ~rb
     return np.vstack([b[one], a[two]]), np.vstack([a[one], b[two]]), np.concatenate([length[one], length[two]])

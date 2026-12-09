@@ -47,6 +47,7 @@ PRIVATE_CLASSES = {"service", "track"}  # driveways, yards, parking aisles: not 
 MAIN_CLASSES = {"primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"}
 KERB_OVERLAP_M = 0.3            # a pavement band starts this far inside the carriageway, which then cuts it
 SEPARATE_SIDEWALK_SHARE = 0.5  # a side whose band is this much covered by a mapped sidewalk gets no band
+NO_ROOM_MARGIN_M = 0.5          # no_room's strip reaches this far past a band's outer edge (#85)
 
 
 def sidewalks(way: Way) -> tuple[bool, bool]:
@@ -67,6 +68,27 @@ def sidewalks(way: Way) -> tuple[bool, bool]:
     return tuple((v == "yes") if v is not None else default for v in (side["left"], side["right"]))
 
 
+def no_room(floor_lines, widths: dict) -> object:
+    """Where a kept floor line's floor (#19 step (a), floors.py) leaves no room beside its road for a pavement on
+    either side ((`floor_width_m` less the road's width) / 2 under PAVEMENT_M), the strip along the line as far out as
+    the road's pavements reach and NO_ROOM_MARGIN_M on, cut square at the line's ends: no pavement band is drawn in it
+    (#85). A sunken lane that narrow has none; a footway on its bank, where OSM maps one, is its own way and is drawn
+    as that. The ground is still shaped as for the bands (Streets.paved_near keeps them): without their cut, the
+    carriageway's edge rode up the bank again (Rocks Road W: carriageway over 25 deg 0.3 -> 11.9 m^2). widths: OSM id
+    -> road width, for the lines' ways (a line none of whose ways is known lies too far away to matter)."""
+    strips = []
+    for f in floor_lines:
+        known = [widths[i] for i in f["ways"] if widths.get(i)]
+        if not known:
+            continue
+        road = max(known)
+        if (f["floor_width_m"] - road) / 2 >= PAVEMENT_M:
+            continue
+        strips.append(shapely.LineString(f["floor"]).buffer(road / 2 + PAVEMENT_M + NO_ROOM_MARGIN_M,
+                                                            cap_style="flat", quad_segs=4))
+    return shapely.union_all(strips) if strips else shapely.GeometryCollection()
+
+
 def deck_footprint(deck: bridges.Deck):
     """Where the deck carries the road: not on the ground, so not part of the merged surfaces."""
     return substring(deck.line, deck.c0, deck.c1).buffer(deck.half_width, cap_style="flat")
@@ -76,10 +98,11 @@ def deck_footprint(deck: bridges.Deck):
 class Streets:
     carriageway: object                      # tarmac, everything but the landmark roads
     landmarks: dict = field(default_factory=dict)  # landmark id -> its carriageway
-    paved: object = None                      # pavements and paths, KERB_M higher
+    paved: object = None                      # pavements and paths, KERB_M higher: what is drawn (#85: no_room)
     decks: list = field(default_factory=list)
     roads_near: object = None                 # carriageways (landmarks included) and paved surfaces as far as
-    paved_near: object = None                 # REACH_M past the edge: what a building near a seam faces
+    paved_near: object = None                 # REACH_M past the edge: what a building near a seam faces, and
+                                              # the ground is shaped for (with bands not drawn, #85)
     public_near: object = None                # the carriageways of public roads only (not service ways, tracks)
     centrelines: list = field(default_factory=list)  # each carriageway's way as far as roads_near, off any deck
 
@@ -117,11 +140,13 @@ def _fillet(carriageway, junctions, radius: float, reach_box, avoid):
 
 def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
          landmark_ways: dict[str, set[int]] | None = None, width_of=meshes.road_width,
-         frontages: list[Way] = ()) -> Streets:
+         frontages: list[Way] = (), floor_lines=()) -> Streets:
     """roads: drawn road ways (warped, D22); buildings: every building way near the region (owned or not, so
     neighbours cut pavements alike); landmark_ways: landmark id -> way ids drawn in its own colour; frontages:
     shops, which the pavement runs up to across a gap under SHOP_GAP_M; so does any building within
-    FRONTAGE_GAP_M of the pavement of a main road (MAIN_CLASSES), as along the High Street."""
+    FRONTAGE_GAP_M of the pavement of a main road (MAIN_CLASSES), as along the High Street; floor_lines: the kept
+    floor lines the roads were moved onto (floors.stretches): where one leaves no room, no pavement band is drawn
+    (`paved` leaves it out; `paved_near`, which shapes the ground and faces doors, keeps it; no_room, #85)."""
     bbox = box(region.min_e, region.min_n, region.max_e, region.max_n)
     reach = bbox.buffer(REACH_M, join_style="mitre")
     footprints = {d.bridge_id: deck_footprint(d) for d in decks}
@@ -166,6 +191,9 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
         near_roads.append((w, line, width))
     mapped = (shapely.union_all([l.buffer(1.5) for l in sidewalk_lines]) if sidewalk_lines
               else shapely.GeometryCollection())
+    # from every road the region's map holds, not only those near: a line's ways share one width, and every region
+    # its strip reaches holds one of them (test_floors), so neighbours draw the same strip (D22)
+    narrow = no_room(floor_lines, {w.id: width_of(w) for w in roads}) if floor_lines else shapely.GeometryCollection()
     for w, line, width in near_roads:
         mine = []
         for side, want in zip((1.0, -1.0), sidewalks(w)):
@@ -189,23 +217,39 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
     carriageway = _fillet(carriageway, _junctions(junction_ways), FILLET_M, reach, on_decks)
     built = shapely.union_all([b.polygon() for b in buildings if b.closed and b.polygon().is_valid
                                and b.polygon().intersects(reach)]) if buildings else shapely.GeometryCollection()
-    paved = shapely.union_all(bands + foot) if (bands or foot) else shapely.GeometryCollection()
-    fronts = [w.polygon() for w in frontages if w.closed and w.polygon().is_valid and w.polygon().intersects(reach)]
-    if main_bands and buildings:
-        main = shapely.union_all(main_bands)
-        polys = np.array([b.polygon() for b in buildings if b.closed and b.polygon().is_valid], dtype=object)
-        fronts += list(polys[shapely.dwithin(polys, main, FRONTAGE_GAP_M)])
-    if fronts and not paved.is_empty:
-        # Shops, and buildings close to a main road, front onto the pavement: pave a gap under SHOP_GAP_M between
-        # the two (a closing of pavement + frontages), not a grass strip a town centre does not have. Kept near
-        # both, so a yard between two buildings behind the street stays as it is.
-        shops = shapely.union_all(fronts)
-        local = shapely.union_all([paved.intersection(shops.buffer(1.5 * SHOP_GAP_M)), shops])
-        r = SHOP_GAP_M / 2
-        closed = local.buffer(r, join_style="mitre").buffer(-r, join_style="mitre")
-        fill = closed.difference(local).intersection(shops.buffer(SHOP_GAP_M)).intersection(paved.buffer(SHOP_GAP_M))
-        paved = shapely.union_all([paved, fill])
-    paved = paved.difference(carriageway).difference(built)  # a path under a bridge stays, on the ground
+    shops_near = [w.polygon() for w in frontages if w.closed and w.polygon().is_valid and w.polygon().intersects(reach)]
+    polys = (np.array([b.polygon() for b in buildings if b.closed and b.polygon().is_valid], dtype=object)
+             if buildings else np.empty(0, dtype=object))
+
+    def surfaced(bands_, main_, keep_out=None):
+        """The paved surface of these bands and every path, with the frontage gaps paved (below; none in
+        `keep_out`), less the carriageway and the buildings."""
+        paved_ = shapely.union_all(bands_ + foot) if (bands_ or foot) else shapely.GeometryCollection()
+        fronts = list(shops_near)
+        if main_ and len(polys):
+            fronts += list(polys[shapely.dwithin(polys, shapely.union_all(main_), FRONTAGE_GAP_M)])
+        if fronts and not paved_.is_empty:
+            # Shops, and buildings close to a main road, front onto the pavement: pave a gap under SHOP_GAP_M between
+            # the two (a closing of pavement + frontages), not a grass strip a town centre does not have. Kept near
+            # both, so a yard between two buildings behind the street stays as it is.
+            shops = shapely.union_all(fronts)
+            local = shapely.union_all([paved_.intersection(shops.buffer(1.5 * SHOP_GAP_M)), shops])
+            r = SHOP_GAP_M / 2
+            closed = local.buffer(r, join_style="mitre").buffer(-r, join_style="mitre")
+            fill = closed.difference(local).intersection(shops.buffer(SHOP_GAP_M)).intersection(
+                paved_.buffer(SHOP_GAP_M))
+            if keep_out is not None:
+                fill = fill.difference(keep_out)
+            paved_ = shapely.union_all([paved_, fill])
+        return paved_.difference(carriageway).difference(built)  # a path under a bridge stays, on the ground
+
+    paved = surfaced(bands, main_bands)
+    # #85: no band is drawn where a sunken lane's floor leaves no room for it, nor a frontage gap paved up to one
+    # (a path crossing there still is); the ground is shaped for the bands all the same (paved_near), so the
+    # carriageway's edge stays cut out of the bank
+    drawn = paved
+    if not narrow.is_empty and any(b.intersects(narrow) for b in bands):
+        drawn = surfaced([b.difference(narrow) for b in bands], [b.difference(narrow) for b in main_bands], narrow)
 
     out = Streets(carriageway=None, decks=list(decks), roads_near=carriageway, paved_near=paved,
                   public_near=shapely.union_all(public) if public else shapely.GeometryCollection(),
@@ -218,7 +262,7 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
         carriageway = carriageway.difference(lg)
         out.landmarks[lid] = lg.intersection(bbox)
     out.carriageway = carriageway.intersection(bbox)
-    out.paved = paved.intersection(bbox)
+    out.paved = drawn.intersection(bbox)
     return out
 
 

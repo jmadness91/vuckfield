@@ -267,3 +267,9 @@ Append-only. Things that cost time once and must not cost it twice.
   - Fitting CI's outline on Windows reproduced CI's number exactly; from there the cause took minutes.
   A rule that rounds or thresholds geometry must read inputs whose noise sits far below its rounding. GEOS's derived
   shapes (rectangles, buffers) can amplify input noise by 10^4; read extents from the outline itself.
+- 2026-12-09 (town, #85): a surface can be both drawn and an input to the shaping under it. Dropping the pavement bands
+  from the street plan, to stop drawing them, also dropped the ground cut they brought: Rocks Road W's carriageway edge
+  rode up the bank again (over 25 deg 0.3 -> 11.9 m^2), which only the measure of every surface (#65's lesson) showed.
+  Keep what is drawn apart from what shapes (`Streets.paved` vs `paved_near`). And a script that builds region after
+  region imports the pipeline afresh for each: editing the code mid-run mixes versions; stop it and its python
+  children, then start again.

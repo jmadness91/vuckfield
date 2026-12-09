@@ -100,12 +100,14 @@ def test_a_region_keeps_its_floors_and_checks_them(tmp_path, monkeypatch):
     import vuckfield.region as reg
     base = json.loads((reg.REGIONS_DIR / "west-park.json").read_text())
     monkeypatch.setattr(reg, "REGIONS_DIR", tmp_path)
-    base["road_floors"] = [{"road": "x", "ways": [1], "floor": [[546500, 121000], [546510, 121000]]}]
+    good = {"road": "x", "ways": [1], "floor": [[546500, 121000], [546510, 121000]], "floor_width_m": 5.2}
+    base["road_floors"] = [good]
     (tmp_path / "west-park.json").write_text(json.dumps(base))
     assert Region.load("west-park").road_floors[0]["ways"] == [1]
-    for bad in ({"road": "x", "ways": [], "floor": [[546500, 121000], [546510, 121000]]},
-                {"road": "x", "ways": [1], "floor": [[546500, 121000]]},
-                {"road": "x", "ways": [1], "floor": [[540000, 121000], [540010, 121000]]}):
+    for bad in (dict(good, ways=[]), dict(good, floor=[[546500, 121000]]),
+                dict(good, floor=[[540000, 121000], [540010, 121000]]),
+                {k: v for k, v in good.items() if k != "floor_width_m"},  # #85 reads it: room for pavements?
+                dict(good, floor_width_m=0), dict(good, floor_width_m="5.2"), dict(good, floor_width_m=True)):
         base["road_floors"] = [bad]
         (tmp_path / "west-park.json").write_text(json.dumps(base))
         with pytest.raises(ValueError):
@@ -220,3 +222,91 @@ def test_each_kept_line_still_fits_its_ways():
         for end in (f["floor"][0], f["floor"][-1]):
             gap = road.distance(shapely.Point(end))
             assert gap <= FIT_M, f"{f['road']} ({rid}): its line's end {end} lies {gap:.3f} m off the road as drawn"
+
+
+UNDER_M = 0.1  # #85's done-when: no paving along a kept line lies more than this under the ground drawn
+
+
+def _strips():
+    """(region id, line, its ways' widths, the strip no_room would draw for it or None if it has room) of each kept
+    floor line, its ways read from the keeping region's map."""
+    import regions
+    from vuckfield import meshes, osm, streets
+    d = json.loads((regions.ROOT / "world.json").read_text())
+    out = []
+    for rid in d["regions"]:
+        for f in Region.load(rid).road_floors:
+            ways = [w for w in osm.read_ways(Region.load(rid).cache_dir / "map.osm") if w.id in f["ways"]]
+            widths = {meshes.road_width(w) for w in ways}
+            strip = streets.no_room([f], {w.id: meshes.road_width(w) for w in ways})
+            out.append((rid, f, widths, None if strip.is_empty else strip))
+    return out
+
+
+def test_every_region_a_strip_reaches_draws_it_alike():
+    """#85: no_room's strip is drawn by every region whose streets reach it (streets.REACH_M), from the line's ways
+    in that region's own map; it is the same strip in each only if the line's ways share one width and each such
+    region's map holds one of them. A mixed-width line, or a map missing its ways, would leave a band at a seam."""
+    import regions
+    from vuckfield import osm, streets
+    d = json.loads((regions.ROOT / "world.json").read_text())
+    for rid, f, widths, strip in _strips():
+        assert len(widths) == 1, f"{f['road']}: its ways' widths differ ({sorted(widths)})"
+        if strip is None:
+            continue
+        for other in d["regions"]:
+            r = Region.load(other)
+            reach = shapely.box(r.min_e, r.min_n, r.max_e, r.max_n).buffer(streets.REACH_M, join_style="mitre")
+            if strip.intersects(reach):
+                held = {w.id for w in osm.read_ways(r.cache_dir / "map.osm")} & set(f["ways"])
+                assert held, f"{f['road']}: {other} draws streets over its strip but holds none of its ways"
+
+
+def paving_under_along_kept_lines(path):
+    """{(region, road): (m^2 of paving more than UNDER_M under the ground drawn inside the strip, the deepest (depth,
+    e, n))} on the built world at `path` (regions.path): the paving's top faces, 10 points a face."""
+    import trimesh
+    from test_world import _drawn_grid
+    bary = (np.array([(a, b, 3 - a - b) for a in range(4) for b in range(4 - a)], float) / 3 + 1 / 3) / 2
+    strips = [(f"{f['road']} from E {f['floor'][0][0]:.0f}", strip) for _, f, _, strip in _strips() if strip is not None]
+    import regions
+    d = json.loads((regions.ROOT / "world.json").read_text())
+    out = {}
+    for rid in d["regions"]:
+        r = Region.load(rid)
+        box = shapely.box(r.min_e, r.min_n, r.max_e, r.max_n)
+        mine = [(name, s.intersection(box)) for name, s in strips if s.intersects(box)]
+        if not mine:
+            continue
+        if not (path(rid) / "manifest.json").exists():
+            pytest.skip(f"{rid} not built")
+        o = json.loads((path(rid) / "manifest.json").read_text())["coordinates"]["origin_bng"]
+        tops = []
+        for g in trimesh.load(path(rid) / "roads.glb", force="scene").geometry.values():
+            if getattr(g.visual.material, "name", "") == "M_paving":
+                t = g.vertices[g.faces[g.face_normals[:, 1] > 0.5]]
+                tops.append(np.stack([t[..., 0] + o["e"], o["n"] - t[..., 2], t[..., 1]], axis=-1))
+        t = np.concatenate(tops)
+        p = np.einsum("sk,tkd->tsd", bary, t)
+        depth = _drawn_grid(r).sample(p[..., 0], p[..., 1]) - p[..., 2]
+        w = np.broadcast_to(0.5 * np.abs((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1]) - (t[:, 2, 0] - t[:, 0, 0])
+                                         * (t[:, 1, 1] - t[:, 0, 1]))[:, None] / len(bary), depth.shape)
+        for name, s in mine:
+            inside = shapely.contains_xy(s, p[..., 0], p[..., 1])
+            dd = np.where(inside, depth, -np.inf)
+            k = np.unravel_index(np.argmax(dd), dd.shape)
+            out[(rid, name)] = (float(w[inside & (depth > UNDER_M)].sum()),
+                                (float(dd[k]), float(p[k][0]), float(p[k][1])) if inside.any() else None)
+    return out
+
+
+def test_no_paving_lies_under_the_ground_along_a_kept_line():
+    """#85 on the built world. Along a kept floor line whose floor leaves no room for a pavement (all six: floors
+    4.6-7.5 m, roads 5.5-7 m), the default pavements (OSM tags none) lay on the banks; levelling and grading cut them
+    in by at most 1 m each and the bank covered the rest. Inside the strips, paving more than 0.1 m under the ground
+    (this test's measure, on d01a57c's build): Rocks Road W 17.9 m^2 (the deepest 0.60 m at 546634/121730), Snatts Road
+    3.7, Eastbourne Road N 0.2, B2102 0.1. Now none is drawn there (streets.no_room)."""
+    import regions
+    for (rid, name), (deep, worst) in paving_under_along_kept_lines(regions.path).items():
+        assert deep == 0.0, (f"{name} ({rid}): {deep:.1f} m^2 of paving more than {UNDER_M} m under the ground, "
+                             f"the deepest {worst[0]:.2f} m at {worst[1]:.0f}/{worst[2]:.0f}")

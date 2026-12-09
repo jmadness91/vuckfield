@@ -1853,3 +1853,53 @@ review's own scripts in `scratchpad\rv19a`):
   the road. `test_each_kept_line_still_fits_its_ways` holds them within 0.05 m (1-6 mm as kept); if it fails, re-run
   `tools/road_floors.py` for that region.
 UNVERIFIED in Unreal. Revisit where a shot shows a moved road wrong, and for pavements in a narrow floor.
+
+## D78: No pavement is drawn along a kept floor line whose floor leaves no room for one; the ground stays shaped as for it
+2026-12-09. #85. Each kept floor line (D77) also keeps its floor's median width as `tools/road_floors.py` reads it
+(`floor_width_m`; the tool writes it, `Region` requires it; the six were taken from their `why` and the tool, re-run,
+gives the same lines and widths). Where the room the floor leaves beside its road, (`floor_width_m` less the road's
+width) / 2, is under `PAVEMENT_M` (2 m), `streets.no_room` gives the strip along the line out to the road's half width
++ 2.5 m, cut square at the line's ends. No pavement band is drawn in it, any road's (a side road's too), nor a frontage
+gap paved up to one; a path crossing it still is. The ground is shaped as before: `Streets.paved_near`, which levels and
+grades the ground (D58, D61, D66), faces doors and keeps trees off streets, still holds the bands; only
+`Streets.paved`, what is drawn, leaves them out. All six kept lines have no room (floors 4.6-7.5 m, roads 5.5-7 m).
+Why: D77 moved six roads onto floors narrower than the road and its two default pavements (OSM tags none of them with
+`sidewalk`), so both bands lay on the banks, cut in by at most 1 m each and covered by the bank beyond (Rocks Road W).
+A sunken lane that narrow has no room for a pavement. Snatts Road and the B2102 are national-limit (60 mph) lanes, as
+is one of Rocks Road E's three ways; Eastbourne Road is 40 mph; Rocks Road W carries no limit. A floor's width is
+read once, along the whole stretch, and kept with the line, so neighbours at a seam drop the same bands (D77's lesson);
+a line's ways share one width and every region its strip reaches holds one of them
+(`test_every_region_a_strip_reaches_draws_it_alike`), so each draws the same strip.
+Rejected:
+- dropping the bands from the plan altogether (the first version): the ground lost their cut, and the carriageway's
+  edge rode up the bank again: Rocks Road W's carriageway over 15 / 25 deg 6.9 / 0.3 -> 23.7 / 11.9 m^2, terrain over
+  45 deg within 25 m 6 -> 10 m^2 (Rocks Road E 22 -> 28);
+- a band on the bank's top (a raised footway): OSM maps none along these banks, and its ramps down to the road would
+  be a new rule; a footway OSM maps is drawn as its own way already;
+- a band as wide as the floor leaves (0-0.5 m): a strip that narrow reads as a kerb, not a pavement;
+- reading the floor's width in each build from its own DTM: neighbours would decide differently near a seam (D77);
+- leaving the frontage gap fill to `paved` (the review): a house within FRONTAGE_GAP_M of a main road's band kept its
+  gap paved after the band was gone, a 30 m^2 island 2 m off the road in front of w460995831 (Rocks Road E); the fill
+  for what is drawn is now worked out from the drawn bands.
+Consequences (all regions at d01a57c's code without and with the change; `scratchpad\t11` m85.py, under_regions.py,
+m75.py, mandiff.py; the review's `scratchpad\rv85`):
+- paving drawn: west-park 43,710 -> 42,369 m^2, harlands 34,832 -> 33,984, hempstead 27,848 -> 27,480, ridgewood
+  20,592 -> 20,461 (2,688 m^2 in all: the bands inside the strips, and
+  the gap fill in front of w460995831 just past one); paving under the ground drawn:
+  west-park 61.6 -> 22.7 m^2, harlands 60.4 -> 58.8, hempstead 54.1 -> 51.6, ridgewood 0 -> 0; inside the strips, more
+  than 0.1 m under: Rocks Road W 17.9 -> 0 m^2 (the deepest 0.60 m at 546634/121730), Snatts Road 3.7 -> 0, Eastbourne
+  Road N 0.2 -> 0, B2102 0.1 -> 0 (`test_no_paving_lies_under_the_ground_along_a_kept_line`);
+- only roads.glb changed, in west-park, harlands, hempstead and ridgewood; town-centre's geometry and the world
+  manifest as before; terrain.glb byte-identical in all nine; carriageway steepness, terrain over 45 deg, doors and
+  trees as before (the ground and `paved_near` are unchanged); every seam draws the same paving on both sides
+  (harlands / ridgewood at E 548447-548465: both drew the bands before, neither now);
+- what is left near the lines is outside the strips: Snatts Road's bands between its line's start and Rocks Road
+  (546786/121656, 1.10 m under, as before D77), and B2102's at the world's edge (548749/120979, ungraded, D61);
+- kerbs (#75: the swing of the kerb height within 2 m, as built): Eastbourne Road S's and Rocks Road W's #75 spots
+  have no kerb now; Rocks Road (west-park) 199 -> 100 m of kerb swinging over 5 cm, Eastbourne Road (harlands) 212 ->
+  150 m; Eastbourne Road N's spot (547968/119821, 34 m past its line's end) unchanged, 60 m, the worst 0.23 m;
+- the pavements now end square at a line's ends (Rocks Road between its W and E lines, the Snatts Road junction);
+  the ground under a band left undrawn is the shelf grading cut for it, now grass.
+UNVERIFIED in Unreal. Revisit if a line is kept whose floor has room for a pavement (none yet), or if the owner knows a
+pavement on one of these stretches (Eastbourne Road S's bands were not buried: its banks are 0.8 / 1.9 m and grading
+had cut them in; asked).

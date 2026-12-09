@@ -110,6 +110,9 @@ class Region:
             ways = f.get("ways") or []
             if len(pts) < 2 or not ways or not all(isinstance(i, int) for i in ways):
                 raise ValueError(f"{self.id}: road_floors entry {f.get('road')!r} needs ways (OSM ids) and a floor line")
+            width = f.get("floor_width_m")  # the floor's width, as the tool read it: room for pavements? (#85)
+            if isinstance(width, bool) or not isinstance(width, (int, float)) or not width > 0:
+                raise ValueError(f"{self.id}: road_floors entry {f.get('road')!r} needs floor_width_m (metres)")
             e, n = pts[len(pts) // 2]
             if not (self.min_e <= e <= self.max_e and self.min_n <= n <= self.max_n):
                 raise ValueError(f"{self.id}: road_floors entry {f.get('road')!r} lies outside bbox")
