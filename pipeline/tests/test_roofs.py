@@ -34,6 +34,34 @@ def lidar_for(way, shape, eave, rise, res=0.25):
     return dtm, Terrain(h, west=0, north=120, res=res)
 
 
+# 9 Harlands Mews (harlands 442957853) as the build draws it: six corners whose walls are 0.03-0.13 deg off parallel
+MEWS_9 = [(547971.2078851264, 120314.58875821704), (547960.2623829261, 120308.56745991368),
+          (547964.8274940089, 120300.29606037568), (547969.6565992378, 120302.96005025045),
+          (547968.4932215431, 120305.06343423568), (547974.6093124284, 120308.43186977437)]
+
+
+@pytest.mark.parametrize("deg", [0.0, 17.37, 140.37])
+def test_a_frame_moves_no_more_than_its_outline(deg):
+    """#87: CI (Linux) fitted 9 Harlands Mews another roof than Windows did (rms 0.19 against 0.16): the platforms'
+    projections place its corners up to 3e-9 m apart, GEOS's minimum rotated rectangle moved its corners by up to
+    1e-5 m for that, and the wings fit rounds its cut lines to 0.1 mm. The frame must move no more than the outline,
+    and stay the outline's minimum-area rectangle."""
+    from shapely import affinity
+    plan = affinity.rotate(Polygon(MEWS_9), deg, origin=MEWS_9[0])
+    f0 = roofs.Frame.of(plan)
+    rect = f0.rectangle()
+    # GEOS's own rectangle falls short of the outline by up to 1e-5 m (its area is 6e-5 m^2 under this one's)
+    assert rect.buffer(1e-6).contains(plan) and rect.area <= plan.minimum_rotated_rectangle.area + 1e-3
+    rng = np.random.default_rng(87)
+    pts = np.asarray(plan.exterior.coords)[:-1]
+    for _ in range(25):
+        moved = pts + rng.uniform(-3e-9, 3e-9, pts.shape)
+        f1 = roofs.Frame.of(Polygon(moved))
+        for k in ("cx", "cy", "hl", "hw"):
+            assert abs(getattr(f1, k) - getattr(f0, k)) < 2e-8, k
+        assert abs(f1.ux - f0.ux) < 1e-8 and abs(f1.uy - f0.uy) < 1e-8
+
+
 @pytest.mark.parametrize("shape", ["flat", "gabled", "gabled_x", "hipped"])
 def test_fit_recovers_shape_and_heights(shape):
     way = house_way()

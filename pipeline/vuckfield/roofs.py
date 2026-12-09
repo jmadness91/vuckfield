@@ -98,13 +98,22 @@ class Frame:
 
     @classmethod
     def of(cls, poly: Polygon) -> "Frame":
+        """The outline's minimum-area rectangle. GEOS gives its sides' directions (along one of the hull's edges);
+        its extent and centre are read here from the outline's own corners, relative to the first: GEOS's corners
+        moved by up to 1e-5 m when the outline moved by 1e-9 m (as the two platforms' projections differ), and the
+        wings fit, whose cut lines are rounded to 0.1 mm, then drew another roof on CI (#87)."""
         rect = np.asarray(poly.minimum_rotated_rectangle.exterior.coords)[:4]
-        e1, e2 = rect[1] - rect[0], rect[2] - rect[1]
-        long_, short = (e1, e2) if np.linalg.norm(e1) >= np.linalg.norm(e2) else (e2, e1)
-        u = long_ / np.linalg.norm(long_)
-        c = rect.mean(axis=0)
-        return cls(float(c[0]), float(c[1]), float(u[0]), float(u[1]),
-                   float(np.linalg.norm(long_) / 2), float(np.linalg.norm(short) / 2))
+        pts = np.asarray(poly.exterior.coords)
+        pts = pts - pts[0]
+        sides = []
+        for e in (rect[1] - rect[0], rect[2] - rect[1]):
+            u = e / np.linalg.norm(e)
+            a, b = pts @ u, pts @ np.array([-u[1], u[0]])
+            sides.append((float(a.max() - a.min()), u, (a.max() + a.min()) / 2, (b.max() - b.min()) / 2,
+                          (b.max() + b.min()) / 2))
+        length, u, mid_a, hw, mid_b = sides[0] if sides[0][0] >= sides[1][0] else sides[1]
+        c = np.asarray(poly.exterior.coords)[0] + mid_a * u + mid_b * np.array([-u[1], u[0]])
+        return cls(float(c[0]), float(c[1]), float(u[0]), float(u[1]), length / 2, float(hw))
 
     def to_ab(self, x, y):
         dx, dy = np.asarray(x) - self.cx, np.asarray(y) - self.cy
