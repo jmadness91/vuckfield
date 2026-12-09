@@ -331,3 +331,18 @@ def test_built_buildings_have_no_slivers_and_their_normals_face_out(region_id):
         unit = n[big] / (2 * area[big])[:, None]
         dots = np.einsum("fij,fj->fi", g.vertex_normals[g.faces[big]], unit)
         assert dots.min() > np.cos(np.radians(8)), f"{region_id} {name}: {(dots.min(1) <= np.cos(np.radians(8))).sum()} triangles"
+
+
+def test_a_sliver_closing_a_face_is_flipped_not_dropped():
+    """Review of #78: earcut laid across a point on the face's side (b, between a and c) leaves a zero-area filler
+    (a, b, c); it is what closes the side's two edges a-b and b-c, which the neighbouring pieces share. The triangle
+    across its long side is split at b instead: the face stays closed through b, with no sliver."""
+    a, b, c, d, e = (0, 0, 0), (2, 0, 0), (4, 0, 0), (4, 4, 0), (0, 4, 0)
+    v = np.array([a, b, c, d, e], float)
+    part = roofs.Part(v, np.array([[0, 2, 3], [0, 3, 4], [0, 1, 2]]), v[:, :2].copy()).without_slivers()
+    assert len(part.faces) == 3 and len(part.verts) == 5
+    t = part.verts[part.faces]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    assert (n[:, 2] > 1e-6).all()                                        # all facing up, none a sliver
+    edges = {tuple(sorted((int(f[i]), int(f[(i + 1) % 3])))) for f in part.faces for i in range(3)}
+    assert {(0, 1), (1, 2)} <= edges and (0, 2) not in edges            # the side passes through b, as its neighbours'

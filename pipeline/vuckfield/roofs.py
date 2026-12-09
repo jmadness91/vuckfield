@@ -519,9 +519,11 @@ class Part:
         is its triangles' normals weighted by their angles there: at a sliver's 180-degree corner the noise outweighed
         the real faces and turned the normal into the building (3 Shepherds Way's west wall). But a sliver often
         closes the part: its long side is the triangle beside it, its two short ones meet other faces at the point
-        between them. So each goes by an edge flip: the triangle across its longest side (else another side) split at
-        its third corner, which covers the sliver too. Only a sliver with nothing across any side to split that way is
-        simply dropped (a pinhole of under a square millimetre). Vertices only slivers used go with them."""
+        between them. So each goes by an edge flip: the triangle across its longest side (else another side, if the
+        split is clean) split at its third corner, which covers the sliver too. A split along a row of slivers leaves
+        slivers of its own, flipped in turn. What is left a sliver is dropped: halves of such rows, and small specks
+        with nothing across any side (a pinhole of under a square millimetre). Vertices only slivers used go with
+        them."""
         if not len(self.faces):
             return self
         v64, v32 = self.verts, self.verts.astype(np.float32).astype(np.float64)
