@@ -67,7 +67,9 @@ change in `world-builder\cameras\<issue>-<slug>.json` (format: `unreal\Scripts\c
   gable (D91, 9bf467c; cameras `96-semi-heights.json`; Blender `...-buildings\previews\b96\after\pairs\`).
 - Textures, Unreal PASS on e72882f: roofs (#95, D87, `roofs-95-e72882f\`): photographic clay, slate and felt, profiled
   sheet on low roofs of big buildings, ridge and hip caps. Walls batch 2 + #88 PASS (57152eb). Ridges on slate roofs:
-  grey everywhere, or red on some? The thin shadow under tile-hanging: keep?
+  grey everywhere, or red on some? The thin shadow under tile-hanging: keep? UNVERIFIED: the ground batch (D92): one
+  grass, tinted by land cover, canopy and noise; no tiling from the air; no colour step at the world's edge (Blender
+  `...-textures\previews\ground\final\pairs\`). Do woods, fields and lawns read right? The woods' floor colour?
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08/09, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
   - e72882f: `kerbs-75-e72882f\` (06, 01, 02 kerbs level), `sills-94-e72882f\` (01), `roofs-95-e72882f\` (05, 06, 01);
