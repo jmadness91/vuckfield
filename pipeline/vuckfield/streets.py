@@ -31,6 +31,7 @@ PAVEMENT_M = 2.0
 FILLET_M = 4.0            # kerb radius at junction corners
 REACH_M = 30.0            # ways this far past the region edge still shape what is drawn inside it
 SKIRT_BELOW_M = 0.05      # skirts reach this far into the ground, so no sliver of sky shows under an edge
+SKIRT_CREASE_DEG = 60.0   # a skirt's quads either side of a rim vertex share it unless the rim turns more
 TILE_CELLS = 16
 MIN_EDGE_M, MIN_WIDTH_M = 2e-3, 1e-3  # slivers from cutting on the terrain grid (well above float32 noise)
 KERB_REACH_M = PAVEMENT_M + 1.0   # paving this close to a carriageway is a pavement beside it (#40)
@@ -841,8 +842,22 @@ def surface_mesh(geom, region: Region, surface, lift: float, material: str, kerb
     parts = [top]
     uvs = [tv[:, :2]]
     if len(rim):
-        # One top and one bottom vertex per rim vertex, shared by the skirt quads either side of it.
-        ids, local = np.unique(rim, return_inverse=True)
+        # One top and one bottom vertex per rim vertex, shared by the skirt quads either side of it, so a kerb
+        # shades smoothly round a bend; but where the rim turns more than SKIRT_CREASE_DEG, or other than two rim
+        # edges meet, each quad keeps its own: at a hairpin (a spike in the outline) two quads face opposite ways,
+        # and a normal averaged from both turned against each (46 skirt faces in the world, #78's family). Two
+        # quads' averaged normal can only point against one where the rim turns more than 90 deg: 60 is a margin.
+        ends = rim.ravel()
+        deg = np.bincount(ends, minlength=len(tv))
+        d = tv[rim[:, 1], :2] - tv[rim[:, 0], :2]
+        d /= np.maximum(np.linalg.norm(d, axis=1), 1e-12)[:, None]
+        d_in, d_out = np.zeros((len(tv), 2)), np.zeros((len(tv), 2))
+        d_in[rim[:, 1]], d_out[rim[:, 0]] = d, d
+        sharp = (deg != 2) | ((d_in * d_out).sum(axis=1) < np.cos(np.radians(SKIRT_CREASE_DEG)))
+        edge = np.repeat(np.arange(len(rim)), 2)
+        key = np.column_stack([ends, np.where(sharp[ends], edge, -1)])
+        _, first, local = np.unique(key, axis=0, return_index=True, return_inverse=True)
+        ids = ends[first]
         local = local.reshape(-1, 2)
         upper = tv[ids]
         lower = upper.copy()

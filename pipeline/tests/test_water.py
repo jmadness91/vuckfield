@@ -230,3 +230,14 @@ def test_no_water_stands_above_its_bank(region_id):
     worst = np.argmax(above)
     assert above[worst] <= 0.3, (f"{(above > 0.3).sum()} water outline vertices stand over 0.3 m above the ground, "
                                  f"{above[worst]:.2f} m at {e[on][worst]:.1f}, {n[on][worst]:.1f}")
+
+
+def test_water_is_lit_as_level():
+    """Normals check (#78's family): every vertex normal of the water mesh points straight up (glTF +y). Averaged
+    from its faces, a fold where an edge is held down to its bank turned normals against their faces (43 in the
+    world, up to 6.2 m^2; 16 more than 120 deg off)."""
+    *_, m = built()
+    assert len(m.vertices) > 100
+    assert np.allclose(m.vertex_normals, [0.0, 1.0, 0.0])
+    up = m.face_normals[:, 1] >= 0  # and every face still faces up
+    assert up.all()
