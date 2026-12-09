@@ -52,13 +52,13 @@ re-checked in Unreal and which it carried over, and from which commit.
   the Ringles Cross pub, Manor Park), `hempstead` (Downsview Crescent to the water tower; the railway over the Uck),
   `ridgewood` (The Highlands down Lewes Road to Hereford Way; New Road to the village hall), `new-barn-lane` (New
   Barn Lane, Sand Ridge, the farm drive, Wheatsheaf Avenue; PASS on bfc138a). Do they read as Uckfield?
-- Town (D52/D53 batch, Unreal PASS on 2db228e; pairs `...\pairs\town-checklist-20cd5dd\`): #10 the station
-  platform; the pub view (#46). Your 2026-12-08 answers: the ground raised against house fronts (#73, D74, 01a4fd5;
-  Unreal PASS, pairs `house-fronts-73-01a4fd5\`; doors over steep ground, 11 there: #81, do they read right?);
-  Unreal PASS on 3069c77: Hempstead Lane up to the rails, the station track's ground levelled (#51, #64, D75, ada10cd;
-  #64's E 547302, a 7 cm sag by the buffer stops, is judged on its pair); roads moved onto the floor of their sunken
-  lanes (#19 step (a), D77, 9e09af0: Rocks Road, Snatts Road, Eastbourne Road, Bird in Eye Hill; Unreal PASS on
-  d01a57c, pairs `roads-19a-d01a57c\`; Rocks Road's pavements on the banks, 01, 02: #85). Paths stay at 1:1 (#65).
+- Town (Unreal PASS): #10 the station platform, the pub view (#46; `town-checklist-20cd5dd\`). Read right on their
+  pairs (lane's judgment): ground raised against house fronts (#73, D74, `house-fronts-73-01a4fd5\`); Hempstead Lane up
+  to the rails, the station track level (#51, #64 closed, D75); roads on their sunken lanes' floors (#19 step (a), D77,
+  `roads-19a-d01a57c\`; #19 open for the town-wide offset). Paths stay at 1:1 (#65).
+- Town, UNVERIFIED in Unreal: no pavement along the six sunken lanes (#85, D78, 0ad1d59); normals (1bcdce3).
+  **Is there a pavement on Eastbourne Road S (548338-548484/119584-119476)?** #85 dropped both sides. #88 step 2
+  (ground cut back from uphill walls) waits on your look at the blank uphill walls.
 - Buildings (Unreal PASS, looks yours): #41 the Swindells row; #63 semis one colour; #61 52 New Town's hip; #55 fewer
   ledges, #52, #53 Holy Cross's spire; #69 seam semis one material (`roofs-71-69-f13abb8\`); #72 floored eaves keep the
   ridge, #74 run-on gables (`roofs-72-74-01a4fd5\`); #78 3 Shepherds Way's black line gone (`walls-78-d01a57c\`).
