@@ -1,0 +1,23 @@
+{
+  "issue": 96,
+  "lane": "buildings",
+  "what": "Houses sharing a roof share one gable: a semi's halves and a terrace's houses meet at their party walls",
+  "cameras": [
+    {"id": "harlands-457748969", "from": "547891.7,119577.7,50.01aod", "look": "547888.9,119592.0,57.52aod",
+     "note": "harlands 457748967/457748969 (the #91 terrace): the party wall's top from the street; alone 0.33 m apart"},
+    {"id": "hempstead-436448079", "from": "547909.0,121655.8,69.18aod", "look": "547926.5,121659.2,58.37aod",
+     "note": "hempstead 436448069/436448079 from above: ridges 0.20 m apart alone"},
+    {"id": "newtown-518086853", "from": "547603.9,120597.4,29.11aod", "bearing": 340.3, "pitch": 21.1,
+     "note": "new-town 518086851/518086853: the party wall's top from the street; alone 0.30 m apart"},
+    {"id": "nursery-457748997", "from": "547656.1,119725.4,59.64aod", "look": "547650.9,119739.0,66.90aod",
+     "note": "nursery-lane 457748995/457748997: eaves apart at the wall alone (0.35 m), ridges level"},
+    {"id": "ringles-488336529", "from": "548261.5,122025.7,49.98aod", "look": "548265.5,122008.2,38.27aod",
+     "note": "ringles-cross 464337245/488336529 from above: 0.34 m apart alone"},
+    {"id": "towncentre-460210815", "from": "547522.0,120858.1,25.93aod", "look": "547535.8,120853.3,32.29aod",
+     "note": "town-centre 459236847/460210815: ridge lines 0.29 m apart alone, a step in the roof at the wall"},
+    {"id": "westpark-431574990", "from": "546678.9,121140.5,44.78aod", "look": "546693.2,121151.2,34.61aod",
+     "note": "west-park 431574984/431574990 from above: ridges 0.19 m apart alone"},
+    {"id": "ridgewood-507090660", "from": "547640.8,119471.2,38.68aod", "look": "547644.0,119485.4,46.60aod",
+     "note": "ridgewood 507090659/507090660: the party wall's top from the street; alone 0.30 m apart"}
+  ]
+}

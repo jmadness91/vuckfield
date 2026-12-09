@@ -220,17 +220,25 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                    if (r := roofs.fit_roof(w, terrain, dsm, w.id not in unseen, shifts.get(w.id, (0.0, 0.0))))
                    is not None}
     seam_seen = aerial.roofs_seen(photo, {w.id: w.polygon() for w in seam_houses}, all_outlines)
+    seam_shops = _buildings_containing(seam_houses, shop_points)
+    # The houses of a semi or a terrace share their gable's slopes where the LIDAR lets them (#96), the houses across a
+    # seam too: both regions fit the row from the same inputs (#69), so each draws its half to meet the other's.
+    # Materials and wall kinds are still chosen on the roofs as fitted alone (D60, D76): sharing moves a house's heights
+    # over its own ground, which their grouping reads.
+    alone = fitted | seam_fitted
+    fitted_alone, shared_stats = fitted, {}
+    shared = meshes.shared_roofs(buildings + seam_houses, alone, terrain, dsm, shifts, shops | seam_shops, shared_stats)
+    fitted = {k: shared.get(k, r) for k, r in fitted.items()}
 
     # First, so a heightmap that would run past the LIDAR fails before any glb is overwritten.
     landscape = heightmap.export(region, terrain, out)
     files: dict[str, dict] = {}
     surface = meshes.TerrainSurface(region, terrain)
     # one roof material for houses sharing a roof (#63): the halves of a semi, a terrace
-    seam_shops = _buildings_containing(seam_houses, shop_points)
     roof_choices = meshes.roof_choices(buildings + seam_houses,
-                                       lambda w: meshes.building_roof(w, surface, fitted | seam_fitted),
+                                       lambda w: meshes.building_roof(w, surface, alone),
                                        seen | seam_seen, shops | seam_shops)
-    wall_fits = fitted | seam_fitted  # and one wall for them (D76), across the seam too
+    wall_fits = alone  # and one wall for them (D76), across the seam too
     wall_choices = meshes.wall_choices(buildings + seam_houses, lambda w: meshes.building_roof(w, surface, wall_fits),
                                        shops | seam_shops)
     drawn_roads = [w for w in roads if meshes.road_width(w) is not None]
@@ -325,9 +333,12 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                                drawn=steps.DrawnGround(beyond, road_parts, (region.origin_e, region.origin_n))),
         out / "buildings.glb", "Buildings")
 
-    roof_counts = _roof_material_counts(buildings, surface, fitted | seam_fitted, seen | seam_seen, roof_choices,
+    roof_counts = _roof_material_counts(buildings, surface, alone, seen | seam_seen, roof_choices,
                                         shops | seam_shops, [w for w in every_building if w.id not in owned], seam_houses)
     seam_pairs = roof_counts.pop("seam_pairs")
+    alone_of = lambda w: meshes.building_roof(w, surface, fitted_alone)  # noqa: E731
+    party_alone, party_drawn = (meshes.wall_steps(buildings, lambda w: meshes.building_roof(w, surface, f), shops,
+                                                  alone_of) for f in (fitted_alone, fitted))
     grid = terrain.sample(*np.meshgrid(np.linspace(region.min_e, region.max_e, 50),
                                        np.linspace(region.min_n, region.max_n, 50)))
     olon, olat = bng_to_lonlat(region.origin_e, region.origin_n)
@@ -389,6 +400,20 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             "roof_free_ridge_gables": sum(1 for r in fitted.values() if r.shape != "complex" and len(r.wings) == 2),
             # by building, landmarks included (they draw red): what each roof is and where that came from (D35)
             **roof_counts,
+            # #96: houses fitted to one shared gable (chains, this region's houses in them, chains refused and why);
+            # and over every party wall of houses sharing a roof as fitted alone (meshes.wall_steps), those whose two
+            # roofs meet within 1 cm and within 10 cm all along it, fitted alone and as drawn, and those standing
+            # further apart as drawn by more than 2 and 5 cm
+            "roof_shared": {"groups": shared_stats["groups"], "houses": sum(w.id in shared for w in buildings),
+                            **{k: shared_stats.get(k, 0) for k in ("refused", "refused_fit", "refused_rms",
+                                                                   "refused_moved", "refused_walls",
+                                                                   "refused_creases")},
+                            "party_walls": len(party_drawn),
+                            **{f"{k}{tag}": sum(v < lim for v in st.values())
+                               for k, lim in (("level", 0.01), ("under_10cm", 0.1))
+                               for tag, st in (("_alone", party_alone), ("", party_drawn))},
+                            **{f"worse_{cm}cm": sum(party_drawn[k] > party_alone[k] + cm / 100 for k in party_drawn)
+                               for cm in (2, 5)}},
             "roof_sources": {src: sum(1 for w in buildings
                                       if meshes.building_roof(w, surface, fitted).source == src)
                              for src in ("lidar", "lidar-percentiles", "tags", "default")},

@@ -2583,3 +2583,121 @@ log: 579 field builds, 1,414 s of worker time).
 Rejected: Interchange pipeline settings at import (no Nanite build, full UVs from the start): it would also replace the
 glTF material pipeline's stack, untested; float16 with UVs rebased per mesh: still half a tile at 800.
 Consequences: 4 more bytes per vertex. The next check is full (unreal/ changed) and re-imports everything.
+
+## D91: The houses of a semi or a terrace share one gable, where the LIDAR lets them
+2026-12-09. #96. Follows D60 (one material) with one roof surface. Each house was fitted to the LIDAR on its own
+(`roofs.fit_roof`), so two that share a roof stood apart at their party wall. Fitted alone, of the 2,055 party walls
+between houses `meshes.roof_pairs` groups, 7 met within 1 cm all along the wall. Ridges stood a median 8.7 cm apart
+in height, ridge lines up to 0.75 m apart across, and slopes at different pitches. Now `meshes.shared_roofs` runs
+after fitting.
+
+Which pairs. A pair roof_pairs groups is shared, with every pair it chains to, where all of these hold:
+- both houses show a gable at the wall (`roofs.gable`): a gabled wing, a roof drawn as one gable, or two lean-tos
+  meeting at a ridge. It must be on top over at least half the wall (`meshes.party_wall` reads each house's roof on its
+  own outline every 0.25 m);
+- the ridge crosses the wall at more than 60 degrees;
+- the two ridges run within `SHARED_TURN_DEG` (3 degrees) of each other;
+- the roofs stand less than `SHARED_STEP_M` (0.3 m) apart: the ridges' heights, and the mean difference along the
+  wall;
+- the ridge lines are less than `SHARED_ACROSS_M` (0.75 m) apart across. Further is a staggered row.
+
+The fit (`roofs.shared_gable`). One ridge line at one height, one slope each side, fitted on the houses' LIDAR
+together. It uses fit_ridge's limits, on a 0.05 m grid, with each house's heights over its own ground made absolute.
+- One pitch both sides, unless each its own fits plainly better (fit_roof's RIDGE_GAIN and RIDGE_MIN_GAIN_M). A free
+  ridge keeps fit_ridge's 2.5 m eave floor.
+- Each house's ridge is placed on the shared line at its party walls.
+- A house whose roof was one plain gable stays one gabled wing when the pitch is one, its box widened to centre the
+  shared ridge. Its long walls keep their bays and door. Its eaves there now differ by twice the ridge's offset times
+  the slope, and its gable ends are cut at the shared ridge, so their bays, and a door on one, follow it (#105).
+- Otherwise the gable is drawn as two lean-tos meeting at the ridge (#31). A complex roof keeps its other wings.
+
+The gate. A chain is refused if any of its houses would then:
+- fit its LIDAR worse by more than `SHARED_WORSE_M` (0.05 m rms, `roofs.drawn_rms`, roof_report's measure);
+- move a complex roof's gable by more than `SHARED_MOVE_M` (0.15 m) anywhere across its box (`roofs.gable_moved`).
+  Its other wings were fitted to meet the gable where it stood;
+- stand more than `SHARED_WALL_M` (0.05 m) further apart than fitted alone anywhere along a party wall with a house
+  sharing its roof. That covers a neighbour left out of the chain, and one in it whose other wings meet the wall;
+- draw a complex roof's ridges and hips (the lines its caps cover, #95) more than `SHARED_CREASE_M` (0.3 m) longer
+  (`roofs.crease_length`): a new crease where the gable now meets another wing.
+A refused chain is split at that house's pair that stood furthest apart, and each part is tried again. A real step
+stays: a bungalow against a house, a terrace stepping down a slope.
+
+Also:
+- Materials and wall kinds are still chosen on the roofs as fitted alone (D60, D76), because sharing moves a house's
+  heights over its own ground, which their grouping reads.
+- Houses across a seam are matched by both regions from the same inputs (#69).
+- Manifest `counts.roof_shared`: chains, houses, refusals and why; and over every party wall of houses grouped as
+  fitted alone (`meshes.wall_steps`), those meeting within 1 cm and within 10 cm all along it, alone and drawn, and
+  those standing further apart drawn by more than 2 and 5 cm. `roof_wings` counts wings as drawn: a shared complex
+  roof's gable is two lean-tos, one wing more.
+- `tools/roof_report.py fit` shares as the build does within a region (the build also matches the houses across a
+  seam); `--alone` does not share.
+
+Why: the steps showed on most semis, and roof courses could not line up across the halves (#96).
+
+Rejected:
+- **Setting each house's eave and ridge to the group's, shapes kept** (the issue's second option). Of the 1,345 pairs
+  that would qualify, half had ridge lines more than 0.1 m apart across, and 30 % more than 0.25 m. Their slopes would
+  still cross.
+- **"Apart" judged by the eaves at the wall's ends:** 49 % of gable pairs qualified against 76 %. At 43 % of pairs the
+  ends differ in opposite directions (ridge lines apart, pitches different), which is no step of one roof over the
+  other.
+- **No test of ridge lines across:** a staggered row (harlands 711624908, set back 2.4 m) was fitted as one, and
+  refused only by rms.
+- **Each house's ridge through its box's middle:** frames 0.47 degrees apart left 8 cm at a terrace's walls. Placed at
+  its party walls, the simple pairs left over 1 cm in a chain went from 48 to 17.
+- **Always a free ridge, always two lean-tos** (the first build; review FAIL):
+  - 104 of 751 plain gables got eaves more than 0.5 m apart;
+  - doors moved on 8 % of shared houses. A plain gable drawn as two lean-tos is cut into other wall pieces.
+- **No limit on a complex roof's gable:**
+  - 209 complex roofs' gables moved by a median 0.37 m;
+  - 10 newly hid a wing (#61) and 3 newly stood a wing's end 0.3 m or more on it (#70), none of these moving less than
+    0.27 m;
+  - new-town 454072612's eave dropped 1.15 m under its hipped wing.
+- **No test of the walls outside a chain** (review FAIL): 51 party walls stood more than 10 cm further apart. A chain
+  split by a test left a house on its neighbour's slopes, away from the one it had met (14 and 16 Campbell Close,
+  ringles-cross: 0.07 -> 0.51 m).
+- **Materials on the shared roofs:** 9 houses changed wall kind, and 64 and 66 New Town fell out of one roof_pairs
+  group.
+- **No test of new creases** (second review): within the 0.15 m move limit, 3 complex roofs drew new ridge or hip
+  lines. Town-centre 460624243's hip ridge stood 5.6 cm over the shared gable (0.8 cm alone), and 8.5 m of new caps
+  crossed its slopes. New-town 483697017 gained 2.9 m of caps. Town-centre 482736646 gained 0.9 m, and edges shared by
+  4 and 6 faces.
+
+Consequences (ten regions, the full build of this change against its own roofs fitted alone; counts against main's
+build at e72882f; `scratchpad\b13\`: m13.py, e13.py, ties3613.py, cx13.py, seam13.py on the build's captures):
+- **Party walls** of houses sharing a roof, 2,055 in all:
+  - meeting within 1 cm all along: 7 -> 890;
+  - within 10 cm: 236 -> 955;
+  - median step 0.39 -> 0.19 m;
+  - further apart by more than 2 cm: 26; by more than 5 cm: 0;
+  - between two shared houses (923), 95.8 % meet within 1 cm.
+- **Houses:** 1,623 (1,660 with the houses across seams) in 729 chains. 391 chains were refused before splitting: rms
+  198, moved 109, walls 147, creases 40, no shared ridge 1 (a chain may fail on several).
+- **Roofs** that change, 1,623: 670 plain gables widened, 909 free ridges alone, 44 complex:
+  - rms against the LIDAR (roof_report's measure) mean +0.007 m, worst +0.049 m (harlands 507090638), 3 better by
+    more than 0.1 m; the sample-weighted mean rms per region up by at most 0.002 m;
+  - a widened house's eaves at its front and back walls stand a median 0.10 m apart (equal alone); 56 more than 0.3 m,
+    10 more than 0.5 m, worst 0.76 m (town-centre 460094936). Where its eave moves, its rows of windows can change
+    (13 plain houses in the second review, e.g. harlands 454072663);
+  - no changed complex roof draws a new crease, area twice or crack (roof_report defects' measures, cx13.py);
+  - `--alone` fits are byte-identical to main's code; ledged roofs, roofs hiding a wing, steps over 0.3 m and complex
+    roofs as before (roof_report, second review).
+- **Unchanged:** wall kinds and roof materials (chosen on the roofs alone; roof_pairs and wall_pairs as on e72882f), and
+  front doors 6,181.
+- **Doors:** 36 shared houses' doors move, 0.2 to 6 m along their wall, 27 of them by more than 2 m; 5 gain or lose a
+  step. The door point is the same; the bay it is drawn in moves:
+  - 20 were on a tie in their roof's layout alone: 19 within 1 cm of the ridge's split of a gable end, 1 at a bay
+    boundary (#105);
+  - 16 were not (15 free ridges, 1 plain gable): the shared ridge moved the gable end's split, by up to 0.55 m, and
+    the bays on its two pieces were laid out again. #105 now asks for a door placed along the whole wall, where a
+    split does not move it.
+- **Seams:** the 57 houses two regions both match come out the same in both (37 shared in both).
+- **Left:**
+  - A terrace's houses out of parallel by up to 3 degrees can stand up to a few cm apart at their walls
+    (ringles-cross 441976319/441976336: 8 cm). Complex roofs' other wings still meet the party wall unmatched.
+  - Roof courses (D87) start at each house's own wing eave, so they still miss across a shared party wall (within a
+    tenth of a course on 48 % of level walls with the same tiles, second review); on a widened wing the slope nearer
+    the ridge starts mid-course at its drawn eave (#106, textures).
+- Blender pairs (`previews\b96\after\pairs\`, 8 cameras in `world-builder/cameras/96-semi-heights.json`, whose houses
+  are drawn the same now): the step at each party wall is gone. UNVERIFIED in Unreal.

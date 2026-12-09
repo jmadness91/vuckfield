@@ -22,7 +22,7 @@ follow the roof line exactly: gable ends come out as walls rising to the ridge.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import shapely
@@ -335,20 +335,10 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
     walls built and no roof yet (#59: three on ridgewood's new estate), so None: the default roof. `shift` (BNG
     east, north): where the outline check found the building, offset with its street (verdict "offset", D49/D50):
     the LIDAR is sampled within LOCAL_SHIFT_M of it, not of the outline (#52); the mesh stays on the outline."""
-    dx, dy = _local_offset(way, dtm, dsm, shift)
-    pts = footprint_samples(way, inset=FIT_INSET_M)
-    if len(pts) < 6:
-        pts = footprint_samples(way, inset=0.5)  # small buildings: accept some edge blur
-    if len(pts) < 6:
+    got = roof_samples(way, dtm, dsm, shift)
+    if got is None:
         return None
-    # Sample where the LIDAR shows this building; the mesh keeps the OSM footprint (moving
-    # each half of a semi independently would open gaps between them).
-    ground = dtm.sample(pts[:, 0] + dx, pts[:, 1] + dy)
-    h = dsm.sample(pts[:, 0] + dx, pts[:, 1] + dy) - ground
-    roof = h > ROOF_SAMPLE_MIN_M
-    if roof.mean() < MIN_LIDAR_COVERAGE:
-        return None
-    pts, h = pts[roof], h[roof]
+    pts, h, ground, (dx, dy) = got
     frame = Frame.of(way.polygon())
     a, b = frame.to_ab(pts[:, 0], pts[:, 1])
 
@@ -407,7 +397,7 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
         sections = wings.fit(way, dtm, dsm, frame, (dx, dy),
                              None if ridge is None or flat else (ridge[2], ridge[1][1]))
         if sections:
-            return complex_roof(sections, float(np.median(ground)))
+            return complex_roof(sections, ground)
     if flat:
         pitched, (rms, eave, rise), ridge = "flat", fits["flat"], None
         spread = float(np.percentile(h, 95) - np.percentile(h, 5))
@@ -442,12 +432,278 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
     drawn = (Wing(wing_frame, pitched, eave, rise),) if pitched in ("shed", "shed_x") else ()
     if ridge is not None:  # drawn as two lean-tos meeting exactly at the ridge
         drawn = ridge_wings(frame, ridge[2], ridge[1][1])
-    return Roof(pitched, float(np.median(ground)), eave, rise, source, drawn)
+    return Roof(pitched, ground, eave, rise, source, drawn)
+
+
+def roof_samples(way: Way, dtm: Terrain, dsm: Terrain, shift: tuple[float, float] = (0.0, 0.0)
+                 ) -> tuple[np.ndarray, np.ndarray, float, tuple[float, float]] | None:
+    """The LIDAR a roof is fitted to (fit_roof): the sample points (BNG) on raised ground and their heights above the
+    ground, the median ground under every sample (Roof.ground), and where they are read (_local_offset). None where
+    the LIDAR does not show the building (too few samples, or too few of them raised)."""
+    dx, dy = _local_offset(way, dtm, dsm, shift)
+    pts = footprint_samples(way, inset=FIT_INSET_M)
+    if len(pts) < 6:
+        pts = footprint_samples(way, inset=0.5)  # small buildings: accept some edge blur
+    if len(pts) < 6:
+        return None
+    # Sample where the LIDAR shows this building; the mesh keeps the OSM footprint (moving
+    # each half of a semi independently would open gaps between them).
+    ground = dtm.sample(pts[:, 0] + dx, pts[:, 1] + dy)
+    h = dsm.sample(pts[:, 0] + dx, pts[:, 1] + dy) - ground
+    roof = h > ROOF_SAMPLE_MIN_M
+    if roof.mean() < MIN_LIDAR_COVERAGE:
+        return None
+    return pts[roof], h[roof], float(np.median(ground)), (dx, dy)
 
 
 def complex_roof(sections, ground: float, source: str = "lidar") -> Roof:
     eave = min(w.eave for w in sections)
     return Roof("complex", ground, eave, max(w.ridge for w in sections) - eave, source, tuple(sections))
+
+
+# --- houses sharing a roof (#96) ------------------------------------------------
+
+SHARED_STEP_M = 0.3     # houses sharing a roof whose gables stand less than this apart at their party wall ...
+SHARED_WORSE_M = 0.05   # ... take one gable's slopes, unless a house then fits its LIDAR worse than this (rms)
+SHARED_TURN_DEG = 3.0   # their ridges parallel within this ...
+SHARED_ACROSS_M = 0.75  # ... and their ridge lines within this of one another (further apart: a staggered row)
+SHARED_AT_M = 0.05      # the shared ridge's position is tried this finely
+SHARED_MOVE_M = 0.15    # a complex roof's gable moves by at most this: its other wings were fitted to meet it there
+SHARED_WALL_M = 0.05    # and no party wall of theirs stands this much further apart than before, anywhere along it
+SHARED_CREASE_M = 0.3   # and a complex roof's ridges and hips (its caps, #95) grow by at most this: no new crease
+
+
+def drawn_z(roof: Roof, poly: Polygon, x, y, reach: float = 1e-6) -> tuple[np.ndarray, np.ndarray]:
+    """The roof as drawn over points (BNG, absolute heights): the highest wing whose box holds each point (within
+    `reach`), and its index in roof.wings (0 for a roof drawn as one wing). A point no wing holds takes the roof's
+    eave, index -1."""
+    ws = roof.wings or (Wing(Frame.of(poly), roof.shape, roof.eave, roof.rise),)
+    x, y = np.atleast_1d(np.asarray(x, float)), np.atleast_1d(np.asarray(y, float))
+    z, k = np.full(len(x), -np.inf), np.full(len(x), -1)
+    for i, w in enumerate(ws):
+        zi = _wing_z(w, roof.ground, x, y)
+        up = zi > z
+        if len(ws) > 1:
+            a, b = w.frame.to_ab(x, y)
+            up &= (np.abs(a) <= w.frame.hl + reach) & (np.abs(b) <= w.frame.hw + reach)
+        z[up], k[up] = zi[up], i
+    z[k < 0] = roof.ground + roof.eave
+    return z, k
+
+
+def drawn_rms(roof: Roof, poly: Polygon, pts: np.ndarray, h: np.ndarray) -> float:
+    """The roof as drawn against LIDAR samples (roof_samples: heights over the ground), residuals capped at 1 m, as
+    tools/roof_report.py measures a roof."""
+    return _capped_rms(drawn_z(roof, poly, pts[:, 0], pts[:, 1])[0] - roof.ground, h)
+
+
+@dataclass(frozen=True)
+class Gable:
+    """#96: a gable a roof draws: its wings (indices into Roof.wings; () for a roof drawn as one gable) over the box
+    `frame` (BNG), the ridge along the frame's `along` axis ("a" | "b")."""
+    wings: tuple[int, ...]
+    frame: Frame
+    along: str
+    at: float = 0.0  # where its ridge runs, across (c)
+
+    @property
+    def ridge_point(self) -> np.ndarray:
+        """A point on its ridge line (BNG)."""
+        x, y = self.frame.from_ab(0.0, self.at) if self.along == "a" else self.frame.from_ab(self.at, 0.0)
+        return np.array([float(x), float(y)])
+
+    @property
+    def ridge_dir(self) -> np.ndarray:
+        f = self.frame
+        return np.array([f.ux, f.uy]) if self.along == "a" else np.array([-f.uy, f.ux])
+
+    @property
+    def across(self) -> np.ndarray:
+        """Unit vector across the ridge, the way its coordinate `c` grows."""
+        f = self.frame
+        return np.array([-f.uy, f.ux]) if self.along == "a" else np.array([f.ux, f.uy])
+
+    @property
+    def half(self) -> float:
+        """Half its width across the ridge."""
+        return self.frame.hw if self.along == "a" else self.frame.hl
+
+    def c(self, x, y) -> np.ndarray:
+        a, b = self.frame.to_ab(x, y)
+        return b if self.along == "a" else a
+
+
+def gable(roof: Roof, poly: Polygon, k: int) -> Gable | None:
+    """The gable wing k of the roof (drawn_z's index) belongs to: a gabled wing (or a roof drawn as one), or a lean-to
+    and the one meeting it at its ridge from the other side (a gable drawn as two lean-tos, #31). None for any other
+    wing: a hip, a lean-to on its own, a flat roof."""
+    if not roof.wings:
+        return Gable((), Frame.of(poly), "a" if roof.shape == "gabled" else "b") if (
+            k == 0 and roof.shape in ("gabled", "gabled_x")) else None
+    if not 0 <= k < len(roof.wings):
+        return None
+    w = roof.wings[k]
+    if w.shape in ("gabled", "gabled_x"):
+        return Gable((k,), w.frame, "a" if w.shape == "gabled" else "b")
+    if w.shape not in ("shed", "shed_x"):
+        return None
+
+    def high_edge(v: Wing) -> np.ndarray:  # a lean-to's ridge: the ends of its high edge
+        f = v.frame
+        a, b = ((np.array([-f.hl, f.hl]), np.array([f.hw, f.hw])) if v.shape == "shed"
+                else (np.array([f.hl, f.hl]), np.array([-f.hw, f.hw])))
+        return np.column_stack(f.from_ab(a, b))
+
+    mine = high_edge(w)
+    for m, v in enumerate(roof.wings):
+        if m == k or v.shape != w.shape or abs(v.ridge - w.ridge) > Z_TOL_M:
+            continue
+        theirs = high_edge(v)
+        if min(np.abs(mine - theirs).max(), np.abs(mine - theirs[::-1]).max()) > 1e-3:
+            continue
+        first = roof.wings[min(k, m)].frame  # the box in the first one's axes, whichever was asked for
+        corners = np.vstack([np.asarray(u.frame.rectangle().exterior.coords)[:4] for u in (w, v)])
+        a, b = first.to_ab(corners[:, 0], corners[:, 1])
+        width = 2 * (w.frame.hw + v.frame.hw) if w.shape == "shed" else 2 * (w.frame.hl + v.frame.hl)
+        if abs((b.max() - b.min() if w.shape == "shed" else a.max() - a.min()) - width) > 1e-3:
+            continue  # both on one side of the ridge
+        cx, cy = first.from_ab((a.min() + a.max()) / 2, (b.min() + b.max()) / 2)
+        box_ = Frame(float(cx), float(cy), first.ux, first.uy, float(a.max() - a.min()) / 2,
+                     float(b.max() - b.min()) / 2)
+        g = Gable(tuple(sorted((k, m))), box_, "a" if w.shape == "shed" else "b")
+        return replace(g, at=float(g.c(*mine.mean(0))))
+    return None
+
+
+def gable_moved(old: Roof, new: Roof, g: Gable) -> float:
+    """#96: how far a roof's gable `g` (old.wings[g.wings]) moved up or down in `new`, where shared_gable drew the
+    pair in its place (new.wings[min(g.wings)], and the next): the largest difference in height across its box, read
+    along its middle. 0 for a gable that is the whole roof (no other wing to meet)."""
+    if len(g.wings) == len(old.wings):
+        return 0.0
+    c = np.linspace(-g.half, g.half, 41)
+    a, b = (np.zeros_like(c), c) if g.along == "a" else (c, np.zeros_like(c))
+    x, y = g.frame.from_ab(a, b)
+    first = min(g.wings)
+
+    def z(ws, ground):  # the highest of the wings whose box holds each point (a lean-to runs on level past its box)
+        out = np.full(len(x), -np.inf)
+        for w in ws:
+            wa, wb = w.frame.to_ab(x, y)
+            m = (np.abs(wa) <= w.frame.hl + 1e-6) & (np.abs(wb) <= w.frame.hw + 1e-6)
+            out[m] = np.maximum(out[m], _wing_z(w, ground, x[m], y[m]))
+        return out
+
+    z0, z1 = z([old.wings[k] for k in g.wings], old.ground), z(new.wings[first:first + 2], new.ground)
+    ok = np.isfinite(z0) & np.isfinite(z1)
+    return float(np.abs(z1 - z0)[ok].max()) if ok.any() else 0.0
+
+
+def _shared_fit(c: np.ndarray, h: np.ndarray, parts: list, free: bool):
+    """shared_gable's fit on the houses' samples together (c across the shared ridge, h absolute): (capped rms, ridge
+    position, top, slope below it, slope above it), or None. Symmetric (`free` false): one slope both sides, eaves as
+    a plain gable's may be (EAVE_RANGE_M[0] up); free: each its own, as fit_ridge allows them (RIDGE_MIN_EAVE_M up, the
+    pitches and the eaves within its limits of each other). The ridge stands at least RIDGE_MIN_RUN_M inside every
+    house's box, tried every SHARED_AT_M; every house's eaves (`parts`: its box's sides across, lo and hi, and its
+    ground) must stand where those limits allow."""
+    first = max(p[2] for p in parts) + RIDGE_MIN_RUN_M
+    last = min(p[3] for p in parts) - RIDGE_MIN_RUN_M
+    side = max(6, RIDGE_MIN_SIDE * len(c))
+    floor = RIDGE_MIN_EAVE_M if free else EAVE_RANGE_M[0]
+    best = None
+    for at in np.arange(first, last + 1e-9, SHARED_AT_M):
+        if (c < at).sum() < side or (c > at).sum() < side:
+            continue
+        below, above = np.clip(at - c, 0, None), np.clip(c - at, 0, None)
+        if free:
+            top, s_lo, s_hi = _trimmed_lstsq(np.column_stack([np.ones_like(c), -below, -above]), h)
+        else:
+            top, s_lo = _trimmed_lstsq(np.column_stack([np.ones_like(c), -(below + above)]), h)
+            s_hi = s_lo
+        if not (RIDGE_MIN_SLOPE <= s_lo <= RIDGE_MAX_SLOPE and RIDGE_MIN_SLOPE <= s_hi <= RIDGE_MAX_SLOPE):
+            continue
+        if abs(math.degrees(math.atan(s_lo) - math.atan(s_hi))) > RIDGE_MAX_PITCH_DIFF_DEG:
+            continue
+        ok = True
+        for _, _, lo, hi, ground in parts:
+            e_lo, e_hi = top - s_lo * (at - lo) - ground, top - s_hi * (hi - at) - ground
+            if (min(e_lo, e_hi) < floor or max(e_lo, e_hi) > EAVE_RANGE_M[1]
+                    or abs(e_lo - e_hi) > RIDGE_MAX_EAVE_DIFF_M or top - ground - min(e_lo, e_hi) > RISE_RANGE_M[1]):
+                ok = False
+                break
+        if not ok:
+            continue
+        score = _capped_rms(top - s_lo * below - s_hi * above, h)
+        if best is None or score < best[0]:
+            best = (score, float(at), float(top), float(s_lo), float(s_hi))
+    return best
+
+
+def shared_gable(members: list[tuple[Way, Roof, Gable, np.ndarray, np.ndarray, np.ndarray]]
+                 ) -> dict[int, Roof] | None:
+    """#96: houses sharing a roof (a semi's halves, a terrace's houses), each fitted on its own, stood apart at their
+    party walls (a semi's ridges a median 8.7 cm apart, their eaves more, ridges 0.25 m or more apart across). Their
+    gables (`gable`) are fitted as one: one ridge line, at one height, one slope each side (`_shared_fit`, on the
+    houses' LIDAR together, heights over each house's own ground made absolute), so every house's slopes lie in the
+    same two planes and meet its neighbour's along the party wall. As fit_roof does for one house, the slopes are one
+    pitch unless each its own fits plainly better (RIDGE_GAIN and RIDGE_MIN_GAIN_M). Each house keeps its gable's box
+    and its other wings; a house whose roof was one plain gable, with one pitch shared, stays one gabled wing, its box
+    widened to centre its ridge (so its walls, and the door and bays on them, are laid out as before); otherwise its
+    gable is drawn as two lean-tos meeting at the ridge (#31). members: (way, its roof, its gable, its LIDAR samples
+    and their heights over the ground: roof_samples, and the middle of its party walls with the others), sorted by
+    way id; a gable's samples are those it draws on top. Their ridges must run within SHARED_TURN_DEG of one another;
+    each house's is placed on the shared ridge line at its party walls (so where two meet, their ridges meet, even a
+    hair out of parallel). The new roofs by way id, or None where no shared ridge fits every house."""
+    g0 = members[0][2]
+    o, v0 = np.asarray(members[0][5], float), g0.across
+    parts, cs, hs = [], [], []
+    for way, roof, g, pts, h, wall in members:
+        if abs(float(g.ridge_dir @ g0.ridge_dir)) < math.cos(math.radians(SHARED_TURN_DEG)):
+            return None
+        s = 1.0 if float(g.across @ v0) > 0 else -1.0
+        d = float((np.asarray(wall) - o) @ v0) - s * float(g.c(*wall))  # its c = 0 on the shared axis, at its walls
+        lo, hi = sorted((d - g.half, d + g.half))
+        keep = np.ones(len(h), bool) if len(g.wings) == len(roof.wings) else np.isin(
+            drawn_z(roof, way.polygon(), pts[:, 0], pts[:, 1])[1], g.wings)
+        cs.append(s * g.c(pts[keep, 0], pts[keep, 1]) + d)
+        hs.append(roof.ground + h[keep])
+        parts.append((s, d, lo, hi, roof.ground))
+    c, h = np.concatenate(cs), np.concatenate(hs)
+    if len(c) < 12:
+        return None
+    one, own = _shared_fit(c, h, parts, False), _shared_fit(c, h, parts, True)
+    free = own is not None and (one is None or own[0] < min(RIDGE_GAIN * one[0], one[0] - RIDGE_MIN_GAIN_M))
+    if free:
+        one = own
+    if one is None:
+        return None
+    _, at, top, s_lo, s_hi = one
+    out = {}
+    for (way, roof, g, *_), (s, d, _, _, ground) in zip(members, parts):
+        at_m = s * (at - d)  # its ridge, across its own box
+        r = Ridge(-g.half, g.half, at_m, top - ground, *((s_lo, s_hi) if s > 0 else (s_hi, s_lo)))
+        if not roof.wings and not free:  # one plain gable, one pitch: one wing, its box centred on the ridge
+            half = g.half + abs(at_m)
+            f = g.frame
+            if g.along == "a":
+                cx, cy = f.from_ab(0.0, at_m)
+                frame, shape = Frame(float(cx), float(cy), f.ux, f.uy, f.hl, half), "gabled"
+            else:
+                cx, cy = f.from_ab(at_m, 0.0)
+                frame, shape = Frame(float(cx), float(cy), f.ux, f.uy, half, f.hw), "gabled_x"
+            eave = r.top - s_lo * half
+            wing = Wing(frame, shape, eave, r.top - eave)
+            out[way.id] = Roof(roof.shape, ground, eave, r.top - eave, roof.source, (wing,))
+            continue
+        pair = ridge_wings(g.frame, g.along, r)
+        if len(g.wings) == len(roof.wings):  # the whole roof: one gable, drawn as two lean-tos meeting at the ridge
+            eave = min(r.eaves)
+            out[way.id] = Roof(roof.shape, ground, eave, r.top - eave, roof.source, pair)
+        else:  # a complex roof: its other wings as they were
+            ws = [w for i, w in enumerate(roof.wings) if i not in g.wings]
+            ws[min(g.wings):min(g.wings)] = pair
+            out[way.id] = complex_roof(ws, ground, roof.source)
+    return out
 
 
 def _is_house(way: Way) -> bool:
@@ -1453,6 +1709,15 @@ def ridge_caps(footprint: Polygon, roof: Roof, origin: tuple[float, float]) -> P
     building_part_groups' shell (they sit on it and close only down onto it)."""
     _, _, faces = _local_roof(footprint, roof, origin)
     return _caps([(f, plane) for f, plane, _ in faces], [k for _, _, k in faces])
+
+
+def crease_length(footprint: Polygon, roof: Roof) -> float:
+    """#96: the length of a roof's ridges and hips as drawn (_creases: the lines its caps cover, #95), in plan metres.
+    Read about a corner of the outline rounded to the metre (lengths do not depend on where the origin is)."""
+    x0, y0 = footprint.exterior.coords[0]
+    _, _, faces = _local_roof(footprint, roof, (float(round(x0)), float(round(y0))))
+    slopes = _cap_slopes([(f, plane) for f, plane, _ in faces], [k for _, _, k in faces])
+    return sum(float(np.hypot(*(p1 - p0))) for segs in _creases(slopes).values() for p0, p1 in segs) / 2  # both sides
 
 
 def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tuple[float, float],

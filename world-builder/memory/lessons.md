@@ -360,3 +360,19 @@ Append-only. Things that cost time once and must not cost it twice.
   each one on the drawn triangles: a ray straight up (under a roof?), crowns along the line, and what the line meets
   first, by glb and material. pick_cameras' grid fills each triangle's bounding box, so it reports clear lines as
   blocked; use it only to propose cameras.
+- 2026-12-09 (buildings, #96): a rule that joins things also changes their neighbours. The review (FAIL) found
+  three ways it did:
+  - A chain refused and split shared one house's slopes with a neighbour and left the house it had met: 51 party walls
+    stood more than 10 cm further apart, and nothing measured them. Gate on every wall the change can touch, not only
+    its members' own fit, and count "worse" as well as "better".
+  - Other rules read the values the change moved. Materials are grouped by heights over each house's own ground, and
+    two houses fell out of one group once their absolute heights were shared. Keep their decisions on the inputs they
+    were made on (the roofs fitted alone), and check them house by house, not by region totals.
+  - Drawing the same roof another way (a plain gable as two lean-tos) moved doors 3-6 m. A door placed at a wall's
+    middle sits on a tie, a bay boundary or the ridge's split of a gable end, and noise of 5e-5 m decided it. Before
+    blaming the change, draw the old roof the new way with its heights kept: that isolates the cause in one run.
+  The second review (PASS with notes) found a gap in the tests. The widened box's code had three ways to go wrong
+  (centred the other way, not widened, a flipped frame's sign ignored), and both synthetic tests passed all three: the
+  test semi's shared ridge stood 1e-6 m off its middle. A test whose parameter sits at the trivial value cannot reach
+  the code that handles it. Mutate the code you added, one line at a time, and watch a test fail; give each branch a
+  case away from zero (here a ridge 5-10 cm off, the second half's frame turned).

@@ -2,8 +2,10 @@
 Run it before and after any change to roof fitting (lesson 2026-12-07: one building's fix moved hundreds of others).
 
 Usage (from pipeline/):
-  python tools/roof_report.py fit out.json [--osm] [region ...]  # per building: shape, wings, rms vs LIDAR, ledges
-                                                            # (default: all regions; --osm: OSM's outlines, D44)
+  python tools/roof_report.py fit out.json [--osm] [--alone] [region ...]  # per building: shape, wings, rms vs LIDAR,
+                                                            # ledges (default: all regions; --osm: OSM's outlines, D44;
+                                                            # --alone: each roof as fitted alone, before #96 shares a
+                                                            # semi's or a terrace's gable among its houses)
   python tools/roof_report.py compare before.json after.json # per region: complex count, rms, better / worse, ledges
   python tools/roof_report.py defects [region ...]           # roofs of 2+ wings: triangles drawn twice, cracks
 
@@ -34,6 +36,7 @@ from vuckfield.terrain import Terrain
 
 UNSEEN: dict[str, set[int]] = {}  # per region: the outlines the 2020 point cloud does not see (region_buildings)
 SHIFTS: dict[str, dict] = {}       # per region: offset outlines' recorded shifts, where their roofs are sampled (#52)
+SHOPS: dict[str, frozenset] = {}   # per region: buildings with a shop point inside (as the build reads them: #63, #96)
 HIDDEN_SHARE = 0.1    # a roof hides a higher wing (hidden()) over more than this share of it
 STEP_IN_M = 0.3       # a wing's end this far (or more) inside a higher wing's box stands on its roof (steps())
 STEP_M = 0.3          # a face on a higher roof this tall is a step (compare)
@@ -118,13 +121,32 @@ def region_buildings(region_id: str, redraw: bool = True):
     owned = {w.id for w in osm.buildings(ways, region)}
     field, _ = build.shift_field(region, build.region_alignment(region, data=(ways, dtm, dsm)))
     ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags)
+    raw = np.array(osm.read_shop_points(sources.fetch_osm(region)), dtype=float).reshape(-1, 2)
+    sdx, sdy = field.at(raw[:, 0], raw[:, 1])
+    shop_points = list(zip((raw[:, 0] + sdx).tolist(), (raw[:, 1] + sdy).tolist()))
     if redraw:  # outlines redrawn from the point cloud, as the build does (D44), refusing stale point classes as it does
         pc = outlines.load(region.cache_dir, (region.min_e, region.min_n, region.max_e, region.max_n))
         checks = outlines.check_all(ways, pc, meshes.road_width)
         ways = outlines.apply(ways, checks)
         UNSEEN[region_id] = {wid for wid, k in checks.items() if k.verdict == "not-seen"}
         SHIFTS[region_id] = outlines.offset_shifts(checks)
-    return region, dtm, dsm, [w for w in ways if w.id in owned]
+    mine = [w for w in ways if w.id in owned]
+    SHOPS[region_id] = build._buildings_containing(mine, shop_points)
+    return region, dtm, dsm, mine
+
+
+def region_roofs(region_id: str, ways, dtm, dsm, alone: bool = False) -> dict:
+    """Every building's roof as the build fits it (roofs.fit_roof), by way id; then, unless `alone`, the houses of a
+    semi or a terrace sharing their gable (#96, meshes.shared_roofs: this region's houses only; the build also matches
+    the houses across a seam, #69)."""
+    out, shifts = {}, SHIFTS.get(region_id, {})
+    for w in ways:
+        r = roofs.fit_roof(w, dtm, dsm, w.id not in UNSEEN.get(region_id, ()), shifts.get(w.id, (0.0, 0.0)))
+        if r is not None:
+            out[w.id] = r
+    if not alone:
+        out.update(meshes.shared_roofs(ways, out, dtm, dsm, shifts, SHOPS.get(region_id, frozenset())))
+    return out
 
 
 def roof_rms(way, roof, dtm, dsm, shift=(0.0, 0.0)) -> tuple[float, int, float] | None:
@@ -153,14 +175,15 @@ def roof_rms(way, roof, dtm, dsm, shift=(0.0, 0.0)) -> tuple[float, int, float] 
     return float(np.sqrt(np.mean(np.minimum((z - h) ** 2, 1.0)))), int(len(h)), cover
 
 
-def fit(out_path: str, region_ids: list[str], redraw: bool = True) -> None:
+def fit(out_path: str, region_ids: list[str], redraw: bool = True, alone: bool = False) -> None:
     out = {}
     for rid in region_ids:
         _, dtm, dsm, ways = region_buildings(rid, redraw)
         t0 = time.time()
+        fits = region_roofs(rid, ways, dtm, dsm, alone)
         for w in ways:
             shift = SHIFTS.get(rid, {}).get(w.id, (0.0, 0.0))
-            r = roofs.fit_roof(w, dtm, dsm, w.id not in UNSEEN.get(rid, ()), shift)
+            r = fits.get(w.id)
             rms = r and roof_rms(w, r, dtm, dsm, shift)
             if rms:
                 out[f"{rid}/{w.id}"] = dict(shape=r.shape, wings=len(r.wings), rms=rms[0], n=rms[1], cover=rms[2],
@@ -235,9 +258,9 @@ def defects(region_ids: list[str]) -> None:
         origin = (region.origin_e, region.origin_n)
         n = dup_total = crack_total = 0
         bad = []
+        fits = region_roofs(rid, ways, dtm, dsm)
         for w in ways:
-            shift = SHIFTS.get(rid, {}).get(w.id, (0.0, 0.0))
-            r = roofs.fit_roof(w, dtm, dsm, w.id not in UNSEEN.get(rid, ()), shift)
+            r = fits.get(w.id)
             if r is None or len(r.wings) < 2:  # complex roofs, and gables drawn as two lean-tos (#31)
                 continue
             n += 1
@@ -273,9 +296,9 @@ if __name__ == "__main__":
     cmd, rest = sys.argv[1], sys.argv[2:]
     every = [p.stem for p in sorted(REGIONS_DIR.glob("*.json"))]
     if cmd == "fit":
-        osm_only = "--osm" in rest
-        rest = [r for r in rest if r != "--osm"]
-        fit(rest[0], rest[1:] or every, redraw=not osm_only)
+        osm_only, alone = "--osm" in rest, "--alone" in rest
+        rest = [r for r in rest if r not in ("--osm", "--alone")]
+        fit(rest[0], rest[1:] or every, redraw=not osm_only, alone=alone)
     elif cmd == "compare":
         compare(*rest)
     elif cmd == "defects":

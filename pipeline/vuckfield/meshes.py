@@ -670,6 +670,210 @@ def roof_pairs(ways: list[Way], roof_of, shops: frozenset[int] = frozenset()) ->
     return [sorted(g, key=lambda w: w.id) for g in groups.values() if len(g) > 1]
 
 
+WALL_READ_M = 0.25       # a party wall is read this often (#96)
+WALL_MIN_POINTS = 8      # and is one if it runs this many readings (2 m) at least
+WALL_TOP_SHARE = 0.5     # a gable shows at a party wall if it is the roof drawn over this share of it at least
+WALL_ACROSS_COS = 0.5    # and its ridge crosses the wall: more than 60 degrees to it
+
+
+def party_wall(p: Polygon, q: Polygon) -> tuple[np.ndarray, np.ndarray]:
+    """#96: the wall p shares with q, read every WALL_READ_M in order along it: the middles of p's outline pieces whose
+    outward normal meets q within PAIR_TOUCH_M, and the nearest points of q's outline to them (BNG, (n, 2) each: where
+    each house's roof is read). Empty if they share none."""
+    ring = orient(p, 1.0).exterior
+    c = shapely.get_coordinates(shapely.segmentize(ring, WALL_READ_M))
+    d = c[1:] - c[:-1]
+    length = np.hypot(d[:, 0], d[:, 1])
+    ok = length > 1e-9
+    mid, d, length = c[:-1][ok] + d[ok] / 2, d[ok], length[ok]
+    out = np.column_stack([d[:, 1], -d[:, 0]]) / length[:, None]  # outward of a counter-clockwise ring
+    probe = mid + (PAIR_TOUCH_M + 0.05) * out
+    mid = mid[shapely.contains_xy(q.buffer(0.02), probe[:, 0], probe[:, 1])]
+    if len(mid) < 2:
+        return np.empty((0, 2)), np.empty((0, 2))
+    near = shapely.get_coordinates(shapely.shortest_line(shapely.points(mid), q.boundary)).reshape(-1, 2, 2)[:, 1]
+    u = np.linalg.svd(mid - mid.mean(0), full_matrices=False)[2][0]
+    order = np.argsort(mid @ u, kind="stable")
+    return mid[order], near[order]
+
+
+WALL_REACH_M = 0.01  # a roof is read at its own outline: a wing's box may stop a hair inside it
+
+
+def _wall_heights(a: Way, ra: roofs.Roof, b: Way, rb: roofs.Roof, pa: np.ndarray, pb: np.ndarray):
+    """Both roofs as drawn along their party wall (party_wall's points): (heights, wing) for each."""
+    return (roofs.drawn_z(ra, a.polygon(), pa[:, 0], pa[:, 1], reach=WALL_REACH_M),
+            roofs.drawn_z(rb, b.polygon(), pb[:, 0], pb[:, 1], reach=WALL_REACH_M))
+
+
+def _wall_gables(a: Way, b: Way, ra: roofs.Roof, rb: roofs.Roof):
+    """#96: the gables two touching houses show at their party wall, and how far apart their roofs stand there: the
+    larger of their ridges' heights' difference and their mean difference along the wall (a step of one roof over the
+    other; ridge lines apart across, or slopes of different pitch, make the eaves differ either way, which this
+    averages out). None unless each shows one gable over most of the wall (WALL_TOP_SHARE), its ridge across the wall,
+    the two ridges parallel."""
+    pa, pb = party_wall(a.polygon(), b.polygon())
+    if len(pa) < WALL_MIN_POINTS:
+        return None
+    wall = pa[-1] - pa[0]
+    wall = wall / max(float(np.hypot(*wall)), 1e-9)
+    found, zs = [], []
+    for (z, k), roof, way in zip(_wall_heights(a, ra, b, rb, pa, pb), (ra, rb), (a, b)):
+        g = roofs.gable(roof, way.polygon(), Counter(k.tolist()).most_common(1)[0][0])
+        if g is None or np.isin(k, g.wings or (0,)).mean() < WALL_TOP_SHARE:
+            return None
+        if abs(float(g.ridge_dir @ wall)) > WALL_ACROSS_COS:
+            return None
+        found.append(g)
+        zs.append(z)
+    ga, gb = found
+    if abs(float(ga.ridge_dir @ gb.ridge_dir)) < math.cos(math.radians(roofs.SHARED_TURN_DEG)):
+        return None
+    za, zb = zs
+    across = abs(float((ga.ridge_point - gb.ridge_point) @ ga.across))  # ridge lines this far apart
+    wall_mid = (pa.mean(0) + pb.mean(0)) / 2
+    return ga, gb, max(abs(float(za.max() - zb.max())), abs(float(np.mean(za - zb)))), across, wall_mid
+
+
+def wall_steps(ways: list[Way], roof_of, shops: frozenset[int] = frozenset(), group_of=None
+               ) -> dict[tuple[int, int], float]:
+    """#96's measure: for every touching pair of houses that roof_pairs puts in one group (by their way ids, lower
+    first), the largest step between their roofs as drawn along their party wall (party_wall; whatever the roofs are,
+    gables or not). group_of: the roofs the pairs are grouped by (default roof_of), so that two measures can count the
+    same pairs (sharing a gable can move a house's heights over its own ground, which roof_pairs reads)."""
+    group_of = group_of or roof_of
+    houses, pairs = _touching_houses(ways, group_of, shops)
+    group = {w.id: k for k, g in enumerate(roof_pairs(ways, group_of, shops)) for w in g}
+    out = {}
+    for i, j in pairs:
+        a, b = sorted((houses[i], houses[j]), key=lambda w: w.id)
+        if a.id not in group or group[a.id] != group.get(b.id):
+            continue
+        pa, pb = party_wall(a.polygon(), b.polygon())
+        if len(pa) < 2:
+            continue
+        (za, _), (zb, _) = _wall_heights(a, roof_of(a), b, roof_of(b), pa, pb)
+        out[a.id, b.id] = float(np.abs(za - zb).max())
+    return out
+
+
+def shared_roofs(ways: list[Way], fitted: dict[int, roofs.Roof], dtm: Terrain, dsm: Terrain,
+                 shifts: dict | None = None, shops: frozenset[int] = frozenset(),
+                 stats: dict | None = None) -> dict[int, roofs.Roof]:
+    """#96: houses sharing a roof (roof_pairs: a semi's halves, a terrace's houses) were fitted one by one, so their
+    roofs stood apart at the party wall: ridges a median 8.7 cm apart in height, eaves more, and ridge lines across.
+    A pair is fitted as one gable (roofs.shared_gable), with every pair it chains to, where both show a gable at their
+    party wall (_wall_gables: its ridge across the wall, the two parallel), their roofs stand less than SHARED_STEP_M
+    apart there, and their ridge lines less than SHARED_ACROSS_M apart across (else a real step: a bungalow against a
+    house, a terrace stepping down a slope, a staggered row). A chain is refused where any house would then:
+    - fit its LIDAR worse by more than SHARED_WORSE_M (rms, roofs.drawn_rms);
+    - move a complex roof's gable by more than SHARED_MOVE_M (roofs.gable_moved: its other wings were fitted to meet
+      it where it stood);
+    - stand more than SHARED_WALL_M further apart than fitted alone from a neighbour sharing its roof, anywhere along
+      their party wall: one left out of the chain (a chain split here must not open a step there), or one in it whose
+      other wings meet the wall;
+    - draw a complex roof's ridges and hips (its caps, #95) longer by more than SHARED_CREASE_M (roofs.crease_length):
+      a new crease where the gable now meets another wing above or below where it did (a hip's ridge standing over
+      the shared slopes; the review of #96 found three).
+    A refused chain is split at that house's pair that stood furthest apart (if no shared ridge fits them all, at its
+    pair that did), and each part is tried again. fitted: LIDAR roofs by way id (only those are matched); shifts:
+    offset outlines' shifts (fit_roof's `shift`). Returns the roofs that change, by way id. stats gets "groups",
+    "houses" (fitted together), "refused" (chains refused, each then split) and "refused_fit", "_rms", "_moved",
+    "_walls", "_creases" (why: no shared ridge, and the four tests above; a chain may fail on several)."""
+    shifts = shifts or {}
+    mine = [w for w in ways if w.id in fitted]
+    roof_of = lambda w: fitted[w.id]  # noqa: E731
+    houses, pairs = _touching_houses(mine, roof_of, shops)
+    group = {w.id: k for k, g in enumerate(roof_pairs(mine, roof_of, shops)) for w in g}
+    by_id = {w.id: w for w in houses}
+    edges, gables, walls_of = [], {}, {}
+    for a, b in sorted(tuple(sorted((houses[i].id, houses[j].id))) for i, j in pairs):
+        if a not in group or group[a] != group.get(b):
+            continue
+        pa, pb = party_wall(by_id[a].polygon(), by_id[b].polygon())
+        if len(pa) >= 2:  # every party wall of houses sharing a roof, for the test of walls left out of a chain
+            walls_of.setdefault(a, []).append((a, b, pa, pb))
+            walls_of.setdefault(b, []).append((a, b, pa, pb))
+        got = _wall_gables(by_id[a], by_id[b], fitted[a], fitted[b])
+        if got is None or got[2] >= roofs.SHARED_STEP_M or got[3] >= roofs.SHARED_ACROSS_M:
+            continue
+        if gables.get(a, got[0]) != got[0] or gables.get(b, got[1]) != got[1]:
+            continue  # a house showing another gable at another wall: matched at the first only
+        gables[a], gables[b] = got[0], got[1]
+        edges.append((got[2], a, b, got[4]))
+    samples: dict[int, tuple | None] = {}
+
+    def samples_of(wid):
+        if wid not in samples:
+            got = roofs.roof_samples(by_id[wid], dtm, dsm, shifts.get(wid, (0.0, 0.0)))
+            samples[wid] = None if got is None else got[:2]
+        return samples[wid]
+
+    def chains(es):
+        parent = {}
+
+        def root(x):
+            while parent.setdefault(x, x) != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        for _, a, b, _ in es:
+            parent[root(a)] = root(b)
+        out: dict[int, list] = {}
+        for e in es:
+            out.setdefault(root(e[1]), []).append(e)
+        return sorted(out.values(), key=lambda c: min(min(e[1], e[2]) for e in c))
+
+    stats = stats if stats is not None else {}
+    for key in ("groups", "houses", "refused"):
+        stats.setdefault(key, 0)
+    out: dict[int, roofs.Roof] = {}
+
+    def step(a, b, pa, pb, ra, rb):
+        (za, _), (zb, _) = _wall_heights(by_id[a], ra, by_id[b], rb, pa, pb)
+        return float(np.abs(za - zb).max())
+
+    def opens_a_step(i, got):  # a party wall of its, further apart than fitted alone
+        now = lambda k: got[k] if k in got else out.get(k, fitted[k])  # noqa: E731
+        return any(step(a, b, pa, pb, now(a), now(b)) > step(a, b, pa, pb, fitted[a], fitted[b]) + roofs.SHARED_WALL_M
+                   for a, b, pa, pb in walls_of.get(i, ()))
+
+    creases: dict[int, float] = {}
+
+    def crease_alone(wid):  # a complex roof's ridges and hips, fitted alone
+        if wid not in creases:
+            creases[wid] = roofs.crease_length(by_id[wid].polygon(), fitted[wid])
+        return creases[wid]
+
+    todo = chains(edges)
+    while todo:
+        es = todo.pop(0)
+        ids = sorted({x for _, a, b, _ in es for x in (a, b)})
+        walls = {i: np.mean([e[3] for e in es if i in (e[1], e[2])], axis=0) for i in ids}
+        members = [(by_id[i], fitted[i], gables[i], *samples_of(i), walls[i]) for i in ids if samples_of(i) is not None]
+        got = roofs.shared_gable(members) if len(members) == len(ids) else None
+        why = {"fit": set(ids)} if got is None else {
+            "rms": {i for i in ids if roofs.drawn_rms(got[i], by_id[i].polygon(), *samples_of(i))
+                    > roofs.drawn_rms(fitted[i], by_id[i].polygon(), *samples_of(i)) + roofs.SHARED_WORSE_M},
+            "moved": {i for i in ids if roofs.gable_moved(fitted[i], got[i], gables[i]) > roofs.SHARED_MOVE_M},
+            "walls": {i for i in ids if opens_a_step(i, got)},
+            "creases": {i for i in ids if fitted[i].shape == "complex" and roofs.crease_length(by_id[i].polygon(), got[i])
+                        > crease_alone(i) + roofs.SHARED_CREASE_M}}
+        failing = set().union(*why.values())
+        if not failing:
+            out.update(got)
+            stats["groups"] += 1
+            stats["houses"] += len(ids)
+            continue
+        stats["refused"] += 1
+        for k, v in why.items():  # a chain may fail on several counts
+            stats[f"refused_{k}"] = stats.get(f"refused_{k}", 0) + bool(v)
+        worst = max((e for e in es if e[1] in failing or e[2] in failing), key=lambda e: (e[0], -e[1], -e[2]))
+        todo = chains([e for e in es if e is not worst]) + todo
+    return out
+
+
 GREY_MODE, BROWN_MODE = -0.055, 0.025  # the photo's two modes of roof warmth (aerial.WARM's comment)
 
 

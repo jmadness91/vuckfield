@@ -429,3 +429,250 @@ def test_the_ringles_cross_estates_offset_roofs_are_sampled_where_they_stand():
     roof = roofs.fit_roof(way, dtm, dsm, way.id not in rr.UNSEEN["ringles-cross"], shifts[way.id])
     rms, _, cover = rr.roof_rms(way, roof, dtm, dsm, shifts[way.id])
     assert rms < 0.25 and cover > 0.95
+
+
+# --- #96: houses sharing a roof share their gable --------------------------------------------------------------------
+
+ROW_AT = (547380.0, 120420.0)  # a terrace at the real origin's scale, turned off the grid (lesson 2026-12-07)
+ROW_DEG = 17.37
+ROW_ORIGIN = np.array(ROW_AT)  # meshes are drawn in local metres about it
+
+
+def _row_ways(n=2, width=5.5, depth=8.0, back=(), widths=None):
+    """n houses side by side along the row, party walls across it, turned ROW_DEG about ROW_AT; house k in `back`
+    stands set back by back[k] m; `widths`: each house's own width (else `width`)."""
+    from shapely import affinity
+    out, x0 = [], 0.0
+    for k in range(n):
+        y0, wd = dict(back).get(k, 0.0), widths[k] if widths else width
+        p = Polygon([(x0, y0), (x0 + wd, y0), (x0 + wd, y0 + depth), (x0, y0 + depth)])
+        x0 += wd
+        p = affinity.rotate(affinity.translate(p, *ROW_AT), ROW_DEG, origin=ROW_AT)
+        out.append(Way(100 + k, {"building": "house"}, [*np.asarray(p.exterior.coords)[:-1].tolist(),
+                                                         list(p.exterior.coords[0])]))
+    return out
+
+
+def _row_lidar(ways, eaves, ridges, depth=8.0, back=(), noise=0.05, seed=96, off=0.0, steeper=1.0):
+    """DTM and DSM at 0.25 m over the row: each house a gable across the row (its ridge along it, mid-depth, or `off`
+    m deeper; its back slope `steeper` times its front's), at its own eave and ridge (above GROUND: at the walls with
+    off 0 and steeper 1), with Gaussian noise."""
+    res = 0.25
+    west, north = ROW_AT[0] - 30, ROW_AT[1] + 50
+    n = int(100 / res)
+    xs = west + (np.arange(n) + 0.5) * res
+    X, Y = np.meshgrid(xs, north - (np.arange(n) + 0.5) * res)
+    t = math.radians(ROW_DEG)
+    u = (X - ROW_AT[0]) * math.cos(t) + (Y - ROW_AT[1]) * math.sin(t)  # along the row, unturned
+    v = -(X - ROW_AT[0]) * math.sin(t) + (Y - ROW_AT[1]) * math.cos(t)  # across it
+    h = np.full(X.shape, GROUND)
+    for k, (way, e, r) in enumerate(zip(ways, eaves, ridges)):
+        y0 = dict(back).get(k, 0.0)
+        inside = shapely.contains_xy(way.polygon(), X, Y)
+        d = v - y0 - depth / 2 - off
+        f = 1 - np.where(d > 0, steeper, 1.0) * np.abs(d) / (depth / 2)
+        h = np.where(inside, GROUND + e + (r - e) * f, h)
+    h = h + np.random.default_rng(seed).normal(0, noise, h.shape) * (h > GROUND)
+    return Terrain(np.full(X.shape, GROUND), west, north, res), Terrain(h, west, north, res)
+
+
+def _row_fits(ways, dtm, dsm):
+    from vuckfield import meshes
+    alone = {w.id: roofs.fit_roof(w, dtm, dsm) for w in ways}
+    stats = {}
+    shared = {**alone, **meshes.shared_roofs(ways, alone, dtm, dsm, stats=stats)}
+    steps = [meshes.wall_steps(ways, lambda w: f[w.id]) for f in (alone, shared)]
+    rms = {}
+    for w in ways:
+        pts, h = roofs.roof_samples(w, dtm, dsm)[:2]
+        rms[w.id] = tuple(roofs.drawn_rms(f[w.id], w.polygon(), pts, h) for f in (alone, shared))
+    return alone, shared, steps, rms, stats
+
+
+def test_a_semis_halves_share_one_gable():
+    """#96: each half fitted on its own stood apart at the party wall (a semi's ridges a median 8.7 cm apart, its eaves
+    more, ridge lines up to 0.5 m apart across). Fitted as one gable, the halves meet along the whole wall, and neither
+    fits its LIDAR worse by more than roofs.SHARED_WORSE_M."""
+    ways = _row_ways(2)
+    dtm, dsm = _row_lidar(ways, eaves=(5.0, 5.08), ridges=(8.5, 8.6))
+    alone, shared, (before, after), rms, stats = _row_fits(ways, dtm, dsm)
+    assert max(before.values()) > 0.05  # apart, alone
+    assert max(after.values()) < 0.01  # one roof
+    assert stats == {"groups": 1, "houses": 2, "refused": 0}
+    for wid, (a, b) in rms.items():
+        assert b <= a + roofs.SHARED_WORSE_M, wid
+    a, b = (shared[w.id] for w in ways)
+    assert a.ground + a.ridge == pytest.approx(b.ground + b.ridge, abs=1e-9)
+    assert 8.5 < a.ridge < 8.6  # between the two
+    # each was one plain gable, and one pitch fits both: each stays one gabled wing (its box widened to centre the
+    # shared ridge), so its walls, and the door and bays on them, are laid out as before
+    assert len(a.wings) == 1 and a.shape == alone[ways[0].id].shape == {"a": "gabled", "b": "gabled_x"}[
+        roofs.gable(a, ways[0].polygon(), 0).along]
+    for w in ways:
+        p = w.polygon()
+        door = tuple(np.asarray(p.exterior.coords)[0] + (np.asarray(p.exterior.coords)[1]
+                                                          - np.asarray(p.exterior.coords)[0]) / 2)
+        walls = [roofs.building_part_groups(p, f[w.id], GROUND - 0.5, ROW_AT, floor_z=GROUND, facade=True, door=door)
+                 for f in (alone, shared)]
+        assert np.allclose(walls[0]["door"].verts[:2, :2], walls[1]["door"].verts[:2, :2], atol=1e-6), w.id  # its foot
+        foot = [g["facade"].verts[np.isclose(g["facade"].verts[:, 2], g["facade"].verts[:, 2].min()), :2]
+                for g in walls]  # the bays' edges at the facade's foot, in plan
+        gap = np.hypot(*(foot[0][:, None, :] - foot[1][None, :, :]).transpose(2, 0, 1))
+        assert gap.min(1).max() < 1e-3 and gap.min(0).max() < 1e-3, w.id
+
+
+def test_a_terrace_shares_one_gable_and_draws_closed():
+    """Four houses: every party wall meets, and each house's roof and walls still close (#96 draws a plain gable as one
+    wing over a box widened to centre the shared ridge, a gable whose slopes differ as two lean-tos)."""
+    ways = _row_ways(4)
+    dtm, dsm = _row_lidar(ways, eaves=(5.0, 5.03, 4.98, 5.02), ridges=(8.5, 8.53, 8.48, 8.52))
+    _, shared, (_, after), _, stats = _row_fits(ways, dtm, dsm)
+    assert len(after) == 3 and max(after.values()) < 0.01 and stats["houses"] == 4
+    for w in ways:
+        part = roofs.Part.join(list(roofs.building_part_groups(w.polygon(), shared[w.id], GROUND - 0.5,
+                                                               ROW_AT, floor_z=GROUND).values()))
+        mesh = trimesh.Trimesh(part.verts, part.faces, process=False)
+        mesh.merge_vertices(digits_vertex=4)
+        assert mesh.is_watertight, w.id
+
+
+@pytest.mark.parametrize("off,steeper", [(0.05, 1.0), (0.1, 1.0), (0.0, 1.25)])
+def test_a_shared_ridge_off_the_middle_widens_a_plain_gables_box(off, steeper):
+    """#96 review: a semi whose shared ridge stands `off` m off its outlines' middle, the second half wider than deep
+    (its frame turned, so its gable runs along its other axis and its across vector the other way: s = -1). Each half
+    fitted alone as one plain gable stays one gabled wing, its box widened by `off` to centre the shared ridge and still
+    covering the outline, its long walls, door and bays as before; at 0.1 m the wider half fits a free ridge alone and
+    is drawn as two lean-tos, and with the back slope steeper both are, the shared fit free. Either way the halves meet
+    along the party wall, the ridge and both slopes where the LIDAR has them (so a widened half's eaves stand
+    2 * off * its slope apart at its front and back walls). (A gable end's bays are laid out on its two pieces, cut at
+    the ridge, so they follow the ridge: #105.)"""
+    ways = _row_ways(2, widths=(5.5, 8.4))
+    dtm, dsm = _row_lidar(ways, eaves=(5.0, 5.0), ridges=(8.5, 8.5), off=off, steeper=steeper)
+    alone, shared, (_, after), _, stats = _row_fits(ways, dtm, dsm)
+    assert stats == {"groups": 1, "houses": 2, "refused": 0} and max(after.values()) < 0.01
+    g = [roofs.gable(shared[w.id], w.polygon(), 0) for w in ways]
+    assert {x.along for x in g} == {"a", "b"} and float(g[0].across @ g[1].across) < -0.99  # turned, and flipped
+    t = math.radians(ROW_DEG)
+    across, slope = np.array([-math.sin(t), math.cos(t)]), 3.5 / 4.0  # deeper into the row; the LIDAR's pitch
+    plain, eaves = 0, []
+    for w, x in zip(ways, g):
+        p, new, old = w.polygon(), shared[w.id], alone[w.id]
+        mid = np.asarray(p.centroid.coords[0])
+        assert float((x.ridge_point - mid) @ across) == pytest.approx(off, abs=roofs.SHARED_AT_M + 1e-6), w.id
+        front, back = mid - 4.0 * across, mid + 4.0 * across  # the middles of its front and back walls
+        eaves.append(roofs.drawn_z(new, p, *np.array([front, back]).T)[0])
+        if old.wings:  # a free ridge alone: two lean-tos again
+            assert len(new.wings) == 2 and {v.shape for v in new.wings} <= {"shed", "shed_x"}
+            continue
+        plain += 1
+        (wing,) = new.wings
+        assert wing.shape == ("gabled" if x.along == "a" else "gabled_x") and new.shape == old.shape
+        assert wing.frame.rectangle().buffer(1e-6).covers(p), w.id
+        assert (wing.frame.hw if x.along == "a" else wing.frame.hl) == pytest.approx(x.half, abs=1e-9)
+        assert eaves[-1][1] - eaves[-1][0] == pytest.approx(2 * off * slope, abs=0.02), w.id
+        door = tuple(np.asarray(p.exterior.coords)[0] + (np.asarray(p.exterior.coords)[1]
+                                                          - np.asarray(p.exterior.coords)[0]) / 2)
+        walls = [roofs.building_part_groups(p, f, GROUND - 0.5, ROW_AT, floor_z=GROUND, facade=True, door=door)
+                 for f in (old, new)]
+        assert np.allclose(walls[0]["door"].verts[:2, :2], walls[1]["door"].verts[:2, :2], atol=1e-6), w.id
+        foot = [q["facade"].verts[np.isclose(q["facade"].verts[:, 2], q["facade"].verts[:, 2].min()), :2]
+                for q in walls]  # the bays' edges at the facade's foot, in plan, on the front and back walls: a gable
+        foot = [f[np.isclose(np.abs((f + ROW_ORIGIN - mid) @ across), 4.0, atol=1e-3)] for f in foot]  # end is cut
+        gap = np.hypot(*(foot[0][:, None, :] - foot[1][None, :, :]).transpose(2, 0, 1))  # at the ridge (#105)
+        assert len(foot[0]) >= 4 and gap.min(1).max() < 1e-3 and gap.min(0).max() < 1e-3, w.id
+        part = roofs.Part.join(list(roofs.building_part_groups(p, new, GROUND - 0.5, ROW_AT, floor_z=GROUND).values()))
+        mesh = trimesh.Trimesh(part.verts, part.faces, process=False)
+        mesh.merge_vertices(digits_vertex=4)
+        assert mesh.is_watertight, w.id
+    assert plain == (0 if steeper > 1 else 2 if off < 0.075 else 1)
+    assert eaves[0] == pytest.approx(eaves[1], abs=1e-3)  # both halves' slopes in the same two planes
+    if steeper > 1:
+        assert eaves[0][0] - eaves[0][1] > 0.3  # the steeper back slope's eave lower, on both
+
+
+@pytest.mark.parametrize("case", ["bungalow", "slope", "staggered"])
+def test_real_steps_between_houses_stay(case):
+    """A bungalow against a house (more than roofs.SHARED_STEP_M lower), a terrace stepping down a slope (0.25 m a
+    house: shared, each would fit its LIDAR worse by more than roofs.SHARED_WORSE_M) and a staggered pair (ridge lines
+    1.5 m apart) keep their own roofs."""
+    if case == "bungalow":
+        ways = _row_ways(2)
+        dtm, dsm = _row_lidar(ways, eaves=(5.0, 4.4), ridges=(8.5, 7.9))
+    elif case == "slope":
+        ways = _row_ways(4)
+        dtm, dsm = _row_lidar(ways, eaves=(5.0, 4.75, 4.5, 4.25), ridges=(8.5, 8.25, 8.0, 7.75))
+    else:
+        ways = _row_ways(2, back=((1, 1.5),))
+        dtm, dsm = _row_lidar(ways, eaves=(5.0, 5.0), ridges=(8.5, 8.5), back=((1, 1.5),))
+    alone, shared, _, _, stats = _row_fits(ways, dtm, dsm)
+    assert shared == alone
+    assert stats["houses"] == 0 and stats["refused"] == stats.get("refused_rms", 0) == (3 if case == "slope" else 0)
+
+
+@regions.needs("nursery-lane")
+def test_semis_share_their_gable_on_real_roofs():
+    """#96 on the LIDAR (nursery-lane): fitted alone, hardly any two houses sharing a roof met within 1 cm all along
+    their party wall; sharing their gable, most do, no house fits its LIDAR worse by more than roofs.SHARED_WORSE_M
+    (rms), no party wall stands more than roofs.SHARED_WALL_M further apart, and no complex roof draws a new ridge or
+    hip (roofs.SHARED_CREASE_M). The build counts the same over its houses (manifest `roof_shared`)."""
+    from vuckfield import meshes
+    counts = regions.manifest("nursery-lane")["counts"]
+    if "roof_shared" not in counts:
+        pytest.skip("nursery-lane was built before #96: rebuild it")
+    c = counts["roof_shared"]
+    assert c["level_alone"] <= 0.05 * c["party_walls"] and c["level"] >= 0.4 * c["party_walls"]
+    assert c["houses"] > 0 and c["under_10cm"] >= c["level"] and c["worse_5cm"] == 0
+    rr = _roof_report()
+    _, dtm, dsm, ways = rr.region_buildings("nursery-lane")
+    shifts, shops = rr.SHIFTS["nursery-lane"], rr.SHOPS["nursery-lane"]
+    alone = rr.region_roofs("nursery-lane", ways, dtm, dsm, alone=True)
+    stats = {}
+    changed = meshes.shared_roofs(ways, alone, dtm, dsm, shifts, shops, stats)
+    shared = {**alone, **changed}
+    assert stats["houses"] == len(changed) >= 0.5 * c["houses"]
+    by_id = {w.id: w for w in ways}
+    for wid, roof in changed.items():
+        pts, h = roofs.roof_samples(by_id[wid], dtm, dsm, shifts.get(wid, (0.0, 0.0)))[:2]
+        poly = by_id[wid].polygon()
+        assert roofs.drawn_rms(roof, poly, pts, h) <= roofs.drawn_rms(alone[wid], poly, pts, h) + roofs.SHARED_WORSE_M
+        if alone[wid].shape == "complex":  # no new ridge or hip where the gable meets its other wings
+            assert roofs.crease_length(poly, roof) <= roofs.crease_length(poly, alone[wid]) + roofs.SHARED_CREASE_M
+    fitted = [w for w in ways if w.id in alone]
+    before, after = (meshes.wall_steps(fitted, lambda w: f[w.id], shops, lambda w: alone[w.id])
+                     for f in (alone, shared))
+    level = [sum(v < 0.01 for v in s.values()) for s in (before, after)]
+    assert before.keys() == after.keys() and level[0] <= 0.05 * len(before) and level[1] >= 0.4 * len(after)
+    assert all(after[k] <= before[k] + roofs.SHARED_WALL_M + 1e-9 for k in before)
+    both = [k for k in after if k[0] in changed and k[1] in changed]
+    assert sum(after[k] < 0.01 for k in both) >= 0.85 * len(both)  # matched pairs meet (a few differ elsewhere: wings)
+
+
+def test_a_complex_roofs_gable_moves_by_its_largest_difference():
+    """#96: a complex roof's other wings were fitted to meet its gable; roofs.gable_moved reads how far a shared gable
+    moved it, across its box (meshes.shared_roofs refuses more than roofs.SHARED_MOVE_M)."""
+    frame = roofs.Frame(ROW_AT[0], ROW_AT[1], math.cos(0.3), math.sin(0.3), 4.0, 3.0)
+    back = roofs.Wing(frame, "flat", 3.0, 0.0)
+    old = roofs.complex_roof([back, roofs.Wing(frame, "gabled", 5.0, 3.0)], GROUND)
+    g = roofs.gable(old, frame.rectangle(), 1)
+    assert g is not None and g.wings == (1,) and g.along == "a"
+    same = roofs.Ridge(-g.half, g.half, 0.0, 8.0, 1.0, 1.0)  # the gable as it was, drawn as two lean-tos
+    moved = roofs.Ridge(-g.half, g.half, 0.0, 8.0, 1.0, 0.9)  # one slope 0.3 m higher at its eave
+    for r, expect in ((same, 0.0), (moved, 0.3)):
+        new = roofs.complex_roof([back, *roofs.ridge_wings(g.frame, "a", r)], GROUND)
+        assert roofs.gable_moved(old, new, g) == pytest.approx(expect, abs=1e-6)
+    whole = roofs.Roof("gabled", GROUND, 5.0, 3.0, "lidar")
+    assert roofs.gable_moved(whole, whole, roofs.gable(whole, frame.rectangle(), 0)) == 0.0
+
+
+def test_a_roofs_creases_are_its_ridges_and_hips():
+    """#96 review: roofs.crease_length reads what the caps cover (#95): a gable's ridge, a hipped roof's ridge and four
+    hips, nothing on a flat roof or a lean-to. meshes.shared_roofs refuses a complex roof whose creases grow by more
+    than roofs.SHARED_CREASE_M (a hip's ridge left standing over a shared gable's slopes: town-centre 460624243)."""
+    frame = roofs.Frame(ROW_AT[0], ROW_AT[1], math.cos(0.3), math.sin(0.3), 5.0, 3.0)
+    poly = frame.rectangle()
+    want = {"gabled": 10.0, "gabled_x": 6.0, "hipped": 2 * (5.0 - 3.0) + 4 * 3.0 * math.sqrt(2), "flat": 0.0,
+            "shed": 0.0}
+    for shape, length in want.items():
+        roof = roofs.Roof(shape, GROUND, 5.0, 0.0 if shape == "flat" else 3.0, "lidar")
+        assert roofs.crease_length(poly, roof) == pytest.approx(length, abs=1e-3), shape
+
