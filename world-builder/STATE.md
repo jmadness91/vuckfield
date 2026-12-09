@@ -12,7 +12,7 @@ file. The backlog is GitHub Issues (D32): `gh issue list --label lane:<lane>`; i
 - World: `nursery-lane` (Ridgewood), `new-town`, `town-centre`, `harlands` (Ridgewood east), `west-park`,
   `ringles-cross` (north of the centre, 581a186), `hempstead` (east of the centre, c33a44d; Unreal PASS on 7a8b4ef),
   `ridgewood` (Ridgewood south of N 119500; Unreal PASS on 4bc4d60), `new-barn-lane` (Ridgewood west of Lewes Road,
-  bfc138a; Unreal PASS on bfc138a), `forge-rise` (the interior hole, a0e3314; UNVERIFIED) joined in `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
+  bfc138a; Unreal PASS on bfc138a), `forge-rise` (the interior hole, a0e3314; Unreal PASS on 57152eb) joined in `L_uckfield` (D20). Play starts on Nursery Lane. Direction (D15): realistic town first; people deferred (#22). Claude builds all Unreal-side work.
 - History before the lanes (2026-12-07): git log and decisions D1-D30.
 
 ## Lanes
@@ -30,17 +30,17 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-09 17:10-18:04 on 5886c88 (normals 1bcdce3, forge-rise (region 10), batch 2 + #88 15a8b0b, #92
-  D83): **AUTOMATION FAIL** on one check: forge-rise's landmark_forge-close 234.5 cm off its manifest box (limit 25):
-  28 vertices no triangle uses, 4.6 m west of the drawn mesh, counted by build.py's bounds_local_m. Not recorded. All
-  else PASS: 10 regions, world 38/38 viewpoints, 17/17 walks (the old 14 as before). 54.1 min (pipeline 10.5, Unreal 43.6).
+- Last run: 2026-12-09 19:21-20:15 on 57152eb (town's bounds fix; buildings' #91 D84; and all of 5886c88's: normals,
+  forge-rise (region 10), batch 2 + #88, #92 D83): **AUTOMATION PASS**. 10 regions re-checked, none carried; forge-
+  close 0.3 cm off its box (every forge-rise file within 0.3 cm). World 38/38 viewpoints, 17/17 walks, all as on
+  5886c88. 54.5 min (pipeline 10.1, Unreal 44.4). 5886c88 had FAILED on forge-close's box alone (unused vertices).
 - Earlier, all PASS (detail, walk lengths, pairs: this file at 0eb56c7, 1207d0c, c404b21, 7883952, d01a57c, fdcedaa,
-  ce13b32; `unreal\Saved\Vuckfield\verified.json`): 946da0e, d01a57c, 3069c77 (full), 01a4fd5, bfc138a, f13abb8,
+  ce13b32, 3e48499; `unreal\Saved\Vuckfield\verified.json`): 946da0e, d01a57c, 3069c77 (full), 01a4fd5, bfc138a, f13abb8,
   ba08aa9, 5956fe6, b5f391e (D57's first partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4 (full), 20cd5dd (full), 2db228e,
   a8ffb03, 4bc4d60, f427253, 7a8b4ef, 33479c1, 29615e0, 316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9.
   Unverified: the world spawn check with no world walk due. In no viewpoint: Buckswood Grange, way 424171404 (#18).
-- **Main is verified up to 946da0e** (#87, #79, #81, #85); UNVERIFIED after it (5886c88 failed on forge-close's box
-  alone): normals (1bcdce3), walls batch 2 and #88 (15a8b0b), forge-rise, #92 (D83). Next check full after 23:43.
+- **Main is verified up to 57152eb** (normals, batch 2 + #88, forge-rise, #92, #91); UNVERIFIED after it: town's #75
+  (D85, 956e764), buildings' #94 (D86, f70e6ba). Next check full after 23:43. Befores: lanes/unreal.md.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -54,7 +54,7 @@ re-checked in Unreal and which it carried over, and from which commit.
   to the rails, the station track level (#51, #64 closed, D75); roads on their sunken lanes' floors (#19 step (a), D77,
   `roads-19a-d01a57c\`; #19 open for the town-wide offset). Paths stay at 1:1 (#65).
 - Town: no pavement along the six sunken lanes (#85, D78; PASS, `pavements-85-946da0e\` 08-10). `forge-rise` (region
-  10): walks and views PASS on 5886c88 (`forge-rise-join-5886c88\`). UNVERIFIED: #75's deeper street cut (D85, 956e764:
+  10): Unreal PASS on 57152eb (`forge-rise-join-5886c88\`). UNVERIFIED: #75's deeper street cut (D85, 956e764:
   level pavements, straight kerbs on cut banks; Blender `c:\source\vuckfield-town\previews\c75\after\pairs\`).
   **Is there a pavement on Eastbourne Road S (548338-548484/119584-119476)?** #85 dropped both sides. #88 step 2
   (ground cut back from uphill walls) waits on your look at the blank uphill walls.
@@ -64,13 +64,13 @@ re-checked in Unreal and which it carried over, and from which commit.
   #81 front steps (D80, `steps-81-946da0e\`; 03: 5 flights capped at 8 risers down a bank end in a block: keep, or run
   on to the ground?). Answered 2026-12-09: The Highlands is the pub (#8), Lion Mews' sawtooth kept, Holy Cross on grass.
 - Buildings, Unreal PASS on 57152eb: #92 steps on the drawn paving (D83, `landings-92-5886c88\`); #91 321 doors moved
-  off party walls (D84). UNVERIFIED: #94 sills on the drawn paving and ground a doorstep out (D86: 430 were buried).
-- Textures, UNVERIFIED in Unreal: walls batch 2 + #88 (D81, D82): brick one size at every joint, no window heads
+  off party walls (D84, `doors-91-57152eb\`). UNVERIFIED: #94 sills on the paving as drawn (D86; 430 were buried).
+- Textures, Unreal PASS on 57152eb: walls batch 2 + #88 (D81, D82): brick one size at every joint, no window heads
   under floors or windows in banks, doors 1.94 m+, tile-hanging clay-red, weatherboard white (Blender `...-textures\
   previews\t80-after\pairs\`, `t88-after\`). Your #76 answers recorded. The thin shadow under tile-hanging: keep?
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08/09, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
-  - On 5886c88 (its check failed on forge-close's box alone): `forge-rise-join-5886c88\` (01, 06, 07: region 10 fills
+  - Verified by 57152eb's PASS: `doors-91-57152eb\` (#91), `forge-rise-join-5886c88\` (01, 06, 07: region 10 fills
     the hole), `walls-80-83-84-5886c88\` (batch 2: 01, 04, 05, 10), `landings-92-5886c88\` (02, 04: no step in paving);
   - `steps-81-946da0e\` (01 hempstead's row on its own flights; 03 the 8-step flight ending in a block),
     `roofs-79-946da0e\` (03, 04 ledges gone), `pavements-85-946da0e\` (01 pavements end in a square cut; 08-10 the A22),

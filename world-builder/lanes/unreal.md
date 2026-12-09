@@ -7,9 +7,8 @@ lighting, the player, `Scripts/build_headless.ps1`, `Scripts/check_plan.py`, `Sc
 only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- Main is verified in Unreal up to 946da0e (STATE.md, "Unreal check"). 5886c88 FAILED on forge-close's manifest box
-  alone (unused glb vertices; town fixes build.py's _bounds_local). The re-check waits for that fix plus #91, #94, #95,
-  #75 and the coordinator's go; no editor run until then. Full if it starts after 23:43 on 2026-12-09 (24 h, D57).
+- Main is verified in Unreal up to 57152eb (STATE.md, "Unreal check"). Next: #75 (956e764), #94, #95, #89 when the
+  coordinator says go; no editor run until then. Full if it starts after 23:43 on 2026-12-09 (24 h, D57).
 - How to run and record a check: `unreal\Scripts\build_headless.ps1 -Changed` after rebasing. Launched from Claude
   Code as a background command, give it a timeout over the run's length (6000000 ms), not the 10-minute default.
   Message the coordinator before launching: the textures lane's previews and a Blender renderer share the PC.
@@ -30,10 +29,10 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
 - Don't run the full pytest during a check (it slowed one from ~34 to 46 min). Run it before, or after the pipeline
   step only the tests the change touches. Docs-only pushes (STATE, this file): pytest with VUCKFIELD_TEST_BUILD=0 and
   check.py; real-data tests failing on a stale build/ don't gate them, and never rebuild build/ just to push (coordinator).
-- Befores waiting for their afters, on 5886c88's level (shoot the afters with `-CamerasFrom <dir>\spec.json`):
-  `experiments\before-91-5886c88\` (8, buildings' doors off party walls; 2 moved out of crowns), `before-94-5886c88\`
-  (6, door sills to the paving), `before-95-5886c88\` (10, textures' roofs batch 3), `before-75-5886c88\` (16, town).
-  Their camera scripts: `pending-scripts\cams91.py`, `cams94.py`, `cams95.py`, `checkcams.py` (any camera list).
+- Befores waiting for their afters (shoot the afters with `-CamerasFrom <dir>\spec.json`): on 5886c88's level
+  `experiments\before-94-5886c88\` (6, door sills to the paving), `before-95-5886c88\` (10, textures' roofs batch 3),
+  `before-75-5886c88\` (16, town); on 57152eb's `before-89-57152eb\` (8, town's pavement ends; it lacks #75, so the
+  next pairs show #75 and #89 together). Camera scripts: `pending-scripts\cams91.py`, `cams94.py`, `checkcams.py`.
 - Time budget: a full check with every glb re-imported took Unreal 62.4 of the automation's 90 min (3069c77).
 
 ## Done this session (10)
@@ -51,6 +50,8 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   234.5 cm off its manifest box (28 unused vertices, 4.6 m west; 204 geometries carry unused vertices, only this one
   past 25 cm). All else PASS, 10 regions, world 38/38 and 17/17; 54.1 min. Afters on its level: `forge-rise-join-`,
   `walls-80-83-84-`, `landings-92-5886c88\`, and the befores above (one run, 66 cameras).
+- Re-check of 57152eb (town's bounds fix, #91): PASS, 10 regions, world 38/38 and 17/17, forge-close 0.3 cm; 54.5 min.
+  Main verified up to 57152eb. #91 afters: `doors-91-57152eb\` (03 hempstead 438332788 unchanged: buildings to check).
 
 ## Done earlier (sessions 4-9; detail in this file at 0eb56c7, 1207d0c and 0123eb0)
 - Checks PASS from 20cd5dd to 3069c77 (STATE). Built `pick_cameras.py` and `experiment.ps1 -CamerasFrom`; fixed #16,
