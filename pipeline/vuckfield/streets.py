@@ -50,6 +50,8 @@ MAIN_CLASSES = {"primary", "secondary", "tertiary", "primary_link", "secondary_l
 KERB_OVERLAP_M = 0.3            # a pavement band starts this far inside the carriageway, which then cuts it
 SEPARATE_SIDEWALK_SHARE = 0.5  # a side whose band is this much covered by a mapped sidewalk gets no band
 NO_ROOM_MARGIN_M = 0.5          # no_room's strip reaches this far past a band's outer edge (#85)
+RAMP_M = 1.5                    # a pavement that ends with nothing past it ramps down to the road over this much (#89)
+END_PROBE_M = 1.0               # ...unless paving or carriageway lies this far past its end
 
 
 def sidewalks(way: Way) -> tuple[bool, bool]:
@@ -91,6 +93,54 @@ def no_room(floor_lines, widths: dict) -> object:
     return shapely.union_all(strips) if strips else shapely.GeometryCollection()
 
 
+def band_caps(line, side: float, half: float) -> list:
+    """The square ends of the band `plan` draws on one side of `line` (as band() offsets and buffers it): a segment
+    across each end of each part's offset curve, a little longer than the band is wide."""
+    d, r = side * (half + (PAVEMENT_M - KERB_OVERLAP_M) / 2), (PAVEMENT_M + KERB_OVERLAP_M) / 2
+    caps = []
+    for p in getattr(line, "geoms", [line]):
+        if p.length <= 0:
+            continue
+        oc = p.offset_curve(d, quad_segs=4)
+        for q in getattr(oc, "geoms", [oc]):
+            c = np.asarray(q.coords)
+            if len(c) < 2 or q.is_ring:
+                continue
+            for end, nxt in ((c[0], c[1]), (c[-1], c[-2])):
+                t = (nxt - end) / max(np.linalg.norm(nxt - end), 1e-12)
+                n = np.array([-t[1], t[0]]) * r * 1.05
+                caps.append(shapely.LineString([end - n, end + n]))
+    return caps
+
+
+def band_ends(drawn, carriageway, cuts) -> object:
+    """Where a pavement ends with nothing carried on past it (#89): the drawn paving's rim along `cuts` (lines a band
+    was cut square on: its own ends, a no-room strip's edges), off the carriageway, with no paving or carriageway
+    END_PROBE_M past it. Two bands meeting at a bend leave a notch whose sides are caps too; paving lies past those."""
+    polys = _polygons(drawn)
+    if not polys or not cuts:
+        return shapely.GeometryCollection()
+    drawn = shapely.MultiPolygon(polys)  # a collection's lines and points have no rim
+    rim = drawn.boundary.difference(carriageway.buffer(0.02, quad_segs=2))
+    on = rim.intersection(shapely.union_all(cuts).buffer(0.02, quad_segs=2))
+    keep = []
+    for g in shapely.get_parts(shapely.line_merge(shapely.union_all([g for g in shapely.get_parts(on)
+                                                                         if g.geom_type == "LineString"]))
+                               if not on.is_empty else shapely.GeometryCollection()):
+        if g.geom_type != "LineString" or g.length < 0.3:
+            continue
+        c = np.asarray(g.coords)
+        m = np.asarray(g.interpolate(0.5, normalized=True).coords[0])
+        t = (c[-1] - c[0]) / max(np.linalg.norm(c[-1] - c[0]), 1e-12)
+        n = np.array([-t[1], t[0]])
+        out = -n if drawn.contains(shapely.Point(*(m + 0.1 * n))) else n  # away from the paving
+        probe = shapely.Point(*(m + END_PROBE_M * out))
+        if drawn.contains(probe) or carriageway.contains(probe):
+            continue
+        keep.append(g)
+    return shapely.MultiLineString(keep) if keep else shapely.GeometryCollection()
+
+
 def deck_footprint(deck: bridges.Deck):
     """Where the deck carries the road: not on the ground, so not part of the merged surfaces."""
     return substring(deck.line, deck.c0, deck.c1).buffer(deck.half_width, cap_style="flat")
@@ -102,6 +152,7 @@ class Streets:
     landmarks: dict = field(default_factory=dict)  # landmark id -> its carriageway
     paved: object = None                      # pavements and paths, KERB_M higher: what is drawn (#85: no_room)
     decks: list = field(default_factory=list)
+    band_ends: object = None                  # where a pavement ends with nothing past it, uncut (#89, band_ends)
     roads_near: object = None                 # carriageways (landmarks included) and paved surfaces as far as
     paved_near: object = None                 # REACH_M past the edge: what a building near a seam faces, and
                                               # the ground is shaped for (with bands not drawn, #85)
@@ -172,7 +223,7 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
                  for p in getattr(line, "geoms", [line]) if p.length > 0]
         return off_decks(way, shapely.union_all(parts)) if parts else shapely.GeometryCollection()
 
-    carriage, foot, bands, sidewalk_lines, bodies, main_bands, public = [], [], [], [], {}, [], []
+    carriage, foot, bands, sidewalk_lines, bodies, main_bands, public, caps = [], [], [], [], {}, [], [], []
     near_roads = []
     for w in roads:
         width = width_of(w)
@@ -208,9 +259,11 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
             own = b.difference(bodies[w.id])  # the pavement part, outside the carriageway
             if not mapped.is_empty and own.intersection(mapped).area >= SEPARATE_SIDEWALK_SHARE * own.area:
                 continue
-            mine.append(b)
+            mine.append((b, side))
         if w.tags.get("junction") in ("roundabout", "circular") and len(mine) == 2:
-            mine.remove(min(mine, key=lambda b: b.area))  # no pavement round the island: the inner band is smaller
+            mine.remove(min(mine, key=lambda bs: bs[0].area))  # no pavement round the island: the inner band is smaller
+        caps += [c for _, side in mine for c in band_caps(line, side, width / 2)]
+        mine = [b for b, _ in mine]
         bands += mine
         if w.tags.get("highway") in MAIN_CLASSES:
             main_bands += mine
@@ -254,10 +307,15 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
     if not narrow.is_empty and any(b.intersects(narrow) for b in bands):
         drawn = surfaced([b.difference(narrow) for b in bands], [b.difference(narrow) for b in main_bands], narrow)
 
+    # #89: where a band ends with nothing past it (its own square end, a no-room strip's), it ramps down to the road
+    cuts = caps + ([narrow.boundary] if not narrow.is_empty else [])
+    ends = band_ends(drawn, carriageway, cuts)
+    if not ends.is_empty:  # all a ramp inside the region can reach
+        ends = ends.intersection(bbox.buffer(RAMP_M + 1.0, join_style="mitre"))
     out = Streets(carriageway=None, decks=list(decks), roads_near=carriageway, paved_near=paved,
                   public_near=shapely.union_all(public) if public else shapely.GeometryCollection(),
                   centrelines=[c for w, line, _ in near_roads if not (c := off_decks(w, line)).is_empty],
-                  no_room=narrow)
+                  no_room=narrow, band_ends=ends)
     for lid, ids in (landmark_ways or {}).items():
         mine = [bodies[i] for i in ids if i in bodies]
         if not mine:
@@ -849,12 +907,27 @@ def sliver_free(triangles: np.ndarray, areas: np.ndarray) -> np.ndarray:
     return (edges.min(axis=1) >= MIN_EDGE_M) & (2 * areas >= MIN_WIDTH_M * edges.max(axis=1))
 
 
+def _ramped(verts: np.ndarray, lift: float, ends) -> np.ndarray:
+    """Each vertex's lift: `lift`, falling to LIFT_CARRIAGEWAY_M over the last RAMP_M before a band's end (`ends`,
+    Streets.band_ends), so a pavement that ends meets the road's level there instead of ending in a kerb face (#89)."""
+    out = np.full(len(verts), lift)
+    segs = _segments([ends])[0] if ends is not None and not ends.is_empty else np.empty((0, 2, 2))
+    if not len(segs) or not len(verts):
+        return out
+    tree = shapely.STRtree(shapely.linestrings(segs))
+    (vi, _), d = tree.query_nearest(shapely.points(verts), max_distance=RAMP_M, return_distance=True,
+                                    all_matches=False)
+    out[vi] = LIFT_CARRIAGEWAY_M + (lift - LIFT_CARRIAGEWAY_M) * np.clip(d / RAMP_M, 0, 1)
+    return out
+
+
 def surface_mesh(geom, region: Region, surface, lift: float, material: str, kerb=None,
-                 kerb_ground=None) -> trimesh.Trimesh | None:
+                 kerb_ground=None, ends=None) -> trimesh.Trimesh | None:
     """A street surface draped `lift` above the terrain, with a skirt down into the ground along every edge
     except the region's own (the neighbour carries on from there, D22). kerb: the carriageway (as far past the
     edge as a neighbour sees it, Streets.roads_near) beside a pavement, which then rises from its kerb no faster
-    than PAVEMENT_CROSSFALL (kerb_ground: the ground there, meshes.GroundBeyond; default `surface`), #40."""
+    than PAVEMENT_CROSSFALL (kerb_ground: the ground there, meshes.GroundBeyond; default `surface`), #40. ends: where
+    a pavement ends with nothing past it (Streets.band_ends): it ramps down to the road's level there (#89)."""
     verts, faces = conform(geom, region)
     if not len(faces):
         return None
@@ -862,7 +935,7 @@ def surface_mesh(geom, region: Region, surface, lift: float, material: str, kerb
     if kerb is not None and not kerb.is_empty:
         ground = np.minimum(ground, _kerb_cap(verts, kerb, kerb_ground if kerb_ground is not None else surface))
     x, y = region.to_local(verts[:, 0], verts[:, 1])
-    top = trimesh.Trimesh(np.column_stack([x, y, ground + lift]), faces, process=False)
+    top = trimesh.Trimesh(np.column_stack([x, y, ground + _ramped(verts, lift, ends)]), faces, process=False)
     top.merge_vertices(digits_vertex=4)  # pieces cut from neighbouring terrain triangles meet within 0.1 mm
     tv = np.asarray(top.vertices)
     edges = np.asarray(top.edges)  # directed, in face order: the surface lies to the left of each
@@ -925,7 +998,8 @@ def street_meshes(streets: Streets, region: Region, surface, roads: list[Way],
     kerb_ground: the ground the pavements' kerb heights are read from (the ungraded ground, D58; default `beyond`)."""
     out = [m for m in (surface_mesh(streets.carriageway, region, surface, LIFT_CARRIAGEWAY_M, "tarmac"),
                        surface_mesh(streets.paved, region, surface, LIFT_PAVED_M, "paving", kerb=streets.roads_near,
-                                    kerb_ground=kerb_ground if kerb_ground is not None else beyond)) if m is not None]
+                                    kerb_ground=kerb_ground if kerb_ground is not None else beyond,
+                                    ends=streets.band_ends)) if m is not None]
     landmarks = {lid: [m] for lid, g in streets.landmarks.items()
                  if (m := surface_mesh(g, region, surface, LIFT_CARRIAGEWAY_M, "landmark")) is not None}
     by_id = {w.id: w for w in roads}
