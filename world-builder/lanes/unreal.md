@@ -7,9 +7,9 @@ lighting, the player, `Scripts/build_headless.ps1`, `Scripts/check_plan.py`, `Sc
 only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- Main is verified in Unreal up to 946da0e (#87, #79, #81, #85; STATE.md, "Unreal check"). The coordinator batches
-  the next pushes (town's normals; textures' batch 2 #83 #80 #84 and #88) and says go; no editor run until then.
-  The next check is full after 23:43 on 2026-12-09 (24 h, D57).
+- Main is verified in Unreal up to 946da0e (STATE.md, "Unreal check"). 5886c88 FAILED on forge-close's manifest box
+  alone (unused glb vertices; town fixes build.py's _bounds_local). The re-check waits for that fix plus #91, #94, #95,
+  #75 and the coordinator's go; no editor run until then. Full if it starts after 23:43 on 2026-12-09 (24 h, D57).
 - How to run and record a check: `unreal\Scripts\build_headless.ps1 -Changed` after rebasing. Launched from Claude
   Code as a background command, give it a timeout over the run's length (6000000 ms), not the 10-minute default.
   Message the coordinator before launching: the textures lane's previews and a Blender renderer share the PC.
@@ -28,12 +28,12 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
     rays up and round a camera show one inside a house; `cam80tc.py` re-places one to see a given wall). The mesh
     sight test for given cameras is `pending-scripts\cams7981.py` (`cams7981_lib.py`; `hit92.py` names the first hit).
 - Don't run the full pytest during a check (it slowed one from ~34 to 46 min). Run it before, or after the pipeline
-  step only the tests the change touches.
-- Befores waiting for their afters (shoot the afters with `-CamerasFrom <dir>\spec.json`):
-  - `experiments\before-80-83-84-d01a57c\` (d01a57c's level): textures' walls batch 2, walls-76's 01 02 08 09 11 13,
-    house-fronts-73's 07 08 10, two t80 door cameras (t80-towncentre re-placed: the given spot was inside a house);
-  - `experiments\before-92-946da0e\` (946da0e's level): buildings' #92, 8 b92 door cameras, as given;
-  - `experiments\before-forge-rise-946da0e\` (946da0e's level): town's region 10, 7 cameras as given (the hole).
+  step only the tests the change touches. Docs-only pushes (STATE, this file): pytest with VUCKFIELD_TEST_BUILD=0 and
+  check.py; real-data tests failing on a stale build/ don't gate them, and never rebuild build/ just to push (coordinator).
+- Befores waiting for their afters, on 5886c88's level (shoot the afters with `-CamerasFrom <dir>\spec.json`):
+  `experiments\before-91-5886c88\` (8, buildings' doors off party walls; 2 moved out of crowns), `before-94-5886c88\`
+  (6, door sills to the paving), `before-95-5886c88\` (10, textures' roofs batch 3), `before-75-5886c88\` (16, town).
+  Their camera scripts: `pending-scripts\cams91.py`, `cams94.py`, `cams95.py`, `checkcams.py` (any camera list).
 - Time budget: a full check with every glb re-imported took Unreal 62.4 of the automation's 90 min (3069c77).
 
 ## Done this session (10)
@@ -47,6 +47,10 @@ only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal
   37.4). Afters in one run, every camera twice: pairs `roofs-79-`, `steps-81-`, `pavements-85-`, `landings-92-946da0e\`.
   #92: no flicker between two still shots at the bottom treads (max 12 of 255); the paving crosses some treads in clean
   lines, and at harlands 454072659 it lies 0.35-0.5 m over the door's foot.
+- Check of 5886c88 (normals, batch 2 + #88, forge-rise, #92): FAIL on one check, forge-rise's landmark_forge-close
+  234.5 cm off its manifest box (28 unused vertices, 4.6 m west; 204 geometries carry unused vertices, only this one
+  past 25 cm). All else PASS, 10 regions, world 38/38 and 17/17; 54.1 min. Afters on its level: `forge-rise-join-`,
+  `walls-80-83-84-`, `landings-92-5886c88\`, and the befores above (one run, 66 cameras).
 
 ## Done earlier (sessions 4-9; detail in this file at 0eb56c7, 1207d0c and 0123eb0)
 - Checks PASS from 20cd5dd to 3069c77 (STATE). Built `pick_cameras.py` and `experiment.ps1 -CamerasFrom`; fixed #16,

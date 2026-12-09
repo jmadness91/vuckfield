@@ -30,18 +30,17 @@ lane with `world-builder\new_lane.ps1 <lane>`; keep `c:\source\vuckfield`, it ho
 ## Unreal check
 Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`. Each run says which regions it
 re-checked in Unreal and which it carried over, and from which commit.
-- Last run: 2026-12-09 14:53 to 15:40 on 946da0e (buildings' #87, #79 D79, #81 D80 front steps; town's #85 D78, #73's
-  tests; changed mode): **AUTOMATION PASS**. All 9 regions re-checked, none carried; world all 30 viewpoints and 14
-  walks, each as long as on d01a57c. 46.2 min (pipeline 8.8, Unreal 37.4). Pairs: Owner asks. Befores on its level:
-  `experiments\before-92-946da0e\` (8, #92), `before-forge-rise-946da0e\` (7, town's region 10).
-- Earlier, all PASS (each run's detail, the world walks' lengths and pairs: this file at 0eb56c7, 1207d0c, c404b21,
-  7883952, d01a57c, fdcedaa; `unreal\Saved\Vuckfield\verified.json`): d01a57c (37.8 min), 3069c77 (full; 71.6 min),
-  01a4fd5, bfc138a, f13abb8, ba08aa9, 5956fe6, b5f391e (D57's first partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4
-  (full), 20cd5dd (full), 2db228e, a8ffb03, 4bc4d60, f427253, 7a8b4ef, 33479c1, 29615e0, 316b726, c309a4b, 27273e0,
-  5db6a4a, 0958504, 44cd7b0, 253f1a9. Unverified: the world spawn check with no world walk due. Unchecked (in no
-  viewpoint): Buckswood Grange, town-centre way 424171404 (#18).
-- **Main is verified up to 946da0e** (#87, #79, #81, #85); UNVERIFIED after it: normals (1bcdce3), walls batch 2 and
-  #88 (15a8b0b). Next check full after 23:43 (D57). Befores to use, on d01a57c's level: `before-80-83-84-d01a57c\`.
+- Last run: 2026-12-09 17:10-18:04 on 5886c88 (normals 1bcdce3, forge-rise (region 10), batch 2 + #88 15a8b0b, #92
+  D83): **AUTOMATION FAIL** on one check: forge-rise's landmark_forge-close 234.5 cm off its manifest box (limit 25):
+  28 vertices no triangle uses, 4.6 m west of the drawn mesh, counted by build.py's bounds_local_m. Not recorded. All
+  else PASS: 10 regions, world 38/38 viewpoints, 17/17 walks (the old 14 as before). 54.1 min (pipeline 10.5, Unreal 43.6).
+- Earlier, all PASS (detail, walk lengths, pairs: this file at 0eb56c7, 1207d0c, c404b21, 7883952, d01a57c, fdcedaa,
+  ce13b32; `unreal\Saved\Vuckfield\verified.json`): 946da0e, d01a57c, 3069c77 (full), 01a4fd5, bfc138a, f13abb8,
+  ba08aa9, 5956fe6, b5f391e (D57's first partial), bf47b2e, c9b74c2, 1b8bfac, c40c3b4 (full), 20cd5dd (full), 2db228e,
+  a8ffb03, 4bc4d60, f427253, 7a8b4ef, 33479c1, 29615e0, 316b726, c309a4b, 27273e0, 5db6a4a, 0958504, 44cd7b0, 253f1a9.
+  Unverified: the world spawn check with no world walk due. In no viewpoint: Buckswood Grange, way 424171404 (#18).
+- **Main is verified up to 946da0e** (#87, #79, #81, #85); UNVERIFIED after it (5886c88 failed on forge-close's box
+  alone): normals (1bcdce3), walls batch 2 and #88 (15a8b0b), forge-rise, #92 (D83). Next check full after 23:43.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -71,6 +70,8 @@ re-checked in Unreal and which it carried over, and from which commit.
   previews\t80-after\pairs\`, `t88-after\`). Your #76 answers recorded. The thin shadow under tile-hanging: keep?
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
 - Unreal (2026-12-08/09, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+  - On 5886c88 (its check failed on forge-close's box alone): `forge-rise-join-5886c88\` (01, 06, 07: region 10 fills
+    the hole), `walls-80-83-84-5886c88\` (batch 2: 01, 04, 05, 10), `landings-92-5886c88\` (02, 04: no step in paving);
   - `steps-81-946da0e\` (01 hempstead's row on its own flights; 03 the 8-step flight ending in a block),
     `roofs-79-946da0e\` (03, 04 ledges gone), `pavements-85-946da0e\` (01 pavements end in a square cut; 08-10 the A22),
     `landings-92-946da0e\` (#92: the same camera twice, no flicker);
@@ -82,12 +83,10 @@ re-checked in Unreal and which it carried over, and from which commit.
   - `new-barn-lane-join-bfc138a\` (the join: Brome Grove's seam bank, 3 Shepherds Way's ledge, 30 Red Clover Road);
   - `roofs-71-69-f13abb8\` (#71, #69) and `roads-19-b95fe0b\` (#19 D66; 11-17 its worse spots, #73);
   - `roofs-55-52-53-c16837d\` (#55 ledges gone, #52 offset roofs, #53 Holy Cross's spire; 01: the garages' tall slope?);
-  - `roofs-61-b5f391e\` (#61) and `grading-d61-fa9beba\` (#65: 01 is the footway to judge 1:1 against 1:2 by);
-  - `semis-63-c9b74c2\` (#63): semis and terraces one roof material (Trefoil Way, Framfield Road); shops unchanged.
+  - `roofs-61-b5f391e\` (#61), `grading-d61-fa9beba\` (#65: 01 the footway, 1:1 or 1:2?), `semis-63-c9b74c2\` (#63);
   - `pavements-d58-1b8bfac\` (#40 Rocks Road, Snatts Road, flat streets) and `outlines-41-1b8bfac\` (the Swindells
     row): do they read right? `rail-d56-0c1cec9\`: the shoulders, the crossing, the platform's east end (raised).
-  - `fog-off-d55-20cd5dd\` (#38 no fog; 08 the black past an edge, #62) and `buildings-d54-20cd5dd\` (Hereford Way).
-  - `town-checklist-20cd5dd\`: Rocks Road (#40), the rails (#49), the crossing, the pub's front (#46), the Uck seams.
+  - `fog-off-d55-20cd5dd\` (#38; 08 #62), `buildings-d54-20cd5dd\`, `town-checklist-20cd5dd\` (#40, #49, #46, the Uck).
 - Unreal (2026-12-07): `...\pairs\hempstead-join-7a8b4ef\` (seams; trunks off pavements; the flat green past the
   edge, #54: woods, fields or aerial imagery?); `ridgewood-join-4bc4d60\`; `buildings-d50-f427253\`;
   `station-and-outlines-29615e0\`; `ringles-cross-join\`; `owner-2026-12-07\` (walls in tree shade #29, 09; the
