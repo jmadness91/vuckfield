@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "region": "nursery-lane",
   "name": "Nursery Lane to The Highlands",
-  "built_at": "2026-12-08T22:54:08+00:00",
+  "built_at": "2026-12-10T16:27:06+00:00",
   "coordinates": {
     "units": "metres",
     "convention": "glTF y-up: +x east, +y up (metres above Ordnance Datum), +z south",
@@ -128,8 +128,15 @@
     "facade_render_cream": "ambientcg:PaintedPlaster017",
     "facade_tile_hung": "polyhaven:roof_3+ambientcg:Bricks085",
     "facade_weatherboard": "ambientcg:WoodSiding009+ambientcg:Bricks085",
+    "grass": "ambientcg:Grass004",
     "render": "ambientcg:PaintedPlaster017",
     "render_cream": "ambientcg:PaintedPlaster017",
+    "roof_clay": "polyhaven:ceramic_roof_01",
+    "roof_felt": "polyhaven:bitumen",
+    "roof_metal": "ambientcg:CorrugatedSteel005",
+    "roof_ridge_clay": "drawn",
+    "roof_ridge_slate": "drawn",
+    "roof_slate": "polyhaven:roof_slates_03",
     "tile_hung": "polyhaven:roof_3",
     "weatherboard": "ambientcg:WoodSiding009"
   },
@@ -149,6 +156,15 @@
     "shopfronts": 3,
     "with_windows": 371,
     "front_doors": 367,
+    "front_doors_moved": 20,
+    "front_doors_walled": 0,
+    "doors_on_terrain": 0,
+    "front_doors_over_ground": 58,
+    "front_steps": 57,
+    "front_steps_short": 3,
+    "front_steps_none": 1,
+    "front_steps_trimmed": 0,
+    "front_steps_touching": 0,
     "wall_materials": {
       "brick_buff": 65,
       "brick_red": 148,
@@ -174,10 +190,10 @@
       "complex": 94
     },
     "roof_wings": {
-      "2": 59,
-      "3": 28,
-      "4": 4,
-      "5": 2,
+      "2": 55,
+      "3": 30,
+      "4": 5,
+      "5": 3,
       "6": 1
     },
     "roof_free_ridge_gables": 144,
@@ -200,6 +216,23 @@
       "mismatched": 0,
       "across_seam": 4,
       "across_seam_mismatched": 0
+    },
+    "roof_shared": {
+      "groups": 29,
+      "houses": 64,
+      "refused": 19,
+      "refused_fit": 0,
+      "refused_rms": 12,
+      "refused_moved": 3,
+      "refused_walls": 7,
+      "refused_creases": 3,
+      "party_walls": 77,
+      "level_alone": 0,
+      "level": 34,
+      "under_10cm_alone": 11,
+      "under_10cm": 37,
+      "worse_2cm": 3,
+      "worse_5cm": 0
     },
     "roof_sources": {
       "lidar": 370,
@@ -3626,11 +3659,12 @@
     "instance_scale": "x, y = crown_radius_m; z = height_m (prototypes are 1 m tall, 1 m crown radius)"
   },
   "bridges": [],
+  "bridges_past_edge": [],
   "files": {
     "terrain": {
       "file": "terrain.glb",
       "triangles": 130000,
-      "bytes": 3707380,
+      "bytes": 5705848,
       "bounds_local_m": {
         "x_east": [
           -200.0,
@@ -3648,8 +3682,8 @@
     },
     "landmark_the-highlands": {
       "file": "landmark_the-highlands.glb",
-      "triangles": 250,
-      "bytes": 19484,
+      "triangles": 373,
+      "bytes": 28448,
       "bounds_local_m": {
         "x_east": [
           -63.84,
@@ -3661,14 +3695,14 @@
         ],
         "z": [
           53.62,
-          61.81
+          61.9
         ]
       }
     },
     "landmark_nursery-lane": {
       "file": "landmark_nursery-lane.glb",
       "triangles": 1356,
-      "bytes": 55380,
+      "bytes": 55636,
       "bounds_local_m": {
         "x_east": [
           -6.7,
@@ -3686,8 +3720,8 @@
     },
     "roads": {
       "file": "roads.glb",
-      "triangles": 112689,
-      "bytes": 4753092,
+      "triangles": 112704,
+      "bytes": 4776740,
       "bounds_local_m": {
         "x_east": [
           -200.0,
@@ -3705,8 +3739,8 @@
     },
     "buildings": {
       "file": "buildings.glb",
-      "triangles": 22265,
-      "bytes": 16213620,
+      "triangles": 47848,
+      "bytes": 19540424,
       "bounds_local_m": {
         "x_east": [
           -207.17,
@@ -3718,7 +3752,7 @@
         ],
         "z": [
           30.98,
-          71.66
+          71.75
         ]
       }
     }

@@ -133,6 +133,85 @@ def test_bridge_outside_the_region_gets_no_deck():
     assert bridges.find_decks([outside, approach], DTM, DSM, meshes.road_width, region()) == []
 
 
+def _seam_decks(trees_to=None):
+    """test_bridges' river cut and bridge on a raster tall enough for regions round it: (find(region, reach), the
+    bridge's region). trees_to: the surface stands 3 m over the north approach from the bridge's end (N 2055) to here,
+    so its abutment lies there, not 3 m past the cut."""
+    from vuckfield.meshes import GroundBeyond, TerrainSurface
+    ee, nn = np.meshgrid(990.5 + np.arange(220), 2179.5 - np.arange(190))  # 990..1210 E, 1990..2180 N
+    dtm = Terrain(cut(ee, nn).astype(float), west=990.0, north=2180.0, res=1.0)
+    top = np.where(np.abs(ee - 1100) < 6, 20.0, cut(ee, nn))
+    if trees_to is not None:
+        top = np.where((np.abs(ee - 1100) < 6) & (nn > 2055) & (nn < trees_to), 23.0, top)
+    dsm = Terrain(top.astype(float), west=990.0, north=2180.0, res=1.0)
+
+    def found(r, reach):
+        surface = TerrainSurface(r, dtm)
+        return bridges.find_decks(ROADS, surface, dsm, meshes.road_width, r, GroundBeyond(r, surface, dtm), reach=reach)
+
+    return found, _box_region(1000, 2000, 1200, 2070)  # the bridge (N 2045-2055) lies in it
+
+
+def _box_region(w, s, e, n):  # on the 2 m lattice every region shares (their edges are on the 25 m grid)
+    return Region(id="r", name="r", min_e=w, min_n=s, max_e=e, max_n=n, origin_e=(w + e) / 2, origin_n=(s + n) / 2,
+                  mesh_spacing_m=2.0)
+
+
+# A region past each side of the deck, and past its north-east corner (the reach box is mitred, as streets.plan's is)
+SEAM_SIDES = {"north": (1000, 2084, 1200, 2160), "south": (1000, 1992, 1200, 2016), "east": (1130, 2000, 1200, 2100),
+              "west": (1000, 2000, 1070, 2100), "north-east": (1124, 2080, 1200, 2160)}
+
+
+@pytest.mark.parametrize("side", list(SEAM_SIDES))
+def test_a_bridge_just_past_a_seam_is_the_same_deck_to_both_regions(side):
+    """#32: ringles-cross's track bridge 10 m south of budletts' edge was a deck only to ringles-cross, so budletts
+    shaped the ground round it as round a road on the ground and the seam's terrain stepped 0.010 m. A region past the
+    seam finds the very same deck when its footprint (the span to the abutments, past the bridge way's own ends) lies
+    within `reach` of it (build.py: streets.REACH_M), measured as streets.plan's mitred box measures; not when it lies
+    further."""
+    found, home = _seam_decks()
+    (own,) = found(home, 0.0)
+    assert own.bridge_id == 2 and own.line.interpolate(own.c0).y <= 2042 and own.line.interpolate(own.c1).y >= 2058
+    r = _box_region(*SEAM_SIDES[side])
+    fx0, fy0, fx1, fy1 = own.footprint().bounds
+    gap = max(r.min_e - fx1, fx0 - r.max_e, 0.0), max(r.min_n - fy1, fy0 - r.max_n, 0.0)
+    reach = max(gap)  # the mitred box's distance; the corner's is 28.6 m round, 20.5 m mitred
+    assert 20 < reach < 27 and (side != "north-east" or np.hypot(*gap) > reach + 5)
+    (seen,) = found(r, reach + 0.1)
+    assert (seen.bridge_id, seen.way_ids) == (own.bridge_id, own.way_ids)
+    assert (seen.c0, seen.c1, seen.z0, seen.z1, seen.half_width) == pytest.approx(
+        (own.c0, own.c1, own.z0, own.z1, own.half_width))
+    assert seen.line.equals(own.line)
+    assert found(r, reach - 0.1) == []
+    assert found(r, 0.0) == []  # the bug: with no reach, no deck past the edge
+    if side in ("north", "south"):  # the footprint, not the bridge way: its ends lie 5 m further off
+        from shapely.geometry import LineString, box
+        assert LineString(BRIDGE.coords).distance(box(r.min_e, r.min_n, r.max_e, r.max_n)) > reach + 4.9
+
+
+def test_a_deck_whose_abutment_lies_far_past_its_bridge_is_found_by_its_footprint():
+    """The footprint, not the bridge way, decides (#32 review): trees over the north approach put the abutment 23 m
+    past the bridge's end, so a region whose box lies within `reach` of the footprint's end sees the deck though the
+    bridge way itself lies more than reach + 20 m off (candidates are taken within reach + EXTEND_M). The footprint is
+    the span between the abutments, the road's width across, cut square (as streets.deck_footprint reads it)."""
+    from shapely.geometry import box
+    from vuckfield import streets
+    found, home = _seam_decks(trees_to=2078)
+    (own,) = found(home, 0.0)
+    y0, y1 = own.line.interpolate(own.c0).y, own.line.interpolate(own.c1).y
+    hw = own.half_width
+    assert y0 <= 2042 and 2077 <= y1 <= 2080
+    assert own.footprint().symmetric_difference(box(1100 - hw, y0, 1100 + hw, y1)).area < 1e-6
+    assert streets.deck_footprint(own).equals(own.footprint())
+    r = _box_region(1000, 2098, 1200, 2178)  # its ground past the edge reaches 60 m: the far abutment (N 2040-2039)
+    gap = r.min_n - y1
+    assert 15 < gap < 26 and r.min_n - 2055 > gap + 20  # the bridge way ends 2055
+    (seen,) = found(r, gap + 0.1)
+    assert (seen.bridge_id, seen.c0, seen.c1, seen.z0, seen.z1) == pytest.approx(
+        (own.bridge_id, own.c0, own.c1, own.z0, own.z1))
+    assert found(r, gap - 0.1) == []
+
+
 def test_abutment_search_stops_25_m_past_the_bridge():
     # Long approach ways; ground and surface only agree 35 m out (e.g. trees along the approaches). The deck
     # must stay at the bridge's own ends, not wander down the approach to wherever they agree (it went 262 m).

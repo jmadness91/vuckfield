@@ -262,6 +262,21 @@ one run); "a D number is not yours until it is on main" (D108.1).
   864 -> 1,460 m^2 over 1 m under the LIDAR: a 7.5 m road on a 4.5 m floor, ground still shaped for the bands D78 does
   not draw), a shed's door raised 0.5 m onto a 7-step flight, and 1,519 m^2 of paving gone where the record said 872.
   Measure the ground under and beside a moved road against the DTM, both sides, before writing the record.
+- **2026-12-10 (town, #32, D32.2): a region is checked against the world's rules when it is defined, not when it
+  joins.** Budletts' bbox (E 548340, N 123902: lines off buildings, D40) was approved, defined, built and pushed
+  standalone; at the join `python -m vuckfield surround` refused it (D37's rings need every region on their 25 m grid)
+  and 8 of test_surround's 11 tests failed, because that test read only world.json's regions. The join's scratch run
+  (session 16) had run test_world only. Cost: a re-definition (E 548350, N 123900), a decision and a second
+  11-region build. test_surround now checks every defined region. And run the whole suite on a join's scratch copy,
+  not the tests named after it: the surround's skirt UVs also passed UV_MAX (8,357 tiles) only in the bigger world.
+- 2026-12-10 (town, #32): what one region finds only inside its box, the other side of a seam reads past its edge.
+  The join stepped the terrain 0.010 m at one seam vertex (548276/123000). Capturing both regions' shaping
+  (`scratchpad\town17\capshape.py`: the grid, the street plan, `spare`, and the output of each of levelled, graded,
+  banked) showed the inputs apart, not the rules: a track bridge 10 m inside ringles-cross was a deck only there
+  (`bridges.find_decks` kept bridges crossing the region), so budletts drew the track on the ground past its edge,
+  levelled round it, and its banks carried 1 cm onto the seam row. Diff the captured inputs near a step before reading
+  the rules; give every detection the shaping reads past the edge the street plan's reach (`find_decks(reach=
+  streets.REACH_M)`): the shaped ground then matched to 0.0000 m 6 m either side of the whole seam.
 
 ## Buildings
 

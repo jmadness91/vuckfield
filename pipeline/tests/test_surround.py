@@ -124,7 +124,12 @@ def test_rings_nest_and_each_outline_lies_on_the_next_rings_grid():
 
 
 def test_every_region_lies_on_the_finest_rings_grid():
-    surround.check_aligned(REGIONS)  # the real regions/*.json
+    """Every defined region, joined or not: budletts was defined on E 548340 / N 123902 (lines off buildings, D40) and
+    passed while it stood alone; its join could not build the surround (D32.2). Its bbox is checked when defined."""
+    from vuckfield.region import REGIONS_DIR
+    defined = [Region.load(p.stem) for p in sorted(REGIONS_DIR.glob("*.json"))]
+    assert {r.id for r in REGIONS} <= {r.id for r in defined}
+    surround.check_aligned(defined)  # the real regions/*.json
     with pytest.raises(ValueError, match="25 m grid"):
         surround.check_aligned([dataclasses.replace(REGIONS[0], max_e=REGIONS[0].max_e + 10)])
     with pytest.raises(ValueError):  # 25 m-aligned but an odd 25 m across: a 2 m mesh would stop 1 m short
@@ -183,6 +188,14 @@ def test_texture_coordinates_are_from_the_world_origin_and_keep_the_grass_tiling
         for f in mesh.faces[ground]:  # ground cells: uv = (east, north) metres from the origin / tile
             east, north = mesh.vertices[f, 0], -mesh.vertices[f, 2]
             assert np.allclose(uv[f] * meshes._tile("grass") * ring.uv_scale, np.column_stack([east, north]),
+                               atol=1e-6)
+        # skirts (D32.2): u = east + north from the origin, so it runs a metre a metre along the loop with no seam,
+        # v the height
+        walls = np.flatnonzero(np.abs(mesh.face_normals[:, 1]) < 1e-6)
+        assert len(walls)
+        for f in mesh.faces[walls[:: max(len(walls) // 200, 1)]]:
+            east, up, north = mesh.vertices[f, 0], mesh.vertices[f, 1], -mesh.vertices[f, 2]
+            assert np.allclose(uv[f] * meshes._tile("grass") * ring.uv_scale, np.column_stack([east + north, up]),
                                atol=1e-6)
 
 

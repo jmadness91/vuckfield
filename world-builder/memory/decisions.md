@@ -3208,3 +3208,37 @@ grass where shaded litter was); in Views Wood's clearing the floor under canopy 
 under single trees in a clearing (#107 called them fine: ground-batch 06, 09) are rough grass now: the owner's call
 (#114). Sunlit litter in a wood's gaps is lighter and redder (from the air, an orange floor between crowns). UNVERIFIED
 in Unreal until the next check (`world-builder/cameras/107-woods-floor.json`, 7 views).
+
+## D32.2: A region's edges lie on the surround's 25 m grid first, off buildings second; budletts is E 547000-548350 x N 123000-123900
+2026-12-10. #32 (budletts joins the world). Every region's bbox lies on the surround's finest ring grid (25 m, D37)
+with a whole number of 2 m cells across; among such lines D40 still picks the nearest crossing no building, and where
+none is near, one crossing a building by a little, which its region draws over ground carried on past the edge (D41).
+Budletts' approved bbox (E 548340, N 123902, chosen off buildings by D40) moves to E 548350 and N 123900:
+- north: no 25 m line near the draft's N 123800 crosses no building. N 123900 keeps every building N 123902 did and
+  crosses one, Thimble Cottage (w655221458), by 0.4 m in raw OSM, 1.65 m as drawn (the OSM shift moves it north);
+  N 123925 would cross two (Lyton, w698775971);
+- east: E 548325 crosses none but is an odd 1,325 m across (the 2 m mesh would stop 1 m short); E 548300 crosses none
+  and drops the A272's last 40 m; E 548350 crosses one building, w551484989 (548348.5/123824.7, 94 m^2,
+  `building=yes`, drawn as a house with a front door), by about 3 m in raw OSM, 1.38 m as drawn. E 548350 is
+  ringles-cross's own east edge, so the world's edge runs straight on north and the whole of ringles-cross's north
+  edge east of E 547000 is a seam. w551484989 was drawn by no region (its centroid lies past E 548340); budletts now
+  draws it (204 buildings, front doors 198 -> 199).
+The rest of the definition stands. The cached data was fetched for the approved bbox: the DTM, DSMs and point classes
+reach 54 m past the new east edge and 66 m past the north (GroundBeyond's 60 m reach is cut to 54 m on the east);
+the OSM 40 m past the east edge (a fresh fetch would hold 50 m).
+Why: joined, budletts stopped the surround: `surround.check_aligned` refuses a region off its grid (the rings tile up
+to the regions' outline on grid lines; D37), so `python -m vuckfield surround` failed, `build_headless.ps1` would build
+the world without it, and 8 of test_surround's 11 tests failed. Standing alone, budletts passed: the surround's test
+read only the world's regions. It now reads every defined region, so a bbox is checked when it is defined.
+Rejected: a surround that tiles up to edges off its grid (cells cut along the outline, or a strip of finer ground
+between the edge and the next grid line: new geometry in D37's rings for one region); E 548300 or 548325 (above);
+keeping E 548340 / N 123902 and leaving the world without its horizon.
+Consequences: the owner approved E 548340 / N 123902; this moves it on the lane's call (10 m east, 2 m south), to
+be confirmed with the join's Unreal pairs. Two buildings stand over the world's edge on budletts' aprons (D41).
+The join also lifted the surround's skirt UVs past the Unreal contract's UV_MAX (8,192 tiles): a skirt's u ran along
+its loop from the loop's middle (#102), and the 100 m ring's loop round the 25 m ring grew with budletts to 23,400 m,
+8,357 tiles from its middle. Its u is now east + north from the world origin's whole tile, as the ground's own UVs:
+continuous round every loop (all outlines are axis-aligned); in the built surround the skirts reach 4,179 tiles and
+the whole surround 5,572 (a ground v). It mirrors the grass on skirts facing north and west, which #102's u did not:
+invisible on grass, to revisit if a skirt ever takes a directional material. The add-region skill's bbox step should
+say: 25 m grid first, then D40.

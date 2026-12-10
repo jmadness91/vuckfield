@@ -16,7 +16,8 @@
     "hempstead",
     "ridgewood",
     "new-barn-lane",
-    "forge-rise"
+    "forge-rise",
+    "budletts"
   ],
   "start_region": "nursery-lane",
   "walks": [
@@ -260,6 +261,19 @@
           "from-new-barn-lane"
         ]
       ]
+    },
+    {
+      "id": "ringles-cross-to-five-ash-down",
+      "legs": [
+        [
+          "ringles-cross",
+          "to-budletts"
+        ],
+        [
+          "budletts",
+          "coopers-green-road"
+        ]
+      ]
     }
   ],
   "viewpoints": [
@@ -413,6 +427,22 @@
     ],
     [
       "forge-rise",
+      "aerial"
+    ],
+    [
+      "budletts",
+      "seam-south-london-road"
+    ],
+    [
+      "budletts",
+      "seam-south-coopers-green-road"
+    ],
+    [
+      "budletts",
+      "pig-and-butcher"
+    ],
+    [
+      "budletts",
       "aerial"
     ]
   ]

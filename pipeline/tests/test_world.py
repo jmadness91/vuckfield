@@ -212,6 +212,49 @@ def test_no_building_is_drawn_twice_or_dropped_at_a_seam(a, b, axis, value):
     assert not dropped, f"cross the {a}|{b} seam inside the world but neither region draws them: {dropped}"
 
 
+@pytest.mark.parametrize("a, b, axis, value", SEAMS, ids=[f"{a}|{b}" for a, b, _, _ in SEAMS])
+def test_a_deck_near_a_seam_is_a_deck_to_both_regions(a, b, axis, value):
+    """#32: a region shapes its ground as far as the street plan reaches past its edge (streets.REACH_M), so a bridge
+    its neighbour draws within that reach must be a deck to it too (bridges.find_decks' reach), or it levels the
+    ground round the road as if on the ground: ringles-cross's track bridge 682003870, 8.5 m south of budletts' edge in
+    raw OSM, stepped the seam's terrain 0.010 m. Each region lists the decks it draws (`bridges`) and those past its
+    edge it shapes round (`bridges_past_edge`), never one in both; every deck one draws whose raw bridge way lies within
+    REACH_M less 5 m (more than any region's OSM shift) of the other's box is in the other's lists."""
+    if not (regions.built(a) and regions.built(b)):
+        pytest.skip(f"{a} and {b} must be built")
+    import shapely
+    from vuckfield import streets
+    from vuckfield.region import Region
+    M = {r: regions.manifest(r) for r in (a, b)}
+    # regions.built: from the inputs they read now, so a manifest without the key is this code's fault
+    assert all("bridges_past_edge" in m for m in M.values()), "the manifest lists no decks past the edge"
+    listed = {}
+    for r, m in M.items():
+        drawn, past = {d["bridge_way"] for d in m["bridges"]}, set(m["bridges_past_edge"])
+        assert not drawn & past, f"{r} lists decks as both drawn and past its edge: {sorted(drawn & past)}"
+        listed[r] = drawn | past
+    ways = _raw_ways(Region.load(a), Region.load(b))
+    for mine, other in ((a, b), (b, a)):
+        o = Region.load(other)
+        near = shapely.box(o.min_e, o.min_n, o.max_e, o.max_n).buffer(streets.REACH_M - 5.0, join_style="mitre")
+        missing = sorted(d["bridge_way"] for d in M[mine]["bridges"]
+                         if d["bridge_way"] in ways and ways[d["bridge_way"]].line().intersects(near)
+                         and d["bridge_way"] not in listed[other])
+        assert not missing, f"{mine} draws decks {missing} within reach of {other}, which shapes its ground as if none"
+
+
+def test_ringles_cross_track_bridge_is_drawn_by_one_region_and_shaped_round_by_both():
+    """#32's case, named: the deck of track bridge 682003870 (8.5 m south of budletts in raw OSM) is drawn by
+    ringles-cross and lies past budletts' edge."""
+    if not (regions.built("ringles-cross") and regions.built("budletts")):
+        pytest.skip("ringles-cross and budletts must be built")
+    rc, bud = regions.manifest("ringles-cross"), regions.manifest("budletts")
+    assert "bridges_past_edge" in bud, "the manifest lists no decks past the edge"
+    assert 682003870 in {d["bridge_way"] for d in rc["bridges"]}
+    assert 682003870 in bud["bridges_past_edge"]
+    assert 682003870 not in {d["bridge_way"] for d in bud["bridges"]}
+
+
 def test_houses_sharing_a_roof_across_a_seam_take_one_material():
     """#69: a semi split by a seam is drawn half by each region (D21). Each region matches its half with the other
     (manifest roof_seam_pairs: [this house, that one, both materials as chosen here, one roof?]); the region drawing

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 import shapely
 from shapely.geometry import LineString
+from shapely.ops import substring
 
 from .osm import Way
 
@@ -40,6 +41,10 @@ class Deck:
     z0: float                 # ground heights at the abutments
     z1: float
     half_width: float
+
+    def footprint(self):
+        """Where the deck carries the road (BNG): its span between the abutments, the road's width across."""
+        return substring(self.line, self.c0, self.c1).buffer(self.half_width, cap_style="flat")
 
     def heights(self, e: np.ndarray, n: np.ndarray) -> np.ndarray:
         """Deck height where (e, n) lies on this deck, else NaN."""
@@ -133,13 +138,20 @@ def _abutment(line: LineString, start: float, stop: float, half_width: float, su
     return float(start)
 
 
-def find_decks(roads: list[Way], surface, dsm, width_of, region, beyond=None) -> list[Deck]:
+def find_decks(roads: list[Way], surface, dsm, width_of, region, beyond=None, reach: float = 0.0) -> list[Deck]:
     """roads: the drawn road ways (OSM already shifted). width_of(way) -> full width in metres.
-    Only bridges that cross the region get a deck. beyond (meshes.GroundBeyond): the ground past the region's edge
-    (its grid carried on over the DTM, D41), so a bridge running out of the region finds its abutment there (Rocks
-    Road over the A22 at west-park's edge sat 3.4 m low on the clamped edge); without it heights outside the region
-    are not known."""
+    Only bridges that cross the region get a deck, and with `reach`, those whose deck's footprint comes within it of
+    the region too (the footprint runs on past the bridge way to its abutments, up to EXTEND_M). build.py passes the
+    street plan's reach (streets.REACH_M): the plan reads the roads, and their decks, that far past the edge (a
+    mitred box, as here), and levelling and the ground kept from rising (`spare`) read what it reads and every deck
+    found, so a bridge just past a seam must be a deck to both regions (#32: ringles-cross's track bridge 10 m south of
+    budletts' edge was a deck only to ringles-cross, and the seam's terrain stepped 0.010 m). beyond
+    (meshes.GroundBeyond): the ground past the region's edge (its grid carried on over the DTM, D41), so a bridge
+    running out of the region finds its abutment there (Rocks Road over the A22 at west-park's edge sat 3.4 m low on
+    the clamped edge); without it heights outside the region are not known."""
     bbox = shapely.box(region.min_e, region.min_n, region.max_e, region.max_n)
+    near = bbox.buffer(reach, join_style="mitre") if reach > 0 else bbox
+    look = bbox.buffer(reach + EXTEND_M, join_style="mitre") if reach > 0 else bbox  # every footprint that can be near
     if beyond is not None:
         surface = beyond
 
@@ -155,7 +167,7 @@ def find_decks(roads: list[Way], surface, dsm, width_of, region, beyond=None) ->
             ends.setdefault(_key(p), []).append(w.id)
     decks = []
     for b in roads:
-        if not is_bridge(b) or len(b.coords) < 2 or not b.line().intersects(bbox):
+        if not is_bridge(b) or len(b.coords) < 2 or not b.line().intersects(look):
             continue
         used = {b.id}
         coords, after = _extend(b.coords, ends, used, True, by_id)
@@ -169,7 +181,9 @@ def find_decks(roads: list[Way], surface, dsm, width_of, region, beyond=None) ->
         c1 = _abutment(line, hi, line.length, half, surface, dsm, inside)
         z0 = float(surface.sample(*line.interpolate(c0).coords[0]))
         z1 = float(surface.sample(*line.interpolate(c1).coords[0]))
-        decks.append(Deck(b.id, frozenset([b.id, *after, *before]), line, c0, c1, z0, z1, half))
+        deck = Deck(b.id, frozenset([b.id, *after, *before]), line, c0, c1, z0, z1, half)
+        if b.line().intersects(bbox) or deck.footprint().intersects(near):
+            decks.append(deck)
     return decks
 
 

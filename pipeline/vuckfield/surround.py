@@ -222,8 +222,11 @@ def ring_mesh(layer: Layer, origin: tuple[float, float], uv_scale: float = 1.0) 
         verts.append(np.vstack([np.column_stack([pts, top]), np.column_stack([pts, bottom])]))
         if colours is not None:
             colours += [layer.skirt_colours[s]] * 2
-        along = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
-        along -= along[-1] / 2  # from the skirt's middle: an outline runs tens of km (#102, as the ground's uv)
+        # Along the skirt: east + north from the anchor, as the ground's UVs. Every outline runs east-west or
+        # north-south (boxes), so this changes by a metre a metre all round the loop with no seam, and stays as small
+        # as the ground's own. Measured along the loop from its middle (#102), the 100 m ring's skirt reached 8,357 tiles
+        # once budletts joined (D32.2), past UV_MAX: an outline runs tens of km.
+        along = (pts[:, 0] - anchor[0]) + (pts[:, 1] - anchor[1])
         uv.append(np.vstack([np.column_stack([along, top]), np.column_stack([along, bottom])]) / uv_scale)
         i = np.arange(k - 1) + n
         faces = np.vstack([faces, np.column_stack([i, i + k, i + 1]), np.column_stack([i + 1, i + k, i + k + 1])])

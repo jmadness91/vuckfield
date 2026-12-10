@@ -1,7 +1,7 @@
 {
   "id": "ringles-cross",
   "name": "Ringles Cross and Manor Park: London Road north from the town centre to the Ringles Cross pub",
-  "description": "Region 6. North of the town centre: London Road from the top of the High Street north past the Snatts Road cemeteries to the Ringles Cross pub at its fork with Coopers Green Road; the Lealands Drive and The Drive estate with Margaret House to the west; the Manor Park estate (Browns Lane, Tower Ride, Nevill Road, Nevill Green, Senlac Green) and the Woodland Trust's Views Wood to the east; Paygate Wood and Budletts Farm to the north-west. Abuts town-centre along N 122000 (E 546900-547900) and touches west-park only at its corner (546900, 122000); the rest of N 122000 (E 547900-548350) is the world's edge until the region east of the centre lands. The outer edges stay off buildings (D40): every grid line from E 547700 to 548300 cuts houses on Tower Ride, The Dene, Nevill Road or Senlac Green (E 547900 7, E 547950 11), so the east edge is E 548350, in Views Wood; N 122700-122950 cut houses on London Road and Coopers Green Road and Budletts Farm House, so the north edge is N 123000.",
+  "description": "Region 6. North of the town centre: London Road from the top of the High Street north past the Snatts Road cemeteries to the Ringles Cross pub at its fork with Coopers Green Road; the Lealands Drive and The Drive estate with Margaret House to the west; the Manor Park estate (Browns Lane, Tower Ride, Nevill Road, Nevill Green, Senlac Green) and the Woodland Trust's Views Wood to the east; Paygate Wood and Budletts Farm to the north-west. Abuts town-centre along N 122000 (E 546900-547900) and touches west-park only at its corner (546900, 122000); the rest of N 122000 (E 547900-548350) is the world's edge until the region east of the centre lands. The outer edges stay off buildings (D40): every grid line from E 547700 to 548300 cuts houses on Tower Ride, The Dene, Nevill Road or Senlac Green (E 547900 7, E 547950 11), so the east edge is E 548350, in Views Wood; N 122700-122950 cut houses on London Road and Coopers Green Road and Budletts Farm House, so the north edge is N 123000. Abuts budletts (#32, region 11) along N 123000 (E 547000-548350); E 546900-547000 stays the world's edge.",
   "crs": "EPSG:27700",
   "bbox_bng": { "min_e": 546900, "min_n": 122000, "max_e": 548350, "max_n": 123000 },
   "origin_bng": { "e": 547630, "n": 122500 },
@@ -23,7 +23,8 @@
   ],
   "walks": [
     {"id": "london-road", "from": [547543.2, 122000.0], "to": [547615, 122496], "note": "World walk leg 2 of high-street-to-ringles-cross: the town-centre seam on London Road (N 122000) north up London Road to the Ringles Cross pub"},
-    {"id": "to-hempstead", "from": [547615, 122496], "to": [548214.3, 122000.0], "note": "World walk leg 1 of ringles-cross-to-hempstead: the Ringles Cross pub by footways, Nevill Green and Nevill Road to the hempstead seam (N 122000)"}
+    {"id": "to-hempstead", "from": [547615, 122496], "to": [548214.3, 122000.0], "note": "World walk leg 1 of ringles-cross-to-hempstead: the Ringles Cross pub by footways, Nevill Green and Nevill Road to the hempstead seam (N 122000)"},
+    {"id": "to-budletts", "from": [547615, 122496], "to": [547745.10, 123000.0], "note": "World walk leg 1 of ringles-cross-to-five-ash-down: the Ringles Cross pub up Coopers Green Road to the budletts seam (N 123000)"}
   ],
   "acceptance": [
     "Terrain mesh covers the full bbox with no holes",
@@ -32,6 +33,7 @@
     "Road meshes crossing the seam meet town-centre's within 0.5 m with no gap: at N 122000 Snatts Road, Lealands Drive, The Drive, Manor End, London Road, Queens Approach and Browns Lane among others",
     "The Ringles Cross pub (building w462613686, amenity=pub) and Margaret House (building w460347880, amenity=social_facility) are present and highlighted as landmarks",
     "Every OSM building whose centroid is inside the bbox is extruded (869 in the 2026-12-07 OSM extract; no multipolygon relations), and none crosses the west (E 546900), north (N 123000) or east (E 548350) edge",
+    "Terrain heights match budletts along N 123000 (E 547000-548350), and London Road and Coopers Green Road meet budletts' within 0.5 m there",
     "No building is extruded twice or dropped at the seam: every building crossing N 122000 (E 546900-547900; 24 in the 2026-12-07 extract) is extruded by exactly one of ringles-cross and town-centre",
     "The 6 buildings this region owns that cross N 122000 east of E 547900 (Senlac Green, Nevill Road, Cuckmere Path; the world's edge until the region east of the centre lands) stand whole on its apron (D41)",
     "In Unreal, the level opens and a camera can fly from Margaret House up London Road to the Ringles Cross pub",

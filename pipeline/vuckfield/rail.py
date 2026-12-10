@@ -992,9 +992,10 @@ def shape_ground(ways: list[Way], region: Region, beyond, Z: np.ndarray, dsm, sp
       MAX_TWIST_M); past them the ground rises by the raise at their nearest point, running out over
       CROSSING_TAPER_M. Hempstead Lane fell 7 cm across the track, so its lower rail stood 3-5 cm proud of it
       (MAX_TWIST_M); now both are flush.
-    Both reach a few metres round a platform or a crossing, from the ways alone, except the decks: find_decks keeps
-    only those crossing the region, so a seam through a platform beside a deck would need both regions' decks
-    alike (none does: the station and Hempstead Lane lie well inside their regions)."""
+    Both reach a few metres round a platform or a crossing, from the ways alone, except the decks: called with no
+    reach, find_decks keeps only those crossing the region (the streets' call reaches past it, #32), so a seam through
+    a platform beside a deck would need both regions' decks alike (none does: the station and Hempstead Lane lie well
+    inside their regions)."""
     if not any(is_line(w) for w in ways):
         return Z
     surface, ground = meshes.regraded(region, beyond, Z)

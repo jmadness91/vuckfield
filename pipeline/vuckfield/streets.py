@@ -191,7 +191,7 @@ def band_ends(drawn, carriageway, cuts) -> object:
 
 def deck_footprint(deck: bridges.Deck):
     """Where the deck carries the road: not on the ground, so not part of the merged surfaces."""
-    return substring(deck.line, deck.c0, deck.c1).buffer(deck.half_width, cap_style="flat")
+    return deck.footprint()
 
 
 @dataclass

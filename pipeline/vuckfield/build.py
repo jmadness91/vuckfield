@@ -260,7 +260,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                                        shops | seam_shops)
     drawn_roads = [w for w in roads if meshes.road_width(w) is not None]
     beyond = meshes.GroundBeyond(region, surface, terrain)  # past the edge: the grid carried on, not the clamped edge
-    decks = bridges.find_decks(drawn_roads, surface, dsm, meshes.road_width, region, beyond)
+    # as far past the edge as the street plan reads them, so both regions at a seam shape the ground round a deck
+    # alike (#32); a deck wholly past the edge draws nothing here (meshes.road_meshes cuts it on the edge)
+    decks = bridges.find_decks(drawn_roads, surface, dsm, meshes.road_width, region, beyond, reach=streets.REACH_M)
     # Streets (#0007, D23): merged carriageways with pavements and paths; road landmarks get their own colour.
     road_landmarks = {lm["id"]: {w.id for w in roads if _matches(w, lm)}
                       for lm in region.landmarks if lm["osm"].startswith("highway=")}
@@ -458,7 +460,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                                                [g for g in (rail_ground, street_surfaces, water_near)
                                                 if g is not None])))),
                               region, out),
-        "bridges": [d.as_dict() for d in decks],
+        "bridges": [d.as_dict() for d in decks if d.footprint().intersects(shapely.box(*bbox))],  # drawn here
+        # and the decks past the edge the ground here is shaped round, which the neighbour draws (#32)
+        "bridges_past_edge": sorted(d.bridge_id for d in decks if not d.footprint().intersects(shapely.box(*bbox))),
         "files": files,
         "attribution": [
             "Map data (c) OpenStreetMap contributors, ODbL 1.0",

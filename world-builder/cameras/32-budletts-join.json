@@ -1,0 +1,29 @@
+{
+  "issue": 32,
+  "lane": "town",
+  "what": "Region 11, budletts, joined to the world north of ringles-cross: its seams, landmarks and sunken lanes (D32.1)",
+  "cameras": [
+    {"id": "b32-seam-coopers-green-road", "from": "547755.1,123044.3", "look": "547738.0,122900.0,1.5",
+     "note": "Coopers Green Road looking south across the ringles-cross seam (N 123000) to Ringles Cross: the world walk ringles-cross-to-five-ash-down crosses here; no step, the road carries on"},
+    {"id": "b32-seam-london-road", "from": "547406.2,123039.4", "look": "547470.0,122900.0,1.5",
+     "note": "London Road looking south-east across the ringles-cross seam (N 123000)"},
+    {"id": "b32-pig-and-butcher", "from": "547695.4,123812.4", "look": "547724.0,123822.0,3.0",
+     "note": "The Pig and Butcher (landmark) from the A272 at Five Ash Down"},
+    {"id": "b32-village-hall", "from": "547682.7,123760.5", "look": "547674.1,123766.4,3.0",
+     "note": "Five Ash Down Village Hall (landmark) from the road"},
+    {"id": "b32-budletts-roundabout", "from": "547163.5,123473.7", "look": "547091.0,123515.0,1.5",
+     "note": "The Budletts roundabout on the A26 from London Road"},
+    {"id": "b32-a272-holloway", "from": "547200.2,123480.7", "look": "547290.0,123483.3,1.5",
+     "note": "D32.1: the A272 (Budletts Lane) east along its sunken lane, now on the floor the LIDAR shows (OSM drew it 3.6-4.9 m north, up the bank); no pavements there (D78)"},
+    {"id": "b32-millwood-lane", "from": "547440.3,123639.7", "look": "547383.8,123684.3,1.5",
+     "note": "D32.1: Millwood Lane north-west along its sunken stretch, on its floor (OSM drew it 3.5-4.8 m off), the Willows Sawmill on the right"},
+    {"id": "b32-coopers-view", "from": "547757.6,123317.6", "look": "547705.0,123345.0,1.5",
+     "note": "The Coopers View building site from Coopers Green Road: its houses are a known gap (in neither OSM nor the 2020 LIDAR)"},
+    {"id": "b32-aerial", "from": "548300.0,123050.0,120", "look": "547600.0,123500.0,0",
+     "note": "Aerial from the south-east over the A272 to Budletts and Five Ash Down, the ringles-cross seam in the foreground"},
+    {"id": "b32-thimble-cottage", "from": "547700.0,123925.0,54.4aod", "look": "547686.0,123898.0,2.0",
+     "note": "D32.2: Thimble Cottage from past the world's north edge (N 123900), over the surround: its north wall 1.6 m past the edge on ground the region draws there (D41)"},
+    {"id": "b32-east-edge", "from": "548380.0,123840.0,38.1aod", "look": "548348.0,123826.0,2.0",
+     "note": "D32.2: building w551484989 from past the world's east edge (E 548350), over the surround: 1.4 m of it past the edge on ground the region draws there (D41)"}
+  ]
+}
