@@ -306,14 +306,197 @@ def test_a_pavement_carries_on_where_its_road_narrows():
 
 
 @pytest.mark.parametrize("turn", [25, 45, 80])
-def test_a_sharp_bend_leaves_a_notch_not_two_ends(turn):
+def test_a_sharp_bend_leaves_a_notch_not_two_ends(turn, monkeypatch):
     """#89's review: two ways of one road meeting at a bend leave a notch on its outer side. Past about 20 degrees it is
     wider than END_PROBE_M, and both its sides were ramped (nursery-lane 547665/119922, 25 deg; harlands
     547958/119789, 82 deg): the pavement dipped to the road on both sides of the gap. Two ends facing each other
-    within NOTCH_M are a notch, not ends."""
+    within NOTCH_M are a notch, not ends. (#101 now fills such a notch, `bend_fills`; one left, where a bend turns
+    past BEND_MAX_DEG, is still a notch: checked here with the fills off, and with them on.)"""
     a = math.radians(turn)
     bend = [road(3, [(-50, 100), (100, 100)]), road(4, [(100, 100), (100 + 150 * math.cos(a), 100 + 150 * math.sin(a))])]
     assert _ends(streets.plan(bend, [], [], region())) == []
+    monkeypatch.setattr(streets, "bend_fills", lambda *a, **k: [])
+    assert _ends(streets.plan(bend, [], [], region())) == []
+
+
+NODE = (100.0, 100.0)
+
+
+def _bend(turn, rev=(False, False), widths=(None, None), tags=({}, {})):
+    """Two ways of one road meeting at NODE: way 1 from the west, way 2 on at `turn` degrees (left if positive), each
+    drawn forwards or (rev) backwards."""
+    a = math.radians(turn)
+    ca, cb = [(-50.0, 100.0), NODE], [NODE, (100 + 150 * math.cos(a), 100 + 150 * math.sin(a))]
+    return [road(i, c[::-1] if r else c, **({"width": str(w)} if w else {}), **t)
+            for i, c, r, w, t in ((1, ca, rev[0], widths[0], tags[0]), (2, cb, rev[1], widths[1], tags[1]))]
+
+
+def _round(turn, f):
+    """Unit vectors from NODE round the outside of the bend `_bend` makes, `f` of the way from way 1's end cap (square
+    to it at NODE) to way 2's: from the right of a left turn, the left of a right one."""
+    th = np.radians((-90.0 if turn > 0 else 90.0) + turn * np.asarray(f, float))
+    return np.column_stack([np.cos(th), np.sin(th)])
+
+
+def _outside(turn, radius, upto=None):
+    """The outside of the bend between the two bands' end caps, from NODE out to `radius` (a function of the share of
+    the way round from way 1's cap to way 2's), or between `radius` and `upto`, traced in steps of 1/4 deg."""
+    f = np.linspace(0.0, 1.0, int(abs(turn) * 4) + 2)
+    u = _round(turn, f)
+    near = np.asarray(NODE) + u * radius(f)[:, None]
+    if upto is None:
+        return shapely.Polygon(np.vstack([[NODE], near]))
+    return shapely.Polygon(np.vstack([np.asarray(NODE) + u * upto(f)[:, None], near[::-1]]))
+
+
+@pytest.mark.parametrize("rev", [(False, False), (True, False), (False, True), (True, True)])
+@pytest.mark.parametrize("turn", [5, -20, 45, -80, 100, -130])
+def test_two_ways_meeting_at_a_bend_carry_their_pavement_round_its_outside(turn, rev):
+    """#101: where two ways of one road meet at a bend, each band was cut square at the node, and on the outside of the
+    bend a wedge of grass lay between them from the kerb to the back edge, each side a block end with its kerb face
+    (Mallard Drive, harlands 548188/120157). The band is now carried round the node: between the two caps, everything
+    out to its back edge (PAVEMENT_M past the kerb; less the sag of an arc drawn in BEND_SEG_DEG steps) is carriageway
+    or paving, from the kerb with no sliver of grass, and no paving lies past that back edge. Both ways' directions,
+    either hand of bend: as one way bending there draws it, within the steps' sag."""
+    plan = streets.plan(_bend(turn, rev), [], [], region())
+    half = meshes.road_width(_bend(turn)[0]) / 2
+    back = half + streets.PAVEMENT_M
+    sag = math.cos(math.radians(streets.BEND_SEG_DEG / 2))
+    within = _outside(turn, lambda f: back * sag - 1e-3 + 0 * f)
+    assert within.difference(shapely.union_all([plan.paved, plan.carriageway])).area < 1e-6
+    assert plan.paved.intersection(_outside(turn, lambda f: back + 1e-3 + 0 * f, upto=lambda f: 30 + 0 * f)).area < 1e-6
+    a = math.radians(turn)
+    one = streets.plan([road(1, [(-50.0, 100.0), NODE, (100 + 150 * math.cos(a), 100 + 150 * math.sin(a))])], [], [],
+                       region())
+    assert one.paved.symmetric_difference(plan.paved).area < 1.0
+    assert _ends(plan) == []
+
+
+@pytest.mark.parametrize("turn", [2, 40])
+@pytest.mark.parametrize("widths", [(2, 5.5), (5.5, 2), (4, 7), (7, 4)])
+def test_a_bend_where_the_road_widens_goes_round_at_the_narrower_width(widths, turn):
+    """#101: where a road also widens at a bend (two ways, two widths), the pavement goes round the outside as the
+    narrower band, from its kerb (or inside the wider carriageway) to its back edge, with no grass between; the wider
+    band's cap stands out past it, as where a road widens on the straight (#89, North Row): not an end, no ramp. A ring
+    from one width to the other drew a sliver along the wider cap at a slight turn, and a piece of that cap became an
+    end (Millwood Lane, budletts 547302/123776: 2 deg, 2 m to 5.5 m)."""
+    plan = streets.plan(_bend(turn, widths=widths), [], [], region())
+    back = min(widths) / 2 + streets.PAVEMENT_M
+    sag = math.cos(math.radians(streets.BEND_SEG_DEG / 2))
+    within = _outside(turn, lambda f: back * sag - 1e-3 + 0 * f)
+    assert within.difference(shapely.union_all([plan.paved, plan.carriageway])).area < 1e-6
+    assert plan.paved.intersection(_outside(turn, lambda f: back + 1e-3 + 0 * f, upto=lambda f: 30 + 0 * f)).area < 1e-6
+    if turn > 10:
+        assert within.intersection(plan.paved).area > 0.3  # paving is there, not only carriageway (2 m to 5.5: 0.45)
+    assert _ends(plan) == []
+
+
+@pytest.mark.parametrize("rev", [(False, False), (True, False), (False, True), (True, True)])
+@pytest.mark.parametrize("turn", [30, -30])
+def test_a_bend_is_paved_round_only_where_both_ways_have_a_band_on_its_outside(turn, rev):
+    """#101: the pavement goes round the outside of a bend only where both ways carry one on that side (`sidewalks`:
+    by their tags, on each way's own left or right, whichever way round it is drawn). Where the pavement is on the
+    outside along one way and on the inside along the other, it changes sides at the node: both bands end there (#89's
+    ends, ramped), and nothing is paved round the outside."""
+    out_is_left = turn < 0  # the outside of a right turn is on the left of the road's run
+
+    def own(r):  # the tag that names the outside, for a way drawn forwards (r False) or backwards
+        return "left" if out_is_left != r else "right"
+
+    def inside(r):
+        return "right" if own(r) == "left" else "left"
+
+    half = meshes.road_width(_bend(turn)[0]) / 2
+    notch = shapely.Point(*(np.asarray(NODE) + (half + 1.0) * _round(turn, [0.5])[0]))  # midway round, in the band
+    both = streets.plan(_bend(turn, rev, tags=({"sidewalk": own(rev[0])}, {"sidewalk": own(rev[1])})), [], [], region())
+    assert both.paved.contains(notch)
+    for tags in (({"sidewalk": own(rev[0])}, {"sidewalk": inside(rev[1])}),
+                 ({"sidewalk": inside(rev[0])}, {"sidewalk": own(rev[1])})):
+        plan = streets.plan(_bend(turn, rev, tags=tags), [], [], region())
+        assert not plan.paved.contains(notch), tags
+        assert len(_ends(plan)) == 2, tags  # each band ends at the node: the pavement changes sides there
+
+
+def _fills(ways, reach=None):
+    return {(wa.id, wb.id) for _, wa, wb in streets.bend_fills(
+        {w.id: {1.0, -1.0} for w in ways}, {w.id: meshes.road_width(w) / 2 for w in ways}, ways,
+        reach if reach is not None else box(0, 0, 200, 200))}
+
+
+def _toward(deg, d=150.0):
+    return 100 + d * math.cos(math.radians(deg)), 100 + d * math.sin(math.radians(deg))
+
+
+@pytest.mark.parametrize("how", ["ends", "through", "through, drawn backwards"])
+@pytest.mark.parametrize("where", [200, 250, 10, None])
+def test_a_side_road_on_the_outside_of_a_bend_has_its_mouth_there_not_paving(where, how):
+    """#101: a third carriageway leaving the node on the outside of the bend (anywhere between the two ways' runs on
+    that side, close to either, not only through the notch) is a side road whose mouth lies there: the two ways make
+    no bend (River Way, town-centre 547319/120944, a service road out of the outside of a 36-degree bend). One leaving
+    on the inside (`where` None) leaves the outside to the bend. Round a node only the two ways either side of a gap
+    over 180 deg make one, on that gap: where the side road leaves 20 deg off way 1 (200) or way 2 (10), it and the
+    other way do, round the far side. A way running through the node (OSM's side road joining at a vertex of its own)
+    counts by both its directions, and makes no bend of its own (its band bends with it)."""
+    ways = _bend(30)  # way 1 runs in from the west (180 deg away from NODE), way 2 out at 30: the inside is north
+    if how == "ends":
+        side = road(3, [NODE, _toward(where if where is not None else 100)])
+        want = {200: {(2, 3)}, 250: set(), 10: {(1, 3)}, None: {(1, 2)}}[where]
+    else:  # one direction inside, at 100 deg; the other outside at `where`, or (inside) at 160; NODE its 4th vertex
+        out = where if where is not None else 160
+        c = [_toward(100, 150), _toward(100, 90), _toward(100, 40), NODE, _toward(out, 40), _toward(out, 150)]
+        side = road(3, c[::-1] if "backwards" in how else c)
+        want = set() if where is not None else {(1, 2)}
+    assert _fills(ways + [side]) == want
+    assert _fills(ways) == {(1, 2)}
+
+
+def test_a_side_road_without_a_pavement_on_the_outside_of_a_bend_still_has_its_mouth_there():
+    """#101, as at River Way (town-centre 547319/120944): the side road out of the outside of the bend is a service
+    road, with no band of its own (`sidewalks`). It is a way leaving the node all the same: the bend's notch is left
+    to its mouth, through `plan` as built (not only `bend_fills` with every side given). Where it leaves on the inside,
+    the outside is paved round."""
+    for where, paved in ((230, False), (100, True)):
+        side = road(3, [NODE, _toward(where)], highway="service")
+        plan = streets.plan(_bend(30) + [side], [], [], region())
+        half = meshes.road_width(_bend(30)[0]) / 2
+        notch = shapely.Point(*(np.asarray(NODE) + (half + 1.0) * _round(30, [0.75])[0]))  # off the side road's mouth
+        assert plan.paved.contains(notch) == paved, where
+
+
+def test_a_bend_past_the_regions_edge_within_the_reach_is_paved_round_for_the_ground_there():
+    """#101 and D22: a bend at a node past the region's edge but within the street plan's reach (REACH_M) is paved
+    round in `paved_near`, which the ground is shaped for on both sides of a seam (Madisson Court, nursery-lane
+    547781/119994, is past harlands' edge, and harlands' shaped ground reads it); `paved`, cut on the region's box,
+    draws none of it."""
+    a = math.radians(30)
+    node = (210.0, 100.0)  # 10 m past the region's east edge
+    ways = [road(1, [(150.0, 100.0), node]), road(2, [node, (210 + 50 * math.cos(a), 100 + 50 * math.sin(a))])]
+    plan = streets.plan(ways, [], [], region())
+    half = meshes.road_width(ways[0]) / 2
+    notch = shapely.Point(*(np.asarray(node) + (half + 1.0) * _round(30, [0.5])[0]))
+    assert plan.paved_near.contains(notch)
+    assert not plan.paved.intersects(notch.buffer(1.0))
+
+
+def test_a_way_running_through_a_node_bends_with_its_own_band():
+    """#101: only two ways' ends make a bend; a way OSM runs through the node (a vertex of its own) bends there with
+    its own band (`band`'s offset rounds it), so no fill is made for it, even with a side road ending there inside its
+    bend and nothing on the outside."""
+    main = road(1, [(-50.0, 100.0), NODE, _toward(30)])  # turns 30 deg left at NODE: the inside is north
+    side = road(3, [NODE, _toward(100)])
+    assert _fills([main, side]) == set()
+
+
+def test_a_bend_turning_past_its_limit_or_straight_on_or_past_the_reach_is_not_filled():
+    """#101: two ways that turn by BEND_MAX_DEG or more at a node are left as they are (none in the town turns more
+    than 89 deg, 2026-12-10); two ways straight on leave no notch (and no empty polygon is made); nor is one made
+    where the node lies past the street plan's reach, where `band`'s lines no longer end at it."""
+    lim = streets.BEND_MAX_DEG
+    assert _fills(_bend(lim - 1)) == {(1, 2)} and _fills(_bend(-(lim - 1))) == {(1, 2)}
+    assert _fills(_bend(lim + 1)) == set() and _fills(_bend(-(lim + 1))) == set()
+    assert _fills(_bend(0)) == set()
+    assert _fills(_bend(30), reach=box(0, 0, 99.9, 200)) == set()
+    assert _fills(_bend(30), reach=box(0, 0, 100.1, 200)) == {(1, 2)}
 
 
 def test_two_dead_ends_facing_each_other_across_a_gap_are_ends():

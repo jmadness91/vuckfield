@@ -3405,3 +3405,85 @@ Rejected: a lane agent built from includes at load time (agent files are plain m
 check do the same with no new mechanism).
 Consequences: agent files are edited at a pause (rewriting them mid-session dropped the four types from the
 coordinator's spawnable list).
+
+## D101.1: Where two ways of a road meet at a bend, the pavement goes on round the outside of the bend
+2026-12-10. #101 (with #137). Where two carriageway ways end at one node, `band` cuts each one's band square there.
+On the inside of the bend the two bands overlap. On the outside they left a wedge of grass from the kerb to the back
+edge, with a block end and its kerb face on each side (Mallard Drive, harlands 548188/120157).
+
+**The rule** (`streets.bend_fills`, appended to the bands in `plan`):
+- **Which pairs.** Each pair of way ends at a node inside the plan's reach, turning by under BEND_MAX_DEG (135 deg),
+  where both ways kept a band on the outside of the bend. `sided` says which sides kept one, by each way's own
+  left/right and direction.
+- **What it draws.** The band carried round the node: a ring from one band's end cap to the other's, between `band`'s
+  edges (KERB_OVERLAP_M inside the kerb to PAVEMENT_M out), in BEND_SEG_DEG (22.5 deg) steps, as `band` rounds a way's
+  own bends.
+- **Treated as a band.** It is cut off both ways' decks and added to `bands`, so the carriageway, buildings, no-room
+  strips (D78) and the frontage closing all treat it as one. It is in `paved_near`, so the ground is shaped for it.
+- **Not where another way leaves on the outside.** No fill where any other carriageway at the node, ending there or
+  running through it (by both its directions), leaves on the outside of the bend. That is a side road's mouth.
+  - Round a node, only the two ways either side of a gap over 180 deg make a bend, on that gap. At a T-junction that
+    is the two ways of the road the side road joins, on the far side.
+  - A way running through the node makes no pair of its own: its band bends with it.
+- **Where the road also widens.** The ring is the narrower band's. The wider band's cap stands out past it, as where a
+  road widens on the straight (D88: not an end).
+
+**Measured** on main 0e3a9b7's build against this change's. The candidate build is the town worktree's; the baseline
+is the unreal lane's -Quick pipeline build of 0e3a9b7.
+- **65 fills; the paving drawn grows by about 55 m^2.** The paving's built top grew:
+  - harlands +15.6 m^2 (Castle Rise into Castle Way, 81 deg, +10.4; Mallard Drive +2.2; Bullfinch Gardens +2.0);
+  - nursery-lane +12.8 (Madisson Court into Nightingale Rise, 74 deg, +9.6);
+  - west-park +10.4 (Markland Way into Hart Close, 89 deg, +9.4);
+  - town-centre +13.0 (Baker Court, 40 deg, +5.2; Downland Copse +2.5);
+  - budletts +1.45, ringles-cross +0.87, new-town +0.34;
+  - hempstead -1.54: see Consequences;
+  - forge-rise and new-barn-lane byte-identical.
+- **Band ends 2 fewer, none new.** The two gone were notch sides at bends where a footway joins, which D88's NOTCH_M
+  rule missed: town-centre 547082.0/121949.5 and west-park 546334.8/121229.7.
+- **Terrain: 8 vertices moved,** all under or beside a fill:
+  - harlands 547961/119791: 3 vertices, +0.05 to +0.16 m;
+  - nursery-lane 547668/119924: +1.000 m, the Highlands Avenue loop's corner. It had stayed at the hillside's 58.77
+    between pavements levelled at 59.81, and is now levelled with them. The nearest building is 4.8 m off; the steepest
+    slope to a neighbour went from 27.8 to 32.7 deg;
+  - nursery-lane 547780-2/119994: -0.35 and +0.09 m;
+  - west-park 546331/121228: 2 vertices, -0.25 and -0.29 m. They are 6.5 m from water and stay over its 22.0 m.
+- **Unchanged:** buildings (positions, doors), water, manifest counts and walks, bridges and decks, the world level.
+- **Seams:** three fills sit at nodes in two regions' reach. Both regions draw the same polygons on them.
+- **Tests:** test_streets and test_bridges cover each of these:
+  - one way bending as two ways: both hands, every direction, and against a single way;
+  - two widths;
+  - a band on one side only;
+  - side roads ending at the node or running through it, with or without a band, on the outside or the inside;
+  - limits: the reach and the turn;
+  - decks.
+  Mutants: 25 of 26 and 6 of 6 killed. M3 survived: off one way's decks only, equivalent, because a node inside a
+  footprint joins two of its ways.
+
+**Rejected:**
+- **The convex hull of the two caps** (the session 17 prototype). It sags inside the back edge, so the pavement
+  thinned to about 1 m round an 81-deg bend.
+- **A veto only where a third centreline crosses the wedge.** It missed side roads leaving on the outside but not
+  through the notch. At River Way (town-centre 547319/120944, a service road out of a 36-deg bend) it paved 2.1 m^2
+  into the service road's mouth. It also filled each pair of a T-junction's side road with a main way: rings of 12-15
+  m^2 under the other way's band.
+- **A ring from one width to the other.** At a slight turn it drew a sliver along the wider cap. It also made 0.35 m
+  of that cap a new D88 end, which ramps (Millwood Lane, budletts 547302/123776, 2 deg, 2 m into 5.5 m).
+- **Drawing each band from the road's joined line.** Way ids feed landmarks, sidewalks and no-room strips; this is
+  bigger for the same result.
+
+**Consequences:**
+- **D88's NOTCH_M rule now acts only past BEND_MAX_DEG,** and the two ends above are gone (D88's revisit trigger). No
+  bend in the town turns over 89 deg.
+- **Fills at deck ends add paving on the ground beside the deck,** about 1 m^2 at Buxted Road (budletts
+  548260/123578), as the bands' outer parts already lie there (#42).
+- **Hempstead's built paving is 1.54 m^2 less.** The plan's polygon at 547905/120760 (the town-centre seam) is
+  unchanged, but its ring now starts at another vertex. Earcut then re-triangulated a steep, buried, non-planar
+  pavement there: the bank in front of the Framfield Road terrace, #97. Its seam vertices are unchanged.
+- **One tree added in hempstead** (547903.3/121431.5): the trunk nudge reacted to a 0.0004 m^2 fill sliver.
+- **#137 is folded in.** `bridges.find_decks` now takes candidates within reach + EXTEND_M + half the bridge's width,
+  so a footprint whose end corner lies past a bend in its approach is found. Every region's bridges and decks are as
+  before.
+
+UNVERIFIED in Unreal: cameras `world-builder/cameras/101-bend-wedges.json` (8 views). Blender pairs are in
+`c:\source\vuckfield-town\previews\b101\after\pairs\`. Revisit if a bend reads wrong at eye height, or if a region
+brings a turn past 89 deg.

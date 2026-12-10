@@ -1,8 +1,10 @@
 import json
+import math
 from pathlib import Path
 
 import numpy as np
 import pytest
+import shapely
 import trimesh
 
 from vuckfield import bridges, meshes
@@ -212,6 +214,52 @@ def test_a_deck_whose_abutment_lies_far_past_its_bridge_is_found_by_its_footprin
     assert found(r, gap - 0.1) == []
 
 
+@pytest.mark.parametrize("width", [None, "10"])
+def test_a_deck_whose_footprint_corner_lies_past_a_bend_in_its_approach_is_found(width):
+    """#137: candidates were the bridges within reach + EXTEND_M of the region's box, but a footprint runs on up to
+    EXTEND_M along the approaches past the bridge way, and its end is cut square across the road, half its width each
+    side. Where the approach bends near the abutment, that end's corner lies further out than EXTEND_M: here the
+    north approach turns 60 deg east 23 m past the bridge's end, trees stand over it to there, the abutment is 24 m
+    along, and the end's north-west corner 26.5 m north of the bridge way (27.8 m on a 10 m road). A region whose box
+    lies within `reach` of that corner alone, and 29 m from the bridge way (more than reach + EXTEND_M; on the wide
+    road 31 m, more than reach + EXTEND_M + half the half width), sees the deck. With no reach, it does not: only a
+    bridge crossing the region is a deck (rail.py reads it so), though this footprint reaches into its box."""
+    from shapely.geometry import LineString
+    from vuckfield.meshes import GroundBeyond, TerrainSurface
+    bend = math.radians(60)
+    wide = {"width": width} if width else {}
+    north = Way(3, {"highway": "secondary", **wide}, [(1100.0, 2055.0), (1100.0, 2078.0),
+                                                      (1100.0 + 30 * math.sin(bend), 2078.0 + 30 * math.cos(bend))])
+    roads = [Way(1, {**SOUTH.tags, **wide}, SOUTH.coords), Way(2, {**BRIDGE.tags, **wide}, BRIDGE.coords), north]
+    ee, nn = np.meshgrid(990.5 + np.arange(220), 2179.5 - np.arange(190))  # 990..1210 E, 1990..2180 N
+    dtm = Terrain(cut(ee, nn).astype(float), west=990.0, north=2180.0, res=1.0)
+    approach = LineString(north.coords)
+    cells = shapely.points(ee.ravel(), nn.ravel())
+    along = shapely.line_locate_point(approach, cells).reshape(ee.shape)
+    trees = (along > 0) & (along < 23.0) & (shapely.distance(approach, cells).reshape(ee.shape) < 8)
+    top = np.where(trees, 23.0, np.where(np.abs(ee - 1100) < 6, 20.0, cut(ee, nn)))
+    dsm = Terrain(top.astype(float), west=990.0, north=2180.0, res=1.0)
+
+    def found(r, reach):
+        surface = TerrainSurface(r, dtm)
+        return bridges.find_decks(roads, surface, dsm, meshes.road_width, r, GroundBeyond(r, surface, dtm), reach=reach)
+
+    (own,) = found(_box_region(1000, 2000, 1200, 2070), 0.0)
+    assert own.c1 - own.line.project(shapely.Point(1100, 2055)) == pytest.approx(24.0)  # the abutment, past the bend
+    top_n = own.footprint().bounds[3]
+    assert top_n - 2055 == pytest.approx(23.0 + math.cos(bend) + own.half_width * math.sin(bend))  # 26.5 m
+    r = _box_region(1000, 2086 if width else 2084, 1200, 2160)
+    gap = r.min_n - top_n
+    assert 1 < gap < 4 and r.min_n - 2055 > gap + bridges.EXTEND_M + 1  # the bridge way: 29 m off (31 m)
+    if width:  # past even half the half width more
+        assert r.min_n - 2055 > gap + 0.1 + bridges.EXTEND_M + own.half_width / 2
+    (seen,) = found(r, gap + 0.1)
+    assert (seen.bridge_id, seen.c0, seen.c1) == pytest.approx((own.bridge_id, own.c0, own.c1))
+    assert found(r, gap - 0.1) == []
+    inside = _box_region(1000, 2070, 1200, 2160)
+    assert own.footprint().intersects(shapely.box(1000, 2070, 1200, 2160)) and found(inside, 0.0) == []
+
+
 def test_abutment_search_stops_25_m_past_the_bridge():
     # Long approach ways; ground and surface only agree 35 m out (e.g. trees along the approaches). The deck
     # must stay at the bridge's own ends, not wander down the approach to wherever they agree (it went 262 m).
@@ -233,6 +281,28 @@ def test_merged_streets_leave_the_span_to_the_deck_and_keep_the_path_under_it():
     roads, _ = streets.street_meshes(plan, r, DTM, ROADS)
     assert top_heights(roads, 1100, 2046, 2054).max() == pytest.approx(20.0 + meshes.LIFT_ROAD_M)  # on the deck
     assert top_heights(roads, 1090, 2049, 2051, half=1.0).max() == pytest.approx(15.0 + meshes.LIFT_FOOTWAY_M)
+
+
+@pytest.mark.parametrize("turn", [30, -30])
+def test_a_bend_at_a_bridges_end_is_paved_round_off_the_deck(turn):
+    """#101: the pavement carried round the outside of a bend where two ways meet (streets.bend_fills) is cut off the
+    decks of the ways it joins, as their bands are: where the road bends at the bridge's end, inside the deck's
+    footprint (its abutment lies past the cut), none of it lies on the span. Past the span's width it stays, as the
+    bands' outer parts do."""
+    from vuckfield import streets
+    a = math.radians(turn)
+    north = Way(3, {"highway": "secondary"}, [(1100.0, 2055.0), (1100.0 + 45 * math.sin(a), 2055.0 + 45 * math.cos(a))])
+    roads = [SOUTH, BRIDGE, north]
+    (d,) = decks(roads=roads)
+    assert d.way_ids == {1, 2, 3}
+    span = streets.deck_footprint(d)
+    assert span.contains(shapely.Point(1100.0, 2055.0))  # the node the two ways meet at
+    plan = streets.plan(roads, [], [d], region())
+    assert len(streets.bend_fills({2: {1.0, -1.0}, 3: {1.0, -1.0}}, {2: d.half_width, 3: d.half_width}, roads,
+                                  shapely.box(1000, 2000, 1200, 2100))) == 1
+    assert plan.paved.intersection(span).area < 1e-6
+    side = -1.0 if turn > 0 else 1.0  # the outside of the bend: west of a turn east
+    assert plan.paved.contains(shapely.Point(1100.0 + side * (d.half_width + 1.0), 2055.5))  # beside the span, as before
 
 
 def test_a_bridge_running_out_of_the_region_finds_its_abutment_on_the_dtm_beyond():

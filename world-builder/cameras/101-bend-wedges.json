@@ -1,0 +1,15 @@
+{
+  "issue": 101,
+  "lane": "town",
+  "what": "Where two ways of a road meet at a bend, the pavement goes on round the outside of the bend: no wedge of grass between two block ends",
+  "cameras": [
+    {"id": "mallard-drive", "from": "548186.2,120165.9,1.7", "look": "548187.7,120156.4,0.3", "note": "harlands, Mallard Drive (17 deg): the issue's own spot"},
+    {"id": "mallard-drive-air", "from": "548181.0,120147.0,14", "look": "548187.7,120156.4,0.0", "note": "harlands, Mallard Drive's bend from 14 m up"},
+    {"id": "castle-rise", "from": "547949.4,119795.1,1.7", "look": "547959.2,119789.4,0.3", "note": "harlands, Castle Rise into Castle Way (81 deg): the widest notch, 10.4 m^2 paved"},
+    {"id": "bullfinch-gardens", "from": "548032.7,119981.2,1.7", "look": "548040.2,119986.9,0.3", "note": "harlands, Bullfinch Gardens (15 deg), with a side road on the inside of the bend"},
+    {"id": "madisson-court", "from": "547774.4,119983.9,1.7", "look": "547781.5,119992.4,0.3", "note": "nursery-lane, Madisson Court into Nightingale Rise (74 deg)"},
+    {"id": "markland-way", "from": "546343.8,121230.5,1.7", "look": "546332.4,121230.9,0.3", "note": "west-park, Markland Way into Hart Close (89 deg): the corner's ramp end is gone, a footway joins the pavement round it"},
+    {"id": "baker-court", "from": "546981.5,121463.4,1.7", "look": "546990.7,121467.8,0.3", "note": "town-centre, Baker Court (40 deg), next to the building over the road"},
+    {"id": "downland-copse", "from": "547088.5,121955.8,1.7", "look": "547081.8,121948.9,0.3", "note": "town-centre, Downland Copse (20 deg): a footway joins at the bend, and the ramp end there is gone"}
+  ]
+}

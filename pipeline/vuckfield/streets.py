@@ -58,6 +58,9 @@ END_TAPER_M = 0.5               # a ramp's sides rise back to the full lift over
 NOTCH_M = 8.0                   # two ends facing each other this close are a notch's sides at a bend, not ends
 ENDS_REACH_M = 8.0              # band ends are kept this far past the region's edge (a seam vertex reads those within
                                 # a cell's diagonal + RAMP_M + END_TAPER_M of it; well inside REACH_M)
+BEND_MAX_DEG = 135.0            # two ways ending at a node and turning by less than this are a bend: its pavement goes
+                                # round the outside (#101, bend_fills)
+BEND_SEG_DEG = 22.5             # ...as an arc in steps of this (quad_segs=4, as `band` rounds a way's own bends)
 
 
 def sidewalks(way: Way) -> tuple[bool, bool]:
@@ -189,6 +192,90 @@ def band_ends(drawn, carriageway, cuts) -> object:
     return shapely.MultiLineString(keep) if keep else shapely.GeometryCollection()
 
 
+def bend_fills(sided: dict, halves: dict, ways: list[Way], reach_box) -> list[tuple]:
+    """The pavement round the outside of a bend where two ways meet (#101): (polygon, way, way) for each.
+
+    Where two carriageway ways end at one node, each one's band is cut square there (`band`). On the inside of the
+    bend they overlap; on the outside they left a wedge of grass from the kerb to the back edge, each side a block end
+    with its kerb face (Mallard Drive, harlands 548188/120157). Where the two turn by under BEND_MAX_DEG from one into
+    the other and both kept a band on the outside (`sided`: way id -> the sides, +1 its own left, -1 its right, that
+    kept one), the fill carries the band round the node: the ring between `band`'s edges (KERB_OVERLAP_M inside the
+    kerb to PAVEMENT_M out), from one band's end cap to the other's, as a way's own bend is rounded. Where the road
+    also widens there, the ring is the narrower band's, and the wider band's cap stands out past it, as where a road
+    widens on the straight (not an end, `band_ends`; North Row): a ring from one width to the other drew a sliver along
+    the wider cap where the turn is slight, and made a piece of that cap an end (Millwood Lane, budletts
+    547302/123776, 2 deg, 2 m to 5.5 m). None where another carriageway at the node (ending there or
+    running through it) leaves it on the outside of the bend: a side road's mouth is there (at a T-junction, only the
+    two ways of the road it joins make a bend, on the side away from it). halves: way id -> half its width; ways: the
+    carriageways near the region; reach_box: only nodes in it (the street plan's reach), where `band`'s line, the way
+    clipped to it, ends at the node."""
+    at: dict[tuple, list] = {}
+    through: dict[tuple, list] = {}
+    for w in ways:
+        at.setdefault(bridges._key(w.coords[0]), []).append((w, 1.0))
+        at.setdefault(bridges._key(w.coords[-1]), []).append((w, -1.0))
+        for p in w.coords[1:-1]:
+            through.setdefault(bridges._key(p), []).append(w)
+
+    def rot(v):
+        return np.array([-v[1], v[0]])
+
+    def cross(u, v):
+        return u[0] * v[1] - u[1] * v[0]
+
+    def away(c):  # the unit direction of a line's first step off its first point (None if it has none)
+        d = c[1:] - c[0]
+        far = np.nonzero(np.hypot(d[:, 0], d[:, 1]) > 1e-6)[0]
+        return d[far[0]] / np.hypot(*d[far[0]]) if far.size else None
+
+    fills = []
+    for k, ends in at.items():
+        if len(ends) < 2:
+            continue
+        node = np.asarray(ends[0][0].coords[0 if ends[0][1] > 0 else -1], float)
+        if not shapely.contains_xy(reach_box, *node):
+            continue
+        legs = []  # every way leaving the node: (way, its direction away from it, sense)
+        for w, sense in ends:
+            t = away(np.asarray(w.coords, float)[:: int(sense)])
+            if t is not None:
+                legs.append((w, t, sense))
+        for w in through.get(k, []):
+            c = np.asarray(w.coords, float)
+            i = int(np.argmin(np.hypot(*(c - node).T)))
+            legs += [(w, t, 0.0) for t in (away(c[i:]), away(c[i::-1])) if t is not None]
+        for x, (wa, ta, sa_) in enumerate(legs):
+            for y in range(x + 1, len(legs)):
+                wb, tb, sb_ = legs[y]
+                if not sa_ or not sb_ or not sided.get(wa.id) or not sided.get(wb.id):
+                    continue  # two ends of ways that kept a band (a way running through bends with its own band)
+                turn = np.degrees(np.arccos(np.clip(-ta @ tb, -1.0, 1.0)))  # 0 straight on
+                if not 1e-3 < turn < BEND_MAX_DEG:
+                    continue
+                # any other way leaving the node on the outside of the bend (not in the angle between the two, under
+                # 180 deg) is a side road there: its mouth, not grass, lies between the bands
+                s = cross(ta, tb)
+                if any(cross(ta, t) * s <= 0 or cross(t, tb) * s <= 0
+                       for z, (_, t, _) in enumerate(legs) if z not in (x, y)):
+                    continue
+                # in along a, out along b: the outside of the bend is on the right of a left turn, and on the left of
+                # a right one; each way's own left is the other hand to it where it runs in to the node
+                hand = 1.0 if cross(-ta, tb) > 0 else -1.0
+                oa, ob = rot(ta) * hand, -rot(tb) * hand
+                sa = 1.0 if (rot(ta) * sa_) @ oa > 0 else -1.0
+                sb = 1.0 if (rot(tb) * sb_) @ ob > 0 else -1.0
+                if sa not in sided[wa.id] or sb not in sided[wb.id]:
+                    continue
+                sweep = np.arctan2(cross(oa, ob), oa @ ob)
+                f = np.linspace(0.0, 1.0, max(1, int(np.ceil(abs(np.degrees(sweep)) / BEND_SEG_DEG))) + 1)
+                th = np.arctan2(oa[1], oa[0]) + sweep * f
+                u = np.column_stack([np.cos(th), np.sin(th)])
+                h = min(halves[wa.id], halves[wb.id])
+                outer, inner = node + u * (h + PAVEMENT_M), node + u * (h - KERB_OVERLAP_M)
+                fills.append((shapely.Polygon(np.vstack([outer, inner[::-1]])), wa, wb))
+    return fills
+
+
 def deck_footprint(deck: bridges.Deck):
     """Where the deck carries the road: not on the ground, so not part of the merged surfaces."""
     return deck.footprint()
@@ -274,7 +361,7 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
         return off_decks(way, shapely.union_all(parts)) if parts else shapely.GeometryCollection()
 
     carriage, foot, bands, sidewalk_lines, bodies, main_bands, public, caps = [], [], [], [], {}, [], [], []
-    near_roads = []
+    near_roads, sided = [], {}
     for w in roads:
         width = width_of(w)
         if width is None or len(w.coords) < 2:
@@ -313,10 +400,17 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
         if w.tags.get("junction") in ("roundabout", "circular") and len(mine) == 2:
             mine.remove(min(mine, key=lambda bs: bs[0].area))  # no pavement round the island: the inner band is smaller
         caps += [c for _, side in mine for c in band_caps(line, side, width / 2)]
+        sided[w.id] = {side for _, side in mine}
         mine = [b for b, _ in mine]
         bands += mine
         if w.tags.get("highway") in MAIN_CLASSES:
             main_bands += mine
+    # #101: round the outside of a bend where two ways meet, the bands carry on (off either way's decks, as they are)
+    for fill, wa, wb in bend_fills(sided, {w.id: width / 2 for w, _, width in near_roads},
+                                   [w for w, _, _ in near_roads], reach):
+        fill = off_decks(wb, off_decks(wa, fill))
+        if not fill.is_empty:
+            bands.append(fill)
 
     carriageway = shapely.union_all(carriage) if carriage else shapely.GeometryCollection()
     junction_ways = [w for w, _, _ in near_roads]

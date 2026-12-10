@@ -116,3 +116,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D125.1** 2026-12-10: The photographic texture maps are made once and kept in build/textures, keyed by what makes them
 - **D108.7** 2026-12-10: The code part counts what Python runs: comments and docstrings rebuild nothing; a build drops its record first
 - **D108.8** 2026-12-10: The four lane agents are written from one common block by world-builder/lane_agents.py; lessons that repeated go into it
+- **D101.1** 2026-12-10: Where two ways of a road meet at a bend, the pavement goes on round the outside of the bend

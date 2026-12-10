@@ -151,7 +151,6 @@ def find_decks(roads: list[Way], surface, dsm, width_of, region, beyond=None, re
     the clamped edge); without it heights outside the region are not known."""
     bbox = shapely.box(region.min_e, region.min_n, region.max_e, region.max_n)
     near = bbox.buffer(reach, join_style="mitre") if reach > 0 else bbox
-    look = bbox.buffer(reach + EXTEND_M, join_style="mitre") if reach > 0 else bbox  # every footprint that can be near
     if beyond is not None:
         surface = beyond
 
@@ -167,7 +166,14 @@ def find_decks(roads: list[Way], surface, dsm, width_of, region, beyond=None, re
             ends.setdefault(_key(p), []).append(w.id)
     decks = []
     for b in roads:
-        if not is_bridge(b) or len(b.coords) < 2 or not b.line().intersects(look):
+        if not is_bridge(b) or len(b.coords) < 2:
+            continue
+        half = width_of(b) / 2.0
+        # every footprint that can come near: it runs on up to EXTEND_M along the approaches past the bridge way, and
+        # its corners lie half the road's width off that line (where an approach bends, further out than EXTEND_M, #137)
+        if reach > 0 and not b.line().intersects(bbox.buffer(reach + EXTEND_M + half, join_style="mitre")):
+            continue
+        if reach <= 0 and not b.line().intersects(bbox):
             continue
         used = {b.id}
         coords, after = _extend(b.coords, ends, used, True, by_id)
@@ -176,7 +182,6 @@ def find_decks(roads: list[Way], surface, dsm, width_of, region, beyond=None, re
         b_start = line.project(shapely.Point(b.coords[0]))
         b_end = line.project(shapely.Point(b.coords[-1]))
         lo, hi = min(b_start, b_end), max(b_start, b_end)
-        half = width_of(b) / 2.0
         c0 = _abutment(line, lo, 0.0, half, surface, dsm, inside)
         c1 = _abutment(line, hi, line.length, half, surface, dsm, inside)
         z0 = float(surface.sample(*line.interpolate(c0).coords[0]))
