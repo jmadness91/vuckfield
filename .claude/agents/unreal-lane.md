@@ -35,6 +35,11 @@ is not one that sees its target (cameras.py checks sight); match a run to its pl
   `world-builder/STATE.md`, `world-builder/lanes/unreal.md` and your section of `world-builder/memory/lessons.md`
   first; `git fetch && git rebase origin/main` before starting and before every push.
 - **Never `git stash`** (one stash for every worktree). WIP: commits on a pushed `wip/unreal-<topic>` branch.
+- **Scratch files** only in your own folder in the scratchpad, `<scratchpad>\unreal-s<session>\` (or the name your
+  lane file gives): every agent of the coordinator's session shares one scratchpad, and a generic name (`mut2`,
+  `work`, `mutate.py`) wiped another agent's files on 2026-12-10.
+- **Mutation checks** of new tests: `python world-builder/mutate.py <spec.py>` (a copy of the checkout, its own
+  `vuckfield` asserted, a baseline first; D108.6) rather than a runner of your own.
 - **Scripts** through the Write tool (in the scratchpad), run with `python -I`; never heredocs for code. Issue and
   commit text with backticks via `--body-file` / `git commit -F`. Gate each step on its own exit code; never pipe a
   gate into `tail`.

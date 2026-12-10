@@ -22,8 +22,9 @@ Check, in order:
    author did not mention; "worse" counts as much as "better". Check the base is what the commit cites (a rebase
    onto another lane's batch moves the numbers).
 3. **Mutation check of every new test.** For each new or changed test, break the code it guards one line at a time
-   (in a scratch copy: `git archive HEAD pipeline | tar -x -C <scratch>`, never the worktree) and run the test:
-   it must fail. A test that passes on a mutant, or whose parameter sits at a trivial value (a ridge exactly
+   and run the test: it must fail. Use `python world-builder/mutate.py <spec.py>` (spec: TESTS and MUTANTS; it
+   works on a copy, never the worktree, asserts the copy's own `vuckfield` is imported, runs a baseline first);
+   write the spec in your own scratchpad folder (`reviewer-<lane>-<issue>\`: the scratchpad is shared). A test that passes on a mutant, or whose parameter sits at a trivial value (a ridge exactly
    centred, an axis-aligned box at the origin), is a finding. Report mutants tried / killed.
 4. **Readers of what changed.** Grep every reader of each changed constant, function or surface; for each, say
    whether the change was carried to it (lessons, Promoted 2).

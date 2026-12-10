@@ -107,3 +107,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D121.2** 2026-12-10: The region levels keep the 2 + 4 s settle; the world level and the cameras keep 0.5 + 0.5 s
 - **D32.1** 2026-12-10: Budletts' two sunken lanes go onto their floors; two stretches of one road at most 12 m apart are one
 - **D105.1** 2026-12-10: A front door's bay is read along its wall's whole run, and may stand across a straight joint
+- **D108.6** 2026-12-10: Mutation checks run through one shared tool, world-builder/mutate.py

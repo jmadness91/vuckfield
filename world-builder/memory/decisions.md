@@ -3125,3 +3125,21 @@ Consequences:
 - One door (town-centre 420045089) moves 10.2 m: its new bay had a building in front (#91), so it went to another
   wall, 2.8 m higher, before the wall's other bays were tried (#131).
 - UNVERIFIED in Unreal: cameras `world-builder/cameras/105-door-ties.json`.
+## D108.6: Mutation checks run through one shared tool, world-builder/mutate.py
+2026-12-10. #108. Every lane and reviewer mutates new tests (lessons, Promoted 3), and each wrote its own runner: at
+least six on 2026-12-10 (the coordinator two, the reviewers two, buildings, unreal, textures several). Two of them
+read nothing: a mutated copy imported the worktree's editable `vuckfield`, so every mutant "survived" (buildings, 20
+min), or a scratch build rebuilt the worktree's region (town, 3 min). And a runner's folder named `mut2` was wiped
+by another agent's `mut2` in the shared scratchpad.
+- `python world-builder/mutate.py <spec.py>`: the spec lists TESTS and MUTANTS (name, path under pipeline/, old,
+  new); the tool copies the checkout (pipeline/ without its venv, regions/, world.json) to a temporary folder,
+  asserts in the copy's conftest that `vuckfield` is the copy's, runs a baseline that must pass, then each mutant
+  (exact-once replacement, CRLF-blind) with building and Blender off; a table, exit 0 only if all are killed.
+- The reviewer agent's step 3 and the lane agents' common block point to it; scratch files go in a folder named for
+  the lane and session.
+Why: the same 60-line runner, rewritten per task, failed in the same two ways twice in one day.
+Rejected: mutmut or another package (a new dependency in every lane's venv, and it mutates on its own schedule,
+not the lines a change added); real-data mutants in the tool (they need builds: keep mutants' builds, as buildings
+did for #81, or mutate captured inputs).
+Consequences: verified on #108's 25 mutants (all killed) plus a control that must survive and one that must not
+apply. Real-data tests skip in the copy.

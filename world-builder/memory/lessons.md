@@ -144,6 +144,14 @@ one run); "a D number is not yours until it is on main" (D108.1).
   from the copy's `pipeline/` is safe (`pythonpath = ["."]`). And decisions.md merges by union: a decision rewritten in
   a later commit of the same branch came out of a rebase with both versions' changed lines (D32.1's title twice);
   `decisions.py check` caught it. Squash a branch's rewrites of one entry, or check after every rebase.
+- **2026-12-10 (coordinator): agents of one session share one scratchpad; name your folder for your lane and session.**
+  The unreal lane's mutation check made `scratchpad\mut2` at 12:44 and replaced the coordinator's `mut2` (its #108
+  mutation runner, and the reviewer's runner that read it). Lanes that used `town16\`, `b14\` lost nothing. And one
+  runner per task is one more chance to get it wrong: two of six hand-written mutation runners that day read the
+  worktree's `vuckfield`, not the mutated copy. Use `world-builder/mutate.py` (D108.6).
+- 2026-12-10 (coordinator): the coordinator's brief is a source of truth for four lanes; one contradiction in it
+  (step 3 said "every build writes inputs.json", the seed note said it lands within the hour) cost the unreal lane 5
+  min. Before sending briefs, read each once as its lane would, and say for every new tool whether it is on main.
 
 ## Town
 
