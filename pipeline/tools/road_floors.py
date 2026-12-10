@@ -7,7 +7,10 @@ For each drawn road near a region (same-named ways joined), reads the 1 m DTM ac
   over MIN_BANK_M on both sides, the floor's centre 1-5 m off the drawn centre, the drawn road's near edge on the
   floor (within NEAR_EDGE_M) and its far edge up the bank (over FAR_EDGE_M);
 - extended both ways while the floor stays plain and its offset carries on (within STEP_JUMP_M of the last few),
-  until the offset falls to END_OFFSET_M (a natural end) or the floor is lost.
+  until the offset falls to END_OFFSET_M (a natural end) or the floor is lost;
+- two stretches of one road on the same side at most MAX_MISS_M apart made one, the offset bridged between them
+  (D32.1: the A272 at Budletts, whose floor's offset dips under 1 m for 6 m); two left apart whose lines would still
+  overlap are flagged (`_overlap_m`), to be decided together.
 Each stretch's line runs along the floor's centre (the offset median-filtered over SMOOTH_SECTIONS and averaged), and
 leaves it for the road as drawn over floors.TAPER_M at each end (longer where the offset there is larger, by
 floors.TAPER_SLOPE): its ends lie on the road, so the build's move (floors.snap) joins it without a step. Printed as
@@ -79,6 +82,49 @@ def runs(ok: np.ndarray, sign: np.ndarray, min_len: int):
     return out
 
 
+def _offsets(a: int, b: int, accepted: np.ndarray, c: np.ndarray, d: np.ndarray):
+    """A stretch's sections a..b, the floor's offset along them (taken where accepted, interpolated between, then
+    median-filtered over SMOOTH_SECTIONS and averaged over 3), and its tapers' lengths at each end."""
+    idx = np.arange(a, b + 1)
+    good = accepted[idx]
+    dd = np.interp(idx, idx[good], d[idx][good])
+    dd = ndimage.uniform_filter1d(ndimage.median_filter(dd, SMOOTH_SECTIONS, mode="nearest"), 3, mode="nearest")
+    t0 = max(floors.TAPER_M, abs(dd[0]) / floors.TAPER_SLOPE)
+    t1 = max(floors.TAPER_M, abs(dd[-1]) / floors.TAPER_SLOPE)
+    return idx, dd, t0, t1
+
+
+def _merged(spans: list[dict], c: np.ndarray, d: np.ndarray) -> list[dict]:
+    """Stretches of one road, in order along it, with any two on the same side of it at most MAX_MISS_M apart (as much
+    lost floor as one stretch carries across) made one: the floor runs on between them, so the road stays on it. Each
+    one's natural end there (where its offset fell to END_OFFSET_M for a section or two: budletts' A272 at
+    547353/123487, both stretches' at one section) is dropped and the offset bridged across. Kept apart, the second line
+    would pull the road back onto its drawn line inside the first's taper and out again: a kink. Two left apart whose
+    lines still overlap (further apart, or on opposite sides) keep `overlap_m`, how far, for whoever decides them."""
+    out = []
+    for sp in sorted(spans, key=lambda s: s["a"]):
+        sp = {**sp, "overlap_m": 0.0}
+        if out:
+            prev = out[-1]
+            if prev["sign"] == sp["sign"] and c[sp["a"]] - c[prev["b"]] <= MAX_MISS_M:
+                accepted = prev["accepted"] | sp["accepted"]
+                for k in (prev["natural"][1], sp["natural"][0]):
+                    if k is not None and prev["a"] < k < sp["b"]:
+                        accepted[k] = False
+                out[-1] = {"a": prev["a"], "b": max(prev["b"], sp["b"]), "sign": sp["sign"], "accepted": accepted,
+                           "natural": [prev["natural"][0], sp["natural"][1]],
+                           "core_m": prev["core_m"] + sp["core_m"], "overlap_m": prev["overlap_m"]}
+                continue
+            *_, t1 = _offsets(prev["a"], prev["b"], prev["accepted"], c, d)
+            _, _, t0, _ = _offsets(sp["a"], sp["b"], sp["accepted"], c, d)
+            overlap = float(c[prev["b"]] + t1 - (c[sp["a"]] - t0))
+            if overlap > 0:
+                prev["overlap_m"] = max(prev["overlap_m"], overlap)
+                sp["overlap_m"] = overlap
+        out.append(sp)
+    return out
+
+
 def propose(region: Region, ways, dtm) -> list[dict]:
     out = []
     for name, line, mine in roads_near(region, ways):
@@ -99,21 +145,22 @@ def propose(region: Region, ways, dtm) -> list[dict]:
         keep = (s["width"] >= KEEP_FLOOR_M) & (s["width"] <= MAX_FLOOR_M) & (
             np.maximum(s["bank_left"], s["bank_right"]) > KEEP_BANK_M) & (np.abs(d) <= MAX_OFF_M + 1.0)
         taken = np.zeros(len(c), bool)
+        spans = []
         for i0, i1 in runs(core, np.sign(d), int(CORE_RUN_M / floors.FLOOR_STEP_M)):
             if taken[i0:i1 + 1].any():
                 continue
             sg = np.sign(d[i0])
             accepted = np.zeros(len(c), bool)
             accepted[i0:i1 + 1] = keep[i0:i1 + 1] & (np.sign(d[i0:i1 + 1]) == sg)
-            ends = []
+            ends, natural = [], []
             for step, start in ((-1, i0), (1, i1)):
-                k, misses, last = start, 0, start
+                k, misses, last, nat = start, 0, start, None
                 hist = list(d[i0:i1 + 1][accepted[i0:i1 + 1]][::-step][:5])  # the last few taken, nearest first
                 while 0 <= k + step < len(c):
                     k += step
                     recent = np.median(hist[:5])
                     if keep[k] and abs(d[k]) <= END_OFFSET_M and abs(d[k] - recent) <= 2 * STEP_JUMP_M:
-                        last = k  # a natural end: the road as drawn is back on (or beside) the floor's middle
+                        last = nat = k  # a natural end: the road as drawn is back on (or beside) the floor's middle
                         accepted[k] = True
                         break
                     if keep[k] and np.sign(d[k]) == sg and abs(d[k] - recent) <= STEP_JUMP_M:
@@ -125,15 +172,15 @@ def propose(region: Region, ways, dtm) -> list[dict]:
                         if misses * floors.FLOOR_STEP_M > MAX_MISS_M:
                             break
                 ends.append(last)
+                natural.append(nat)
             a, b = ends
             taken[a:b + 1] = True
-            idx = np.arange(a, b + 1)
-            good = accepted[idx]
-            dd = np.interp(idx, idx[good], d[idx][good])
-            dd = ndimage.uniform_filter1d(ndimage.median_filter(dd, SMOOTH_SECTIONS, mode="nearest"), 3, mode="nearest")
+            spans.append({"a": a, "b": b, "sign": sg, "accepted": accepted, "natural": natural,
+                          "core_m": float(c[i1] - c[i0] + floors.FLOOR_STEP_M)})
+        for sp in _merged(spans, c, d):
+            a, b, accepted = sp["a"], sp["b"], sp["accepted"]
+            idx, dd, t0, t1 = _offsets(a, b, accepted, c, d)
             # the line: the floor's centre, leaving it for the road as drawn over a taper at each end
-            t0 = max(floors.TAPER_M, abs(dd[0]) / floors.TAPER_SLOPE)
-            t1 = max(floors.TAPER_M, abs(dd[-1]) / floors.TAPER_SLOPE)
             ca, cb = c[a] - t0, c[b] + t1
             cut = []
             if ca < 0:
@@ -156,10 +203,11 @@ def propose(region: Region, ways, dtm) -> list[dict]:
                         f"{np.median(far[idx]):.1f} m up the bank (up to {far[idx].max():.1f})"),
                 "_from": [round(float(qx[0]), 1), round(float(qy[0]), 1)],
                 "_to": [round(float(qx[-1]), 1), round(float(qy[-1]), 1)],
-                "_length_m": round(float(cb - ca), 1), "_core_m": round(float(c[i1] - c[i0] + floors.FLOOR_STEP_M), 1),
+                "_length_m": round(float(cb - ca), 1), "_core_m": round(sp["core_m"], 1),
                 "_owner": next((r.id for r in [region, *world.nearby_regions(region, 0.0)]
                                 if r.min_e <= mid[0] <= r.max_e and r.min_n <= mid[1] <= r.max_n), None),
                 "_ends_off_road": cut,
+                "_overlap_m": round(sp["overlap_m"], 1),  # with the stretch before or after it, left apart
             })
     return out
 
@@ -181,7 +229,10 @@ def main(argv: list[str]) -> int:
             found.append(p)
             print(f"{rid}: {p['road']} {p['ways']} {p['_length_m']:.0f} m (core {p['_core_m']:.0f}) "
                   f"E{p['_from'][0]:.0f}/{p['_from'][1]:.0f} -> E{p['_to'][0]:.0f}/{p['_to'][1]:.0f}, "
-                  f"kept by {p['_owner']}; {p['why']}" + (f"; ENDS OFF THE ROAD: {p['_ends_off_road']}" if p["_ends_off_road"] else ""))
+                  f"kept by {p['_owner']}; {p['why']}"
+                  + (f"; ENDS OFF THE ROAD: {p['_ends_off_road']}" if p["_ends_off_road"] else "")
+                  + (f"; ITS LINE OVERLAPS A NEIGHBOUR'S BY {p['_overlap_m']:.0f} M: decide them together"
+                     if p["_overlap_m"] > 0 else ""))
     if out_path:
         Path(out_path).write_text(json.dumps(found, indent=1))
     return 0

@@ -3023,3 +3023,64 @@ reverting everything (the world level and cameras were measured at 38 + 11 views
 build, apart from these river views).
 Consequences: to bring the region levels to 0.5 + 0.5 s, measure each view's own noise first (two 2 + 4 s passes in
 one session), then compare the cold 0.5 + 0.5 s pass against that, per view (#121).
+## D32.1: Budletts' two sunken lanes go onto their floors; two stretches of one road at most 12 m apart are one
+2026-12-10. #32 (region 11, budletts), D77 and D78 applied. `tools/road_floors.py budletts` proposed three stretches;
+budletts keeps two lines (`road_floors`):
+- **A272, Budletts Lane** (4119253, and London Road 8134753 to the roundabout; primary, 60 mph, drawn 7.5 m), 247 m
+  from 547155/123480 to 547399/123485: a floor 4.5 m wide at the tool's 0.15 m tolerance (5.5-7.5 m within 0.5 m),
+  between banks 2.3/2.1 m (1.5-3.5 m), under a continuous canopy, rising smoothly at 2.6 %; OSM draws the road 3.6 m
+  north of it (up to 4.9 m), on the north bank's slope, its far edge 2.4 m up the bank (up to 3.3).
+- **Millwood Lane** (92720337; residential, 30 mph, drawn 5.5 m), 143 m from 547345/123725 to 547453/123632: a floor
+  4.2 m wide (5-9 m within 0.5 m), banks 1.1/1.4 m (up to 2.8); drawn 4.0 m off it (up to 4.8), its far edge 1.0 m up
+  (up to 2.4). Its holloway runs 547367-547415; the rest of the line is its tapers, over flat ground.
+Neither floor leaves room for a pavement (D78), so neither road has one along its line (OSM tags no sidewalk on either;
+a 60 mph A road in a holloway has none).
+
+The tool proposed the A272 as two stretches, 211 m and 56 m, their lines overlapping by 20 m: at 547348-547352 the
+holloway's bottom narrows to a V 1.5-2.5 m wide, the floor's centre reads 1 m off the drawn road there, and both
+stretches end naturally at that one section. `road_floors.py` now makes two stretches of one road on the same side at
+most MAX_MISS_M (12 m, the lost floor one stretch carries across) apart one (`_merged`): the natural ends between them
+are dropped and the offset bridged, so the line stays on the floor (2.0-2.4 m off the drawn road there). Two left apart
+whose lines would still overlap (further apart, or on opposite sides of the road) are flagged (`_overlap_m`), to be
+decided together. It changes no other proposal in the world (all eleven regions re-run; the kept lines identical, the
+review's run too) and flags none.
+Why: the A272's and Millwood Lane's floors are plain for 50-250 m, both banks over 1-2 m, with the roads drawn 3.5-5 m
+off them up the bank: D77's case. Kept as proposed, the A272's second line would pull the road back onto its drawn line
+inside the first's taper and out again: from 2.4 to 0.1 m off within about 4 m.
+Rejected:
+- the two A272 lines as proposed (the kink above); the first alone (leaves 56 m drawn 1.6-2 m off the floor);
+- merging wherever the two lines would overlap (the first version): it bridged up to 60-80 m, overriding MAX_MISS_M,
+  and held a road 3.6-3.9 m off its drawn line across open ground, or up the bank where the road was back on its floor
+  (review rv32);
+- leaving the A272 as drawn: its carriageway covered 59 % of the floor line, up to 1.17 m over the floor;
+- a narrower A272 to fit the floor: road widths by class are shared by every region (`meshes.ROAD_WIDTH_M`).
+Consequences (budletts built without and with the lines, the same code; `scratchpad\town16` mfl.py, tmoved.py,
+glbdiff.py; the review's `scratchpad\rv32`):
+- carriageway on the A272's floor line: drawn at 59 % -> 100 % of it, over the floor median 0.24 -> 0.07 m, max 1.17 ->
+  0.34 m (over the V's bottom; 0.18 where the floor is at least 3 m wide); Millwood Lane 4 % -> 100 %, max 0.20 m;
+- carriageway over 15 deg 108.8 -> 92.1 m^2 (over 25 deg 5.7, unchanged). The A272's north edge still stands about
+  0.4 m up the bank at 547275-547305 (up to 20 deg), where the floor is 1.75-3 m wide;
+- paving drawn 18,566 -> 17,047 m^2: 1,519 m^2 of default bands beside the two roads, 872 of it inside the no-room
+  strips; paving over 1:3 256.5 -> 253.0 m^2; paving under the ground 8.9 m^2 before and after;
+- terrain moves only along the two lines (1,952 vertices in 41 clusters, -2.0 to +2.1 m, all within 14 m of a line).
+  The north banks the drawn roads had cut come back up towards the LIDAR's, the floors are lowered, and the banks
+  beside the carriageway are cut back: the 7.5 m A272 lies on a 4.5 m floor and the ground is still shaped for the
+  pavement bands not drawn (D78), so a shelf of 2-3 m at road level runs beside it and the holloway reads wider at
+  road level. Ground within 12 m of the line more than 1 m under the LIDAR: A272 864 -> 1,460 m^2 (5.9 m^2 a metre,
+  the most of any kept line, against 2.0-5.4), its south bank, intact before, cut up to 2.0 m (547237/123474: 2.4 m
+  over the floor -> 0.4 m); Millwood Lane 72 -> 204 m^2. A look for the owner;
+- one building is refitted, the Willows Sawmill's shed 653257524 (its floor +0.42 m). Its door, on the lane side,
+  rises 37.89 -> 38.39 m (the LIDAR's ground there is 38.6) and its one-block step becomes a flight of 7 (0.94 m) down
+  to the ground in front, graded 0.6-1.0 m under the LIDAR by the lane's shaping. Along that wall the ground saw-tooths:
+  the grid vertices 0.1-0.5 m from it are held near the LIDAR (38.00-38.92) while their neighbours 1.5-2 m out are cut
+  to 37.24-37.32 for the band not drawn, steps of up to 1.32 m between neighbours (0.48 m before), a jagged line at
+  the brick base (`previews\b32\after\pairs\sawmill-shed-door.jpg`). A look for the owner, with the shelf above.
+  The manifest's counts (front doors, steps, walls) are unchanged;
+- trees 6,023 -> 6,028: 40 placed and 35 gone, off the moved carriageway; 14 re-grounded by -1.2 to +1.7 m; none on
+  carriageway or paving; water and landmarks unchanged;
+- `test_floors.py` reads every defined region's lines, not only the world's (a region not built is left out and named
+  at the end); it measures the on-floor share where a line moves its road (over 1 m off it): Millwood Lane is on its
+  floor along 58 % of its length and 65 % of where it moves the road, its 1:8 tapers from 3.6 and 4.7 m taking 65 of
+  its 143 m; and the carriageway over the floor where the floor is at least 3 m wide (the A272's V, 15 points in three
+  places, is covered by the carriageway, up to 0.34 m over its bottom).
+UNVERIFIED in Unreal (budletts is not yet in the world).

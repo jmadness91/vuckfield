@@ -134,6 +134,16 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-10 (unreal, #121): every stage of a monitor's pipe must flush each line. `tail -F log | grep
   --line-buffered ... | cut -c1-260` delivered nothing for 4 minutes of a live run: `cut` held its output in a buffer.
   Cut the line in grep (`-oE 'pattern.{0,200}'`) instead of piping into another tool.
+- 2026-12-10 (town): copy a build with its file times (`cp -rp`, not `cp -r`). Regions are judged by their
+  `inputs.json` records, but the world's surround still by file time: the town lane's `cp -r` of main's build made a
+  stale `surround.glb` (2026-12-08) look newer than its inputs, and `test_uvs_stay_where_unreal_can_hold_them[world]`
+  failed on it in the review's run (it skips while the surround reads stale). Re-copied with `-p`, it skips again.
+  And in a scratch copy of the tree, `python -I -m vuckfield build <id>` imports the lane's editable install, not the
+  copy: it began rebuilding the worktree's ringles-cross under a running review before it was stopped. Run a copy's
+  pipeline through a wrapper that puts its `pipeline/` first on `sys.path` (`scratchpad\town16\vfcli.py`); pytest run
+  from the copy's `pipeline/` is safe (`pythonpath = ["."]`). And decisions.md merges by union: a decision rewritten in
+  a later commit of the same branch came out of a rebase with both versions' changed lines (D32.1's title twice);
+  `decisions.py check` caught it. Squash a branch's rewrites of one entry, or check after every rebase.
 
 ## Town
 
@@ -225,6 +235,25 @@ one run); "a D number is not yours until it is on main" (D108.1).
   - A tolerance used as a mask must match the reach of the rule it masks. The cap's mask read 2.99 m + 1 mm against
     `_kerb_cap`'s 3 m, and so uncapped paving beside public roads (new-barn-lane 547180/119530, +0.20 m). The
     reviewer found it.
+- **2026-12-10 (town, #32, #123): a new region runs other lanes' code on shapes it has never seen; build it locally
+  before queueing its definition.** Budletts' first build crashed in `roofs._caps` (a GeometryCollection's boundary is
+  None) on one house of 203, while every other region builds. Found 1.3 min into the first local build, it became #123
+  for the textures lane before anything was queued; pushed, the definition would have turned CI and every lane's
+  pytest and Unreal pipeline step red. Also: budletts' point classes, cut for the draft bbox (to N 123864), looked done;
+  check each cached raster's bounds against the approved bbox, not that the file exists.
+- 2026-12-10 (town, #32, D32.1): a merge rule needs its own limit, and a test must reach the cases between "merge" and
+  "keep apart". `road_floors.py` proposed the A272 as two lines overlapping by 20 m; the first fix merged any two whose
+  lines overlapped, which the reviewer showed would bridge up to 60-80 m of open ground or of road back on its floor,
+  past MAX_MISS_M (the limit one stretch already had), and 8 of 28 mutants of it survived the two synthetic tests (a
+  straight road at the origin, offsets checked to "under -1.5"). Now: merge within MAX_MISS_M, flag overlaps left
+  apart, tests on a rotated road at BNG coordinates with offsets pinned and a case each side of every limit (15 of 15
+  killed). Also: tests that `pytest.skip` inside a loop over regions let one unbuilt region switch off the checks of
+  all the others; skip at the end, naming what was not checked.
+- 2026-12-10 (town, #32): consequences are what the build shows beside the change, not what the rule meant. D32.1's
+  first record said the floor lines put the banks "back to the LIDAR's"; the review measured them cut more (A272
+  864 -> 1,460 m^2 over 1 m under the LIDAR: a 7.5 m road on a 4.5 m floor, ground still shaped for the bands D78 does
+  not draw), a shed's door raised 0.5 m onto a 7-step flight, and 1,519 m^2 of paving gone where the record said 872.
+  Measure the ground under and beside a moved road against the DTM, both sides, before writing the record.
 
 ## Buildings
 
