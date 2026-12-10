@@ -372,10 +372,14 @@ def test_built_doors_over_their_ground_stand_on_steps(region_id):
     assert not [(i, j) for i, j in zip(*near.query(plans, predicate="intersects")) if i < j]
 
 
-def _street_tops(path):
-    """roads.glb's top faces (not the skirts): plan triangles (x, -z), their heights (y) and slopes (rise over run)."""
+def _street_tops(path, material=None):
+    """roads.glb's top faces (not the skirts): plan triangles (x, -z), their heights (y) and slopes (rise over run);
+    only those of `material` (its glTF name) if given, None if it has none."""
     scene = trimesh.load(path, force="scene", process=False)
-    tri = np.concatenate([g.vertices[g.faces] for g in scene.geometry.values()])
+    tri = [g.vertices[g.faces] for g in scene.geometry.values() if material in (None, g.visual.material.name)]
+    if not tri:
+        return None
+    tri = np.concatenate(tri)
     normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
     length = np.linalg.norm(normal, axis=1)
     up = (length > 1e-12) & (normal[:, 1] > 0.2 * length)
@@ -397,18 +401,10 @@ NO_ROOM_BUILDING_M, NO_ROOM_ROAD_M, NO_ROOM_MEET_M = 0.2, 0.45, 0.03
 def _glb_tops(path, material=None):
     """A glb's top faces (_street_tops' plan and heights; only those of `material` if given) with an STRtree of the
     plan triangles; None if it has none."""
-    if material is not None:
-        scene = trimesh.load(path, force="scene", process=False)
-        tri = [g.vertices[g.faces] for g in scene.geometry.values() if g.visual.material.name == material]
-        if not tri:
-            return None
-        tri = np.concatenate(tri)
-        normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-        length = np.linalg.norm(normal, axis=1)
-        up = (length > 1e-12) & (normal[:, 1] > 0.2 * length)
-        plan, top = np.stack([tri[up][:, :, 0], -tri[up][:, :, 2]], axis=2), tri[up][:, :, 1]
-    else:
-        plan, top, _ = _street_tops(path)
+    tops = _street_tops(path, material)
+    if tops is None:
+        return None
+    plan, top, _ = tops
     return plan, top, shapely.STRtree(shapely.polygons(np.concatenate([plan, plan[:, :1]], axis=1)))
 
 
@@ -519,9 +515,13 @@ def test_built_doors_over_their_ground_read_from_the_glbs(region_id):
     - no door whose sill stands within STEP_MIN of its ground has a flight;
     - each door whose sill stands more than STEP_MIN over it and has no flight has something in front of it that
       leaves one no room (BuiltDoor.no_room), and there are no more of them than the build counts (front_steps_none).
-    A door is judged where its region's terrain is drawn under it: all but 56 of 6,181, at the regions' edges, which
-    must lie on them (their ground is the next region's; read on its terrain.glb, the ground the build stood one of
-    them on stood 9 cm higher, #126). One within FLOAT32_M of STEP_MIN is not judged."""
+      That reason is read from this region's glbs alone: a landmark building (its own glb), and the next region's
+      buildings and carriageways past the seam, which steps.plan also keeps clear of, are not read; if a bare door at
+      one of them trips this, that is why.
+    A door is judged where its region's terrain is drawn under it: all but a few at the regions' edges (56 of 6,181 on
+    54ec7a7's build), which must lie on them. Their ground is the next region's; read on its terrain.glb, the ground
+    the build stood one of them on stood 9 cm higher (#126; once fixed, they can be judged there). One within
+    FLOAT32_M of STEP_MIN is not judged."""
     import regions
     from vuckfield.region import Region
     if not regions.built(region_id):
