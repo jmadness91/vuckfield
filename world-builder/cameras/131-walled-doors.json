@@ -1,0 +1,11 @@
+{
+  "issue": 131,
+  "lane": "buildings",
+  "what": "A front door whose bay has a building in front of it takes a free bay of its own wall, where that faces its street as well as the next wall, before moving to another wall",
+  "cameras": [
+    {"id": "towncentre-420045089-old", "from": "547278.3,121227.9,1.7", "look": "547271.5,121229.2,1.5",
+     "note": "town-centre 420045089's east wall (#105's pair 09): its door and flight are back, in the bay #105 left, with the ground-floor window beside them; the floor 2.78 m lower"},
+    {"id": "towncentre-420045089-new", "from": "547267.1,121244.6,1.7", "look": "547265.7,121237.7,1.5",
+     "note": "town-centre 420045089's north wall: the door #91 moved there has gone back to the east wall, a window in its place"}
+  ]
+}

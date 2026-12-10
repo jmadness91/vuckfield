@@ -3277,3 +3277,40 @@ a region, 16.5 MB over 11), and town-centre's rail.glb (its platform, +1.2 MB). 
 primitives coloured and some not (paving draws white: no change). The set goes into data/cache/textures with the push:
 every worktree's regions read that folder's listing (`inputs.py`), so every lane rebuilds, which the code change makes
 anyway. UNVERIFIED in Unreal: cameras `world-builder/cameras/127-tarmac.json` (7 views).
+## D131.1: A walled front door takes a free bay of its own wall, unless the next wall faces its street better
+2026-12-10. #131. Refines D84 (#91). Where the door drawn on front_door's wall has a building within FRONT_CLEAR_M
+straight in front of it (`_walled`), `meshes.building_meshes` now looks first along that wall (`_other_bays`): points
+whole bays (textures.BAY_M) along the outline from the drawn door, either way, as far as the outline runs on as one
+wall (each corner passed turning by less than roofs.RUN_TURN_DEG, as `roofs._frames` joins a run), nearest
+front_door's point first, two within roofs.TIE_M the later along the outline. Each bay is tested where its door would
+stand (`_walled_at`, the door's foot moved as far) before the building is drawn with it, then as drawn (a bay that
+cannot hold a door draws it in the nearest that can). The first free one takes the door, unless the wall D84 would
+move it to faces its street better, as front_door ranks walls (`_facing_rank`, read from each drawn door's middle: a
+public road before a road before a street or path, then the nearer to 0.1 m; a tie stays on its own wall). The floor
+then follows the door as before (D81, #94). Counted `front_doors_rebayed`, apart from `front_doors_moved`.
+Why: #105's tie rule put town-centre 420045089's door in its east wall's other bay, which a building stands in front
+of. D84 moved it 10.2 m to the north wall, the floor rose 2.78 m with it, and the east wall's ground floor went blank
+under the floor (the -Full on b1741ff, pair `09_towncentre-420045089-old`). Its old bay on the same wall was free.
+Measured (eleven regions, building_meshes on inputs captured from 7efcd7b's build, against `git archive 7efcd7b`;
+`scratchpad\b16\m131.py`, `cmp131.py`, `chk131.py`):
+- Of the 329 doors D84 moves, 2 have a free bay on their own wall. 327 stand on walls where every bay is walled (party
+  walls). An independent check slid a 1 m door every 0.1 m along each such wall: 326 have no free place at all, and
+  ringles-cross 460995705 has 0.2 m free by a corner, where none of its run's bays falls.
+- town-centre 420045089 takes its free bay: the door and its one-step flight are back on the east wall, the floor
+  2.78 m lower. town-centre 437671717 does not: its free bay is on the end of a staggered terrace (front_door read its
+  wall from the middle, through the next house), facing a path 23.3 m off; the wall D84 gives it faces a path 4.6 m
+  off, in a row with its neighbours' doors.
+- Walls a raised floor leaves blank: against the same inputs with D84 off, D84's 329 moves raise 148 floors (3 by
+  over 1 m, 1 by over 2 m) and lower 180. One building has facade walls whose lowest window row stands 2 m or more
+  over the ground along them because of it: 420045089, two walls. Now none: 140 such walls in the eleven regions ->
+  138, as with D84 off.
+- Nothing else changes: every other door, floor and flight is as before. Buildings drawn in town-centre: 3,927 ->
+  3,929; building_meshes 36.4 s before and after (photos off in both).
+Rejected:
+- The free bay always (the issue's "done when"): it puts 437671717's door on the stagger, off the row of doors.
+- Every wall D84 picks again also trying its own bays: it changes no door in the eleven regions.
+- Drawing each bay to test it: a party wall's every bay is drawn, a building each, for nothing (town-centre 166 more
+  buildings drawn, ringles-cross 179, about 1 s each); the test where the door would stand skips them.
+- Each bay's floor from the ground at its point (as D84 does for a new wall): the same floors in every case, since the
+  floor follows the drawn door.
+Consequences: UNVERIFIED in Unreal: cameras `world-builder/cameras/131-walled-doors.json`.

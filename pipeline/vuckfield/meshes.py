@@ -1046,7 +1046,11 @@ def _walled(door: roofs.Part, origin: tuple[float, float], outline, buildings) -
     FRONT_CLEAR_M straight in front of it, anywhere across the width its step would take (steps.WIDTH_M, on its
     middle): `buildings` (shapely, BNG: other buildings near it) or its own outline turning back across it. A door
     front_door put on a wall shared with the next house was drawn against that house's wall (#91)."""
-    foot = np.asarray(door.verts)[:2, :2] + np.asarray(origin, dtype=float)
+    return _walled_at(np.asarray(door.verts)[:2, :2] + np.asarray(origin, dtype=float), outline, buildings)
+
+
+def _walled_at(foot: np.ndarray, outline, buildings) -> bool:
+    """_walled for a door's foot ((2, 2), BNG), drawn or not."""
     dirs = steps._outward(foot, outline)
     if dirs is None:
         return False
@@ -1056,6 +1060,63 @@ def _walled(door: roofs.Part, origin: tuple[float, float], outline, buildings) -
     if buildings is not None:
         hit |= shapely.contains_xy(buildings, pts[:, 0], pts[:, 1])
     return bool(hit.any())
+
+
+def _facing_rank(door: roofs.Part, origin: tuple[float, float], outline, targets) -> tuple[int, float]:
+    """#131: how well a drawn front door ("door" part, local metres) faces its street, read as front_door reads a wall
+    (_facing, from the door's middle): (k, d) for the first of `targets` (public roads, roads, streets: best first)
+    lying straight out in front of it within FRONT_REACH_M, d its distance to 0.1 m; (len(targets), inf) for none.
+    Lower is better."""
+    foot = np.asarray(door.verts)[:2, :2] + np.asarray(origin, dtype=float)
+    dirs = steps._outward(foot, outline)
+    if dirs is not None:
+        mid, d = foot.mean(axis=0), np.array([-dirs[0][1], dirs[0][0]]) * 0.01  # _facing looks to the right of p0 -> p1
+        for k, target in enumerate(targets):
+            if target is not None and not target.is_empty:
+                dist = float(_facing((mid - d)[None], (mid + d)[None], target, FRONT_REACH_M)[0])
+                if math.isfinite(dist):
+                    return k, round(dist, 1)
+    return len(targets), math.inf
+
+
+def _other_bays(outline: Polygon, point: tuple[float, float], foot: np.ndarray) -> list[tuple[tuple, np.ndarray]]:
+    """#131: (point, foot) for each bay of a drawn door's wall but its own: points (BNG) on the outline whole bays
+    (textures.BAY_M) along from the middle of the door's foot (`foot`, (2, 2) BNG), either way, while the outline runs
+    on as the door's wall (every corner passed turning by less than roofs.RUN_TURN_DEG, as roofs._frames joins a run),
+    nearest the door's point first (along the outline; two within roofs.TIE_M: the later along it), and the foot
+    moved as far. A run lays its bays out BAY_M apart, so each point is in the next bay's middle and _door_on_run
+    draws the door there (on that foot), or in the nearest bay that can hold it."""
+    ring = orient(outline, 1.0).exterior
+    xy = np.asarray(ring.coords)
+    d = np.diff(xy, axis=0)
+    length = np.hypot(*d.T)
+    d, length = d[length > 1e-9], length[length > 1e-9]
+    if len(d) < 3:
+        return []
+    u = d / length[:, None]
+    cos = math.cos(math.radians(roofs.RUN_TURN_DEG))
+    at = np.concatenate([[0.0], np.cumsum(length)[:-1]])  # each corner along the ring (corner i starts edge i)
+    corners = at[np.einsum("ij,ij->i", np.roll(u, 1, axis=0), u) < cos]  # those that end a run
+    total = float(length.sum())
+    foot = np.asarray(foot, dtype=float)
+    s_door, s_point = ring.project(shapely.Point(*foot.mean(axis=0))), ring.project(shapely.Point(point))
+    s_foot = [ring.project(shapely.Point(*p)) for p in foot]
+    out = []
+    for sign in (1, -1):
+        for j in range(1, int(total / textures.BAY_M) + 1):
+            # a corner between the door and this bay (the bay's own position included) ends the wall
+            if ((sign * (corners - s_door)) % total <= j * textures.BAY_M).any():
+                break
+            s = (s_door + sign * j * textures.BAY_M) % total
+            off = abs((s - s_point + total / 2) % total - total / 2)
+            out.append((off, sign * j, s))
+    out.sort(key=lambda c: c[0])
+    for i in range(len(out) - 1):  # two as near the point within TIE_M: the later along the ring first
+        if out[i + 1][0] - out[i][0] <= roofs.TIE_M and out[i + 1][1] > out[i][1]:
+            out[i], out[i + 1] = out[i + 1], out[i]
+    return [(tuple(ring.interpolate(s).coords[0]),
+             np.array([ring.interpolate((f + j * textures.BAY_M) % total).coords[0] for f in s_foot]))
+            for _, j, s in out]
 
 
 DOORSTEP_M = 0.6  # a door's sill stands on the highest ground drawn this far in front of it (#94; steps.LANDING_M)
@@ -1135,6 +1196,7 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
     else:
         public = None
     ox, oy = region.origin_e, region.origin_n
+    targets = (public, roads, street)  # what a front door faces, best first (front_door, _facing_rank)
 
     def wall_ground(x, y):  # local metres -> the ground's height there (#88: no window drawn under it)
         return surface.sample(np.asarray(x, float) + ox, np.asarray(y, float) + oy)
@@ -1162,28 +1224,45 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         floor_z = max(lowest, float(surface.sample(*front))) if front else lowest
         wall = override or walls.get(way.id) or wall_material(way, roof, shops)
 
-        def parts(floor):
+        def parts(floor, at=None):  # the building drawn with its floor at `floor`, its door at `at` (default `door`)
             return roofs.building_part_groups(way.polygon(), roof, base, (ox, oy), floor_z=floor, facade=facade,
                                               shop_band=textures.SHOP_BAND_M if shop else None,
-                                              street_wall=street_wall if street is not None else None, door=door,
-                                              clad=wall in textures.UPPER, wall_ground=wall_ground if facade else None)
+                                              street_wall=street_wall if street is not None else None,
+                                              door=door if at is None else at, clad=wall in textures.UPPER,
+                                              wall_ground=wall_ground if facade else None)
         g = parts(floor_z)
         # #91: a door drawn against a building (the next house's wall: front_door's wall shares it) goes to the next
-        # best wall; with none free it stays where it was, counted. Then its floor follows it (below).
+        # best wall; with none free it stays where it was, counted. Then its floor follows it (below). #131: but to a
+        # free bay of its own wall (_other_bays: nearest its point first; each bay tested where its door would be drawn
+        # before it is drawn, then as drawn) where that faces its street as well as the next wall's (_facing_rank), the
+        # floor following it from where it was: moved off its wall, town-centre 420045089's door took the floor up
+        # 2.78 m, and its old wall's ground-floor windows went under it.
         if door is not None and len(g["door"].faces):
             near = [outlines[j] for j in near_tree.query(outlines[k].buffer(FRONT_CLEAR_M)) if j != k]
             near = shapely.union_all(near) if near else None
             if _walled(g["door"], (ox, oy), outlines[k], near):
-                skipped, kept = [front], (front, floor_z, g)
-                while (door := front_door(way, roads, street, public, skip=skipped)) is not None:
+                kept, own = (front, floor_z, g), None
+                for q, foot_q in _other_bays(outlines[k], front, g["door"].verts[:2, :2] + (ox, oy)):
+                    if _walled_at(foot_q, outlines[k], near):  # (every bay of a party wall: not drawn)
+                        continue
+                    g_q = parts(floor_z, q)
+                    if len(g_q["door"].faces) and not _walled(g_q["door"], (ox, oy), outlines[k], near):
+                        own = (q, floor_z, g_q)
+                        break
+                found, skipped = None, [front]
+                while found is None and (door := front_door(way, roads, street, public, skip=skipped)) is not None:
                     floor_z = max(lowest, float(surface.sample(*door)))
                     g = parts(floor_z)
                     if len(g["door"].faces) and not _walled(g["door"], (ox, oy), outlines[k], near):
-                        break
+                        found = (door, floor_z, g)
                     skipped.append(door)
-                if door is None:
-                    door, floor_z, g = kept
-                key = "front_doors_walled" if door is kept[0] else "front_doors_moved"
+                key = "front_doors_walled" if found is None else "front_doors_moved"
+                # the free bay of its own wall, unless the next best wall faces its street better (#131: a terrace
+                # house's door front_door read through its neighbour is in its row with theirs, not on the stagger)
+                if own is not None and (found is None or _facing_rank(own[2]["door"], (ox, oy), outlines[k], targets)
+                                        <= _facing_rank(found[2]["door"], (ox, oy), outlines[k], targets)):
+                    found, key = own, "front_doors_rebayed"
+                door, floor_z, g = found or kept
                 if stats is not None:
                     stats[key] = stats.get(key, 0) + 1
         # And a door's sill is on the highest ground across the door as drawn, not only at its point: ground sloping

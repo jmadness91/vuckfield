@@ -871,6 +871,135 @@ def test_a_door_moved_off_a_party_wall_goes_where_its_wall_faces_a_street():
     assert feet[0][1] == pytest.approx(48.0) and 38.0 < feet[0][0] < 44.0
 
 
+def _turned(points, deg, about=(46.0, 44.0), to=(0.0, 0.0)):
+    """Points (n, 2) turned by deg about `about`, then moved by `to`."""
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    d = np.asarray(points, float) - about
+    return np.column_stack([c * d[:, 0] - s * d[:, 1], s * d[:, 0] + c * d[:, 1]]) + about + to
+
+
+def _walled_house(a, *garages, street=STREET_SOUTH, roads=None, deg=0.0):
+    """building_meshes on house `a` and garages (no doors of their own) round it, all turned by deg about (46, 44):
+    (the doors' feet, stats)."""
+    if deg:
+        a = Way(a.id, a.tags, [tuple(p) for p in _turned(a.coords, deg)])
+        garages = [_turned(g, deg) for g in garages]
+        street = shapely.affinity.rotate(street, deg, origin=(46.0, 44.0))
+    ways = [a, *(house({"building": "garage"}, square=[*map(tuple, s), tuple(s[0])], id_=i)
+                 for i, s in enumerate(garages, start=2))]
+    fitted = {w.id: roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar") for w in ways}
+    stats = {}
+    p = {m.visual.material.name: m for m in meshes.building_meshes(ways, region(), surface(), fitted, street=street,
+                                                                    roads=roads, stats=stats)}
+    return _door_feet(p), stats
+
+
+@pytest.mark.parametrize("deg", [0.0, 23.0, 151.0])
+def test_a_walled_door_takes_a_free_bay_of_its_own_wall(deg):
+    # #131: front_door's point is a quarter along A's south wall (x 43), between its first two bays (middles 41.5 and
+    # 44.5): the door went to the later, and a garage stands 0.1 m in front of it. The door stays on the south wall, in
+    # the free bay nearest its point (41.5; 47.5 is as near the walled bay, but further from the point), not on
+    # another wall: not on the east wall either, though a street lies as far (6 m) in front of it (a tie: its own
+    # wall); the same with it all turned
+    east = shapely.box(58, 30, 59, 60)
+    feet, stats = _walled_house(house(id_=1), ((43.6, 36), (45.4, 36), (45.4, 39.9), (43.6, 39.9)),
+                                street=shapely.union_all([STREET_SOUTH, east]), deg=deg)
+    assert stats["front_doors"] == 1 and stats.get("front_doors_rebayed") == 1
+    assert "front_doors_moved" not in stats and "front_doors_walled" not in stats
+    assert len(feet) == 1 and feet[0] == pytest.approx(tuple(_turned([(41.5, 40.0)], deg)[0]), abs=0.01)
+
+
+@pytest.mark.parametrize("kind", ["nearer", "a road"])
+def test_a_walled_door_goes_to_the_next_wall_where_that_faces_its_street_better(kind):
+    # #131: front_door reads A's south wall from its middle: a path 3 m in front of it there. Its door is in the bay
+    # right of the middle (a tie: the later), walled by a garage; the free bay left of the middle has no path in front
+    # of it (the path is in front of the middle only). The east wall faces its street better, as front_door ranks them:
+    # "nearer", a street 5 m in front of it (the free bay: none); "a road", a road 8 m in front of it (the free bay: a
+    # street 6 m, and the path is a road too). The door goes to the east wall, as #91 had it, not to the free bay (a
+    # terrace house's door front_door read through its neighbour: town-centre 437671717)
+    path = shapely.box(45.5, 36.5, 46.5, 37.0)
+    if kind == "nearer":
+        street, roads = shapely.union_all([path, shapely.box(57, 30, 58, 60)]), None
+    else:
+        roads = shapely.union_all([path, shapely.box(60, 30, 61, 60)])
+        street = shapely.union_all([roads, STREET_SOUTH])
+    feet, stats = _walled_house(house(id_=3), ((46.6, 36), (48.4, 36), (48.4, 39.9), (46.6, 39.9)), street=street,
+                                roads=roads)
+    assert stats.get("front_doors_moved") == 1 and "front_doors_rebayed" not in stats and len(feet) == 1
+    assert feet[0][0] == pytest.approx(52.0)
+
+
+@pytest.mark.parametrize("deg, to", [(0.0, (0.0, 0.0)), (23.0, (547900.0, 120700.0)), (151.0, (547900.0, 120700.0))])
+def test_other_bays_go_nearest_the_point_first_and_a_near_tie_to_the_later(deg, to):
+    # #131: a door in the second bay (middle 44.5) of a 12 m wall; its point 3 mm west of that. The bays either side
+    # are 2.997 and 3.003 m from the point: within roofs.TIE_M, so the later along the outline (east, 47.5) comes
+    # first; the walk stops at the wall's corners (x 40 and 52). Each comes with the door's foot moved as far. The same
+    # turned, at a real origin (BNG metres)
+    poly = Polygon(_turned([(40, 40), (52, 40), (52, 48), (40, 48)], deg, to=to))
+    for ring in (poly, poly.reverse()):  # either way round, as OSM draws them
+        got = meshes._other_bays(ring, tuple(_turned([(44.497, 40.0)], deg, to=to)[0]),
+                                 _turned([(44.0, 40.0), (45.0, 40.0)], deg, to=to))
+        assert np.allclose([p for p, _ in got], _turned([(47.5, 40), (41.5, 40), (50.5, 40)], deg, to=to), atol=1e-6)
+        assert np.allclose([f for _, f in got], [_turned(f, deg, to=to) for f in
+                                                 ([(47, 40), (48, 40)], [(41, 40), (42, 40)], [(50, 40), (51, 40)])],
+                           atol=1e-6)
+
+
+def test_a_walled_door_goes_on_past_a_node_of_its_wall():
+    # #131: A's south wall has a node at x 43, turning by 3 degrees (under roofs.RUN_TURN_DEG: one run, its bays laid
+    # out along both pieces). front_door's point is a quarter along its first piece (x 40.75), so the door is in the
+    # run's first bay, walled by a garage; the next bay, past the node, is free
+    bend = math.tan(math.radians(3.0))
+    a = house(square=((40, 40), (43, 40), (52, 40 + 9 * bend), (52, 48), (40, 48), (40, 40)), id_=1)
+    feet, stats = _walled_house(a, ((40.6, 36), (42.4, 36), (42.4, 39.9), (40.6, 39.9)))
+    assert stats.get("front_doors_rebayed") == 1 and len(feet) == 1
+    s = 4.5 + 0.006 - 3.0  # (the run is 12.01 m long: four bays, 6 mm over at each end) along the second piece
+    c = math.cos(math.radians(3.0))
+    assert feet[0] == pytest.approx((43 + s * c, 40 + s * c * bend), abs=0.01)
+
+
+def test_a_walled_door_stops_at_a_corner_of_its_wall():
+    # #131: the same wall turning by 7 degrees at x 43 (over roofs.RUN_TURN_DEG): its first piece is a wall of its own,
+    # with one bay, walled. The door does not walk round the corner: front_door picks the second piece (it faces the
+    # street too) and the door moves there
+    bend = math.tan(math.radians(7.0))
+    a = house(square=((40, 40), (43, 40), (52, 40 + 9 * bend), (52, 48), (40, 48), (40, 40)), id_=1)
+    feet, stats = _walled_house(a, ((40.6, 36), (42.4, 36), (42.4, 39.9), (40.6, 39.9)))
+    assert stats.get("front_doors_moved") == 1 and "front_doors_rebayed" not in stats and len(feet) == 1
+    assert feet[0][0] > 43.5
+
+
+def test_a_walled_door_does_not_turn_a_corner_to_a_free_bay(monkeypatch):
+    # #131: a garage runs along A's whole south wall, so none of its bays is free. The door goes to the wall front_door
+    # picks next (the north wall, a path in front of its west end), not round the corner to the east wall's first bay,
+    # which is free but faces no street. And none of the south wall's other bays is drawn to find that out (tested where
+    # its door would be: a party wall's bays cost a terrace a building drawn each)
+    drawn, real = [], roofs.building_part_groups
+    monkeypatch.setattr(roofs, "building_part_groups", lambda *a, **kw: drawn.append(kw.get("door")) or real(*a, **kw))
+    path = shapely.box(38, 60, 44, 62)
+    feet, stats = _walled_house(house(id_=1), ((39, 36), (53, 36), (53, 39.9), (39, 39.9)),
+                                street=shapely.union_all([STREET_SOUTH, path]))
+    assert stats.get("front_doors_moved") == 1 and "front_doors_rebayed" not in stats and len(feet) == 1
+    assert feet[0][1] == pytest.approx(48.0) and 38.0 < feet[0][0] < 44.0
+    assert len([d for d in drawn if d is not None and abs(d[1] - 40.0) < 1e-6]) == 1  # the first door only
+
+
+def test_a_walled_door_is_tested_where_it_is_drawn():
+    # #131: A's south wall turns by 3 degrees at x 44.5, in its second bay's middle: one run, but no door can stand
+    # across that node (roofs.DOOR_TURN_DEG), so a door given that bay's point is drawn in the bay nearest it that can
+    # hold one (a tie between the first and third: the later, the third). The first bay (the door's) and the third
+    # have a garage in front; the second is free where its door would stand, but the door drawn for it is the third's:
+    # walled. The door goes to the fourth bay
+    bend = math.tan(math.radians(3.0))
+    a = house(square=((40, 40), (44.5, 40), (52, 40 + 7.5 * bend), (52, 48), (40, 48), (40, 40)), id_=1)
+    on_wall = lambda x: 40 + (x - 44.5) * bend - 0.1  # noqa: E731 (0.1 m in front of the second piece)
+    feet, stats = _walled_house(a, ((40.6, 36), (42.4, 36), (42.4, 39.9), (40.6, 39.9)),
+                                ((46.6, 36), (48.4, 36), (48.4, on_wall(48.4)), (46.6, on_wall(46.6))))
+    assert stats.get("front_doors_rebayed") == 1 and len(feet) == 1
+    s, c = 10.5 + 0.005 - 4.5, math.cos(math.radians(3.0))  # (the run is 12.01 m: four bays, 5 mm over at each end)
+    assert feet[0] == pytest.approx((44.5 + s * c, 40 + s * c * bend), abs=0.01)
+
+
 @pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
 def test_built_doors_are_not_drawn_against_a_building(region_id):
     """#91 on the built regions, read from buildings.glb alone: the buildings' footprints are its floors (faces looking

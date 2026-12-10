@@ -112,3 +112,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D107.1** 2026-12-10: The woods' floor is leaf litter only deep in a wood's canopy, as light as a lawn and warm; the grass texture's red is raised to let it be
 - **D32.2** 2026-12-10: A region's edges lie on the surround's 25 m grid first, off buildings second; budletts is E 547000-548350 x N 123000-123900
 - **D127.1** 2026-12-10: Tarmac is one photographed asphalt at its own scale, flattened, planar UVs; its wear is its vertex colours, by place
+- **D131.1** 2026-12-10: A walled front door takes a free bay of its own wall, unless the next wall faces its street better
