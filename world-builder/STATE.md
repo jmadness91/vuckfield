@@ -17,8 +17,10 @@ Blocked) is in `world-builder/lanes/<lane>.md`, printed at session start with th
   PASS; and `budletts` (north of ringles-cross, joined in f35d3fc, QUICK-VERIFIED on 0e3a9b7). Play starts on Nursery Lane.
   Next region: to choose (#32). Direction (D15):
   realistic town first; people deferred (#22). Claude builds all Unreal-side work.
-- Framework (#108, 2026-12-10): decision IDs `D<issue>.<n>` (D108.1); pipeline-changing pushes take turns in
-  `world-builder/pushq.py`, and `python -m vuckfield build changed` rebuilds only stale regions (D108.2).
+- Framework (#108, D108.1-D108.8, 2026-12-10): decision IDs `D<issue>.<n>`; pipeline-changing pushes take turns in
+  `world-builder/pushq.py`; `python -m vuckfield build changed` rebuilds only regions whose recorded inputs changed
+  (comments and docstrings do not count); `world-builder/mutate.py` for mutation checks; lane agents from
+  `world-builder/lane_agents.py`; retros in `world-builder/memory/retros.md`.
 - History before the lanes (2026-12-07): git log and decisions D1-D30.
 
 ## Lanes
@@ -50,9 +52,10 @@ Every run, with phase times and pair folders: `world-builder/memory/unreal-check
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label
 owner-ask`. Answer in a comment there, or tell the coordinator. Open on 2026-12-10:
 - The town: #109 walk it; #119 the buildings pairs; #120 the town pairs; #13 Street View (M1's exit test).
-- Buildings: #110 capped flights; #111 doors facing gardens; #99 outbuildings from the LIDAR.
-- Textures: #114 the ground batch and the woods' floor; #112 slate ridges; #113 tile-hanging's shadow.
-- Town: #115 Eastbourne Road S's pavement; #42 bridge pavements; #116 #88's step 2; #117 conifers.
+- Buildings: #110 capped flights; #111 doors facing gardens; #131 one door kept in a row; #99 outbuildings.
+- Textures: #114 the woods' floor (sunlit litter reads orange: three options); #112 slate ridges; #113 tile-hanging.
+- Town: #132 Budletts (A272 shelf, sawmill door, its bbox); #115 Eastbourne Road S; #42 bridge pavements; #116;
+  #117 conifers.
 - Unreal and other: #54 the land past the edge; #62 the black past region levels; #118 old wip branches; #22 what Vuckfield becomes.
 
 ## Known issues
