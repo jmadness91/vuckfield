@@ -463,7 +463,7 @@ def built_doors(directory, carriageways=()) -> list[BuiltDoor]:
         for c in trimesh.graph.connected_components(g.face_adjacency, min_len=1, nodes=np.arange(len(g.faces))):
             v = g.vertices[np.unique(g.faces[c])]
             sill = float(v[:, 1].min())
-            foot = v[np.argsort(v[:, 1])[:2]][:, [0, 2]] * [1, -1]
+            foot = v[np.argsort(v[:, 1], kind="stable")[:2]][:, [0, 2]] * [1, -1]  # (#105)
             t = (foot[1] - foot[0]) / np.hypot(*(foot[1] - foot[0]))
             n = np.array([t[1], -t[0]])
             q = foot[0] + np.linspace(0.0, 1.0, 9)[:, None] * (foot[1] - foot[0])

@@ -904,6 +904,13 @@ STOREY_RANGE_M = (2.0, 3.4)  # a building's storey: its main wing's eaves over w
 RUN_TURN_DEG = 5.0  # outline pieces that turn by less than this where they meet are one wall to the texture
 DOOR_EDGE_M = 0.05  # wall kept between a door's notch and its wall piece's end
 DOOR_HEAD_M = 0.05  # and between its top and its facade's top (a notch up to the eaves is no polygon)
+# #105: a front door's bay is read along its wall's whole run (_door_on_run). Two bays within TIE_M as near its point
+# are a tie, the later taken (noise in the point is 5e-5 m); a door stands across the joint of two pieces of its run
+# turning by less than DOOR_TURN_DEG (a gable end cut at its ridge is straight), and a side of the door or of its
+# cell within JOINT_SNAP_M of a joint is moved onto it (no hair-thin notch on the next piece)
+TIE_M = 0.01
+DOOR_TURN_DEG = 1.0
+JOINT_SNAP_M = 1e-3
 DOOR_STOREY_M = 2.5  # the storey a door is drawn at, at least: its leaf (2.1 of 2.7) 1.94 m (#80 review)
 BLANK_MARGIN_M = 0.05  # plain wall kept round a buried window's reach (#88)
 
@@ -1182,27 +1189,112 @@ def _door_bay(door_s: float, length: float, s_off: float, bays: int, margin: flo
     return None if best is None else best[1:]
 
 
-def _door_run(walls: list, frames: list, i: int, door_s: float) -> tuple[int, float]:
-    """(piece, point along it) for the front door (#80): where it is (`door_s` along wall piece i), if a bay of its run
-    holds the door whole on that piece; else the run's bay nearest it that does, on another piece of the run (a short
-    piece of a long wall holds none; laid out alone, it would cut its neighbours' windows)."""
+@dataclass(frozen=True)
+class DoorAt:
+    """#105: the front door laid out on its wall's run (`chain`, _frames): its bay, its notch (the door and its lintel,
+    s0..s1) and the plain cell round it (c0..c1, its bay's ground-floor window's reach), in metres along the run, and
+    their tops (_door_heights), one for every piece they lie on."""
+    chain: int
+    bay: int
+    s0: float
+    s1: float
+    c0: float
+    c1: float
+    head: float
+    cell_top: float
+
+
+def _door_heights(start: float, storey: float, top: float) -> tuple[float, float]:
+    """(the top of a door's notch, of the plain cell round it) on a facade from `start` (the floor) up to `top`, its
+    storeys `storey` high, as _wall_bands draws them: the door at a storey of its own, DOOR_STOREY_M at least, its
+    lintel whole; the cell up to its bay's ground-floor window's lintel; both DOOR_HEAD_M under the top."""
+    from . import textures
+    lintel = textures.DOOR_REACH["y"][1] / textures.STOREY_M
+    return (min(start + max(storey, DOOR_STOREY_M) * lintel, top - DOOR_HEAD_M),
+            min(start + textures.WINDOW_REACH["y"][1] / textures.STOREY_M * storey + BLANK_MARGIN_M,
+                top - DOOR_HEAD_M))
+
+
+def _door_on_run(walls: list, frames: list, i: int, door_s: float, heights_of) -> DoorAt | None:
+    """#105: the front door's bay, read along its wall's whole run (its point `door_s` along wall piece i, plus the
+    piece's offset), not along the piece: of the run's bays whose door lies on pieces that can hold it
+    (heights_of(piece): its door's and cell's tops, _door_heights; None where it can hold none) at the same heights,
+    joined straight (DOOR_TURN_DEG), and DOOR_EDGE_M inside the stretch of such pieces round it, the one nearest the
+    point; two within TIE_M (the middle of a wall of an even number of bays), the later. Before, the door went to the
+    nearest bay whole on the piece the point lay on: a gable end is cut at its ridge, where front_door puts the point
+    on most of them (its middle), so noise of 5e-5 m chose the piece and the door went to a bay on it up to 6 m away,
+    and a moved ridge moved it (#96). The cell round it runs on over that stretch. None: no bay holds it (its piece is
+    laid out alone, _wall_bands)."""
+    from . import textures
     f = frames[i]
     if f.chain is None:
-        return i, door_s
+        return None
+    members = sorted((m for m, g in enumerate(frames) if g.chain == f.chain), key=lambda m: frames[m].s_off)
+    tops = [heights_of(m) for m in members]
+    starts = [frames[m].s_off for m in members]
+    ends = [frames[m].s_off + walls[m][2] for m in members]
     bays, margin = _bays(f.run)
-    if _door_bay(door_s, walls[i][2], f.s_off, bays, margin) is not None:
-        return i, door_s
-    from . import textures
-    at, best = f.s_off + door_s, None  # the door's point along the run
-    for j, g in enumerate(frames):
-        if g.chain != f.chain:
+    bay, (r0, r1), (w0, w1) = textures.BAY_M, textures.DOOR_REACH["x"], textures.WINDOW_REACH["x"]
+    cos = math.cos(math.radians(DOOR_TURN_DEG))
+
+    def direction(m):
+        return (walls[m][1] - walls[m][0]) / walls[m][2]
+
+    def alike(k, top):  # member k holds a door at the heights `top`
+        return tops[k] is not None and max(abs(tops[k][0] - top[0]), abs(tops[k][1] - top[1])) < Z_TOL_M
+
+    at, best = f.s_off + door_s, None
+    for j in range(bays):
+        a = margin + j * bay
+        s0, s1 = a + r0, a + r1
+        on = [k for k in range(len(members)) if starts[k] < s1 - JOINT_SNAP_M and ends[k] > s0 + JOINT_SNAP_M]
+        if not on or tops[on[0]] is None or not all(alike(k, tops[on[0]]) for k in on):
             continue
-        hit = _door_bay(at - g.s_off, walls[j][2], g.s_off, bays, margin)
-        if hit is not None:
-            mid = margin + (hit[0] + 0.5) * textures.BAY_M  # that bay's middle along the run
-            if best is None or abs(mid - at) < best[0]:
-                best = (abs(mid - at), j, mid - g.s_off)
-    return (i, door_s) if best is None else best[1:]
+        if any(float(direction(members[k]) @ direction(members[k + 1])) < cos for k in on[:-1]):
+            continue
+        k0, k1 = on[0], on[-1]  # the stretch of pieces round it at its heights
+        while k0 > 0 and alike(k0 - 1, tops[on[0]]):
+            k0 -= 1
+        while k1 < len(members) - 1 and alike(k1 + 1, tops[on[0]]):
+            k1 += 1
+        if s0 < starts[k0] + DOOR_EDGE_M or s1 > ends[k1] - DOOR_EDGE_M:
+            continue
+        d = abs(a + bay / 2 - at)
+        if best is None or d <= best[0] + TIE_M:  # (bays in order: within TIE_M, the later)
+            best = (d, j, s0, s1, k0, k1, tops[on[0]])
+    if best is None:
+        return None
+    _, j, s0, s1, k0, k1, (head, cell_top) = best
+    a = margin + j * bay
+    c0 = max(min(a + w0 - BLANK_MARGIN_M, s0), starts[k0] + DOOR_EDGE_M)
+    c1 = min(max(a + w1 + BLANK_MARGIN_M, s1), ends[k1] - DOOR_EDGE_M)
+
+    def snap(s, joints, reach):
+        return next((x for x in joints if abs(x - s) <= reach), s)
+    # the cell's sides onto a joint inside the stretch within DOOR_EDGE_M (it is plain wall: moving its side by up to
+    # 5 cm does not show; a strip of facade a few mm wide beside it lost a sliver at the joint's heights, review)
+    inner = starts[k0 + 1:k1 + 1]
+    return DoorAt(f.chain, j, snap(s0, starts[1:], JOINT_SNAP_M), snap(s1, starts[1:], JOINT_SNAP_M),
+                  snap(c0, inner, DOOR_EDGE_M), snap(c1, inner, DOOR_EDGE_M), head, cell_top)
+
+
+def _door_share(door: DoorAt, walls: list, frames: list, i: int):
+    """#105: wall piece i's share of a door laid out on its run (_door_on_run), for _wall_bands: (bay, s0, s1, c0, c1,
+    beyond, head, cell_top) along the piece (beyond its ends where the door or its cell runs on over the next pieces),
+    or None where none of it is on piece i. beyond: where the piece draws the door (its notch starts on it), the next
+    pieces of the run the door runs on over, (start along this piece, p0, p1, length); else None."""
+    f = frames[i]
+    if f.chain != door.chain or f.chain is None:
+        return None
+    so, length = f.s_off, walls[i][2]
+    if so >= door.c1 - EPS_M or so + length <= door.c0 + EPS_M:
+        return None
+    beyond = None
+    if so <= door.s0 + EPS_M and door.s0 < so + length - EPS_M:
+        nxt = sorted((m for m, g in enumerate(frames) if g.chain == f.chain and m != i
+                      and so + length - EPS_M <= g.s_off < door.s1 - EPS_M), key=lambda m: frames[m].s_off)
+        beyond = [(frames[m].s_off - so, walls[m][0], walls[m][1], walls[m][2]) for m in nxt]
+    return door.bay, door.s0 - so, door.s1 - so, door.c0 - so, door.c1 - so, beyond, door.head, door.cell_top
 
 
 def _clip_band(pts: list, lo: float | None, hi: float | None) -> list:
@@ -1278,7 +1370,8 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
                 floor_z: float, shop_top: float | None, street: bool = True,
                 door_s: float | None = None, bottom: tuple[float, float] | None = None,
                 joins=((), ()), frame: WallFrame | None = None,
-                ground_top: float | None = None, ground=None, blanks=None) -> list[tuple[str, Part]]:
+                ground_top: float | None = None, ground=None, blanks=None,
+                door_span=None) -> list[tuple[str, Part]]:
     """One wall split at the building's cut heights into (role, Part). Walls are cut at their wing's heights, and
     `joins` adds the heights where neighbouring walls' edges meet this one's vertical edges, so corners still share
     their edges. Cuts (height, role of the band below it): 'plinth' at the floor (#83: the wall below the ground floor
@@ -1291,7 +1384,9 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
     ground(s): the ground's height at distances s along the wall: a window whose sill it stands over is not drawn
     (#88: on a wall cut into a slope, ground-floor windows sat in the bank); its cell, and every cell under it, is
     plain wall. blanks: those cells as (s0, s1, top), worked out over the wall's whole run (_buried_windows); a piece
-    laid out alone (its door's) works out its own.
+    laid out alone (its door's) works out its own. door_span (#105, in place of door_s): the piece's share of a door
+    laid out on its run (_door_share): its notch and cell are cut from this piece where they lie on it, and the piece
+    whose share holds the notch's start draws the whole door, over the next pieces too (`beyond`).
     UVs (#80) are at one scale on every wall: u in bays of BAY_M along the wall's run (`frame`, _frames), the windows
     centred on it (_bays); v in the building's storeys (frame.storey) from the floor (above a shop band, from its
     top); plain walls the same in metres (their texture is one bay by one STOREY_M), so courses run on at every
@@ -1308,18 +1403,30 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
     zb0, zb1 = bottom if bottom is not None else (base, base)
     wall = [(0.0, zb0), (length, zb1), (length, z1), (0.0, z0)]
 
-    # The front door: in the facade's band from the floor, flat-topped, in a bay of the run that holds it whole on this
-    # piece; failing that, this piece is laid out alone.
-    door, alone = None, False
+    # The front door: in the facade's band from the floor, flat-topped, in the bay of the run _door_on_run chose (its
+    # share of it on this piece, door_span, #105); where no bay of the run holds it, this piece is laid out alone.
+    # door: (bay, s0, s1) of its notch on this piece (s0 None: only its cell is on it, #105); drawn: (s0, s1, beyond)
+    # of the whole door where this piece draws it
+    door, alone, drawn, span_cell, span_tops = None, False, None, None, None
     fc = next((c for c, r in cuts if r == "facade"), None)
-    if door_s is not None and windows and fc is not None and shop_top is None and bottom is None:
+    if (door_s is not None or door_span is not None) and windows and fc is not None and shop_top is None \
+            and bottom is None:
         top0, top1 = min(fc, z0), min(fc, z1)
         if abs(top0 - top1) < Z_TOL_M:  # (an outline a hair off square tilts the eave line by a fraction of a mm)
-            door = _door_bay(door_s, length, s_off, bays, margin)
-            if door is None and frame.run is not None:
-                s_off, (bays, margin) = 0.0, _bays(length)
+            if door_span is not None:  # laid out on the run (_door_on_run read these conditions as here)
+                j, a0, a1, b0, b1, beyond, *span_tops = door_span
+                n0, n1 = max(a0, 0.0), min(a1, length)
+                door = (j, n0, n1) if n1 - n0 > EPS_M else (j, None, None)
+                span_cell = (max(b0, 0.0), min(b1, length))
+                drawn = (a0, a1, beyond) if beyond is not None else None
+            else:
                 door = _door_bay(door_s, length, s_off, bays, margin)
-                alone = True
+                if door is None and frame.run is not None:
+                    s_off, (bays, margin) = 0.0, _bays(length)
+                    door = _door_bay(door_s, length, s_off, bays, margin)
+                    alone = True
+                if door is not None:
+                    drawn = (door[1], door[2], [])
 
     # Window cells under the ground (#88): (s0, s1, top) of plain wall from the facade's foot over each bay's buried
     # windows: the run's (`blanks`, _buried_windows), or for a piece laid out alone (or outside any run) its own whole
@@ -1346,10 +1453,13 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
     door_cell = None  # (s0, s1, top): plain wall round the door, over its bay's ground-floor window (the tile's)
     if door is not None:
         (wx0, wx1), (_, wy1) = textures.WINDOW_REACH["x"], textures.WINDOW_REACH["y"]
-        a_d = margin + door[0] * textures.BAY_M - s_off
-        door_cell = (max(min(a_d + wx0 - BLANK_MARGIN_M, door[1]), DOOR_EDGE_M),
-                     min(max(a_d + wx1 + BLANK_MARGIN_M, door[2]), length - DOOR_EDGE_M),
-                     min(start + wy1 / textures.STOREY_M * h + BLANK_MARGIN_M, min(fc, z0, z1) - DOOR_HEAD_M))
+        top = min(start + wy1 / textures.STOREY_M * h + BLANK_MARGIN_M, min(fc, z0, z1) - DOOR_HEAD_M)
+        if span_cell is not None:  # (one height on every piece of the run it lies on: _door_on_run)
+            door_cell = (*span_cell, span_tops[1])
+        else:
+            a_d = margin + door[0] * textures.BAY_M - s_off
+            door_cell = (max(min(a_d + wx0 - BLANK_MARGIN_M, door[1]), DOOR_EDGE_M),
+                         min(max(a_d + wx1 + BLANK_MARGIN_M, door[2]), length - DOOR_EDGE_M), top)
 
     def uv_of(role, s, z):
         u = s_off + s - margin  # metres from the run's first bay
@@ -1426,9 +1536,10 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
         splits = []  # where a cell's plain wall is cut at ground_top: its sides' points, for the facade's ring too
         if door_cell is not None:
             a, b, t = door_cell
-            s0_, s1_, zd = door_notch
-            around = region.intersection(shapely.box(a, foot - 1.0, b, t)).difference(
-                shapely.box(s0_, foot - 1.0, s1_, zd))
+            around = region.intersection(shapely.box(a, foot - 1.0, b, t))
+            if door_notch is not None:  # (none: only the cell runs on over this piece, #105)
+                s0_, s1_, zd = door_notch
+                around = around.difference(shapely.box(s0_, foot - 1.0, s1_, zd))
             role_ = "ground" if ground_top is not None and t <= ground_top + Z_TOL_M else "plain"
             for ring in rings(around):
                 face(role_, _with_joins(ring, length, joins)[0])
@@ -1475,26 +1586,43 @@ def _wall_bands(p0, p1, length: float, base: float, z0: float, z1: float, cuts: 
             # under the facade's top and the next row's sills, with its lintel whole.
             lintel = textures.DOOR_REACH["y"][1] / textures.STOREY_M
             hd = max(h, DOOR_STOREY_M)
-            z_d = min(start + hd * lintel, top0 - DOOR_HEAD_M)
+            z_d = min(start + hd * lintel, top0 - DOOR_HEAD_M) if span_tops is None else span_tops[0]
             hd = (z_d - start) / lintel  # (the lintel's top at the notch's)
             cx0, cx1, ct = door_cell
-            notches(pts, foot, [door_cell, (s0, s1, z_d)] + blank_here, door_notch=(s0, s1, z_d),
+            notch = (s0, s1, z_d) if s0 is not None else None
+            notches(pts, foot, [door_cell] + ([notch] if notch else []) + blank_here, door_notch=notch,
                     door_cell=door_cell)
+            if drawn is None:
+                return
             # the door: its foot's two corners first (meshes.door_ground reads them), then up its sides, taking the
-            # plain cell's top where the door stands taller than it; fanned from its middle
-            k_door = [(s0, foot), (s1, foot)] + ([(s1, ct)] if ct < z_d - EPS_M else []) + [(s1, z_d), (s0, z_d)] \
-                + ([(s0, ct)] if ct < z_d - EPS_M else [])
-            k_door.append((sum(x for x, _ in k_door) / len(k_door), sum(z for _, z in k_door) / len(k_door)))
-            n = len(k_door) - 1
-            f = np.array([[n, i, (i + 1) % n] for i in range(n)])
+            # plain cell's top where the door stands taller than it; fanned from its middle. Where it stands across
+            # joints of its run (#105), its foot and head take each joint's corner (no T-junction against the pieces'
+            # notches), and its points past this piece lie on the next pieces.
+            s0, s1, beyond = drawn
+            cuts_at = [s for s, *_ in beyond if s0 + EPS_M < s < s1 - EPS_M]
+            tall = ct < z_d - EPS_M
+            ring = ([(s0, foot)] + [(s, foot) for s in cuts_at] + [(s1, foot)] + ([(s1, ct)] if tall else [])
+                    + [(s1, z_d)] + [(s, z_d) for s in reversed(cuts_at)] + [(s0, z_d)] + ([(s0, ct)] if tall else []))
+            n = len(ring)
+            order = [0, len(cuts_at) + 1] + [k for k in range(1, n) if k != len(cuts_at) + 1]
+            at = {k: v for v, k in enumerate(order)}  # ring index -> vertex index
+            k_door = [ring[k] for k in order]
+            k_door.append((sum(x for x, _ in ring) / n, sum(z for _, z in ring) / n))
+            f = np.array([[n, at[i], at[(i + 1) % n]] for i in range(n)])
             uv = np.array([[uv_of("facade", sv, zv)[0] - j, (zv - start) / hd] for sv, zv in k_door])
-            out.append(("door", Part(place(*np.array(k_door).T), f, uv)))
+            sv, zv = np.array(k_door).T
+            xyz = place(sv, zv)
+            for s_b, b0, b1, b_len in beyond:  # points past this piece: on the piece they lie on
+                on_b = sv > s_b + EPS_M
+                xyz[on_b, :2] = b0 + np.outer((sv[on_b] - s_b) / b_len, b1 - b0)
+            out.append(("door", Part(xyz, f, uv)))
             return
         if role != "plain":
             return piece(role, pts)
         fan = False
-        feet = ([door[1], door[2], door_cell[0], door_cell[1]] if door is not None and abs(hi - floor_z) < Z_TOL_M
-                else []) if hi is not None else []
+        feet = ([x for x in (door[1], door[2], door_cell[0], door_cell[1])
+                 if x is not None and EPS_M < x < length - EPS_M]  # (#105: the shares on this piece)
+                if door is not None and abs(hi - floor_z) < Z_TOL_M else []) if hi is not None else []
         if hi is not None and abs(hi - start) < Z_TOL_M:
             feet += [x for a, b, t in blanks for x in (a, b) if EPS_M < x < length - EPS_M]
         if feet:
@@ -1892,12 +2020,31 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
 
     door_at = _door_piece(walls, door_xy) if door_xy is not None else None
     frames = _frames(walls, layout_of, [storey_of(w[6]) for w in walls], [start_of(w[6]) for w in walls])
-    if door_at is not None:
-        door_at = _door_run(walls, frames, *door_at)
+
+    def door_heights(i):
+        """#105: the tops of a door's notch and its cell on wall piece i (_door_heights), where _wall_bands draws a door
+        on it; None where it draws none (no facade, a shop band, a wall on a lower roof, an eave line not level)."""
+        p0, p1, length, z0, z1, bottom, k, outer = walls[i]
+        fc = next((c for c, r in cuts_of(k) if r == "facade"), None)
+        run = length if frames[i].run is None else frames[i].run
+        if not outer or bottom is not None or fc is None or shop_top_of(k) is not None or run < FACADE_MIN_M \
+                or abs(min(fc, z0) - min(fc, z1)) >= Z_TOL_M:
+            return None
+        return _door_heights(start_of(k), frames[i].storey or textures.STOREY_M, min(fc, z0, z1))
+
+    if door_at is not None:  # on its run (#105); where no bay of it holds the door, its piece alone (_wall_bands)
+        door_at = _door_on_run(walls, frames, *door_at, door_heights) or door_at
+    if isinstance(door_at, DoorAt):
+        # a joint of the run under the door or its cell takes their tops, so the pieces either side of it, notched
+        # to it or across it, and the door's side standing on it, share their corners there (no T-junction)
+        for m, g in enumerate(frames):
+            if g.chain == door_at.chain and door_at.c0 - EPS_M <= g.s_off <= door_at.c1 + EPS_M:
+                joins.setdefault(_key(walls[m][0]), set()).update((door_at.head, door_at.cell_top))
     blanks = (_buried_windows(walls, frames, door_at, wall_ground, joins, cuts_of, start_of, shop_top_of)
               if wall_ground is not None and facade else {})
     for i, (p0, p1, length, z0, z1, bottom, k, outer) in enumerate(walls):
-        door_s = door_at[1] if door_at is not None and door_at[0] == i else None
+        door_s = door_at[1] if isinstance(door_at, tuple) and door_at[0] == i else None
+        span = _door_share(door_at, walls, frames, i) if isinstance(door_at, DoorAt) else None
         shop_top = shop_top_of(k) if outer else None
         street = street_wall(p0, p1) if (street_wall is not None and shop_top is not None) else True
         ends = (sorted(joins.get(_key(p0), ())), sorted(joins.get(_key(p1), ())))
@@ -1908,7 +2055,7 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
                 return np.asarray(wall_ground(q[:, 0], q[:, 1]), float)
         for role, part in _wall_bands(p0, p1, length, base, z0, z1, cuts_of(k) if outer else [], floor_z,
                                       shop_top, street, door_s, bottom, ends, frames[i], ground_top, along,
-                                      blanks.get(i)):
+                                      blanks.get(i), span):
             groups[role].append(part)
     # Slivers (a fan over points in a line, earcut across collinear vertices, a door notch reaching the eave) go,
     # last, so they cannot turn the vertex normals of the faces they touch (#78)
@@ -1935,7 +2082,7 @@ def _buried_windows(walls: list, frames: list, door_at, wall_ground, joins: dict
         if f.chain is not None and walls[i][7]:
             chains.setdefault(f.chain, []).append(i)
     out: dict[int, list] = {}
-    for members in chains.values():
+    for chain, members in chains.items():
         members.sort(key=lambda i: frames[i].s_off)
         f0, k = frames[members[0]], walls[members[0]][6]
         cuts = cuts_of(k)
@@ -1956,7 +2103,9 @@ def _buried_windows(walls: list, frames: list, door_at, wall_ground, joins: dict
                 out_[on] = p0 + np.outer(t[on], p1 - p0)
             return out_
         door_bay = None
-        if door_at is not None and door_at[0] in members:
+        if isinstance(door_at, DoorAt):  # laid out on its run (#105)
+            door_bay = door_at.bay if door_at.chain == chain else None
+        elif door_at is not None and door_at[0] in members:
             i = door_at[0]
             hit = _door_bay(door_at[1], walls[i][2], frames[i].s_off, bays, margin)
             door_bay = None if hit is None else hit[0]

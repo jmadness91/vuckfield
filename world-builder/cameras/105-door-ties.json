@@ -1,0 +1,27 @@
+{
+  "issue": 105,
+  "lane": "buildings",
+  "what": "Front doors laid out along their wall's whole run: a gable end's door no longer jumps off its ridge's cut, and a tie between two bays goes to the later one",
+  "cameras": [
+    {"id": "newtown-444450228", "from": "547715.5,120215.3,1.7", "look": "547706.7,120213.6,1.5",
+     "note": "new-town 444450228: a gable end's front door, beside its middle bay before, now in it, across the cut at the ridge"},
+    {"id": "hempstead-465946145", "from": "548010.8,121327.9,1.7", "look": "548010.0,121337.8,1.5",
+     "note": "hempstead 465946145: the front door moves two bays (6 m), to the bay nearest its point"},
+    {"id": "towncentre-432951920", "from": "547555.8,121276.9,1.7", "look": "547565.7,121275.3,1.5",
+     "note": "town-centre 432951920: the front door moves two bays (6 m)"},
+    {"id": "newtown-428768064", "from": "547608.1,120245.6,1.7", "look": "547605.1,120255.1,1.5",
+     "note": "new-town 428768064: the front door moves two bays (6 m)"},
+    {"id": "towncentre-436751660", "camera": "-958,-100682,4481,-4.8,-160.2",
+     "note": "town-centre 436751660: the front door moves two bays (6 m)"},
+    {"id": "ringlescross-464200418", "from": "548033.3,122126.7,1.7", "look": "548026.0,122119.8,1.5",
+     "note": "ringles-cross 464200418: the front door moves two bays (6 m) and gains a flight (its sill 0.69 m higher)"},
+    {"id": "ridgewood-453602355", "from": "548201.0,119304.5,1.7", "look": "548193.8,119297.6,1.5",
+     "note": "ridgewood 453602355: the front door moves two bays (6 m)"},
+    {"id": "westpark-430027298", "from": "546369.8,121300.6,1.7", "look": "546369.3,121310.6,1.5",
+     "note": "west-park 430027298: the front door moves one bay (3 m): a tie between two bays, now the later"},
+    {"id": "towncentre-420045089-old", "from": "547278.3,121227.9,1.7", "look": "547271.5,121229.2,1.5",
+     "note": "town-centre 420045089, where its door was: its new bay had a building in front (#91), so it moved 10.2 m to another wall, its floor 2.8 m higher, and lost its flight (#131)"},
+    {"id": "towncentre-420045089-new", "from": "547267.1,121244.6,1.7", "look": "547265.7,121237.7,1.5",
+     "note": "town-centre 420045089, where its door is now"}
+  ]
+}

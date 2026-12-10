@@ -2139,6 +2139,7 @@ scripts in the session's scratchpad `review\`, `review2\`):
 - UNVERIFIED in Unreal until the unreal lane's check, with D82.
   - Befores: `experiments\before-80-83-84-d01a57c\` (11 cameras).
   - Blender pairs: `previews\t80-after\pairs\`, `t80x-after\pairs\`, `t80y-after\pairs\`.
+Superseded in part by D105.1 (the front door's bay: read along the run, `_door_on_run` in place of `_door_run`).
 
 ## D82: No window is drawn where the ground along its wall stands over its sill: those cells are plain wall
 2026-12-09 (textures lane, #88). On houses cut into a slope, the uphill wall's ground-floor windows were drawn in the
@@ -3084,3 +3085,43 @@ glbdiff.py; the review's `scratchpad\rv32`):
   its 143 m; and the carriageway over the floor where the floor is at least 3 m wide (the A272's V, 15 points in three
   places, is covered by the carriageway, up to 0.34 m over its bottom).
 UNVERIFIED in Unreal (budletts is not yet in the world).
+## D105.1: A front door's bay is read along its wall's whole run, and may stand across a straight joint
+2026-12-10. #105. `roofs._door_on_run` reads the door's point along its wall's run (`_frames`), not along the piece of
+wall it lies on. It takes the run's bay nearest the point among the bays whose door lies on pieces that can hold it:
+the same door and cell heights, joined within DOOR_TURN_DEG (1 degree), and DOOR_EDGE_M inside them. Two bays within
+TIE_M (1 cm) of each other are a tie, and the later bay along the run wins. A door may stand across the joint of two
+straight pieces: it is one quad, its foot and head take the joint's corners, and each piece cuts its share of the
+notch. The plain cell round it runs on over the run's pieces at its heights. A door's side within JOINT_SNAP_M (1 mm)
+of a joint moves onto it, and so does a cell's side within DOOR_EDGE_M (5 cm; it is plain wall). Where no bay of the
+run holds the door, its piece is laid out alone, as before. Supersedes D81 in part (its `_door_run`).
+Why:
+- 1,231 of 6,181 door points sat within 1 cm of a tie: 1,115 at a bay boundary (the middle of a wall with an even
+  number of bays) and 116 on a gable end's cut at its ridge. Noise of 5e-5 m decided those, and #96's moved ridges
+  moved 36 doors by up to 6 m.
+- After: in the synthetic tests (8.5, 7 and 12 m gable ends, turned 23 and 151 degrees), a door is drawn in the same
+  place whether the ridge stands 0.55 m off the middle or not, whether the gable is one wing or two lean-tos at the
+  same heights, and with 5e-5 m of noise in its point.
+- Rerunning #96's comparison (each house's roof fitted alone, then shared): 36 doors moved before, 12 now, the
+  largest 5.99 m before and 2.03 m now. Those 12 move because the shared roof changes their storey, windows or floor,
+  which this rule does not cover.
+Rejected:
+- Breaking ties only, still reading along the piece: a ridge moved by #96 still moved 16 doors, because the bays on
+  each piece were laid out again.
+- A door whole on one piece, the nearest such bay: a gable end with an odd number of bays then never takes its middle
+  bay, and a ridge moved across the door's bay moves it 3 m.
+- The bay nearer the street for a tie: no better founded than the later bay, and it costs a street reading per door.
+Consequences:
+- On main 54ec7a7's inputs (ten regions), 805 of 6,181 doors move (13 %). Measured door middle to door middle (the
+  review): 758 move one bay (2.9-3.1 m), 7 two bays, and 39 between 0.25 and 3.2 m. Most of those 39 had their piece
+  laid out alone before and now stand across a joint in the run's bays; 21 of them stand further from their point than
+  before, up to 2.05 m. By kind:
+  - 505 of the 1,115 bay ties, and 105 of the 116 joint ties;
+  - 195 doors on no tie, read along the run now;
+  - 296 doors now stand across a joint.
+- 703 sills move by more than 1 cm. Flights: 47 gained, 53 lost, 712 -> 706.
+- #96's alone-against-shared comparison still moves 12 doors by more than 1 cm (up to 2.03 m). In every one the
+  shared roof changes the storey, and in 9 of them the run as well: that is outside this rule, which holds where the
+  heights are the same.
+- One door (town-centre 420045089) moves 10.2 m: its new bay had a building in front (#91), so it went to another
+  wall, 2.8 m higher, before the wall's other bays were tried (#131).
+- UNVERIFIED in Unreal: cameras `world-builder/cameras/105-door-ties.json`.

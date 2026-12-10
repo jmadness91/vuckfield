@@ -544,8 +544,8 @@ def test_a_shared_ridge_off_the_middle_widens_a_plain_gables_box(off, steeper):
     covering the outline, its long walls, door and bays as before; at 0.1 m the wider half fits a free ridge alone and
     is drawn as two lean-tos, and with the back slope steeper both are, the shared fit free. Either way the halves meet
     along the party wall, the ridge and both slopes where the LIDAR has them (so a widened half's eaves stand
-    2 * off * its slope apart at its front and back walls). (A gable end's bays are laid out on its two pieces, cut at
-    the ridge, so they follow the ridge: #105.)"""
+    2 * off * its slope apart at its front and back walls). (A gable end is cut at its ridge, so its facade's foot has
+    a vertex there that moves with the ridge; its door does not since #105.)"""
     ways = _row_ways(2, widths=(5.5, 8.4))
     dtm, dsm = _row_lidar(ways, eaves=(5.0, 5.0), ridges=(8.5, 8.5), off=off, steeper=steeper)
     alone, shared, (_, after), _, stats = _row_fits(ways, dtm, dsm)

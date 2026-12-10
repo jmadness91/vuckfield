@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pytest
 import trimesh
@@ -177,15 +179,19 @@ def test_plain_walls_courses_start_where_the_facade_storeys_do():
 def test_a_door_on_a_piece_too_short_for_it_goes_to_the_nearest_bay_of_its_wall():
     """#80, batch 2: a door whose wall piece (an outline node 2 m from the corner) holds no bay's door whole was laid
     out on that piece alone, cutting its neighbours' windows (all 75 partial windows left in the nine regions). It
-    goes to the nearest bay of its wall that holds it, on the next piece; the wall stays one layout."""
-    square = ((40, 40), (42, 40), (52, 40), (52, 48), (40, 48), (40, 40))
+    goes to the nearest bay of its wall that holds it; the wall stays one layout. Since #105 that is read along the
+    whole wall: where the node lies on a straight wall, the door stands in the first bay, across it; where the wall
+    turns there by more than roofs.DOOR_TURN_DEG (3 degrees: the outline's corner 0.1 m south), in the second, on
+    the next piece."""
     roof = roofs.Roof("gabled", GROUND, 5.6, 3.0, "lidar")
-    g = roofs.building_part_groups(Polygon(square), roof, GROUND - 0.5, (0.0, 0.0), floor_z=GROUND, facade=True,
-                                   door=(41.0, 40.0))
-    x = g["door"].verts[:, 0]
-    assert x.min() == pytest.approx(43.0 + textures.DOOR_REACH["x"][0])  # the second bay of 40-52
-    assert x.max() == pytest.approx(43.0 + textures.DOOR_REACH["x"][1])
-    assert _layouts(g["facade"], textures.BAY_M) == 1
+    for node, bay in (((42, 40), 40.0), ((42, 40 - 2 * math.tan(math.radians(3))), 43.0)):
+        square = ((40, 40), node, (52, 40), (52, 48), (40, 48), (40, 40))
+        g = roofs.building_part_groups(Polygon(square), roof, GROUND - 0.5, (0.0, 0.0), floor_z=GROUND, facade=True,
+                                       door=(41.0, (40.0 + node[1]) / 2))
+        x = g["door"].verts[:, 0]
+        assert x.min() == pytest.approx(bay + textures.DOOR_REACH["x"][0], abs=0.01)  # bay 0 or 1 of 40-52
+        assert x.max() == pytest.approx(bay + textures.DOOR_REACH["x"][1], abs=0.01)  # (along the bend)
+        assert node[1] != 40 or _layouts(g["facade"], textures.BAY_M) == 1  # (reads the wall at n = 40)
 
 
 def test_shop_has_a_shopfront_band_with_upper_floor_windows_above_it():
@@ -798,7 +804,7 @@ def _door_feet(meshes_by_name):
             continue
         for c in trimesh.graph.connected_components(m.face_adjacency, min_len=1, nodes=np.arange(len(m.faces))):
             e, n, z = _bng(trimesh.Trimesh(m.vertices[np.unique(m.faces[c])], process=False))
-            low = np.argsort(z)[:2]
+            low = np.argsort(z, kind="stable")[:2]  # (#105: the ends, listed first)
             out.append((float(e[low].mean()), float(n[low].mean())))
     return out
 
@@ -897,7 +903,7 @@ def drawn_against(directory) -> int:
     for g in doors:
         for c in trimesh.graph.connected_components(g.face_adjacency, min_len=1, nodes=np.arange(len(g.faces))):
             v = g.vertices[np.unique(g.faces[c])]
-            foot = v[np.argsort(v[:, 1])[:2]][:, [0, 2]] * [1, -1]
+            foot = v[np.argsort(v[:, 1], kind="stable")[:2]][:, [0, 2]] * [1, -1]  # (#105)
             t = (foot[1] - foot[0]) / np.hypot(*(foot[1] - foot[0]))
             n = np.array([t[1], -t[0]])
             q = foot.mean(axis=0) + np.linspace(-0.65, 0.65, 9)[:, None] * t
@@ -989,7 +995,7 @@ def buried_doors(directory, over=0.05) -> int:
         for c in trimesh.graph.connected_components(g.face_adjacency, min_len=1, nodes=np.arange(len(g.faces))):
             v = g.vertices[np.unique(g.faces[c])]
             sill = float(v[:, 1].min())
-            foot = v[np.argsort(v[:, 1])[:2]][:, [0, 2]] * [1, -1]
+            foot = v[np.argsort(v[:, 1], kind="stable")[:2]][:, [0, 2]] * [1, -1]  # (#105)
             t = (foot[1] - foot[0]) / np.hypot(*(foot[1] - foot[0]))
             n = np.array([t[1], -t[0]])
             q = foot[0] + np.linspace(0.0, 1.0, 9)[:, None] * (foot[1] - foot[0])
