@@ -37,9 +37,10 @@ Run by the unreal lane only, at the coordinator's call, in tiers (D89): 1 the co
 `-Quick` per batch (world level only; QUICK-VERIFIED); 3 `-Full` daily (and whenever `unreal/` changes). Cameras
 for each visual change: `world-builder\cameras\<issue>-<slug>.json`, committed with it; the next check pairs them.
 Every run, with phase times and pair folders: `world-builder/memory/unreal-checks.md`.
-- Last run: 2026-12-10 01:22-01:39, **-Quick on 351174a** (#90): **PASS, QUICK-VERIFIED**, 16.7 min.
-- **Main is verified up to 351174a**: full on 2fedd7e (60.9 min), quick on 351174a. Next full due by 00:20 on
-  2026-12-11.
+- Last run: 2026-12-10 14:42-15:37, **-Full on b1741ff** (#105, #107, #121, #122, #123, #41; budletts' own level):
+  **PASS**, 55.4 min.
+- **Main is verified up to b1741ff** (full; budletts in its own level only, not yet in the world). Next full due by
+  14:42 on 2026-12-11.
 
 ## Owner asks
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label

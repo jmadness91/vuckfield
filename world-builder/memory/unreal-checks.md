@@ -9,6 +9,23 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-10 14:42-15:37, -Full on b1741ff (#121 D121.1/2, #122 D122.1, #105 D105.1, #107 D107.1, #123, #41; budletts): AUTOMATION PASS
+- 55.4 min (60.9 on 2fedd7e): pipeline 14.8 (-Jobs 4: 11 regions rebuilt once, none had a D108.2 record; town-centre
+  830 s; world and surround rejoined; befores 0.8 and 7 pre-imports during it); levels + world 6.6 (5.0; 11 levels,
+  139 imports); shots 12.5 (16.7; 102 region shots at 2 + 4 s ~6.4 s each, 38 world shots in 0.9 at 0.5 + 0.5 s);
+  afters 0.5 (3.3); walks 20.9 (19.9; 56 walks, budletts' 2 new, all at 5x, none retried).
+- 11 region levels (budletts' first, `L_budletts`: 8 shots, 2 walks; not in the world yet), world 38 of 38 views, 17
+  world walks. #122: every region now has its record and reads current (`inputs.stale` empty for all 11); the
+  surround was rebuilt by the run (14:56, 140,190 triangles), so it carries #107's grass mean.
+- Diff `reports\full-b1741ff\`: 27 of 132 views over 1.0 %, every one #107 (woods' floors: tree belts grass, litter
+  warmer and orange where sunlit) or #105 (doors); world views (0.5 + 0.5 s) median 0.055 %, region views (2 + 4 s)
+  0.05 %; each world view over 1 % matches its region twin to 0.01 %. No world view darker or blurred: #121 holds.
+  D121.2's river views (bridge-side 3.8 %, river-uck 20.3 %) changed with #107's banks, so they say nothing of noise.
+  Baseline now b1741ff.
+- Pairs: `105-door-ties-b1741ff\` (01 New Town's gable, 07 Ridgewood, 02; 09 CHECK: that wall's ground floor is now
+  blank), `107-woods-floor-b1741ff\` (01 Boothland's floor brown not black, 04 River Uck's bank green; 05 and 07
+  CHECK: sunlit litter reads orange, the textures lane's question).
+
 ## 2026-12-10 01:22-01:39, -Quick on 351174a (town's #90, D93): AUTOMATION PASS, QUICK-VERIFIED
 - 16.7 min: pipeline 10.8 (-Jobs 4, the editor alongside), world 0.5, shots 4.4, afters 0.5, smoke walk 0.2.
 - 4 regions imported again; world 37 of 38 viewpoints; 150 m smoke walk; #90's 4 cameras paired
