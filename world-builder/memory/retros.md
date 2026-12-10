@@ -17,8 +17,9 @@ mutation tool, the code part by syntax tree. Lanes, 14 sessions:
   a fresh process makes the 108 maps in 65.8 s, reads them in 0.6 s).
 - unreal (12, 13, 14): #121 (settle; D121.1/2), #122 (check rebuilds only stale regions); the town-centre profile
   (-> #124, #125); #128 measured and corrected; two checks.
-Checks: -Full b1741ff PASS, 55.4 min (60.9 the day before); -Quick 0e3a9b7 PASS, 16.3 min (16.7); last -Quick at
-the pause (below).
+Checks: -Full b1741ff PASS, 55.4 min (60.9 the day before); -Quick 0e3a9b7 PASS, 16.3 min (16.7); the pause's
+-Quick f060dfb PASS, 9.8 min (pipeline 7.7: 11 regions in 7.2 min, the first run with #125's map cache and D108.7's
+records; region build-seconds 1,530 against 2,987). town-centre (428 s) is now the whole critical path of a quick.
 
 **Went well.**
 - No decision-number clash in the lanes' 10 new decisions on main (D32.1-D131.1) and the coordinator's 8 (D108.1-8);
@@ -38,7 +39,8 @@ the pause (below).
   (-> D108.7).
 - Review rounds: 15 rounds over 11 changes, 10-45 min each plus fixes.
 - Blocked: town 80 min on #123 (another lane's crash on a new region's shape); worked around locally.
-- Docs-only gate: the full pytest with building off took 12-20 min, 3 times in one unreal session.
+- Docs-only gate: the full pytest with building off took 11-20 min, 4 times across two unreal sessions (the biggest
+  cost of a check's paperwork).
 - Coordinator slips: my clock estimates ran 35 min fast; one contradiction in a brief (5 min); a flat 0.1 % revert
   trigger gave up 7.5 min a full to river noise (D121.2); seeding builds with `cp -r` hid a stale surround (#129);
   my scratch folder was wiped by a name clash; two heredocs ate backslashes (lane agents, lane_agents.py).
