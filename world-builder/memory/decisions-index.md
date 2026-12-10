@@ -108,3 +108,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D32.1** 2026-12-10: Budletts' two sunken lanes go onto their floors; two stretches of one road at most 12 m apart are one
 - **D105.1** 2026-12-10: A front door's bay is read along its wall's whole run, and may stand across a straight joint
 - **D108.6** 2026-12-10: Mutation checks run through one shared tool, world-builder/mutate.py
+- **D41.1** 2026-12-10: Outlines D44 and D59 leave are not moved or trimmed one by one; houses drawn metres off alike are #43's

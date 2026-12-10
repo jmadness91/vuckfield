@@ -3143,3 +3143,34 @@ not the lines a change added); real-data mutants in the tool (they need builds: 
 did for #81, or mutate captured inputs).
 Consequences: verified on #108's 25 mutants (all killed) plus a control that must survive and one that must not
 apply. Real-data tests skip in the copy.
+
+## D41.1: Outlines D44 and D59 leave are not moved or trimmed one by one; houses drawn metres off alike are #43's
+2026-12-10. #41. The four outlines #41's sheets singled out stay as OSM draws them, and no rule moves or trims a left
+outline on its own. Measured on each region's captured check inputs (all 56 left: 34 rejected, 22 shared walls):
+- town-centre 471248309 (rejected, `checks`) stands 4.6-7.5 m north-north-east of its building class (BUILDING
+  0.44 as drawn, 0.996 moved). Five houses near it that the point cloud does not see as drawn want the same shift,
+  6.7-7.4 m towards about (-2.5, -6.6), BUILDING 0.17-0.26 as drawn and 0.96-1.00 moved: Oaklea Way 1, 3 and 5
+  (424326290, 304, 293), Church Street 27 (436146305) and 471248310. That is a local offset of OSM, the alignment's
+  job (#43), as D49 says of 3 m ones. D49's vote cannot see it: it counts only neighbours seen as drawn.
+- 488343698 (Ashgrove, `checks`): open ground where it is drawn. The building class to its north-east is its
+  neighbour 439592136's: the best shift (6.0 m) puts it 44.7 m^2 inside that outline. Redrawn from its own share,
+  it would be halved.
+- 479583825 (`not square`): the point cloud's L has a slanted inner corner, 21 degrees off and 7.5 m long. Cut
+  square, it differs from the cells by 21 % (the limit is 15 %). The shift that would put it right (2.55 m)
+  overlaps a neighbour by 2.7 m^2.
+- 421838035 (Freeman Forman, `group: not square`): its group's union is squared to the row's axes, and the High
+  Street bends. That leaves this member with slanted sides (off-axis 0.65). Trimming its north side by 2.5 m would
+  put it right alone: the strip is 31.8 m^2 at 10 % BUILDING, and 0.6 m^2 of open ground stays.
+Rejected:
+- moving a left outline by the shift that puts it right (up to 10 m, D49's test, onto no outline or carriageway).
+  It would move 4 rejected outlines, and 8 more if outlines not seen were included. In the patch above it moves one
+  house of six: D49's one shared error made jagged. Where the class is larger than the outline, any of a plateau of
+  shifts fits: 471248309 has 53 within 0.01 of the best, from 4.6 to 7.5 m;
+- trimming one side of a left outline, keeping its other sides (its shared walls among them) exactly. One trim puts
+  28 of the 56 right by D44's test, but the trim cannot tell an outline too big from an offset one. It would halve
+  ringles-cross 484248781, 782 and 785 (24 of 50 m^2; their row is offset 5 m) and cut 471248309 to its southern
+  half. It needs an offset test first, so it stays on #41;
+- squaring thresholds: SQUARE_DEG 20 -> 22.5 changes 9 other outlines and none of these four; MAX_SLANT_M 7 -> 8
+  changes none.
+Consequences: nothing in the pipeline changes. The Oaklea Way patch goes to #43 with its shifts. #41 stays open for
+the 56 left outlines, and next for a one-side trim behind an offset test.

@@ -393,6 +393,12 @@ one run); "a D number is not yours until it is on main" (D108.1).
   installs `vuckfield` editable, pointing at the worktree. `python -I -m pytest` run inside a mutant's copy therefore
   tested the unmutated code, and all 9 mutants "survived". Put the copy first on sys.path and assert
   `vuckfield.__file__` lies in it (`mut105.py`); then 8 of the 9 were killed.
+- 2026-12-10 (buildings, #41): an offset larger than a house hides its own witnesses. town-centre 471248309 looked
+  like one outline drawn 7 m off, and a "move it" rule passed it. But the neighbours that share the shift are not
+  seen where they are drawn (BUILDING 0.17-0.26), and D49's vote counts only the seen ones. A scan of every outline
+  within 200 m, including those not seen, found five houses wanting the same 7 m (#43's patch). Before moving or
+  trimming one outline, scan the best shift of all its neighbours, unseen ones included, and draw it as an arrow
+  (`b15\patch41.py`).
 
 ## Textures
 
