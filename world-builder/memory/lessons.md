@@ -686,3 +686,13 @@ one run); "a D number is not yours until it is on main" (D108.1).
   24.7 % (the woods' floor bright orange in full sun) while its world twin changed 0.67 %: the region level does not
   draw the neighbour's crowns that shade that ground in the world. Read a flagged region view against its world twin
   before calling the change a finding.
+- 2026-12-10 (unreal, f060dfb): for a change meant to alter nothing drawn, read the run's `imports: N imported, M
+  reused` before the diff. The importer files each glb under its SHA-1, and every image is embedded in its glb
+  (946 in 138 glbs, none by uri), so a reused glb is byte-identical, texture maps included. #125 and D108.7 came
+  back as 1 imported (#131's town-centre buildings) and 210 reused: proof in one line. Of the diff's 42 views, the
+  one over 1.0 % was then known to be render state before anyone looked at it.
+- 2026-12-10 (unreal, #128): cross-session noise is not always a spread; it can be two states. hempstead--aerial's
+  far wood is sparse with its orange floor showing in two sessions (b1741ff's full, f060dfb's quick) and dense
+  green in two (a cold session, 0e3a9b7's quick), on the same bytes: 1.06 %, past the 0.95 % measured as the
+  maximum. When a view flags on identical bytes, crop the same box from three or four earlier sessions' shots
+  (`baseline-full`, `previous`, `experiments`) before calling it either a change or noise.

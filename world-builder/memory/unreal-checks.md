@@ -9,6 +9,27 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-10 18:59-19:09, -Quick on f060dfb (#131 1421cc6 + 47aef67 D131.1, #125 D125.1, D108.7): AUTOMATION PASS, QUICK-VERIFIED
+- 9.8 min (16.3 on 0e3a9b7): pipeline 7.7 (14.0; -Jobs 4, all 11 regions rebuilt once for code (D108.7's records),
+  7.2 min (13.3), then world and surround 0.5; town-centre 428 s (729); befores 0.0 (2 cameras) and 11 pre-imports
+  during it); world 0.3 (0.4); shots 1.0 (1.0); afters 0.3 (0.4); smoke walk 0.2 (0.2); quit 0.1.
+- The first check with #125's texture cache, cold in this worktree: `build\textures` was made 19:00:58-19:02:28 (108
+  maps, 26.8 MB) by the four builds that started first, and the seven started later reused it. Region seconds 1530
+  against 2987 (0.51x). The first four ran 1.4-1.7x faster than last quick (town-centre 428 s, 729; hempstead 201,
+  315; ringles-cross 206, 328; west-park 201, 289); the later seven 2.0-5.7x (forge-rise 15, 85; new-barn-lane 33,
+  157; nursery-lane 56, 183; ridgewood 61, 192). The PC was quieter too: only the coordinator's
+  `pytest tests/test_pipeline.py` (18:58:40, gone by 19:11), against 7 builds at once at 0e3a9b7's peak.
+- Nothing drawn changed but #131: 1 glb imported again (town-centre's buildings), 210 reused byte for byte, so
+  #125 and D108.7 changed no glb. World level: 11 regions, 42 of 42 viewpoints; smoke walk 149 of 150 m.
+- Diff `reports\quick-f060dfb\`: 1 of 42 world views over 1.0 %: hempstead--aerial 1.06 %, the far wood on the
+  town's edge. Same build bytes there, so not this change: across four sessions that wood is sparse and brown in two
+  (b1741ff's full, this one) and dense and green in two (the b1741ff cold session, 0e3a9b7's quick); #128, sheet
+  `experiments\noise-128-far-wood\`. Next highest 0.93 % (new-town aerial).
+- Pairs: `131-walled-doors-f060dfb\` (01 the east wall: door with fanlight, a landing and one step, a ground-floor
+  window beside it, where the ground floor was blank; 02 the north wall: a window where #91's door was, in the
+  row). Both read as meant. `32-budletts-join-f060dfb\` was shot again only because `b32-east-edge` keeps the file due
+  (#139); its afters match 0e3a9b7's within 0.15-0.67 %. Nothing failed or was retried.
+
 ## 2026-12-10 17:11-17:27, -Quick on 0e3a9b7 (#32 budletts join f35d3fc D32.2, #127 step 1 ba8671f D127.1, #124, #133): AUTOMATION PASS, QUICK-VERIFIED
 - 16.3 min (16.7 on 351174a): pipeline 14.0 (10.8; -Jobs 4, all 11 regions rebuilt for code and data, 13.3 min, then
   world and surround 0.7; town-centre 729 s (615); befores 0.5 and 11 pre-imports during it); world 0.4 (0.5); shots
