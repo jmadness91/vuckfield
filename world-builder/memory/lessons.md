@@ -587,3 +587,12 @@ one run); "a D number is not yours until it is on main" (D108.1).
   "over 0.1 % of a view" fired on town-centre's two river views (0.13 %, 0.11 %), where the old 2 + 4 s shots differ
   between sessions by 0.11-0.14 % themselves; the trigger held, and the region levels went back to 2 + 4 s (~7 min a
   full). Measure the noise per view first (two passes at the old setting), then compare the new one against it.
+- 2026-12-10 (unreal, #128): "the same level in two sessions matches" held only for sessions that loaded it. The full
+  on b1741ff imported 139 assets and shot them in the same session; a later cold session on the byte-identical build
+  differed from those shots by median 0.3 %, max 0.95 % (crown edges, the far town), while two passes in one session
+  differ by <= 0.04 %. Measure noise between the kinds of session the comparison will really join (a fresh-import
+  check against a cold load), not between two of the easy kind.
+- 2026-12-10 (unreal, #107): a region level's view is not its world view. forge-rise/seam-south-boothland-wood changed
+  24.7 % (the woods' floor bright orange in full sun) while its world twin changed 0.67 %: the region level does not
+  draw the neighbour's crowns that shade that ground in the world. Read a flagged region view against its world twin
+  before calling the change a finding.
