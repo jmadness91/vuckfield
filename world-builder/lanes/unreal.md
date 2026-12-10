@@ -7,7 +7,15 @@ pick_cameras); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_u
 check for every lane: the only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- Paused for the owner. Main is verified up to 351174a: full on 2fedd7e, quick on 351174a (STATE, "Unreal check").
+- Session 12 (2026-12-10, a background agent of the coordinator). Main is verified up to 351174a: full on 2fedd7e,
+  quick on 351174a (STATE, "Unreal check"). The next -Full is due by 00:20 on 2026-12-11.
+- #121 (the shots phase): `wip/unreal-shots` (e011383) has `experiment.ps1 -Sweep` (a settle sweep: each view after a
+  cut from the one a check shoots before it, at several move:load settles, the reference first and last),
+  `settle_report.py`, and `_take` polling for the PNG's IEND instead of waiting 1 s. Waiting for an experiment slot
+  (~17 min) from the coordinator; then the settles go into `_take`, reviewed, pushed just before the evening -Full.
+  The worktree must be back on `lane/unreal` before any check.
+- Profiling (goal 3): town-centre's build is 56 % roof fitting (#124, buildings), and every region remakes the
+  texture maps, 67-74 s each (#125, textures). #122: check_plan's pipeline step per region once D108.2 lands.
 - Check tiers (D89). Message the coordinator before launching; run it as a background PowerShell command with a
   7,200,000 ms timeout, piped to `Saved\Vuckfield\run-<sha>.log` (Tee-Object) so a monitor can follow it.
   - Tier 1, every push: `test_unreal_contract.py`. CI builds every region, so it always runs there; locally it

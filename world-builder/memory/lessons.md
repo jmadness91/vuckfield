@@ -121,6 +121,16 @@ one run); "a D number is not yours until it is on main" (D108.1).
   world membership) is changed once, expecting exactly its part to change, killed all 31; a test that greps the
   pipeline for environment reads guards the next one. Split a push whose review fails on one part: the docs and
   the queue went out first (5aa3a3f) so four lanes could start, the pipeline part after round 2.
+- 2026-12-10 (unreal): the PC is shared; a time measured on it is partly the load's. town-centre's build took 10.2 min
+  under cProfile nearly alone and 11.6 min without it beside the coordinator's `build changed --jobs 4` and two lanes'
+  scripts. List the other processes when timing (`Get-CimInstance Win32_Process -Filter "Name='python.exe'"`), and
+  compare rewrites in one process on the same captured inputs rather than across runs.
+- 2026-12-10 (unreal, #125): an `lru_cache` lasts one process, and every region builds in its own. The 35 photographic
+  texture maps were made ten times a rebuild, 67-74 s in each region (most of forge-rise's 79 s build). Before trusting a
+  cache, ask how long the process it lives in lasts.
+- 2026-12-10 (unreal): a brief's "now on main" can still be pending. D108.2's `inputs.py` was uncommitted in the
+  coordinator's checkout when the brief said every build writes `inputs.json`. Check `git ls-tree origin/main <path>`
+  before building on a change you were told landed.
 
 ## Town
 
@@ -460,3 +470,12 @@ one run); "a D number is not yours until it is on main" (D108.1).
   and shimmer in dense foliage changed 1.8-3.6 % of views nothing had touched. Compared at a quarter of their size
   (box-averaged), unchanged views read 0.58-0.89 % and the smallest real change 1.32 %. Recalibrate on a run where most
   views are known unchanged (a quick run is one), and look at the pairs it flags before trusting a number.
+- 2026-12-10 (unreal, #121): split a phase per step from the editor log before designing its speed-up. Every shot took
+  7.3-7.6 s, and 7.0 s of that were fixed waits (2 + 4 + 1 s) at 112-119 frames a second: ~450 frames of settle, and a
+  second for a PNG that is written in ~0.1-0.3 s. The log's frame counter wraps at 1000: read frames per second from
+  lines under ~8 s apart (`Tracing Screenshot` to `VUCKFIELD SHOT`: 100 frames in 1.27 s).
+- 2026-12-10 (unreal, #124): cProfile charges numpy's ufunc arithmetic to the calling function's self time, so a
+  numpy-heavy function's "self" is its array lines, not its Python loop (wings._search: 82 s self, its hypotheses x
+  samples cost line). To weigh a rewrite, wrap the function in a real build, pickle its first N calls' inputs, abort,
+  and bench the rewrite on them for the same results: in place, 2.19x and the same sets in 260 of 260; sparse, 3.11x
+  and 255 of 260.
