@@ -2944,3 +2944,22 @@ temporary world and expect exactly its part to change: 31 of 31 mutants killed.
 Rejected: recording every environment variable (paths and user names differ between lanes and would mark every
 copied build stale); hashing the data files' contents (the 2.1 GB cache read for every check).
 Consequences: records made before this lack `env` and read as stale once: rebuild (or copy a fresh build).
+
+## D122.1: An Unreal check's pipeline step rebuilds what the pipeline's own records call stale
+2026-12-10. #122. Follows D108.2 (every build records what it read; `build changed`).
+- `check_plan.py pipeline` (run by `build_headless.ps1` in every check) asks `vuckfield.inputs.stale(r)` for each
+  region, in the venv it runs with (it stays stdlib-only), and rebuilds the stale ones; `--force` and `--missing` are
+  as they were. The order is `build changed`'s: longest expected first (`cli.expected_seconds`: the last build's
+  seconds, else guessed from the area, so town-centre still starts in the first round after the records began).
+- Kept: every OSM shift settled first, alone; the `ready\<id>` markers the editor imports from; a failed build retried
+  alone; `build_headless.ps1` joins the world again after, every run.
+- Gone: its own all-or-nothing fingerprint (`pipeline_inputs.json`: the git trees of pipeline/vuckfield,
+  pyproject.toml, regions/ and world.json, the whole cache, the venv's packages) and the outputs record kept with it.
+Why: one notion of stale, not two; a push that adds or edits one region's definition (M5 adds them one at a time),
+changes cli.py alone, or refreshes one region's data rebuilt all ten regions in the next check (10.8-15.6 min), where
+the region and its neighbours within 250 m do. Uncommitted edits are hashed as they stand, so a dirty tree no longer
+forces a full rebuild that is never recorded.
+Rejected: parsing `build changed --dry-run`'s text (a format for people); importing vuckfield into check_plan (it
+would stop being stdlib-only and import the pipeline into every planner call).
+Consequences: what Unreal re-checks is still decided by the plan step's own per-region fingerprints (what the
+importer loads), a different question. The first check after D108.2 rebuilds every region once (no records yet).

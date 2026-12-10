@@ -1,6 +1,7 @@
 """unreal/Scripts/check_plan.py (D47): what an Unreal check re-checks, carries over and reuses, on a fake repo."""
 import importlib.util
 import json
+import types
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ def cp(tmp_path, monkeypatch):
     spec.loader.exec_module(mod)
     out = tmp_path / "unreal" / "Saved" / "Vuckfield"
     for name, value in {"REPO": tmp_path, "BUILD": tmp_path / "build", "OUT": out, "PLAN": out / "plan.json",
-                        "RECORD": out / "verified.json", "INPUTS": out / "pipeline_inputs.json",
+                        "RECORD": out / "verified.json",
                         "PRESTART": out / "prestart.json", "GO": out / "go.json", "READY": out / "ready",
                         "CAMERAS": out / "cameras", "CAMERAS_DONE": out / "cameras_done.json",
                         "REGISTRY": tmp_path / "world-builder" / "cameras"}.items():
@@ -236,49 +237,79 @@ def test_a_run_with_uncommitted_changes_is_recorded_as_such(cp):
     assert recorded(cp)["regions"]["a"]["commit"] == "c1+uncommitted"
 
 
-def test_pipeline_builds_everything_unless_its_inputs_are_those_build_was_made_from(cp, tmp_path):
-    ids, inputs = ["a", "b"], {"pipeline/vuckfield": "tree1"}
-    last = {"inputs": inputs, "outputs": {r: cp.region_print(r)["fingerprint"] for r in ids}}
-    assert cp.to_build(ids, False, False, inputs, False, last) == []
-    assert cp.to_build(ids, False, False, {"pipeline/vuckfield": "tree2"}, False, last) == ids
-    assert cp.to_build(ids, False, False, inputs, True, last) == ids   # uncommitted pipeline changes
-    assert cp.to_build(ids, True, False, inputs, False, last) == ids   # -Rebuild
-    region(tmp_path, "b", b"terrain B2")  # build/ touched since: that region again
-    assert cp.to_build(ids, False, False, inputs, False, last) == ["b"]
-    assert cp.to_build(ids + ["c"], False, True, inputs, False, last) == ["c"]  # --missing: not built yet
+def test_pipeline_builds_the_regions_stale_by_their_records(cp, tmp_path):
+    """#122: what to build is the pipeline's own per-region record (vuckfield.inputs.stale, D108.2), not one
+    fingerprint of everything: a region whose inputs are as its build read them is kept."""
+    stale = {"a": {"why": [], "seconds": 10}, "b": {"why": ["region"], "seconds": 5}}
+    assert cp.to_build(["a", "b"], False, False, stale) == ["b"]
+    assert cp.to_build(["a"], False, False, stale) == []                # asked for a alone
+    assert cp.to_build(["a", "b"], True, False, stale) == ["a", "b"]    # -Rebuild
+    assert cp.to_build(["a", "b"], False, True, stale) == []            # --missing: both built
+    (tmp_path / "build" / "regions" / "b" / "manifest.json").unlink()
+    assert cp.to_build(["a", "b"], False, True, stale) == ["b"]         # --missing: b not built
+    stale["a"]["why"] = ["no inputs.json (built before D108.2)"]
+    assert cp.to_build(["a", "b"], False, False, stale) == ["a", "b"]
 
 
-def test_only_regions_built_from_the_inputs_are_recorded_as_built_from_them(cp, tmp_path):
-    """Review 2026-12-07: `-Rebuild -Regions a` after a code change recorded b, still the old code's, as current."""
-    old, new = {"pipeline/vuckfield": "tree1"}, {"pipeline/vuckfield": "tree2"}
-    last = {"inputs": old, "outputs": {r: cp.region_print(r)["fingerprint"] for r in ("a", "b")}}
-    assert set(cp.outputs_from(new, last, ["a"])) == {"a"}
-    assert set(cp.outputs_from(old, last, ["a"])) == {"a", "b"}
-    region(tmp_path, "b", b"terrain B by hand")
-    assert set(cp.outputs_from(old, last, ["a"])) == {"a"}
+def fake_pipeline(cp, tmp_path, monkeypatch, stale, codes=None):
+    """The regions in `stale` defined; stale_regions answers `stale`; every subprocess is recorded, none run: a
+    build's return code from `codes` (0 otherwise). Returns the calls."""
+    (tmp_path / "regions").mkdir(exist_ok=True)
+    for r in stale:
+        (tmp_path / "regions" / f"{r}.json").write_text("{}")
+    monkeypatch.setattr(cp, "stale_regions", lambda ids: {r: stale[r] for r in ids})
+    calls, codes = [], codes or {}
+
+    def run(args, **kw):
+        if args[1] == "-c":
+            what = "align" if args[2] == cp.ALIGN else "?"
+        else:
+            what = args[-1]
+        calls.append(what)
+        return types.SimpleNamespace(returncode=codes.get(what, 0))
+
+    monkeypatch.setattr(cp.subprocess, "run", run)
+    return calls
 
 
-def test_pipeline_inputs_see_the_download_cache_and_the_packages(cp, tmp_path):
-    (tmp_path / "data" / "cache" / "a").mkdir(parents=True)
-    (tmp_path / "data" / "cache" / "a" / "dtm.tif").write_bytes(b"dtm")
-    first, dirty = cp.pipeline_inputs()
-    assert not dirty
-    (tmp_path / "data" / "cache" / "a" / "aerial.tif.part").write_bytes(b"half a download")
-    assert cp.pipeline_inputs()[0] == first
-    (tmp_path / "data" / "cache" / "a" / "aerial.tif").write_bytes(b"photo")
-    assert cp.pipeline_inputs()[0]["data/cache"] != first["data/cache"]
-    site = tmp_path / "pipeline" / ".venv" / "Lib" / "site-packages"
-    site.mkdir(parents=True)
-    (site / "numpy-2.1.0.dist-info").mkdir()
-    assert cp.pipeline_inputs()[0]["packages"] != first["packages"]
+def test_the_pipeline_step_builds_the_stale_longest_first(cp, tmp_path, monkeypatch):
+    calls = fake_pipeline(cp, tmp_path, monkeypatch, {"a": {"why": [], "seconds": 300},
+                                                      "b": {"why": ["code"], "seconds": 20},
+                                                      "c": {"why": ["data"], "seconds": 200}})
+    assert cp.pipeline([], False, False, 1) == 0
+    assert calls == ["align", "c", "b"]  # a, as built, is never built; c took longer last time
+    assert sorted(f.name for f in cp.READY.iterdir()) == ["a", "b", "c"]
 
 
-def test_the_surrounds_own_downloads_are_not_a_pipeline_input(cp, tmp_path):
-    """`python -m vuckfield surround` runs after the region builds every time; its DTM must not force a rebuild."""
-    (tmp_path / "data" / "cache" / "surround").mkdir(parents=True)
-    first = cp.pipeline_inputs()[0]
-    (tmp_path / "data" / "cache" / "surround" / "ring_400.tif").write_bytes(b"coarse dtm")
-    assert cp.pipeline_inputs()[0] == first
+def test_nothing_stale_builds_nothing(cp, tmp_path, monkeypatch):
+    """A world.json change alone (a walk, a viewpoint) rebuilds no region: build_headless.ps1 rejoins the world."""
+    calls = fake_pipeline(cp, tmp_path, monkeypatch, {"a": {"why": [], "seconds": 3}, "b": {"why": [], "seconds": 4}})
+    assert cp.pipeline([], False, False, 1) == 0
+    assert calls == []
+    assert sorted(f.name for f in cp.READY.iterdir()) == ["a", "b"]
+
+
+def test_a_failed_build_is_retried_alone_and_a_failure_fails_the_step(cp, tmp_path, monkeypatch):
+    calls = fake_pipeline(cp, tmp_path, monkeypatch, {"a": {"why": ["code"], "seconds": 3},
+                                                      "b": {"why": ["code"], "seconds": 4}}, codes={"a": 1})
+    assert cp.pipeline([], False, False, 1) == 1
+    assert calls == ["align", "b", "a", "a"]
+    assert sorted(f.name for f in cp.READY.iterdir()) == ["b"]
+
+
+def test_the_records_are_read_by_the_pipelines_own_stale(cp, monkeypatch):
+    """The snippet check_plan runs in the venv: vuckfield.inputs on the real repo, one entry per region asked, and the
+    time `build changed` expects (a region with no record is guessed from its area, never 0: the first check after
+    D108.2 had no records, and town-centre, the longest, must still start first)."""
+    monkeypatch.setattr(cp, "REPO", ROOT)
+    ids = sorted(p.stem for p in (ROOT / "regions").glob("*.json"))
+    got = cp.stale_regions(ids)
+    assert sorted(got) == ids
+    from vuckfield import cli, inputs
+    took = {r: (inputs.recorded(r) or {}).get("seconds", 0) for r in ids}
+    for r in ids:
+        assert got[r]["why"] == inputs.stale(r)
+        assert got[r]["seconds"] == pytest.approx(cli.expected_seconds(r, took)) and got[r]["seconds"] > 0
 
 
 def test_a_changed_region_rewalks_and_reshoots_only_the_world_near_it(cp, tmp_path):
@@ -619,15 +650,6 @@ def test_prestart_clears_the_last_runs_handshake_and_reuses_only_for_the_same_un
     assert prestart(cp)["reuse"] == {}
 
 
-def test_regions_not_built_now_are_ready_at_once(cp, tmp_path, monkeypatch):
-    (tmp_path / "regions").mkdir()
-    for r in ("a", "b"):
-        (tmp_path / "regions" / f"{r}.json").write_text("{}")
-    monkeypatch.setattr(cp, "pipeline_inputs", lambda: ({"x": "1"}, False))
-    cp.save(cp.INPUTS, {"commit": "c1", "inputs": {"x": "1"},
-                        "outputs": {r: cp.region_print(r)["fingerprint"] for r in ("a", "b")}})
-    assert cp.pipeline([], False, False, 1) == 0
-    assert sorted(f.name for f in cp.READY.iterdir()) == ["a", "b"]
 
 
 def test_a_streamed_run_started_before_its_plan_is_recorded_and_another_plans_run_is_not(cp, tmp_path):

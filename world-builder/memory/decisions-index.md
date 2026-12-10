@@ -102,3 +102,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D108.3** 2026-12-10: STATE.md keeps the present only: the Unreal check's history is a log of its own, owner questions are issues
 - **D108.4** 2026-12-10: A coordinator runs the lanes as agents; every session refines the process as it goes; lessons by lane
 - **D108.5** 2026-12-10: A build's record also holds the environment it ran in, and the data as it found it
+- **D122.1** 2026-12-10: An Unreal check's pipeline step rebuilds what the pipeline's own records call stale

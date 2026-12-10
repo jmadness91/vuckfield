@@ -4,9 +4,9 @@ pipeline's venv; stdlib only.
     check_plan.py pipeline [--force | --missing] [--jobs 3] [REGION ...]
         Build the regions with the pipeline, several at once, each in its own process (every region's OSM shift is
         settled first, so no two builds write the same file; a build that fails is retried alone). --force: all of
-        them; --missing: those not built; neither: all of them, unless the pipeline's inputs (the git trees of
-        pipeline/vuckfield, pipeline/pyproject.toml, regions/ and world.json; the files in data/cache; the venv's
-        packages) are those build/ was made from: then only a region missing or changed since.
+        them; --missing: those not built; neither: those whose build is stale by the pipeline's own record of what it
+        read (vuckfield.inputs.stale, D108.2: code, packages, env, the region, its neighbours, its data), as
+        `python -m vuckfield build changed` decides (#122). build_headless.ps1 then joins the world again.
     check_plan.py plan [--full] [--engine DIR] [--pace sprint|walk] [REGION ...]  -> unreal/Saved/Vuckfield/plan.json
         Fingerprint what Unreal would import: per region its manifest (less built_at) and every file the importer
         loads; the world's manifest and surround; the Unreal side (UNREAL_SIDE) and the engine. Against the record
@@ -57,7 +57,6 @@ BUILD = REPO / "build"
 OUT = REPO / "unreal" / "Saved" / "Vuckfield"
 PLAN = OUT / "plan.json"
 RECORD = OUT / "verified.json"
-INPUTS = OUT / "pipeline_inputs.json"
 PRESTART = OUT / "prestart.json"
 GO = OUT / "go.json"
 READY = OUT / "ready"  # a marker per region whose build/ is final for this run (the editor may import it)
@@ -73,6 +72,12 @@ CONTENT = "/Game/Vuckfield"  # vuckfield_ue.CONTENT_ROOT: a region's imports are
 # Each region's OSM shift, computed (and cached in build/regions/<id>/alignment.json) before the parallel builds.
 ALIGN = ("import sys\nfrom vuckfield.build import region_alignment\nfrom vuckfield.region import Region\n"
          "for r in sys.argv[1:]:\n    region_alignment(Region.load(r))\n")
+# Why each region's build is stale ([] when it is not) and how long it should take (its last build's, else guessed
+# from its area, as `build changed` orders them: the first run after D108.2 has no record), from the pipeline's records
+# (D108.2): asked of the venv this runs with, so this script stays stdlib-only and agrees with `build changed`.
+STALE = ("import json, sys\nfrom vuckfield import inputs\nfrom vuckfield.cli import expected_seconds\n"
+         "ids = sys.argv[1:]\ntook = {r: (inputs.recorded(r) or {}).get('seconds', 0) for r in ids}\n"
+         "print(json.dumps({r: {'why': inputs.stale(r), 'seconds': expected_seconds(r, took)} for r in ids}))\n")
 # The world level's carry-over (D57). A region's extent is what it draws: its box, every mesh's bounds (a terrain
 # apron, a landmark or building drawn by the region holding most of it) and every crown. A world walk passing within
 # WALK_NEAR_M of a changed region's extent is walked again; the walker may stray LOST_M (walk.py) off its route.
@@ -276,61 +281,41 @@ def ready(rid: str) -> None:
     (READY / rid).write_text(now(), encoding="utf-8")
 
 
-def pipeline_inputs() -> tuple[dict, bool]:
-    """What a build reads besides build/ (committed trees; the shared download cache, by name, size and time; the
-    venv's packages), and whether the committed trees have uncommitted changes."""
-    inputs = {rel: git("rev-parse", f"HEAD:{rel}") for rel in PIPELINE_INPUTS if (REPO / rel).exists()}
-    cache = REPO / "data" / "cache"
-    listing = {}
-    for root, dirs, names in os.walk(cache):  # a junction to the shared cache; files only appear or are replaced
-        dirs[:] = [d for d in dirs if not (root == str(cache) and d == "surround")]  # read by `surround` alone
-        for n in names:
-            if not n.endswith(".part"):
-                st = os.stat(os.path.join(root, n))
-                listing[os.path.relpath(os.path.join(root, n), cache)] = f"{st.st_size}:{st.st_mtime_ns}"
-    inputs["data/cache"] = _combine(listing)
-    packages = REPO / "pipeline" / ".venv" / "Lib" / "site-packages"
-    inputs["packages"] = _combine({p.name: "" for p in packages.glob("*.dist-info")})
-    return inputs, bool(git("status", "--porcelain", "--", *PIPELINE_INPUTS))
+def stale_regions(ids: list[str]) -> dict[str, dict]:
+    """{region: {"why": [the parts of its inputs that changed since its build; [] when it is current], "seconds": its
+    expected build time}}: the pipeline's own records (vuckfield.inputs, D108.2), read in the venv this runs with."""
+    out = subprocess.run([sys.executable, "-c", STALE, *ids], cwd=REPO / "pipeline", capture_output=True, text=True)
+    if out.returncode:
+        raise RuntimeError(f"reading the regions' build records failed: {out.stderr.strip()[-400:]}")
+    return json.loads(out.stdout.strip().splitlines()[-1])
 
 
-def to_build(ids: list[str], force: bool, missing: bool, inputs: dict, dirty: bool, last: dict | None) -> list[str]:
-    """The regions the pipeline must build. --missing: those not built. Otherwise all of them, unless the inputs
-    are the committed ones build/ was last made from: then only a region missing or changed since that build."""
-    built = [r for r in ids if (BUILD / "regions" / r / "manifest.json").exists()]
-    if missing:
-        return [r for r in ids if r not in built]
-    if force or dirty or not last or last["inputs"] != inputs:
+def to_build(ids: list[str], force: bool, missing: bool, stale: dict[str, dict]) -> list[str]:
+    """The regions the pipeline must build: --force all; --missing those not built; otherwise those stale by their
+    record (a region not built, or built before D108.2, is stale too)."""
+    if force:
         return list(ids)
-    return [r for r in ids if r not in built or last["outputs"].get(r) != region_print(r)["fingerprint"]]
-
-
-def outputs_from(inputs: dict, last: dict | None, built_now: list[str]) -> dict:
-    """The regions build/ holds as these inputs made them: those built now, and those an earlier build from the same
-    inputs made that are still as it left them. Anything else is rebuilt by the next pipeline run."""
-    kept = {}
-    if last and last["inputs"] == inputs:
-        kept = {r: fp for r, fp in last["outputs"].items() if r not in built_now
-                and (BUILD / "regions" / r / "manifest.json").exists() and region_print(r)["fingerprint"] == fp}
-    return {**kept, **{r: region_print(r)["fingerprint"] for r in built_now}}
+    if missing:
+        return [r for r in ids if not (BUILD / "regions" / r / "manifest.json").exists()]
+    return [r for r in ids if stale[r]["why"]]
 
 
 def pipeline(ids: list[str], force: bool, missing: bool, jobs: int) -> int:
     py = sys.executable
     ids = ids or defined_regions()
-    commit = git("rev-parse", "--short", "HEAD")
-    inputs, dirty = pipeline_inputs()
-    last = load(INPUTS)
-    todo = to_build(ids, force, missing, inputs, dirty, last)
+    stale = stale_regions(defined_regions())
+    todo = to_build(ids, force, missing, stale)
     for rid in defined_regions():  # not built now: final already (the editor may import it while the rest build)
         if rid not in todo:
             ready(rid)
-    if not todo:
-        print("pipeline: every region is built" if missing else
-              f"pipeline: inputs as on {last['commit']} and build/ as that build left it; not rebuilt")
-        return 0
+    for rid in ids:
+        why = stale[rid]["why"]
+        print(f"  {rid:16} {('rebuild: ' + ', '.join(why)) if rid in todo and why else 'rebuild' if rid in todo else 'as built'}")
     logs = OUT / "pipeline"
     logs.mkdir(parents=True, exist_ok=True)
+    if not todo:
+        print("pipeline: every region is built" if missing else "pipeline: every region as its inputs make it; not rebuilt")
+        return 0
     t0 = time.time()
     # A build reads its neighbours' OSM shifts (D22) and writes any that are stale: settle them all first, alone.
     with open(logs / "_alignments.log", "w", encoding="utf-8") as f:
@@ -338,7 +323,6 @@ def pipeline(ids: list[str], force: bool, missing: bool, jobs: int) -> int:
                           stderr=subprocess.STDOUT).returncode:
             print(f"pipeline: settling the regions' OSM shifts failed (see {logs / '_alignments.log'})")
             return 1
-    took = (last or {}).get("seconds", {})
 
     def build(rid: str) -> tuple[str, int, float]:
         t = time.time()
@@ -350,7 +334,7 @@ def pipeline(ids: list[str], force: bool, missing: bool, jobs: int) -> int:
             ready(rid)
         return rid, code, time.time() - t
 
-    order = sorted(todo, key=lambda r: -took.get(r, 0))  # longest first, so the last one to finish starts early
+    order = sorted(todo, key=lambda r: -stale[r]["seconds"])  # longest first, so the last one to finish starts early
     print(f"pipeline: building {', '.join(order)} ({jobs} at a time) ...", flush=True)
     with ThreadPoolExecutor(max(1, jobs)) as ex:
         results = {rid: (code, s) for rid, code, s in ex.map(build, order)}
@@ -361,14 +345,8 @@ def pipeline(ids: list[str], force: bool, missing: bool, jobs: int) -> int:
     failed = [r for r, (code, _) in results.items() if code]
     print(f"pipeline: {len(todo) - len(failed)} of {len(todo)} built in {(time.time() - t0) / 60:.1f} min"
           + (f"; FAILED: {', '.join(failed)} (see {logs})" if failed else ""))
-    if dirty:
-        INPUTS.unlink(missing_ok=True)  # made from uncommitted code: never skip a build on its account
-    else:
-        after = pipeline_inputs()[0]  # the builds may have downloaded what they lacked: that is what they read
-        save(INPUTS, {"commit": commit, "made": now(), "inputs": after, "jobs": jobs,
-                      "outputs": outputs_from(after, last, [r for r in todo if r not in failed]),
-                      "seconds": {**took, **{r: round(s) for r, (_, s) in results.items()}}})
     return 1 if failed else 0
+
 
 
 # --- plan ----------------------------------------------------------------------------------------------------------

@@ -21,8 +21,8 @@
   pipeline finishes, and goes on when the plan is made (go.json). Afterwards the same cameras' afters are paired:
   unreal\Saved\Vuckfield\pairs\<file stem>-<sha>\ with a diff % and a stub captions.txt.
   Regions missing from build/regions are built by the pipeline first (-Rebuild rebuilds all of them; the tiers and
-  -Changed rebuild all of them unless the pipeline's inputs - its committed code, regions\ and world.json, the
-  download cache, the venv's packages - are those build/ was made from), -Jobs at a time.
+  -Changed rebuild those whose build is stale by its own record, build/regions/<id>/inputs.json, as
+  `python -m vuckfield build changed` does: #122, D108.2), -Jobs at a time; the world is joined again after.
   -Changed (D47, check_plan.py): a region whose outputs equal those of the last passing run is carried over; a changed
   one is re-checked in its own level; the world level is rebuilt, and in it only the viewpoints and walks near a
   changed region are shot and walked again (D57); nothing changed, no further editor work. Any change to the Unreal
