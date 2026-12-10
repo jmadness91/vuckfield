@@ -9,13 +9,13 @@ check for every lane: the only lane that runs Unreal on this PC. Queue: `gh issu
 ## Now
 - Session 12 (2026-12-10, a background agent of the coordinator). Main is verified up to 351174a: full on 2fedd7e,
   quick on 351174a (STATE, "Unreal check"). The next -Full is due by 00:20 on 2026-12-11.
-- #121 (the shots phase): `wip/unreal-shots` (e011383) has `experiment.ps1 -Sweep` (a settle sweep: each view after a
-  cut from the one a check shoots before it, at several move:load settles, the reference first and last),
-  `settle_report.py`, and `_take` polling for the PNG's IEND instead of waiting 1 s. Waiting for an experiment slot
-  (~17 min) from the coordinator; then the settles go into `_take`, reviewed, pushed just before the evening -Full.
-  The worktree must be back on `lane/unreal` before any check.
+- #121 (D121.1) and #122 (D122.1) are on main, UNVERIFIED in a check: a shot settles 0.5 s + 0.5 s (50 frames each,
+  was 2 + 4 s) and waits for its PNG (was 1 s): ~1.5 s a shot, was 7.4 (experiments settle-121 and passes-121, world
+  level only); the pipeline step rebuilds what `inputs.stale()` calls stale. Both are `unreal/` changes: the next
+  check is a full (the day's), which rebuilds all 10 regions once (no inputs.json yet) and re-shoots baseline-full at
+  the new settle. Read its region-level views against D121.1's revert trigger.
 - Profiling (goal 3): town-centre's build is 56 % roof fitting (#124, buildings), and every region remakes the
-  texture maps, 67-74 s each (#125, textures). #122: check_plan's pipeline step per region once D108.2 lands.
+  texture maps, 67-74 s each (#125, textures). #128: the diff threshold (render noise is <= 0.04 % on one build).
 - Check tiers (D89). Message the coordinator before launching; run it as a background PowerShell command with a
   7,200,000 ms timeout, piped to `Saved\Vuckfield\run-<sha>.log` (Tee-Object) so a monitor can follow it.
   - Tier 1, every push: `test_unreal_contract.py`. CI builds every region, so it always runs there; locally it
@@ -53,8 +53,8 @@ check for every lane: the only lane that runs Unreal on this PC. Queue: `gh issu
 1. The next check after the pause: whatever lands first gets `-Quick`, but tonight's handoff changed check_plan.py and
    build_headless.ps1 (the Unreal side), so it imports everything afresh (~+5 min); the next `-Full` is due by 00:20
    on 2026-12-11.
-2. Full-run time: the 132 shots (16.7 min) are now its biggest phase; settle times (2 s + 4 s a shot) are the lever,
-   measured against the diff noise. The pipeline's floor is town-centre's ~10.5 min.
+2. Full-run time: after D121.1 the shots should take ~3.5 min, not 16.7; the walks (19.9 min) are the biggest phase,
+   then the pipeline (town-centre's ~10.5 min floor: #124, #125). #128 after the full.
 3. #54 (the land past the edge) on the owner's word; #62.
 
 ## Blocked / waiting on user

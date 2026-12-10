@@ -1,6 +1,7 @@
 """unreal/Scripts/check_plan.py (D47): what an Unreal check re-checks, carries over and reuses, on a fake repo."""
 import importlib.util
 import json
+import sys
 import types
 from pathlib import Path
 
@@ -282,7 +283,8 @@ def test_the_pipeline_step_builds_the_stale_longest_first(cp, tmp_path, monkeypa
 
 
 def test_nothing_stale_builds_nothing(cp, tmp_path, monkeypatch):
-    """A world.json change alone (a walk, a viewpoint) rebuilds no region: build_headless.ps1 rejoins the world."""
+    """Every record current: nothing is built, every region is ready at once. (A world.json change alone, a walk or
+    a viewpoint, leaves every record current: checked in #122's review; build_headless.ps1 rejoins the world.)"""
     calls = fake_pipeline(cp, tmp_path, monkeypatch, {"a": {"why": [], "seconds": 3}, "b": {"why": [], "seconds": 4}})
     assert cp.pipeline([], False, False, 1) == 0
     assert calls == []
@@ -300,7 +302,7 @@ def test_a_failed_build_is_retried_alone_and_a_failure_fails_the_step(cp, tmp_pa
 def test_the_records_are_read_by_the_pipelines_own_stale(cp, monkeypatch):
     """The snippet check_plan runs in the venv: vuckfield.inputs on the real repo, one entry per region asked, and the
     time `build changed` expects (a region with no record is guessed from its area, never 0: the first check after
-    D108.2 had no records, and town-centre, the longest, must still start first)."""
+    D108.2 had no records, and town-centre, the longest, must still start in the first round)."""
     monkeypatch.setattr(cp, "REPO", ROOT)
     ids = sorted(p.stem for p in (ROOT / "regions").glob("*.json"))
     got = cp.stale_regions(ids)
@@ -310,6 +312,50 @@ def test_the_records_are_read_by_the_pipelines_own_stale(cp, monkeypatch):
     for r in ids:
         assert got[r]["why"] == inputs.stale(r)
         assert got[r]["seconds"] == pytest.approx(cli.expected_seconds(r, took)) and got[r]["seconds"] > 0
+
+
+def test_the_snippet_reads_each_regions_record_and_its_staleness(cp, monkeypatch, capsys):
+    """Review of #122: on a repo where regions have records, the seconds come from them; a region without one is
+    guessed from its area at the others' rate (cli.expected_seconds); `why` is inputs.stale's."""
+    from vuckfield import cli, inputs
+    records = {"a": {"seconds": 120}, "b": None, "c": {"seconds": 30}}
+    monkeypatch.setattr(inputs, "recorded", lambda r: records[r])
+    monkeypatch.setattr(inputs, "stale", lambda r: {"a": [], "b": ["no inputs.json (built before D108.2)"],
+                                                     "c": ["data"]}[r])
+    monkeypatch.setattr(cli, "_area", lambda r: {"a": 2.0, "b": 3.0, "c": 1.0}[r])
+    monkeypatch.setattr(sys, "argv", ["-c", "a", "b", "c"])
+    exec(compile(cp.STALE, "<check_plan.STALE>", "exec"), {})
+    got = json.loads(capsys.readouterr().out)
+    assert got["a"] == {"why": [], "seconds": 120} and got["c"] == {"why": ["data"], "seconds": 30}
+    assert got["b"]["why"] == ["no inputs.json (built before D108.2)"]
+    assert got["b"]["seconds"] == pytest.approx(3.0 * (120 + 30) / (2.0 + 1.0))  # its area at the others' rate
+
+
+def test_an_unknown_region_is_refused(cp, tmp_path, monkeypatch, capsys):
+    calls = fake_pipeline(cp, tmp_path, monkeypatch, {"a": {"why": ["code"], "seconds": 3}})
+    assert cp.pipeline(["a", "zz"], False, False, 1) == 2
+    assert calls == [] and "no such region: zz" in capsys.readouterr().out
+
+
+def test_force_and_missing_build_without_the_records_if_they_cannot_be_read(cp, tmp_path, monkeypatch):
+    calls = fake_pipeline(cp, tmp_path, monkeypatch, {"a": {"why": [], "seconds": 3}, "b": {"why": [], "seconds": 9}})
+
+    def broken(ids):
+        raise RuntimeError("reading the regions' build records failed: boom")
+
+    monkeypatch.setattr(cp, "stale_regions", broken)
+    assert cp.pipeline([], True, False, 1) == 0
+    assert calls == ["align", "a", "b"]  # -Rebuild: every region, in name order
+    with pytest.raises(RuntimeError):
+        cp.pipeline([], False, False, 1)  # a check needs them: no silent full rebuild, no silent skip
+
+
+def test_missing_keeps_a_built_region_and_says_it_is_stale(cp, tmp_path, monkeypatch, capsys):
+    calls = fake_pipeline(cp, tmp_path, monkeypatch, {"a": {"why": ["code"], "seconds": 3},
+                                                      "c": {"why": ["not built"], "seconds": 0}})
+    assert cp.pipeline([], False, True, 1) == 0
+    out = capsys.readouterr().out
+    assert calls == ["align", "c"] and "kept (code)" in out and "rebuild (not built)" in out
 
 
 def test_a_changed_region_rewalks_and_reshoots_only_the_world_near_it(cp, tmp_path):

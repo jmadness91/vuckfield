@@ -116,16 +116,20 @@ def test_a_settle_waits_for_both_its_frames_and_its_seconds(ue):
     assert not wait() and not wait()
 
 
-def test_a_shot_settles_after_the_move_and_after_the_loads(ue, tmp_path, monkeypatch):
-    """#121 (D121.1): move, settle, finish loading, settle, shoot; each settle at least its frames."""
+def test_a_shot_settles_after_the_move_and_after_the_loads_then_waits_for_its_whole_png(ue, tmp_path, monkeypatch):
+    """#121 (D121.1): move, settle, finish loading, settle, shoot; each settle at least its frames; then the shot is
+    taken as soon as its PNG is whole (here three frames after the task), neither before nor a second later."""
     automation, _, u = ue
     events = []
     ues = types.SimpleNamespace(set_level_viewport_camera_info=lambda loc, rot: events.append("move"))
     u.Vector, u.Rotator = Vec, (lambda **kw: kw)
+    path = tmp_path / "s.png"
+    a_png(tmp_path / "whole.png")
+    whole = (tmp_path / "whole.png").read_bytes()
 
-    def screenshot(w, h, path):
+    def screenshot(w, h, p):
         events.append("shot")
-        a_png(Path(path))
+        Path(p).write_bytes(whole[:-8])  # the worker thread has not finished it
         return types.SimpleNamespace(is_valid_task=lambda: True, is_task_done=lambda: True)
 
     u.AutomationLibrary = types.SimpleNamespace(take_high_res_screenshot=screenshot,
@@ -133,11 +137,14 @@ def test_a_shot_settles_after_the_move_and_after_the_loads(ue, tmp_path, monkeyp
     monkeypatch.setattr(automation, "SETTLE_AFTER_MOVE", (0.0, 5))
     monkeypatch.setattr(automation, "SETTLE_AFTER_LOAD", (0.0, 7))
     found = {}
-    for wait in automation._take(ues, [0, 0, 0], (0, 0, 0), str(tmp_path / "s.png"), found):
+    for wait in automation._take(ues, [0, 0, 0], (0, 0, 0), str(path), found):
         while not wait():
             events.append("frame")
+            if "shot" in events and events[events.index("shot"):].count("frame") == 3:
+                path.write_bytes(whole)  # written to its end three frames after the task said done
     assert events[:13] == ["move"] + ["frame"] * 4 + ["load"] + ["frame"] * 6 + ["shot"]
-    assert found["file"] == str(tmp_path / "s.png")
+    assert events[13:] == ["frame"] * 3  # found on the next poll: not before it was whole, nor a second after
+    assert found["file"] == str(path) and path.read_bytes() == whole
 
 
 def test_the_settles_are_the_measured_ones():
@@ -212,8 +219,8 @@ def test_passes_shoot_every_view_once_a_pass_in_order(ue, tmp_path):
     assert experiment.pass_runs([[0.5, 0.5], [2, 4]]) == [("p0-m0.5-l0.5", (0.5, 0.5)), ("p1-m2-l4", (2.0, 4.0))]
     with pytest.raises(ValueError):
         experiment.pass_runs([])
-    moves = []
-    ues = types.SimpleNamespace(set_level_viewport_camera_info=lambda loc, rot: moves.append(loc.x))
+    events = []
+    ues = types.SimpleNamespace(set_level_viewport_camera_info=lambda loc, rot: events.append(("move", loc.x)))
     u.get_editor_subsystem = lambda cls: ues
     u.UnrealEditorSubsystem = "UnrealEditorSubsystem"
     u.Vector = Vec
@@ -221,19 +228,22 @@ def test_passes_shoot_every_view_once_a_pass_in_order(ue, tmp_path):
     u.SystemLibrary.get_console_variable_int_value = lambda name: 4
 
     def screenshot(w, h, path):
+        events.append(("shot",))
         a_png(Path(path))
         return types.SimpleNamespace(is_valid_task=lambda: True, is_task_done=lambda: True)
 
     u.AutomationLibrary = types.SimpleNamespace(take_high_res_screenshot=screenshot,
-                                                finish_loading_before_screenshot=lambda: None)
+                                                finish_loading_before_screenshot=lambda: events.append(("load",)))
     views = [("a", [1000, 0, 100], (-1, 10)), ("b", [2000, 0, 100], (-2, 20))]
     summary = {"shots": []}
-    for wait in experiment._passes({"passes": [[0, 0.001], [0, 0.002]]}, summary, views, str(tmp_path)):
+    # no settle after the move, a short one after the loads: the move's wait passes at its first poll
+    for wait in experiment._passes({"passes": [[0, 0.02], [0, 0.03]]}, summary, views, str(tmp_path)):
         while not wait():
             pass
-    assert moves == [1000, 2000, 1000, 2000]  # a pass is every view in order, once; no cut back between
+    # a pass is every view in order, once, each moved to, loaded and shot; no cut back between
+    assert events == [("move", 1000), ("load",), ("shot",), ("move", 2000), ("load",), ("shot",)] * 2
     assert [(s["view"], s["index"]) for s in summary["shots"]] == [("a", 0), ("b", 0), ("a", 1), ("b", 1)]
-    assert all(s["ok"] and s["load_frames"] >= 1 for s in summary["shots"])
+    assert all(s["ok"] and s["move_frames"] == 1 and s["load_frames"] > 1 for s in summary["shots"])
 
 
 # --- settle_report.py ----------------------------------------------------------------------------------------------
@@ -287,6 +297,24 @@ def test_a_shot_is_judged_against_the_nearer_reference_when_the_light_drifts(tmp
     by = {r["variant"]: r for r in v["runs"]}
     assert by["m0.1-l0.1"]["dluma"] == pytest.approx(0.0) and report.enough(by["m0.1-l0.1"], v["noise"])
     assert by["m0.5-l0.5"]["dluma"] == pytest.approx(3.0) and not report.enough(by["m0.5-l0.5"], v["noise"])
+
+
+def test_a_darkening_drift_and_a_drift_in_pixels_are_judged_against_the_nearer_reference_too(tmp_path):
+    report = load_report()
+    rng = np.random.default_rng(2)
+    base = rng.integers(60, 200, (56, 96, 3)).astype(np.uint8)
+    darker = base - 2  # the light falling over the minute
+    moved = base.copy()
+    moved[:8, :8] = 255  # four pixels at a quarter size changed by the minute's end: 1.2 % of the frame
+    shots = [shot(tmp_path, "d", 0, "ref", base), shot(tmp_path, "d", 1, "m0.1-l0.1", darker),
+             shot(tmp_path, "d", 2, "ref", darker),
+             shot(tmp_path, "p", 0, "ref", base), shot(tmp_path, "p", 1, "m0.1-l0.1", moved),
+             shot(tmp_path, "p", 2, "ref", moved)]
+    views = report.measure({"shots": shots}, tmp_path)
+    d, p = views["d"], views["p"]
+    assert d["runs"][0]["dluma"] == pytest.approx(0.0) and report.enough(d["runs"][0], d["noise"])
+    assert p["noise"] == pytest.approx(100 * 4 / (14 * 24)) and p["runs"][0]["diff"] == 0.0
+    assert report.enough(p["runs"][0], p["noise"])  # 1.2 % from the first reference: over SHORT_OF_PCT, if judged so
 
 
 def test_a_settle_is_enough_within_the_noise_and_well_under_the_checks_threshold():

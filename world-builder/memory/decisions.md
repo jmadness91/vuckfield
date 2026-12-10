@@ -2963,6 +2963,10 @@ Rejected: parsing `build changed --dry-run`'s text (a format for people); import
 would stop being stdlib-only and import the pipeline into every planner call).
 Consequences: what Unreal re-checks is still decided by the plan step's own per-region fingerprints (what the
 importer loads), a different question. The first check after D108.2 rebuilds every region once (no records yet).
+The old step also rebuilt a region whose build/ files had changed with no input changing (its outputs record); that
+is gone, as in `build changed`: a build interrupted on unchanged inputs (a forced rebuild stopped half way) would leave
+its old inputs.json and read current. A build that dropped its record when it began would close that (D108.2's code).
+--force and --missing build without the records if they cannot be read; a check (neither) stops instead.
 
 ## D121.1: A check's shot settles 0.5 s after the move and 0.5 s after the loads (each at least 50 frames), and waits for its PNG, not a second
 2026-12-10. #121. Replaces the 2 s + 4 s settle and the fixed 1 s wait for the PNG in `automation._take`.
@@ -2975,16 +2979,25 @@ importer loads), a different question. The first check after D108.2 rebuilds eve
     references matched each other within the same); the light at two views drifted over the 90 s spent there (mean
     luma 1.3 and 1.8), every settle alike, so `settle_report.py` judges a shot against the nearer reference.
   - passes-121: all 38 world viewpoints in order, cold (the first visit, as a check sees them) at 0.5 + 0.5 s, then
-    at 2 + 4 s; both against 351174a's quick run (another editor session, 2 + 4 s): median 0.00 %, max 0.08 % of
-    pixels, mean luma within 0.12. A shot took 1.37 s at 0.5 + 0.5 s and 6.36 s at 2 + 4 s (7.4 s in the checks,
-    with the 1 s PNG wait; the PNG is complete 0.04 s after the task, the task itself takes 0.49 s).
+    at 2 + 4 s; against 351174a's quick run (another editor session, 2 + 4 s; 37 of its 38 shots: nevill-road was
+    carried over from 2fedd7e): median 0.00 %, max 0.04 % of pixels (0.08 % with nevill-road), mean luma within
+    0.12. A shot took 1.37 s at 0.5 + 0.5 s and 6.36 s at 2 + 4 s (7.3-7.4 s in the checks, with the 1 s PNG wait;
+    the PNG is complete 0.04 s after the task, the task itself takes 0.49 s). The move's 0.5 s saw 40-42 frames
+    (~80 a second; the load's 56-61), so in a check the move settle runs on its 50-frame floor and a shot takes about
+    1.45-1.5 s.
 Why: the shots were the largest phase of a full check (16.7 of 60.9 min); 7.0 of each shot's 7.4 s were waits.
-Saves about 6 s a shot: about 16 min of a full (132 viewpoints and 26 afters after the pipeline) and about 4 min of a
-quick (about 41 shots).
-Rejected: 0.2 s (enough on warm views, untested cold); a settle by frames alone (at 120 fps it is the same, and
-seconds keep it readable); reading the viewport's pixels until they stop changing (a capture per frame costs more
-than the settle).
-Consequences: the first full after it re-shoots the baseline at the new settle; diffs against the old baseline should
-stay within the 0.08 % measured. Shots in a check are deterministic across sessions on one level (<= 0.08 %): the
-0.6-0.9 % that #103 calibrated THRESHOLD_PCT on, between 2fedd7e and 351174a, were the builds' differences, not
-render noise.
+Saves about 5.8 s a shot: about 15 min of a full (132 viewpoints and 26 afters after the pipeline) and about 4 min of
+a quick (about 41 shots).
+Not measured: the region levels (94 viewpoints, 56 seen only there: every town-centre and nursery-lane view, and the
+ten overviews looking down 29-59 degrees) and the befores shot while the pipeline builds beside them. The frame floors
+cover per-frame accumulation under load; `finish_loading_before_screenshot` covers streaming; auto-exposure adapts
+by time, and no measured cut changed the light much. Revert trigger: if the first full flags region-level views of a
+region whose build has not changed since 2fedd7e (not harlands, new-town, nursery-lane, town-centre) at over 0.1 %
+against baseline-full, run `experiment.ps1 -Level town-centre -Passes "0.5:0.5","2:4"` and go back to 2 + 4 s for the
+region levels if its cold pass differs from its 2 + 4 s pass by over 0.1 % of a view.
+Rejected: 0.2 s (enough on warm views, untested cold); a settle by frames alone (seconds keep it readable, and at the
+load's ~120 a second they agree); reading the viewport's pixels until they stop changing (a capture per frame costs
+more than the settle).
+Consequences: the first full after it re-shoots the baseline at the new settle. Shots in a check are deterministic
+across sessions on one level (<= 0.04 % on the same build): the 0.6-0.9 % that #103 calibrated THRESHOLD_PCT on,
+between 2fedd7e and 351174a, were the builds' differences, not render noise (#128).

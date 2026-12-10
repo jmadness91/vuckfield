@@ -302,15 +302,26 @@ def to_build(ids: list[str], force: bool, missing: bool, stale: dict[str, dict])
 
 def pipeline(ids: list[str], force: bool, missing: bool, jobs: int) -> int:
     py = sys.executable
+    unknown = sorted(set(ids) - set(defined_regions()))
+    if unknown:
+        print(f"pipeline: no such region: {', '.join(unknown)} (regions/*.json)")
+        return 2
     ids = ids or defined_regions()
-    stale = stale_regions(defined_regions())
+    try:
+        stale = stale_regions(defined_regions())
+    except RuntimeError as exc:  # --force and --missing need no record: build, in name order
+        if not (force or missing):
+            raise
+        print(f"pipeline: {exc}; building in name order")
+        stale = {r: {"why": [], "seconds": 0} for r in defined_regions()}
     todo = to_build(ids, force, missing, stale)
     for rid in defined_regions():  # not built now: final already (the editor may import it while the rest build)
         if rid not in todo:
             ready(rid)
     for rid in ids:
         why = stale[rid]["why"]
-        print(f"  {rid:16} {('rebuild: ' + ', '.join(why)) if rid in todo and why else 'rebuild' if rid in todo else 'as built'}")
+        state = "rebuild" if rid in todo else "kept" if why else "as built"
+        print(f"  {rid:16} {state}" + (f" ({', '.join(why)})" if why else ""))
     logs = OUT / "pipeline"
     logs.mkdir(parents=True, exist_ok=True)
     if not todo:

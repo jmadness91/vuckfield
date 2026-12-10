@@ -131,6 +131,9 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-10 (unreal): a brief's "now on main" can still be pending. D108.2's `inputs.py` was uncommitted in the
   coordinator's checkout when the brief said every build writes `inputs.json`. Check `git ls-tree origin/main <path>`
   before building on a change you were told landed.
+- 2026-12-10 (unreal, #121): every stage of a monitor's pipe must flush each line. `tail -F log | grep
+  --line-buffered ... | cut -c1-260` delivered nothing for 4 minutes of a live run: `cut` held its output in a buffer.
+  Cut the line in grep (`-oE 'pattern.{0,200}'`) instead of piping into another tool.
 
 ## Town
 
@@ -502,3 +505,10 @@ one run); "a D number is not yours until it is on main" (D108.1).
   samples cost line). To weigh a rewrite, wrap the function in a real build, pickle its first N calls' inputs, abort,
   and bench the rewrite on them for the same results: in place, 2.19x and the same sets in 260 of 260; sparse, 3.11x
   and 255 of 260.
+- 2026-12-10 (unreal, #121): a settle measured by visiting a view again measures a warm view. The sweep cut back
+  and forth at nine views and every settle from 0.2 s matched (<= 0.13 %), but a check sees each place once, cold;
+  only a pass over all 38 viewpoints in order (cold at 0.5 + 0.5 s, against another session's 2 + 4 s shots: <= 0.04 %)
+  answered the question. Test a timing the way the run that uses it meets the scene.
+- 2026-12-10 (unreal, #121, #128): the same level shot in two editor sessions matches within 0.04 % of pixels; the
+  0.6-0.9 % that #103 read as render noise between 2fedd7e and 351174a were the two builds' differences. Before calling
+  a difference noise, shoot the same build twice.

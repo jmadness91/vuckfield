@@ -33,10 +33,11 @@ from . import walk as walk_mod
 SHOT_RES = (1920, 1080)
 TIMEOUT_S = 110 * 60  # the editor now starts before the pipeline (#103): ~10 min more than the old 90
 # A shot's settle, each as (seconds, frames), whichever comes later (#121, D121.1): after the move, so streaming sees the
-# new camera before loads are forced; after the loads, for Lumen and temporal AA to accumulate. Measured in one level
-# (experiments settle-121, passes-121 on 351174a's world level): from 0.2 s on, a view's shot matched a 12 s one within
-# the noise (<= 0.13 % of pixels, against 0.6-0.7 % between two checks' sessions); at 2 + 4 s, 2.0 + 4.0 s, a shot took
-# 7.4 s. The frames hold the settle at ~60 frames each should a run render slower than the ~120 a second measured.
+# new camera before loads are forced; after the loads, for Lumen and temporal AA to accumulate. Measured on 351174a's
+# world level only (experiments settle-121, passes-121): from 0.2 s on, a view's shot matched a 12 s one within 0.13 %
+# of pixels, and a first visit at 0.5 + 0.5 s matched another session's 2 + 4 s shot within 0.04 %. A shot took 7.4 s
+# at the old 2 + 4 s (with a fixed 1 s for the PNG), 1.4-1.5 s at these. The frame floors (50 each) hold the settle
+# should a run render slower: the move's 0.5 s saw 40-42 frames (~80 a second), so it runs on its floor (~0.6 s).
 SETTLE_AFTER_MOVE = (0.5, 50)
 SETTLE_AFTER_LOAD = (0.5, 50)
 SHOT_TIMEOUT_S = 60.0
