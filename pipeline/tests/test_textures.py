@@ -478,3 +478,164 @@ def test_a_stretched_roof_draws_its_tiles_wider(photo_roofs, monkeypatch):
         return int((dark & ~np.roll(dark, 1)).sum())
     plain, wide = gaps(1.0), gaps(2.0)
     assert plain >= 8 and wide == pytest.approx(plain / 2, abs=1)
+
+
+# --- the maps made once and kept on disk (#125) ---------------------------------------------------------------------
+
+def _decode(data: bytes) -> np.ndarray:
+    import io
+    return np.asarray(Image.open(io.BytesIO(data)))
+
+
+def test_disk_cache_holds_the_encoders_bytes_and_builds_read_them(photo_walls, tmp_path, monkeypatch):
+    """#125: a map kept on disk is the JPEG made in memory, byte for byte, in an entry named for the material, its key
+    and the role; a later build (a fresh process: memory caches cleared) reads the entry rather than making it again,
+    and maps() is what the entries decode to (what the glb stores); a procedural material is never kept."""
+    names = ("brick_red", "facade_tile_hung", "door_brick_red_1")
+    made = {(n, r): textures.encoded(n, r) for n in names for r in textures.MAP_ROLES}
+    sizes = {n: [m.size for m in textures.maps(n)] for n in names}
+    d = tmp_path / "made"
+    monkeypatch.setattr(textures, "DISK_CACHE", d)
+    textures.clear_caches()
+    for (n, r), data in made.items():
+        assert textures.encoded(n, r) == data
+        assert (d / f"{n}-{textures.key(n)}.{r}.jpg").read_bytes() == data
+    assert len(list(d.iterdir())) == len(made)  # and no temporary file left
+    for n in names:
+        got = textures.maps(n)
+        assert [m.size for m in got] == sizes[n]
+        for m, r in zip(got, textures.MAP_ROLES):
+            assert np.array_equal(np.asarray(m), _decode(made[n, r]))
+    assert textures.encoded("paving", "base") is None and textures.maps("paving")[1] is None
+    assert len(list(d.iterdir())) == len(made)
+    # A later build reads what is there, making nothing: an entry changed on disk is what it gets, in both.
+    other = made["facade_tile_hung", "base"]
+    (d / f"brick_red-{textures.key('brick_red')}.base.jpg").write_bytes(other)
+    textures.clear_caches()
+    def unmade(name):
+        pytest.fail(f"{name} made again")
+    unmade.cache_clear = lambda: None
+    monkeypatch.setattr(textures, "_made", unmade)
+    assert textures.encoded("brick_red", "base") == other
+    assert np.array_equal(np.asarray(textures.maps("brick_red")[0]), _decode(other))
+    assert all(textures.encoded(n, r) == made[n, r] for n, r in made if (n, r) != ("brick_red", "base"))
+
+
+def test_disk_cache_keeps_the_first_entry_written(photo_walls, tmp_path, monkeypatch):
+    """#125: builds running at once may each make an entry; the first written stays and the others read it, so every
+    build agrees on its bytes (#135: a map made twice can differ by a level); an entry is linked whole from a
+    temporary file, never half-written; the material's entries of that role from other inputs go, all else stays."""
+    d = tmp_path / "made"
+    d.mkdir()
+    monkeypatch.setattr(textures, "DISK_CACHE", d)
+    old = d / "brick_red-0000000000000000.base.jpg"
+    others = [d / "brick_red-0000000000000000.normal.jpg", d / "brick_buff-0000000000000000.base.jpg",
+              d / "facade_brick_red-0000000000000000.base.jpg"]
+    for f in [old, *others]:
+        f.write_bytes(b"other inputs")
+    p = textures._keep("brick_red", "base", b"first")
+    assert p == d / f"brick_red-{textures.key('brick_red')}.base.jpg" and p.read_bytes() == b"first"
+    assert textures._keep("brick_red", "base", b"second") == p and p.read_bytes() == b"first"
+    assert not old.exists() and all(f.read_bytes() == b"other inputs" for f in others)
+    assert sorted(f.name for f in d.iterdir()) == sorted([p.name, *(f.name for f in others)])
+    # A build that found no entry, made the map and then lost the race to another build reads the winner's.
+    winner, made = d / f"brick_red-{textures.key('brick_red')}.normal.jpg", textures._jpeg
+
+    def racing(im, role):
+        out = made(im, role)
+        if role == "normal":
+            winner.write_bytes(b"the other build's")
+        return out
+    monkeypatch.setattr(textures, "_jpeg", racing)
+    assert textures.encoded("brick_red", "normal") == b"the other build's"
+    assert textures.encoded("brick_red", "orm") == winner.with_name(winner.name.replace("normal", "orm")).read_bytes()
+
+
+def test_disk_cache_key_changes_with_each_input(photo_walls, tmp_path, monkeypatch):
+    """#125: an entry's key changes when what makes the maps does, each input once: the code (KEY_CODE, each file), a
+    package, the material, each kind it is made of (both storeys of a clad facade), its set's pinned files; and not
+    for the same code checked out with CRLF line ends."""
+    import dataclasses
+    import importlib.metadata
+    from pathlib import Path
+
+    name = "facade_tile_hung"
+    base = textures.key(name)
+    code = tmp_path / "code"
+    code.mkdir()
+    here = Path(textures.__file__).parent
+    for f in textures.KEY_CODE:
+        (code / f).write_bytes((here / f).read_bytes().replace(b"\r\n", b"\n"))
+    monkeypatch.setattr(textures, "__file__", str(code / "textures.py"))
+
+    def key_now():
+        textures.clear_caches()
+        return textures.key(name)
+    assert key_now() == base
+    for f in textures.KEY_CODE:
+        text = (code / f).read_bytes()
+        (code / f).write_bytes(text.replace(b"\n", b"\r\n"))
+        assert key_now() == base, f"{f} with CRLF"
+        (code / f).write_bytes(text + b"x = 1\n")
+        assert key_now() != base, f"{f} changed"
+        (code / f).write_bytes(text)
+    assert key_now() == base
+    version = importlib.metadata.version
+    for p in textures.KEY_PACKAGES:
+        monkeypatch.setattr(importlib.metadata, "version", lambda q, p=p: "0" if q == p else version(q))
+        assert key_now() != base, p
+    monkeypatch.setattr(importlib.metadata, "version", version)
+    assert key_now() == base
+    made_of_brick = ("brick_red", "facade_brick_red", "door_brick_red_0", "door_brick_red_1")  # one kind each
+    assert len({base, *(textures.key(n) for n in made_of_brick)}) == 1 + len(made_of_brick)
+    kinds = photos.KINDS
+    for k in ("tile_hung", "brick_red"):  # the cladding and the ground storey under it
+        monkeypatch.setattr(photos, "KINDS", {**kinds, k: dataclasses.replace(kinds[k], roughness=0.5)})
+        assert key_now() != base, k
+    monkeypatch.setattr(photos, "KINDS", kinds)
+    s = photo_walls
+    files = ((s.files[0][0], s.files[0][1], "0" * 64), *s.files[1:])
+    monkeypatch.setattr(photos, "SETS", {s.id: dataclasses.replace(s, files=files)})
+    assert key_now() != base
+
+
+def test_disk_cache_is_the_command_lines_alone(tmp_path, monkeypatch):
+    """#125: in a process of its own (the tests, which swap sets and parameters no key can see) maps are made in
+    memory; the command line, which every build runs through (build changed, the Unreal check's pipeline), keeps them
+    in build/textures."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from vuckfield import cli
+    from vuckfield.region import BUILD_DIR
+
+    out = subprocess.run([sys.executable, "-c", "from vuckfield import textures; print(textures.DISK_CACHE)"],
+                         capture_output=True, text=True, cwd=Path(textures.__file__).parents[1])
+    assert out.returncode == 0 and out.stdout.strip() == "None", out.stderr
+    monkeypatch.setattr(textures, "DISK_CACHE", None)
+    assert cli.main(["regions"]) == 0
+    assert textures.DISK_CACHE == BUILD_DIR.parent / "textures"
+
+
+def test_disk_cache_key_covers_the_code_maps_are_made_by():
+    """#125: the key hashes KEY_CODE alone, so the maps must be made by those files alone: what they import from the
+    pipeline is each other, and region's CACHE_DIR (where the sets are; their pinned files are in the key)."""
+    import ast
+    from pathlib import Path
+
+    here = Path(textures.__file__).parent
+    stems = {Path(f).stem for f in textures.KEY_CODE}
+    for f in textures.KEY_CODE:
+        for node in ast.walk(ast.parse((here / f).read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                assert not any(a.name.split(".")[0] == "vuckfield" for a in node.names), (f, ast.dump(node))
+            elif isinstance(node, ast.ImportFrom) and (node.level or (node.module or "").startswith("vuckfield")):
+                mod = (node.module or "").removeprefix("vuckfield").lstrip(".")
+                names = {a.name for a in node.names}
+                if mod == "region":
+                    assert names == {"CACHE_DIR"}, f
+                elif mod:
+                    assert mod in stems, (f, mod)
+                else:
+                    assert names <= stems, (f, names)

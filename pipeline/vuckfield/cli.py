@@ -4,9 +4,9 @@ from __future__ import annotations
 import argparse
 import json
 
-from . import surround, world
+from . import surround, textures, world
 from .build import build
-from .region import REGIONS_DIR, Region
+from .region import BUILD_DIR, REGIONS_DIR, Region
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -22,6 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("surround", help="coarse LIDAR ground round the world: build/world/surround.glb (#17)")
     s.add_argument("--refresh", action="store_true", help="re-download the coarse DTM")
     args = p.parse_args(argv)
+    textures.DISK_CACHE = BUILD_DIR.parent / "textures"  # the maps made once and kept (#125)
 
     if args.cmd == "regions":
         for path in sorted(REGIONS_DIR.glob("*.json")):

@@ -5,13 +5,17 @@ Walls, roofs, the ground's grass and the roads' tarmac are photographic where th
 (D76, D87, the ground batch, #127; photos.py): base colour, normal map and occlusion-roughness-metallic, made by `maps`.
 Everything else, and all of these in a build without the sets (CI), is procedural: a 256 px base colour generated
 here, no licence questions, no binary assets in git. The ground's colour and the tarmac's wear are per vertex
-(ground.py); `compact_uv` keeps every glb's UVs near 0.
+(ground.py); `compact_uv` keeps every glb's UVs near 0. A build keeps the photographic maps it makes in DISK_CACHE.
 """
 from __future__ import annotations
 
+import hashlib
+import importlib.metadata
 import io
+import os
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -660,7 +664,24 @@ def _photo_arrays(name: str) -> list[np.ndarray]:
 @lru_cache(maxsize=None)
 def maps(name: str) -> tuple[Image.Image, Image.Image | None, Image.Image | None]:
     """(base colour, normal map or None, occlusion-roughness-metallic or None) for a material: photographic for a
-    wall whose sets are in the cache, else the procedural base colour alone."""
+    wall whose sets are in the cache, else the procedural base colour alone. With DISK_CACHE, a photographic
+    material's maps are read back from the JPEGs kept there (as the glb stores them: glb.name_images puts `encoded`'s
+    bytes in place of what trimesh writes from these)."""
+    if DISK_CACHE is not None and is_photo(name):
+        return tuple(_decoded(encoded(name, role)) for role in MAP_ROLES)
+    return _made(name)
+
+
+def _decoded(data: bytes) -> Image.Image:
+    im = Image.open(io.BytesIO(data))
+    im.load()
+    im.encoderinfo = {"compress_level": 0}  # trimesh's PNG of it, replaced by glb.name_images: cheap
+    return im
+
+
+@lru_cache(maxsize=None)
+def _made(name: str) -> tuple[Image.Image, Image.Image | None, Image.Image | None]:
+    """maps(name), made here."""
     if not is_photo(name):
         a = _make(name).astype(np.uint8)
         return Image.fromarray(a, "RGBA" if a.shape[-1] == 4 else "RGB"), None, None
@@ -676,15 +697,66 @@ def maps(name: str) -> tuple[Image.Image, Image.Image | None, Image.Image | None
 
 # Normal and ORM maps keep full chroma: their channels are not colour, and subsampling would blur them.
 JPEG = {"base": {"quality": 88}, "normal": {"quality": 90, "subsampling": 0}, "orm": {"quality": 88, "subsampling": 0}}
+MAP_ROLES = tuple(JPEG)  # in maps' order
+
+# Made maps kept on disk between builds (#125). Every region builds in its own process, and each made the same
+# photographic maps again (67-74 s a region); and a map made twice can come out a level apart where a float32 value
+# lies one step from a rounding edge (#135). The command line points this at build/textures (never committed; each
+# checkout has its own); None, for callers in a process of their own (the tests, which swap sets and parameters the
+# key cannot see): made in memory. An entry is named for the material, the key of what made it, and the role.
+DISK_CACHE: Path | None = None
+KEY_CODE = ("textures.py", "photos.py")  # the code a map is made by (a test holds their imports to these)
+KEY_PACKAGES = ("numpy", "scipy", "pillow")
 
 
 @lru_cache(maxsize=None)
-def encoded(name: str, role: str) -> bytes | None:
-    """A photographic material's map ("base", "normal" or "orm") as stored in the glb (JPEG: a PNG of a 1K photo is
-    several times larger), or None for a procedural one (glb keeps trimesh's PNG)."""
-    if not is_photo(name):
-        return None
-    im = maps(name)[("base", "normal", "orm").index(role)]
+def _code_key() -> bytes:
+    h = hashlib.sha256()
+    for f in KEY_CODE:
+        h.update(f.encode() + b"\0" + (Path(__file__).parent / f).read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    for p in KEY_PACKAGES:
+        h.update(f"{p}={importlib.metadata.version(p)}\0".encode())
+    return h.digest()
+
+
+def key(name: str) -> str:
+    """What a photographic material's maps are made from, hashed: the code that makes them and its packages, the
+    material, and each kind it is made of with its set's pinned files. A change to any makes a new entry."""
+    h = hashlib.sha256(_code_key() + name.encode() + b"\0")
+    for k in _wall_kinds(name):
+        kind = photos.KINDS[k]
+        h.update(repr((k, kind, photos.SETS[kind.set_id])).encode() + b"\0")
+    return h.hexdigest()[:16]
+
+
+def _entry(name: str, role: str) -> Path:
+    return DISK_CACHE / f"{name}-{key(name)}.{role}.jpg"
+
+
+def _keep(name: str, role: str, data: bytes) -> Path:
+    """Put a map in the disk cache unless a build running beside this one has (`build changed` runs several): the
+    first written stays and every build reads that one, so all agree on its bytes. Then remove the material's
+    entries of that role made from other inputs."""
+    path = _entry(name, role)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_bytes(data)
+    try:
+        os.link(tmp, path)  # all at once, and never over an entry already there
+    except FileExistsError:
+        pass
+    finally:
+        tmp.unlink()
+    for old in path.parent.glob(f"{name}-*.{role}.jpg"):
+        if old != path:
+            try:
+                old.unlink()
+            except OSError:  # being read (Windows): the next build of this material removes it
+                pass
+    return path
+
+
+def _jpeg(im: Image.Image, role: str) -> bytes:
     out = io.BytesIO()
     try:
         im.save(out, format="JPEG", optimize=True, **JPEG[role])
@@ -694,13 +766,30 @@ def encoded(name: str, role: str) -> bytes | None:
     return out.getvalue()
 
 
+@lru_cache(maxsize=None)
+def encoded(name: str, role: str) -> bytes | None:
+    """A photographic material's map ("base", "normal" or "orm") as stored in the glb (JPEG: a PNG of a 1K photo is
+    several times larger), or None for a procedural one (glb keeps trimesh's PNG). With DISK_CACHE: the entry there,
+    made first if it is not."""
+    if not is_photo(name):
+        return None
+    if DISK_CACHE is None:
+        return _jpeg(_made(name)[MAP_ROLES.index(role)], role)
+    path = _entry(name, role)
+    if not path.exists():
+        path = _keep(name, role, _jpeg(_made(name)[MAP_ROLES.index(role)], role))
+    return path.read_bytes()
+
+
 def image(name: str) -> Image.Image:
     """A material's base colour."""
     return maps(name)[0]
 
 
 def clear_caches() -> None:
-    """Forget every texture made (tests swap the photographic sets in and out)."""
+    """Forget every texture made (tests swap the photographic sets in and out); DISK_CACHE keeps its entries."""
     photos.clear_caches()
     maps.cache_clear()
+    _made.cache_clear()
     encoded.cache_clear()
+    _code_key.cache_clear()

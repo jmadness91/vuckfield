@@ -12,7 +12,8 @@ A build records its parts in build/regions/<id>/inputs.json. The parts:
   reach into any region);
 - data: the files in data/cache for it, those neighbours and the shared textures (name, size, time), as the build
   found them when it started, plus any it downloaded itself.
-Anything else a build reads (build/ itself: alignment caches) is derived from these.
+Anything else a build reads (build/ itself: alignment caches; build/textures, the texture maps made once, #125) is
+derived from these.
 """
 from __future__ import annotations
 
