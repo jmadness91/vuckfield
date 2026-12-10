@@ -570,6 +570,15 @@ one run); "a D number is not yours until it is on main" (D108.1).
   functions: none of 8 one-line edits to the photo path (FLAT, the tile, the Kind) was caught. Mutate every changed
   line, plumbing included. Previews from a re-textured copy of build/ cost about 1 min a try: the first tarmac mean
   (100, 100, 98) drew roads as light as the paving, caught there, not after a 10-minute gate build.
+- **2026-12-10 (textures, #125): a key of the code must be taken when the code is imported, not when it is first
+  used.** The texture cache's key read textures.py and photos.py at the first map, minutes into a build (after the
+  alignment and the roofs); an edit or a rebase in that window would have filed the old code's maps under the new
+  code's key, silently, with inputs.json saying the region is current. The reviewer showed it on a copy (round 1,
+  note 1); `textures.CODE_KEY` is now read at import, as `inputs.snapshot` is taken at a build's start.
+- 2026-12-10 (textures, #125): a test that loops over the constant it guards cannot catch a change to that constant.
+  My 23 mutants of the cache all died, but none edited KEY_CODE or KEY_PACKAGES; the reviewer's did (textures.py, or
+  Pillow, dropped from the key) and both survived, as did a new third-party import nothing checked. Name the expected
+  values in the test (the files, the packages) and check the code's imports against them.
 
 ## Unreal
 
