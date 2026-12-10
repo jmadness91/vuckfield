@@ -399,6 +399,16 @@ one run); "a D number is not yours until it is on main" (D108.1).
   within 200 m, including those not seen, found five houses wanting the same 7 m (#43's patch). Before moving or
   trimming one outline, scan the best shift of all its neighbours, unseen ones included, and draw it as an arrow
   (`b15\patch41.py`).
+- 2026-12-10 (buildings, #124): a bits test on exact inputs cannot see summation order or precision. The rewrites'
+  tests compared each against the old line, but the review's mutants survived 10 of 13. The test's shifts were all
+  on the 0.25 m grid, so every sum was exact, and no test allocated the search's own buffer. Two synthetic houses
+  fixed it: one off the grid (the plateau's order) and one of 600 samples (a share read either side of top - 0.02 in
+  float32). A guard in `_costs` refuses a buffer unlike Z. Feed a bits test inputs whose sums round, and the values
+  where a threshold bites.
+- 2026-12-10 (buildings, #124): write a commit's evidence after it exists. a3211aa said "every region rebuilt"
+  while five regions were still building, and the reviewer caught it. A byte-for-byte check of a whole build can also
+  fail for reasons outside the change: base hempstead's `T_roof_clay` differed from the other ten regions' made
+  from the same inputs (#135). Hash each image across every region before blaming the change.
 
 ## Textures
 
