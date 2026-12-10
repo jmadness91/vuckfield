@@ -149,6 +149,73 @@ def test_a_woods_floor_is_leaf_litter_under_its_canopy_and_rough_grass_in_its_cl
     assert (c[0, :3] < c[1, :3]).all()                      # darker under the crown
 
 
+BELT = _area({"natural": "wood"}, (1000, 1150), (1300, 1150), (1300, 1162), (1000, 1162), wid=7)  # 12 m wide
+WIDE = _area({"natural": "wood"}, (1000, 1190), (1300, 1190), (1300, 1210), (1000, 1210), wid=9)  # 20 m wide
+
+
+def test_leaf_litter_is_deep_in_a_wood_and_a_tree_belts_floor_is_grass():
+    """#107: a mapped belt of trees 12 m wide (a riverbank's row, a road's strip), its canopy whole, grows grass (light
+    from the side): rough grass, not leaf litter, which by the Uck read as sand in sun. A wood 50 m deep is litter
+    through, and its floor turns to grass over its last metres; a belt 20 m wide is mostly litter."""
+    def canopy(e, n):
+        e, n = np.asarray(e), np.asarray(n)
+        inside = (((e >= 1000) & (e < 1050) & (n >= 1000) & (n < 1100)) | ((n >= 1150) & (n < 1162))
+                  | ((n >= 1190) & (n < 1210)))
+        return np.where(inside, 12.0, 0.3)
+    g = ground.Ground([WOOD, BELT, WIDE], (900, 900, 1300, 1250), canopy)
+    wood, scrub = (1 + ground.PRIORITY.index(c) for c in ("wood", "scrub"))
+    raw = g.raw_shares(np.array([1025.0, 1150.0, 1044.0, 1150.0]), np.array([1050.0, 1156.0, 1050.0, 1200.0]))
+    assert raw[0, wood] == pytest.approx(1.0, abs=0.02)   # deep in the wood
+    assert raw[1, wood] < 0.05 and raw[1, scrub] > 0.8    # the belt (its edges softened): rough grass
+    assert 0.1 < raw[2, wood] < 0.9                       # 6 m inside the canopy's edge: some of each
+    assert raw[3, wood] > 0.75                            # a belt 20 m wide: mostly litter
+
+
+def test_both_sides_of_a_seam_see_the_same_trees_past_their_own_lidar():
+    """#107: the litter reads the canopy blurred over 8 m (DENSE): 32 m past a seam, where a region's own LIDAR may have
+    ended (nursery-lane's DTM 10 m past its box) and its edge's value was carried on. Read the neighbour's there: the
+    seam's two sides colour alike (harlands | nursery-lane differed by 2 on 3 of 326 vertices). Past every tile, as
+    before: the region's own edge carried on."""
+    from vuckfield.terrain import Terrain
+
+    def tile(w, e, trees_=(1092, 1111)):  # a belt over the seam, ending just past A's LIDAR (B's starts clear)
+        x = np.arange(w, e) + 0.5
+        top = np.where((x >= trees_[0]) & (x < trees_[1]), 42.0, 30.3)
+        return Terrain(np.full((300, len(x)), 30.0), w, 1200.0, 1.0), Terrain(np.tile(top, (300, 1)), w, 1200.0, 1.0)
+    a, b = tile(890, 1110), tile(1090, 1310)
+    wood = _area({"natural": "wood"}, (1040, 950), (1160, 950), (1160, 1150), (1040, 1150), wid=8)
+    e, n = np.full(51, 1100.0), np.linspace(1000, 1100, 51)
+
+    def seam(others):
+        ga = ground.Ground([wood], (900, 900, 1100, 1200), ground.canopy_from(*a, [b] if others else []))
+        gb = ground.Ground([wood], (1100, 900, 1300, 1200), ground.canopy_from(*b, [a] if others else []))
+        return np.abs(ga.colours(e, n).astype(int) - gb.colours(e, n).astype(int)).max()
+    assert seam(False) > 1    # each its own LIDAR alone: they differ (the case)
+    assert seam(True) == 0
+    far = np.array([1400.0, 1500.0]), np.array([1000.0, 1000.0])  # past both tiles: a's own edge (a tree) carried on
+    assert np.array_equal(ground.canopy_from(*a, [b])(*far), ground.canopy_from(*a)(*far))
+    assert (ground.canopy_from(*a, [b])(*far) > 11).all()
+
+
+def test_leaf_litter_is_not_shaded_twice_and_is_as_light_as_a_lawn(monkeypatch):
+    """#107: the engine shades the floor under its crowns already; CROWN_SHADE darkens grass under a crown (thinner
+    there), not the litter. And dead leaves reflect about as much light as grass: the litter is at least as light as
+    the lawn (it was 0.76 of it, then shaded 12 %: near black in Unreal's shade)."""
+    def canopy(e, n):
+        e = np.asarray(e)
+        return np.where(((e >= 1000) & (e < 1050)) | (np.abs(e - 950) < 3), 12.0, 0.3)
+    g = ground.Ground([WOOD, TOWN], (900, 900, 1300, 1200), canopy)
+    pts = np.array([1025.0, 950.0]), np.array([1050.0, 1050.0])
+    shaded = g.colours(*pts)
+    monkeypatch.setattr(ground, "CROWN_SHADE", 0.0)
+    bare = g.colours(*pts)
+    assert g.raw_shares(*pts)[0, 1 + ground.PRIORITY.index("wood")] > 0.98 and g.raw_shares(*pts)[0, -2] > 0.98
+    assert np.array_equal(shaded[0], bare[0])             # litter under a whole canopy: as it is
+    assert (shaded[1, :3] < bare[1, :3]).all()            # lawn under a crown: shaded
+    lum = np.array([0.2126, 0.7152, 0.0722])
+    assert _lin(textures.COVERS["wood"]) @ lum >= _lin(textures.COVERS["lawn"]) @ lum
+
+
 def test_the_noise_is_a_function_of_place_alone_and_breaks_up_large_areas():
     e, n = np.meshgrid(np.arange(546000, 546400, 2.0), np.arange(120000, 120400, 2.0))
     b = ground.brightness(e.ravel(), n.ravel())

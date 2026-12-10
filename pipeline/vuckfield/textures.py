@@ -59,8 +59,10 @@ RIDGE_COLOURS = {"roof_ridge_clay": (128, 62, 46), "roof_ridge_slate": (62, 64, 
 # cover and by noise from a few metres to a hundred, so it neither tiles from the air nor reads as one lawn. COVERS:
 # each land cover's colour (sRGB, as the walls' and roofs' are given); DRY: the colour the noise dries grass towards,
 # by up to DRY_MAX (linear blend); GROUND_VARY: the noise's brightness, +-. The texture's mean is photos.GRASS_MEAN.
+# The woods' floor (#107): dead leaves, as light as a lawn (they reflect about as much as grass) and warm; it was a
+# darker olive (104, 88, 62), near black in Unreal's shade under a canopy.
 GRASS_TILE_M = 1.4
-COVERS = {"lawn": (80, 112, 54), "meadow": (94, 112, 56), "scrub": (70, 86, 48), "wood": (104, 88, 62)}
+COVERS = {"lawn": (80, 112, 54), "meadow": (94, 112, 56), "scrub": (70, 86, 48), "wood": (140, 100, 56)}
 DRY, DRY_MAX, GROUND_VARY = (112, 112, 62), 0.25, 0.10
 
 

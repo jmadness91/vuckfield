@@ -1,0 +1,14 @@
+{
+  "issue": 107,
+  "lane": "textures",
+  "what": "The woods' floor under dense crowns reads as leaf litter, not black; riverside grass in sun stays green",
+  "cameras": [
+    {"id": "boothland-wood", "camera": "-23977.6,59019.8,3738.1,1.88,36.84", "note": "ground-batch g05: eye level under a dense canopy, the woods' floor"},
+    {"id": "snatts-strip", "camera": "-59425,-91101,4394,-9.3,169.1", "note": "89-pavement-ends 05: the bank under a mapped wood on Snatts Road"},
+    {"id": "eastbourne-n-strip", "camera": "47868,88546,5157,-11.4,179.6", "note": "89-pavement-ends 04: a strip of mapped wood along Eastbourne Road N"},
+    {"id": "river-uck", "camera": "-30000.0,-12300.0,2093.5,-1.88,169.15", "note": "town-centre's river-uck: the sunlit bank under the tree row, the far bank"},
+    {"id": "pleasure-ground", "camera": "-29000,52000,3567.0,3.17,-87.4", "note": "ground-batch g06: a lawn, and the floor under its trees (litter patches #107 called fine are rough grass now)"},
+    {"id": "views-wood-clearing","camera": "62600,-179200,4498.0,-0.95,-38.09", "note": "ground-batch g09: a clearing in a mapped wood, the woods' edge"},
+    {"id": "ringles-aerial", "camera": "90000.0,-130000.0,15064.4,-6.0,-146.31", "note": "ground-batch g03: Views Wood and Paygate Wood from the air"}
+  ]
+}

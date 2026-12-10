@@ -471,6 +471,15 @@ one run); "a D number is not yours until it is on main" (D108.1).
   could not be brighter or warmer than the grass texture's mean in any channel: (104, 88, 62) against (111, 118, 66)
   was already at the cap in red and blue, and rendered near black in shade (sRGB luminance 28, Blender and Unreal
   alike). Raise the texture's mean (vertex colours lower everywhere else, rendering the same) to give a tint room.
+- 2026-12-10 (textures, #107): a wider blur reads further past the seam than the data reaches. The litter now reads
+  the canopy over 8 m (32 m past a seam); nursery-lane's cached DTM reaches 10 m past its box (the others 64 m), so
+  each side carried its own LIDAR's edge on and 3 of 326 seam vertices differed: only the built seam test caught it,
+  after a 13-minute build. Before widening a neighbourhood, check every input reaches that far in every region (or
+  read the neighbour's, as OSM already was).
+- 2026-12-10 (textures, #123 #107): a copied build is only as current as what `build changed` rebuilds. The main
+  checkout's surround.glb dated from before D92 (UVs to 94,000); copying that build/ failed the contract test, and
+  `build changed` never rebuilds the surround: `python -m vuckfield surround` (30 s) after a ground change or a copy.
+  And previews made by hard-linking build/ files change when a build writes through them: copy, never link.
 
 ## Unreal
 

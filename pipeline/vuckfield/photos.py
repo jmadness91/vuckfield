@@ -184,8 +184,10 @@ class Kind:
 
 
 # The grass texture's mean colour (sRGB): in each channel at least every land cover's tint, dried and brightened by the
-# noise (textures.COVERS, ground.py; test_ground checks it), so a vertex colour of at most 1 reaches each.
-GRASS_MEAN = (111, 118, 66)
+# noise (textures.COVERS, ground.py; test_ground checks it), so a vertex colour of at most 1 reaches each. Its red is
+# the woods' floor's (#107; it was 111, which held leaf litter to a dark olive); every other tint's vertex colour is
+# lower for it and draws the same colour.
+GRASS_MEAN = (148, 118, 66)
 
 KINDS = {
     # Bricks a warm red-orange like Uckfield's stock brick, the photograph's wide lime joints a little darker (its
@@ -219,7 +221,7 @@ KINDS = {
     # the photograph's own scale; the sheet's ribs (its profile is in the normal map alone) run down the slope.
     "roof_felt": Kind("polyhaven-bitumen", None, None, (20.0, 20.0), (64, 64, 66), 0.9, False),
     "roof_metal": Kind("ambientcg-CorrugatedSteel005", None, None, (2.5, 2.5), (146, 151, 150), 0.5, False, paint=1.0),
-    # Ground (ground batch): every open ground's grass, at the set's own 1.4 m, its mean GRASS_MEAN (a yellow-green no
+    # Ground (ground batch): every open ground's grass, at the set's own 1.4 m, its mean GRASS_MEAN (an olive no
     # ground shows: the vertex colours, which can only darken, take it to each land cover's, ground.py), flattened;
     # a third of its occlusion (all of it, mean 0.81, darkened every shaded ground a fifth: a wood's floor near black)
     "grass": Kind("ambientcg-Grass004", None, None, (1.4, 1.4), GRASS_MEAN, 0.92, False, ao=0.35, flatten_m=0.12),

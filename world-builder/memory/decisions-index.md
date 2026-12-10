@@ -109,3 +109,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D105.1** 2026-12-10: A front door's bay is read along its wall's whole run, and may stand across a straight joint
 - **D108.6** 2026-12-10: Mutation checks run through one shared tool, world-builder/mutate.py
 - **D41.1** 2026-12-10: Outlines D44 and D59 leave are not moved or trimmed one by one; houses drawn metres off alike are #43's
+- **D107.1** 2026-12-10: The woods' floor is leaf litter only deep in a wood's canopy, as light as a lawn and warm; the grass texture's red is raised to let it be

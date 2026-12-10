@@ -3174,3 +3174,37 @@ Rejected:
   changes none.
 Consequences: nothing in the pipeline changes. The Oaklea Way patch goes to #43 with its shifts. #41 stays open for
 the 56 left outlines, and next for a one-side trim behind an offset test.
+
+## D107.1: The woods' floor is leaf litter only deep in a wood's canopy, as light as a lawn and warm; the grass texture's red is raised to let it be
+2026-12-10. #107. Refines D92's woods' floor (`ground.py`, `textures.COVERS`, `photos.GRASS_MEAN`):
+- a mapped wood's floor is leaf litter only deep in its canopy: the canopy's share over CANOPY_DENSE_M (8 m) from
+  DENSE_FROM to DENSE_TO, as an unmapped copse's (D92's share right overhead, WOOD_FLOOR_AT, goes: past this it moved
+  the litter by 0.14 at most on real data, at 33 points in 10 regions). A belt of trees (a riverbank's
+  row, a road's strip: 0.54 at 12 m wide; litter starts at about 14 m), a wood's last metres and its single trees in
+  a clearing grow rough grass. Over the 10 regions: litter 155.1 -> 104.0 ha, rough grass 31.6 -> 82.8 ha (under
+  drawn crowns 2.9 -> 20.4 ha);
+- the litter (104, 88, 62) -> (140, 100, 56): linear luminance 0.103 -> 0.150 (the lawn's 0.136: dead leaves reflect
+  about as much light as grass), red over green (linear) 1.42 -> 2.06;
+- the grass texture's mean (111, 118, 66) -> (148, 118, 66): a vertex colour can only darken, so no tint can be
+  lighter or redder than the texture's mean, and the old litter was at it in red and blue. Every other tint's vertex
+  colour is lower for it and draws the same colour;
+- CROWN_SHADE (12 %) darkens grass under a crown, not the litter: the engine shades the floor under its crowns;
+- past its own LIDAR a region reads its neighbours' canopy: the 8 m blur reaches 32 m past a seam, and nursery-lane's
+  cached DTM only 10 m past its box (the others' 64 m): harlands and nursery-lane, each carrying its own LIDAR's edge
+  on, coloured 3 of their 326 seam vertices 2 apart. A for_region reads 0.2-0.3 s and about 100 MB more.
+Why: in Unreal (full check of 2fedd7e) the litter under dense crowns rendered near black, a bluish grey (sRGB
+luminance 36-40) that read as tarmac, and sunlit litter under the tree row by the Uck read as sand. Blender drew the
+same (28-29 in shade; 139 sandy in sun), so the candidates were tuned there on #107's views: shade 28-29 -> 36-38,
+warm (38, 39, 33) where it was (22, 31, 34); the Uck's bank green (106, 120, 86) where it was (136, 122, 100).
+Rejected: litter within the old mean ((111, 90, 50): +2 to 3 units in shade, still near black); a woodland-floor
+texture of its own (the terrain split per material: a hard edge on the 2 m grid, and the town lane's mesh; still the
+step if the owner wants leaves, not tinted grass, #114); more light under a canopy (the unreal lane's exposure; it
+would lift every shade).
+Consequences: every terrain glb and its texture change; the surround keeps its texture and colours until it is
+rebuilt (they go together and draw the same). Not every floor under canopy is lighter (reviewer, built glbs): of a
+mapped wood's ground under canopy, the litter (42 %) is lighter (median sRGB luminance 85 -> 107), the litter-grass
+blend at its edges (46 %) mostly lighter (86 -> 100, p10 82 -> 88), and the rough grass (12 %) darker (88 -> 81: shaded
+grass where shaded litter was); in Views Wood's clearing the floor under canopy is darker (86 -> 81). Brown patches
+under single trees in a clearing (#107 called them fine: ground-batch 06, 09) are rough grass now: the owner's call
+(#114). Sunlit litter in a wood's gaps is lighter and redder (from the air, an orange floor between crowns). UNVERIFIED
+in Unreal until the next check (`world-builder/cameras/107-woods-floor.json`, 7 views).

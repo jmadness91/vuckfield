@@ -5,12 +5,14 @@ glTF's COLOR_0 multiplies the base colour (Unreal's glTF material and Blender's 
 the ground's larger variation is here, a function of BNG position alone, so two regions colour a seam's vertices
 alike, and the surround (surround.py) its own:
 - land cover from OSM (the raw download, not shifted: both regions read the same polygons): woods (natural=wood,
-  landuse=forest) a leaf-litter olive, scrub and heath a darker green, meadows, farmland and grassland a yellower
+  landuse=forest) a leaf-litter brown, scrub and heath a darker green, meadows, farmland and grassland a yellower
   green (textures.COVERS);
 - the LIDAR's canopy (first return over MIN_CANOPY_M off the buildings, as trees.py finds crowns), so the ground
-  agrees with the trees drawn: a wood's floor is leaf litter only under its canopy, rough grass (scrub) in its
-  clearings; canopy dense over tens of metres past the town is woodland floor (copses OSM does not map); ground
-  under any crown a little darker (CROWN_SHADE);
+  agrees with the trees drawn: a wood's floor is leaf litter only deep in its canopy (#107: canopy dense over tens
+  of metres, as a copse's), rough grass (scrub) in its clearings, at its edges and under a belt of
+  trees (light comes in from the side: grass grows); canopy dense over tens of metres past the town is woodland floor
+  too (copses OSM does not map); grass under any crown a little darker (CROWN_SHADE), not the litter (the engine
+  shades the floor under its crowns: twice was near black);
 - elsewhere, lawn in the town (urban land use, parks and playing fields, schools, churchyards; and within BUILT_M of
   any building: gardens), and countryside past it: pasture from lawn-green to meadow in field-sized patches
   (FIELD_OCTAVES), as the surround draws all the land round the world, so a region's rural edge meets it unseen;
@@ -22,7 +24,9 @@ alike, and the surround (surround.py) its own:
   could not follow a wood's edge or 7 m noise along the line. Trees stop at the edge too.
 On the regions' outline the surround takes the regions' own colours (surround.py).
 A seam's two regions read the same polygons: each reads its own OSM download and its neighbours' (a multipolygon
-whose members one download lacks is whole in the other's: town-centre lacked two woods west-park has).
+whose members one download lacks is whole in the other's: town-centre lacked two woods west-park has). And the same
+trees: past its own LIDAR a region reads its neighbours' (#107: the dense canopy's blur reaches 32 m past a seam;
+the LIDAR reaches 64 m past a region's box, but nursery-lane's cached DTM only 10 m).
 """
 from __future__ import annotations
 
@@ -50,9 +54,10 @@ TOWN_TAGS = {"landuse": {"residential", "commercial", "retail", "industrial", "c
                          "community_centre", "university", "kindergarten"}}
 BUILT_M = 30.0  # and as far as this from any building (gardens round a house in the country)
 CANOPY_SOFT_M, CANOPY_DENSE_M = 3.0, 8.0  # the canopy's share round a point (Gaussian sigma), near and over a copse
-WOOD_FLOOR_AT = 0.5   # a mapped wood is all leaf litter where its canopy covers this much, rough grass where none
-DENSE_FROM, DENSE_TO = 0.6, 0.9  # an unmapped copse: woodland floor from this canopy share (CANOPY_DENSE_M) to all
-CROWN_SHADE = 0.12    # ground under a full canopy this much darker
+DENSE_FROM, DENSE_TO = 0.6, 0.9  # canopy share over CANOPY_DENSE_M: woodland floor from this to all (an unmapped
+                                 # copse's; a mapped wood's litter, #107: a belt of trees 12 m wide reaches 0.54, so
+                                 # litter starts in belts about 14 m wide)
+CROWN_SHADE = 0.12    # grass under a full canopy this much darker (not leaf litter)
 DRYING = {"lawn": 1.0, "meadow": 1.0, "scrub": 0.5, "wood": 0.0}  # how far each cover's grass dries (DRY_MAX of it)
 # (wavelength m, weight): brightness; dryness; the surround's fields (lawn-green pasture to meadow)
 OCTAVES = ((7.0, 0.2), (22.0, 0.35), (80.0, 0.45))
@@ -189,9 +194,12 @@ class Ground:
             dense = np.clip((gaussian_filter(veg, CANOPY_DENSE_M / CELL_M, mode="nearest") - DENSE_FROM)
                             / (DENSE_TO - DENSE_FROM), 0, 1)
             w, sc = 1, 1 + PRIORITY.index("scrub")
-            under = np.clip(cover / WOOD_FLOOR_AT, 0, 1)
-            S[..., sc] += S[..., w] * (1 - under)   # a mapped wood's clearings: rough grass
-            S[..., w] *= under
+            # leaf litter only where the canopy is dense over tens of metres (#107): a belt of trees' floor, a wood's
+            # edge or a clearing has light from the side and grows grass (by the Uck, sunlit litter under a tree row
+            # read as sand). The canopy right overhead (WOOD_FLOOR_AT, D92) added little past this: the litter moved
+            # by 0.14 at most on real data (a few points a region), 0.09 in a 6-8 m gap
+            S[..., sc] += S[..., w] * (1 - dense)   # a mapped wood's clearings and edges: rough grass
+            S[..., w] *= dense
             dense = dense * (1 - S[..., 0])         # a copse past the town: woodland floor, whatever is mapped
             S = S * (1 - dense[..., None])          # (in the town, a garden's trees and its sheds' roofs alike)
             S[..., w] += dense
@@ -229,8 +237,10 @@ class Ground:
         """(k, 4) uint8 COLOR_0 at BNG points."""
         e, n = np.asarray(e, np.float64).ravel(), np.asarray(n, np.float64).ravel()
         raw = self.raw_shares(e, n)
-        shade = 1 - CROWN_SHADE * raw[:, -2]
-        tint = _tint(self.cover_shares(e, n), e, n) * shade[:, None]
+        shares = self.cover_shares(e, n)
+        # grass under a crown (thinner); not the leaf litter, which the engine shades under its crowns (#107)
+        shade = 1 - CROWN_SHADE * raw[:, -2] * (1 - shares[:, 1 + PRIORITY.index("wood")])
+        tint = _tint(shares, e, n) * shade[:, None]
         edge = raw[:, -1:]
         if edge.any():
             tint = tint * (1 - edge) + _countryside_tint(e, n, EDGE_WL) * edge
@@ -256,15 +266,37 @@ def wanted(tags: dict) -> bool:
     return cover_of(tags) is not None or "building" in tags
 
 
-def canopy_from(dtm, dsm_first):
-    """canopy(E, N) for Ground: the first return's height over the ground (trees.py's canopy height model)."""
-    return lambda e, n: dsm_first.sample(e, n) - dtm.sample(e, n)
+def _inside(t, e, n) -> np.ndarray:
+    """Whether a Terrain's cells reach round each point (not its edge's value carried on)."""
+    rows, cols = t.h.shape
+    return ((e >= t.west + t.res / 2) & (e <= t.west + (cols - 0.5) * t.res)
+            & (n <= t.north - t.res / 2) & (n >= t.north - (rows - 0.5) * t.res))
+
+
+def canopy_from(dtm, dsm_first, others=()):
+    """canopy(E, N) for Ground: the first return's height over the ground (trees.py's canopy height model). others:
+    neighbours' (dtm, dsm_first), read where this region's LIDAR does not reach (#107: the dense canopy's blur reaches
+    32 m past a seam, nursery-lane's cached DTM 10 m; both sides of a seam must see the same trees). Past every tile,
+    this region's edge value carried on, as before (the world's outer edge, inside its blend)."""
+    tiles = [(dtm, dsm_first), *others]
+
+    def canopy(e, n):
+        e, n = np.broadcast_arrays(np.asarray(e, np.float64), np.asarray(n, np.float64))
+        out = dsm_first.sample(e, n) - dtm.sample(e, n)  # past every tile: as before, its edge carried on
+        todo = np.ones(e.shape, bool)
+        for d, s in tiles:
+            k = todo & _inside(d, e, n) & _inside(s, e, n)
+            if k.any():
+                out[k] = s.sample(e[k], n[k]) - d.sample(e[k], n[k])
+                todo &= ~k
+        return out
+    return canopy
 
 
 def for_region(region, path=None, dtm=None, dsm_first=None) -> Ground:
     """A region's Ground from its OSM download (`path`, default sources.fetch_osm's) and its neighbours' (within
     MARGIN_M: what reaches its raster), the world's regions round it (its outer edge) and, given them, its LIDAR
-    (Terrains; default: from the cache, as its build reads them)."""
+    (Terrains; default: from the cache, as its build reads them) and its neighbours' past it."""
     from . import osm, sources, world
     from .terrain import Terrain
     dtm = Terrain.from_geotiff(sources.fetch_dtm(region)) if dtm is None else dtm
@@ -273,7 +305,9 @@ def for_region(region, path=None, dtm=None, dsm_first=None) -> Ground:
     areas = osm.read_areas(path or sources.fetch_osm(region), wanted)
     for r in near:
         areas += osm.read_areas(sources.fetch_osm(r), wanted)
+    others = [(Terrain.from_geotiff(sources.fetch_dtm(r)), Terrain.from_geotiff(sources.fetch_dsm_first(r)))
+              for r in near]
     in_world = world.WORLD_FILE.exists() and region.id in world.load_definition()["regions"]
     boxes = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n) for r in [region, *near]])
-    return Ground(areas, (region.min_e, region.min_n, region.max_e, region.max_n), canopy_from(dtm, dsm_first),
-                  world=boxes if in_world else None)  # a region alone has no surround to meet
+    return Ground(areas, (region.min_e, region.min_n, region.max_e, region.max_n),
+                  canopy_from(dtm, dsm_first, others), world=boxes if in_world else None)  # alone: no surround
