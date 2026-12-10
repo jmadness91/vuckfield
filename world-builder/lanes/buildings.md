@@ -7,51 +7,45 @@ D80, D83), and the building parts of meshes (shared with care: build.py, meshes.
 lane:buildings`.
 
 ## Now
-- Session 14 handed off after pushing #105 (D105.1) as 0bf16f7, UNVERIFIED in Unreal: the next check shoots
-  `world-builder/cameras/105-door-ties.json` (11 cameras). #81's glb test is on main (9889b8c). #96 is closed on its
-  Unreal pairs.
+- Session 15 handed off after pushing #124 (the roof fit's speed, output byte-identical) and #133's tests
+  (de28913..c1b8c91; #124 and #133 closed). #105 (D105.1) is **PASS on b1741ff** (-Full, 14:42-15:37); its pair 09
+  (town-centre 420045089's old wall, now blank on the ground floor) is #131's cost: see the #131 comments.
 
-## Done this session (fourteenth buildings session, 2026-12-10)
-- **#81's real-data test** (a8247fe..9889b8c, tests only): `test_built_doors_over_their_ground_read_from_the_glbs`
-  reads each door's sill and ground from the glbs. Each landing must stand at its door, level, on the outside, across
-  the leaf. No flight where a door stands within 0.15 m of its ground. Each bare door must show its no-room reason
-  (building, carriageway, paving). Two review rounds, the second PASS-WITH-NOTES with its notes fixed: 25 of 32
-  mutants killed, 6 equivalent, 1 open (doors past a region's edge: #126). Full pytest 1,327 passed.
-- **#96 closed** on the -Full pairs (2fedd7e): all eight read right.
-- **#105 (D105.1, 0bf16f7):** a door's bay is read along its wall's run. A tie (1 cm) goes to the later bay. A door can
-  stand across a straight joint (a gable end's ridge cut) as one quad, and its plain cell runs on over the next piece.
-  - 805 of 6,181 doors move (758 by one bay), 296 now stand across a joint, flights 712 -> 706.
-  - #96's alone-vs-shared moves: 36 -> 12, all from storey changes.
-  - Review round 1 PASS-WITH-NOTES; fixes: the cell snap (5 cm), tests (tie width, snaps, tall door, cell, one quad),
-    text, D81 marked superseded in part, stable argsort in the glb door readers. Round 2 PASS-WITH-NOTES, its notes fixed (S7, B1 now killed); open: #133 (runs of differing door heights untested).
-  - Blender pairs: `previews\b105\after\pairs\`, `previews\b105g\after\pairs\` (new-town 444450228: a gable end's
-    door now in its middle bay).
-- Issues opened: #126 (town + buildings: a door past its region's edge stands on ground the neighbour draws 9 cm
-  lower), #131 (a walled door leaves its wall before trying its other bays: town-centre 420045089).
-- Lessons: a real-data count bounded by the build's own count; keep mutants' built outputs.
+## Done this session (fifteenth buildings session, 2026-12-10)
+- **#41, D41.1 (c8ae78a, docs):** the four outlines stay as OSM draws them, and no rule moves or trims one alone.
+  - town-centre 471248309 is one of six houses drawn about 7 m NNE of their roofs (Oaklea Way 1, 3, 5, Church
+    Street 27, 471248310): a local OSM offset, sent to #43 (town) with its shifts.
+  - A per-outline move would make that patch jagged. A one-side trim puts 28 of the 56 left right but cannot tell
+    too big from offset (it would halve ringles-cross 484248781/782/785): it stays on #41, behind an offset test.
+- **#124 (de28913, review fixes de9ec8e):** `wings._costs` (one buffer), `_fit_all` (one np.where), `_with`,
+  `roofs._local_offset` (chunked reads).
+  - All 11 regions byte-identical to main's build at c8ae78a, apart from built_at and hempstead's T_roof_clay
+    (#135: main made it two ways from the same inputs).
+  - 1,999 captured town-centre fit_roof calls identical. 1.47x on fit_roof under the -Full (reviewer, alternating).
+  - Review PASS-WITH-NOTES: the bits tests missed order and precision (10 of 13 survived). Fixed with an off-grid
+    and a 600-sample house; `_costs` refuses a buffer unlike Z. Mutants: lane 13/13, reviewer 8/13 (5 equivalent).
+  - No camera file or preview: nothing drawn changes.
+- **#133 (44353ea, review fixes d8cb2ac, tests only):** two wings in line whose door heights differ (cells,
+  heads), DOOR_EDGE_M at both ends of the stretch, and heights within Z_TOL_M crossing as one. Kills O2-O5, K3-K7,
+  W4, W5, KC2. H2 and H3 are equivalent; KC1 survives with no consequence. #133 closed.
+- Issues: #135 (textures: T_roof_clay not reproducible), #131 sized (329 doors moved off a walled wall).
+- Lessons: an offset larger than a house hides its witnesses; bits tests need rounding sums; evidence after it
+  exists.
 
 ## Next
-1. #41: measure the two whole-building offsets (town-centre 471248309, 488343698) and the two one-sided trims
-   (421838035, 479583825); draw them on a sheet (`tools/outline_sheet.py`). Then #59, #30.
-2. #124 (from the unreal lane's profile, after #105, before #59): `wings._search` recomputes one large array per
-   candidate set; a reusable buffer was 2.19x faster on 260 captured calls with identical choices (about 75 s off
-   town-centre's 610 s build). Bench script in the issue.
-3. #131 (p3): a walled door tries its wall's other bays first.
-4. #133 (p3): test a run whose pieces differ in door heights (#105's untested gate; 0 of 20,016 shares refused on
-   real data). Also from #105: west-park 430027296's door turns a 1.6 m open edge 6 m away into a 0.1 mm one
-   (sliver order; the house is open either way, review round 2).
-5. textures.py:118 (textures lane's) still says "a door lies whole on its wall piece (#80)": since #105 it may
-   cross a joint. Told the coordinator.
+1. #131 (p3, but it shows in the -Full): a walled door tries its own wall's other bays first. First measure how many
+   of the 329 moved doors have a free bay on their wall, and how many walls a raised floor leaves blank.
+2. #59: the shells the point cloud does see stay flat (ridgewood: Trefoil Way 53, 55 at 4.5 m; 18, 20, 23-33 at
+   2.8 m). "Flat among pitched neighbours" is no rule: 21 of town-centre's 22 flat houses pass it (#59 comment).
+3. #41: a one-side trim behind an offset test (candidates in the #41 comment). Then #30.
+4. #124 left: `_masks_and_heights` (27 s) and `_refine`'s consider loop; the end-to-end gain on a quiet PC.
 
-Helpers in the session's scratchpad `b14\` (may be gone):
-- `mutrun.py` / `remut.py`: rebuild a region's buildings.glb from a captured building_meshes call with a monkeypatched
-  mutant and run the glb tests; rerun a test on saved mutant outputs (`r81\m*`).
-- `dump105.py` + `cmp105.py`: every drawn door per way, code A vs B on captured inputs; `glbcmp105.py`: the same on
-  two built glb sets; `tie105.py`: moved doors by tie kind; `e105.py`: #96's alone-vs-shared door moves for any SRC.
-- `mut105.py`: mutants of roofs.py against test_doors in a copy (forces sys.path: an editable install otherwise
-  loads the worktree's code, and every mutant "survives").
-- `cam105.py`, `cam105b.py`: camera entries in front of a moved door.
-- Captures of #96's build inputs: `...\1965774a-...\scratchpad\b13\cap\`; the reviewer's #105 scripts: `rev105\`.
+Helpers in the session's scratchpad `b15\` (may be gone):
+- #41: `cap41.py` (a region's outline-check inputs), `scan41.py` (move rule), `trim41.py`, `var41.py` (a variant
+  against the captured checks), `patch41.py` (best-shift arrows round a point), `three41.py`, `m41\*.png`.
+- #124: `cap124.py` / `bench124.py` (every fit_roof call of a build, captured and replayed, compared as pickles),
+  `cmp124.py` (two builds byte for byte), `glbraw124.py`, `glbimg124.py`, `clay124.py` (one image in every region).
+- #133: `probe133*.py`; mutant specs `mut124.py`, `mut133.py`; the reviewer's `rev124\rmut124.py`, `rmut133.py`.
 
 Lane venv: `pipeline\.venv\Scripts\python -I`. Blender befores: `--build c:\source\vuckfield\build` (main's).
 
