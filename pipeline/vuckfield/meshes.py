@@ -1082,15 +1082,16 @@ def _facing_rank(door: roofs.Part, origin: tuple[float, float], outline, targets
 def _other_bays(outline: Polygon, point: tuple[float, float], foot: np.ndarray) -> list[tuple[tuple, np.ndarray]]:
     """#131: (point, foot) for each bay of a drawn door's wall but its own: points (BNG) on the outline whole bays
     (textures.BAY_M) along from the middle of the door's foot (`foot`, (2, 2) BNG), either way, while the outline runs
-    on as the door's wall (every corner passed turning by less than roofs.RUN_TURN_DEG, as roofs._frames joins a run),
-    nearest the door's point first (along the outline; two within roofs.TIE_M: the later along it), and the foot
-    moved as far. A run lays its bays out BAY_M apart, so each point is in the next bay's middle and _door_on_run
-    draws the door there (on that foot), or in the nearest bay that can hold it."""
+    on as the door's wall (every corner passed turning by less than roofs.RUN_TURN_DEG, as roofs._frames joins a run;
+    unlike it, on across a change of wings' rows of windows, the same wall), nearest the door's point first (along the
+    outline; two within roofs.TIE_M: the later along it), and the foot moved as far. A run lays its bays out BAY_M
+    apart, so each point is in the next bay's middle and _door_on_run draws the door there (on that foot), or in the
+    nearest bay that can hold it."""
     ring = orient(outline, 1.0).exterior
     xy = np.asarray(ring.coords)
     d = np.diff(xy, axis=0)
     length = np.hypot(*d.T)
-    d, length = d[length > 1e-9], length[length > 1e-9]
+    d, length = d[length > roofs.GRID_M], length[length > roofs.GRID_M]  # (roofs snaps the outline to GRID_M)
     if len(d) < 3:
         return []
     u = d / length[:, None]

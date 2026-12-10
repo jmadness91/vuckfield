@@ -929,20 +929,40 @@ def test_a_walled_door_goes_to_the_next_wall_where_that_faces_its_street_better(
     assert feet[0][0] == pytest.approx(52.0)
 
 
+OTHER_BAYS_RINGS = {
+    "plain": [(40, 40), (52, 40), (52, 48), (40, 48)],
+    "starting mid-wall": [(46, 40), (52, 40), (52, 48), (40, 48), (40, 40)],  # the walk crosses the ring's start
+    "a 1 um jog": [(40, 40), (43, 40), (43, 40 + 1e-6), (52, 40 + 1e-6), (52, 48), (40, 48)],  # under roofs.GRID_M
+}
+
+
+@pytest.mark.parametrize("ring_of", sorted(OTHER_BAYS_RINGS))
 @pytest.mark.parametrize("deg, to", [(0.0, (0.0, 0.0)), (23.0, (547900.0, 120700.0)), (151.0, (547900.0, 120700.0))])
-def test_other_bays_go_nearest_the_point_first_and_a_near_tie_to_the_later(deg, to):
+def test_other_bays_go_nearest_the_point_first_and_a_near_tie_to_the_later(deg, to, ring_of):
     # #131: a door in the second bay (middle 44.5) of a 12 m wall; its point 3 mm west of that. The bays either side
     # are 2.997 and 3.003 m from the point: within roofs.TIE_M, so the later along the outline (east, 47.5) comes
     # first; the walk stops at the wall's corners (x 40 and 52). Each comes with the door's foot moved as far. The same
-    # turned, at a real origin (BNG metres)
-    poly = Polygon(_turned([(40, 40), (52, 40), (52, 48), (40, 48)], deg, to=to))
+    # turned, at a real origin (BNG metres), with the outline starting mid-wall, and with a jog in the wall roofs snaps
+    # away (as 8 real outlines have)
+    poly = Polygon(_turned(OTHER_BAYS_RINGS[ring_of], deg, to=to))
     for ring in (poly, poly.reverse()):  # either way round, as OSM draws them
         got = meshes._other_bays(ring, tuple(_turned([(44.497, 40.0)], deg, to=to)[0]),
                                  _turned([(44.0, 40.0), (45.0, 40.0)], deg, to=to))
-        assert np.allclose([p for p, _ in got], _turned([(47.5, 40), (41.5, 40), (50.5, 40)], deg, to=to), atol=1e-6)
+        assert np.allclose([p for p, _ in got], _turned([(47.5, 40), (41.5, 40), (50.5, 40)], deg, to=to),
+                           rtol=0, atol=1e-5)
         assert np.allclose([f for _, f in got], [_turned(f, deg, to=to) for f in
                                                  ([(47, 40), (48, 40)], [(41, 40), (42, 40)], [(50, 40), (51, 40)])],
-                           atol=1e-6)
+                           rtol=0, atol=1e-5)
+
+
+def test_a_walled_door_takes_a_free_bay_of_its_own_wall_when_no_other_wall_is_free():
+    # #131: garages stand along A's north, east and west walls, and one in front of its south door's bay (44.5). No
+    # other wall is free (#91 would leave the door walled, counted); the south wall's first bay is
+    s = [((43.6, 36), (45.4, 36), (45.4, 39.9), (43.6, 39.9)), ((52.1, 38), (60, 38), (60, 50), (52.1, 50)),
+         ((32, 38), (39.9, 38), (39.9, 50), (32, 50)), ((39.9, 48.1), (52.1, 48.1), (52.1, 56), (39.9, 56))]
+    feet, stats = _walled_house(house(id_=1), *s)
+    assert stats.get("front_doors_rebayed") == 1 and "front_doors_walled" not in stats and len(feet) == 1
+    assert feet[0] == pytest.approx((41.5, 40.0), abs=0.01)
 
 
 def test_a_walled_door_goes_on_past_a_node_of_its_wall():

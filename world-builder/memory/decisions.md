@@ -3313,4 +3313,7 @@ Rejected:
   buildings drawn, ringles-cross 179, about 1 s each); the test where the door would stand skips them.
 - Each bay's floor from the ground at its point (as D84 does for a new wall): the same floors in every case, since the
   floor follows the drawn door.
-Consequences: UNVERIFIED in Unreal: cameras `world-builder/cameras/131-walled-doors.json`.
+Consequences: #131's "done when" (a walled door stays on its wall wherever one of its bays is free) holds except where
+the ranking keeps #91's wall (437671717 today): the owner's call when #131 closes. The walk drops outline edges under
+roofs.GRID_M, as roofs does (8 real outlines have 1e-6 m jogs; none of them has a walled door). UNVERIFIED in Unreal:
+cameras `world-builder/cameras/131-walled-doors.json`.
