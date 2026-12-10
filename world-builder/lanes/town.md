@@ -6,49 +6,43 @@ seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, street
 sources, rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `gh issue list --label lane:town`.
 
 ## Now
-- M5: 10 regions joined; region 11 (Budletts) is next, its bbox approved, not started (the owner's pause).
-- **UNVERIFIED in Unreal:** #89 (3164c6d, D88; cameras `world-builder/cameras/89-pavement-ends.json`) and #90
-  (336e409, D93; cameras `world-builder/cameras/90-driveway-paths.json`). Checks now run in tiers (D89): each camera
-  file is shot before and after in one editor run; pairs land in `unreal\Saved\Vuckfield\pairs\<file stem>-<sha>\`.
+- Region 11, Budletts (#32), is on main as **8abd794** (D32.1): defined, on its sunken lanes' floors, built by every
+  lane; **not yet in the world** (world.json). UNVERIFIED in Unreal. Next: the join.
+- Untracked in the worktree, for the join: `world-builder/cameras/32-budletts-join.json` (9 cameras, `cameras.py check`
+  exit 0). Keep it out of any other commit.
 
-## Done this session (15, 2026-12-09)
-- **#90, D93, 336e409:** a driveway (service=driveway) has no pavement: paving beside one alone is a path, on its own
-  ground (`streets.kerbed`, `Streets.kerbed_near`, `kerbside_cap`).
-  - FP 12 (440496148) was raised 0.55 m with driveway 714065396 and footway 417724171 fell 0.98 m in 5 m off it
-    (harlands 548109/119788); both now lie on the LIDAR ground (0.41 / 0.43 m in 5 m).
-  - Town-wide: 143 m^2 of paving stops being a pavement; paths 10 deg steeper than the ground 1,053 -> 1,029 m^2;
-    hidden paving, carriageway and kerbs as before (+1 m of kerb).
-  - Rejected: every private way (took 502 m^2 off service roads' pavements, e.g. nursery-lane 547482/119849).
-  - Built: only harlands, new-town, nursery-lane, town-centre change; one nursery-lane door (547663/119631) comes
-    down 0.40 m onto its ground and loses its flight (front_steps 57 -> 56).
-  - Reviewer PASS-WITH-NOTES (`scratchpad\rv90`); its fixes are in (slivers, the cap's reach, tests).
-  - Blender pairs `previews\e90\after\pairs\` (7; e90-path-east is the done-when's).
-  - Scripts in scratchpad `s15\`: m90.py + k90.py (variants on captured inputs), sum90.py, tmoved.py (clusters of
-    moved terrain between two builds), cams90.py; main's build before #90 is `s15\main_build\`.
-- Budletts' bbox settled with the coordinator (below); its data is fetched to `data/cache/budletts` (not yet
-  binned: point classes); the draft definition is a comment on #32.
+## Done this session (16, 2026-12-10)
+- #89 and #90 judged on their Unreal pairs (89-pavement-ends-2fedd7e, 90-driveway-paths-351174a): both read right;
+  commented and closed. #90's "kink at the bottom" is the ground's own dip (0.40 m in 2 m to the door); steps as steps
+  is #67.
+- **8abd794, #32, D32.1:** `regions/budletts.json` (the #32 draft; coopers-view moved onto Coopers Green Road; the bypass
+  is the A26). Its point classes were re-binned for the approved bbox (the cached ones were the draft's, to N 123864);
+  the CI seed was published first (116.3 MB, 11 regions). The first build's crash became #123 (textures, fixed 062a687).
+  - The A272 (Budletts Lane, 247 m) and Millwood Lane (143 m) go onto their floors, with no pavements (D78).
+    `road_floors.py` merges two stretches of one road on one side within MAX_MISS_M (the A272 came as two overlapping
+    lines) and flags overlaps left apart.
+  - Measured (budletts without -> with the lines): A272 carriageway on its floor line 59 -> 100 %, max over it 1.17 ->
+    0.34 m; carriageway over 15 deg 108.8 -> 92.1 m^2; paving -1,519 m^2.
+  - Looks for the owner (in D32.1): banks cut back to a shelf beside the A272 (shaped for bands not drawn); the
+    Willows Sawmill shed's lane door on a 7-step flight, with saw-tooth ground along that wall.
+  - `test_floors.py`: the tool tested on a rotated road (16 of 16 mutants killed); the kept-line tests read every defined
+    region and skip only at the end. Review rv32: FAIL, then PASS-WITH-NOTES, notes fixed. Full pytest 1384 passed.
+  - Blender pairs `c:\source\vuckfield-town\previews\b32\after\pairs\` (5); viewpoints `previews\b32\views\`.
+- Scripts, scratchpad `...\b08dbacc-...\scratchpad\town16\`: join_edits.py, vfcli.py (another checkout's CLI),
+  crossing2.py, seamz.py, seamdtm.py, mfl.py, tmoved.py, glbdiff.py, prof.py, xsec.py, fsec.py, onfloor.py; builds b0
+  (budletts without floor lines) and join\ (the join tried; its `data\cache` is a junction: `rmdir` it before deleting).
 
 ## Next
-1. **Judge #89's and #90's Unreal pairs** from the first check that shoots their camera files; comment on each issue,
-   close if they read right (#89's done-when pair: snatts-rocks-junction; #90's: e90-path-east). #90 also: does the
-   nursery-lane door (e90-nursery-steps, 547663/119631) read right on its ground, without its old step?
-2. **Budletts (region 11), add-region**, approved bbox E 547000-548340 x N 123000-123902 (origin 547670/123450):
-   - D40 notes: the A272's houses run on into Five Ash Down; between N 123000 and 124700 only N 123351-123360,
-     123901-123904, 123920, 124200, 124280 and 124660+ clear every building. N 123902 passes 1.6 m north of Thimble
-     Cottage and 2.9 m south of Greenhayes. E 548350 cuts w551484989 (548348/123825), so E 548340 (ringles-cross's
-     N edge E 548340-548350 stays world edge); E 546900 cuts two buildings, so W stays E 547000.
-   - Known gaps: Coopers View (only its site, landuse=construction w1160492040 at 547704/123322) and The Bluebells,
-     in neither OSM nor the 2020 LIDAR; no 2009 aerial: roofs default (D39). 203 OSM buildings by centroid.
-   - Steps: point classes (`tools/point_classes.py budletts`), CI seed (`publish_source_data.py`), definition (draft
-     on #32: landmarks The Pig And Butcher, Five Ash Down Village Hall; walks from the seam on London Road
-     547426.3/123000 and Coopers Green Road 547747.6/123000), build, `tools/road_floors.py`, reviewer, the join
-     (ringles-cross leg `to-budletts` from its pub; world walk `ringles-cross-to-five-ash-down`), and its seam and
-     landmark cameras in `world-builder/cameras/32-budletts-join.json` ("issue": 32).
+1. **The join (#32):** `python -I scratchpad\town16\join_edits.py c:\source\vuckfield-town` makes it: world.json
+   (budletts, walk ringles-cross-to-five-ash-down, 4 viewpoints), ringles-cross's walk `to-budletts` and text, budletts'
+   walks from the joined crossings (London Road 547424.46, Coopers Green Road 547745.10 at N 123000). Tried in
+   `scratchpad\town16\join`: the world walk is 1,372.9 m, seam gap 0.0. **Open:** the terrain steps 0.010 m across the
+   seam at 548276/123000, a track junction (682003871, path 790342673): test limit < 0.01. Both seam rows are the DTM
+   before the join and shaped after; find which shaping step reads past the 64 m DTM margin, or what else each region
+   sees differently there (lesson 2026-12-09, #19). Then push through `pushq.py` with the camera file; every region
+   rebuilds (D77 lines are every region's input, ~15 min at --jobs 3). Ask for an Unreal check of the cameras after.
+2. #101 (pavement wedge gaps at bends), then #97 (the Framfield Road terrace).
 
 ## Blocked / waiting on user
-- The owner's walks in STATE.md (Owner asks). #10 and #35 wait on the owner.
-- Eastbourne Road S (548338-548484/119584-119476): is there a pavement? D78 dropped both sides; if yes, a per-line
-  override against D78.
-- #88 step 2 (cut the ground back from uphill walls) waits on the owner's look at the blank uphill walls.
-- Direction choices for the owner: #99 (outbuildings from the LIDAR) and #42 (pavements on bridge decks, or none).
-- #101 (wedge gaps at bends) is open, not started.
+- Owner asks: #115 (Eastbourne Road S's pavement), #42 (bridge pavements), #116 (#88 step 2), #117 (conifers),
+  #120 (the town pairs). The Budletts looks (A272 shelf, the shed) go to the owner with the join's Unreal pairs.
