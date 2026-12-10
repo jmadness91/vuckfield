@@ -29,15 +29,15 @@ with the change (D89); check them with `unreal\Scripts\cameras.py check <file>`.
   - reviewer FAIL (a seam step from an incomplete multipolygon, the edge step, multipolygon buildings, two tests),
     all fixed; re-review: see the commit. terrain.glb 112.6 -> 137.8 MB over 10 regions.
   - Blender pairs `previews\ground\final\pairs\` (10 cameras, against main's `before\`).
-- Scripts (session scratchpad, not kept): recolour.py (a preview copy of build/ with terrain re-coloured in 20 s, no
-  rebuild: tune tints in minutes), seams.py, f16_err.py, mosaic.py (the world's ground from above).
+- Scripts on branch `wip/textures-ground-scripts` (`wip-textures-ground/`): recolour.py (a preview copy of build/ with
+  terrain re-coloured in 20 s, no rebuild: tune tints in minutes), seams.py, f16_err.py, mosaic.py, catalogue.py.
 
 ## Next
 1. Roads and paving (tarmac wear, markings): first after the pause. Paving and tarmac UVs come from street-wide
    pieces (22-25 cm in float16; fine at full precision): give them per-street UVs while there.
 2. The ground batch's Unreal pairs (`ground-batch-<sha>`): colour, the woods' floor under a dense canopy (near black
    in Blender), the edge; then a woodland-floor texture of its own (terrain split per material: town lane's say).
-3. #100 (p3), #93 (p3).
+3. #106 (p3, from buildings' #96: roof courses miss at the party walls #96 shares), #100 (p3), #93 (p3).
 
 ## Known, not fixed
 - Ground: the outer ring's grass is 4x larger (invisible past 5 km); the surround has no woods or fields of its own;
