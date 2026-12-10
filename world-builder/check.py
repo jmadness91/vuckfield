@@ -10,6 +10,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import decisions  # noqa: E402  (world-builder/decisions.py, stdlib only)
+
 ROOT = Path(__file__).resolve().parents[1]
 STATE_SECTIONS = ["## Now", "## Lanes", "## Unreal check", "## Owner asks"]
 STATE_MAX_LINES = 100
@@ -77,10 +80,7 @@ def check() -> list[str]:
 
     errors += check_state()
 
-    numbers = [int(n) for n in re.findall(r"^## D(\d+):", (ROOT / "world-builder/memory/decisions.md").read_text(), re.M)]
-    if numbers != list(range(1, len(numbers) + 1)):
-        errors.append(f"decisions.md: numbering must be 1..n in order, got {numbers} (two lanes took the same "
-                      "number? keep both entries, renumber the later one to the next free number)")
+    errors += decisions.check()  # D1-D93 in sequence, then D<issue>.<n> (D108.1); the index in step
 
     for p in sorted((ROOT / "regions").glob("*.json")):
         raw = json.loads(p.read_text())

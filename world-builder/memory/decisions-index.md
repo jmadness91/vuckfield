@@ -1,0 +1,100 @@
+# Decisions index
+
+One line per decision, in the order recorded, from `decisions.md`. Generated: `python world-builder/decisions.py
+index` (check.py fails when it is out of step). Read the entry itself before acting on one. IDs: D1-D93 one
+sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next <issue>`).
+
+- **D1** 2026-10-11: World-Builder uses Claude Code primitives, no custom runtime
+- **D2** 2026-10-11: British National Grid (EPSG:27700) is the world coordinate system
+- **D3** 2026-10-11: Terrain from Environment Agency LIDAR DTM 1 m, meshed at 2 m
+- **D4** 2026-10-11: OSM via the core API `/map` call, not Overpass
+- **D5** 2026-10-11: glTF (.glb) is the pipeline -> Unreal interchange format
+- **D6** 2026-10-11: Generated region outputs are committed (superseded by D17)
+- **D7** 2026-10-11: Unreal side targets UE 5.4+ with Python editor scripting
+- **D8** 2026-10-11: Framework renamed World-Builder; reuse across worlds is extracted later, not designed now
+- **D9** 2026-10-11: OSM geometry is shifted to match the LIDAR, per region
+- **D10** 2026-10-11: Buildings drive the OSM shift; roads accepted ~1 m off for now; per-building offset only for sampling
+- **D11** 2026-12-06: Local sessions verify Unreal-side work headlessly; looks still need the user
+- **D12** 2026-12-06: Terrain also ships as a Landscape heightmap, imported by hand for now
+- **D13** 2026-12-06: Region meshes import with Nanite off and collide on their real triangles
+- **D14** 2026-12-06: The backlog is local files shaped like GitHub issues
+- **D15** 2026-12-06: The realistic town comes first; human life is deferred; the end product is open
+- **D16** 2026-12-06: The player is a Blueprint generated from Python, not C++ or template content
+- **D17** 2026-12-06: Generated outputs are built locally, never committed
+- **D18** 2026-12-06: CI does not build regions; real-data tests run where the regions are built (superseded by D19)
+- **D19** 2026-12-06: CI builds every region from a published source-data seed
+- **D20** 2026-12-06: Regions join in one world level placed at BNG offsets; cross-region walks are stitched legs
+- **D21** 2026-12-06: At a seam a building belongs to the region holding its raw OSM centroid
+- **D22** 2026-12-06: The OSM shift is one smooth field over the world; each region draws roads exactly up to its edge
+- **D23** 2026-12-06: Streets are merged surfaces on the terrain's own triangles, with pavements a kerb higher
+- **D24** 2026-12-06: Front doors face the road; storeys count from the street; pavements run up to frontages
+- **D25** 2026-12-07: Tree crowns are cut-out foliage cards; conifers are the crowns LIDAR cannot see through
+- **D26** 2026-12-07: Crowns get a generated Two Sided Foliage material, no distance-field lighting; the sky light is 2.0
+- **D27** 2026-12-07: A roof no single shape fits is several wings, fitted to the LIDAR; the highest wing wins
+- **D28** 2026-12-07: Complex roofs, after review: one face network in the wings' frame; LIDAR ground does not vote
+- **D29** 2026-12-07: #0008 is done when footprints are split into wings chosen by their fit to the LIDAR
+- **D30** 2026-12-07: Roof wings may stop inside the footprint, come as a pair of gables, and are searched with a diverse beam
+- **D31** 2026-12-07: Three lanes build in parallel, each a Claude Code session in its own git worktree, all pushing to main
+- **D32** 2026-12-07: The backlog moves to GitHub Issues (D14 carried out)
+- **D33** 2026-12-07: M5's fourth region is `harlands` (Ridgewood east); the town fills in densest-and-best-joined first
+- **D34** 2026-12-07: Railways are a ballast bed and rails on the DTM; platforms stand a measured 1.07 m above the track
+- **D35** 2026-12-07: Roof materials come from roof colour in the EA's 2009 aerial photos, where the flight reached
+- **D36** 2026-12-07: Region-wide meshes stay out of distance-field lighting
+- **D37** 2026-12-07: The horizon is coarse LIDAR ground in rings round the world level, with holes and skirts
+- **D38** 2026-12-07: A gable's ridge may lie anywhere across it and each slope take its own pitch; it is drawn as two lean-tos
+- **D39** 2026-12-07: Roofs the 2009 aerial photo does not reach are 45 % clay, as the photo saw, not 70 %
+- **D40** 2026-12-07: A region's edge stays off buildings; fits that look past an edge read the raw DTM there
+- **D41** 2026-12-07: A building past the world's edge stands on ground its region draws there, on its own grid carried on
+- **D42** 2026-12-07: Free-ridge gables must look like roofs: pitches within 20 degrees, eaves within 1.5 m and above 2.5 m
+- **D43** 2026-12-07: Decks are cut exactly on the region's edge; a river's level is pinned where it crosses a seam
+- **D44** 2026-12-07: Outlines the 2020 point cloud shows are wrong are redrawn from its building class, conservatively
+- **D45** 2026-12-07: A platform reads by its edge: coping strip, tarmac, brick face, ramps at its ends; the bed sits at a road's lift
+- **D46** 2026-12-07: A platform's walls hang from its drawn top, which stands over the drawn near rail; ramps follow the ground
+- **D47** 2026-12-07: The Unreal check re-checks only what changed since the last passing run; `-Rebuild` stays the full check
+- **D48** 2026-12-07: A roof wing may end at a wall the LIDAR shows inside the footprint; such wings only add to the search
+- **D49** 2026-12-07: An outline a short shift puts right, as it does its neighbours, is offset, not wrong; missing point classes are said
+- **D50** 2026-12-07: Review of D48/D49: a wall must stand a wing's width inside the footprint; an offset only replaces a redraw
+- **D51** 2026-12-08: Water is held down to its banks, on the terrain's own triangles
+- **D52** 2026-12-08: A pavement rises from its kerb no faster than 1:25; a bank the grid draws inside it covers it
+- **D53** 2026-12-08: A track is level across at the higher of its two rails; at a level crossing the rails are flush with the road
+- **D54** 2026-12-08: Buildings newer than the survey: a house tag is believed up to 3 storeys, a 2020 shell gets the default roof, a clay reading the colour of the open ground round it is no roof
+- **D55** 2026-12-08: No height fog; the red landmark highlights stay
+- **D56** 2026-12-08: A track is level at the highest ground across its rails, smoothed along it; off a deck its bed stands on ballast shoulders; at a level crossing each rail sinks to the road along a ramp
+- **D57** 2026-12-08: In a `-Changed` check the world level re-walks and re-shoots only what is near a change; the rest is carried over
+- **D58** 2026-12-08: The ground under and behind a pavement is graded down to it, by at most 1 m
+- **D59** 2026-12-08: Touching outlines are judged together, as one; their shared walls stay where OSM draws them
+- **D60** 2026-12-08: The houses of a semi or a terrace take one roof material
+- **D61** 2026-12-08: Grading spares what else stands on the ground: no road below its lowest point, no path steeper than 1:1 or than it was, the world's edge as it was
+- **D62** 2026-12-08: A roof whose wings hide a higher wing is searched one wing further
+- **D63** 2026-12-08: A wall box measures the lower roof along its ridge lines, and must draw no ledge
+- **D64** 2026-12-08: An offset outline's roof is sampled where its building stands
+- **D65** 2026-12-08: A place of worship's tower may carry a spire: a steep hip on a tower at most 8 m wide
+- **D66** 2026-12-08: Each street is levelled across, kerb to kerb and to the back of its pavements, by at most 1 m; the open ground round it follows, never rising under a building, water or a deck
+- **D67** 2026-12-08: A tagged gable's ridge runs as `roof:orientation` says, unless the LIDAR plainly shows it the other way
+- **D68** 2026-12-08: 52 New Town's lean-to keeps its end inside the hip's box: the step there is the building's
+- **D69** 2026-12-08: A house touching one another region draws is matched with it there and here, from the same inputs
+- **D70** 2026-12-08: A fourth lane, `textures`, replaces the procedural textures with photographic CC0 ones
+- **D71** 2026-12-08: Blender 4.5 LTS is a local preview tool: `render_glb.py` frames as Unreal does; not the pipeline, not CI, not a gate
+- **D72** 2026-12-08: An eave fitted under the 2 m floor is raised to it and the roof refitted there, so its ridge stays near the LIDAR's
+- **D73** 2026-12-08: A strip ending where the outline turns, less than a wing short of its side, is offered as a gable run on to it
+- **D74** 2026-12-08: The ground may rise against a building's wall, by at most 0.5 m, never under it; a front door's sill stands on the highest ground across the door
+- **D75** 2026-12-08: The railway shapes its own ground: down to the track's by a platform, up to the rails at a level crossing
+- **D76** 2026-12-08: Photographic walls: pinned CC0 sets in the cache, resynthesised into bay-by-storey tiles with normal and ORM maps; Sussex walls by a draw
+- **D77** 2026-12-09: A road drawn beside the floor of the sunken lane it runs in goes onto it, stretch by stretch, on a floor line its region keeps
+- **D78** 2026-12-09: No pavement is drawn along a kept floor line whose floor leaves no room for one; the ground stays shaped as for it
+- **D79** 2026-12-09: A ledge the LIDAR does not show is run on to the outline, down to the base at most; a roof is not refused for one
+- **D80** 2026-12-09: A front door over its ground stands on a flight of steps or a landing block, not on ground graded up
+- **D81** 2026-12-09: Walls at one scale: 3 m bays centred on each run, one storey height per building, facades from the floor, the door at its own; clad houses brick below the first floor; tile-hanging clay-red, weatherboard painted
+- **D82** 2026-12-09: No window is drawn where the ground along its wall stands over its sill: those cells are plain wall
+- **D83** 2026-12-09: Front steps are planned on the ground as drawn, paving included; a flight ends where a pavement meets it
+- **D84** 2026-12-09: A front door drawn against a building goes to the house's next best wall
+- **D85** 2026-12-09: Levelling cuts open ground beside a street by up to 2.5 m; 1 m near buildings, water, decks and no-room lanes
+- **D86** 2026-12-09: A front door's sill stands on the ground as drawn, paving included, at the door and over a doorstep in front
+- **D87** 2026-12-09: Photographic roofs, their courses from each slope's eaves; no tiles under 12 degrees, felt or profiled sheet there; ridge and hip caps a part of their own
+- **D88** 2026-12-09: A pavement that ends with nothing past it ramps down to the road over its last 1.5 m
+- **D89** 2026-12-09: The Unreal check has three tiers: a contract test every push, a quick world-level check per batch, a full check daily; cameras are committed with each change
+- **D90** 2026-12-09: Meshes import with full-precision UVs; region-wide meshes build no distance field
+- **D91** 2026-12-09: The houses of a semi or a terrace share one gable, where the LIDAR lets them
+- **D92** 2026-12-09: The ground is one grass texture with nothing in it to repeat, tinted per vertex by land cover, canopy and noise; every glb's UVs are kept near 0
+- **D93** 2026-12-09: A driveway has no pavement: paving beside one alone is a path, on its own ground
+- **D108.1** 2026-12-10: Decisions are numbered by issue, D<issue>.<n>; an index of one line each is kept beside them

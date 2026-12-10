@@ -1,0 +1,5 @@
+# Append-only logs every lane writes to (D108.1): on a rebase, keep both sides' new lines instead of a conflict.
+# check.py still catches a duplicate decision ID or an index out of step (python world-builder/decisions.py index).
+world-builder/memory/decisions.md merge=union
+world-builder/memory/decisions-index.md merge=union
+world-builder/memory/lessons.md merge=union
