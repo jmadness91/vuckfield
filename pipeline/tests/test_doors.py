@@ -278,3 +278,84 @@ def test_a_door_crosses_only_a_straight_joint(kink, across):
     else:
         assert abs(foot.mean() - middle.mean()) == pytest.approx(textures.BAY_M, abs=0.05)
     assert _closes_as_without(house, roof, house.door_point(0.5))
+
+
+def _two_wings(house, split, west, east):
+    """The house's roof as two wings in line along its south wall, split `split` m along it, ridges east-west (the
+    south wall their eave side), eaves `west` and `east`: one run whose pieces' door heights differ where one wing's
+    facade top clamps them (#133)."""
+    c, s = math.cos(math.radians(house.deg)), math.sin(math.radians(house.deg))
+    ws = []
+    for x0, x1, eave in ((0.0, split, west), (split, house.width, east)):
+        cx, cy = house.turn(house.sw + [(x0 + x1) / 2, DEPTH / 2])
+        ws.append(roofs.Wing(roofs.Frame(float(cx), float(cy), c, s, (x1 - x0) / 2, DEPTH / 2), "gabled", eave, RISE))
+    return roofs.complex_roof(ws, GROUND)
+
+
+def _run_tops(house, roof, at):
+    """The door heights (_door_heights) each piece of the south wall's run reports, as _door_on_run reads them."""
+    got = []
+    orig = roofs._door_on_run
+
+    def spy(walls, frames, i, door_s, heights_of):
+        f = frames[i]
+        members = sorted((m for m, g in enumerate(frames) if g.chain == f.chain), key=lambda m: frames[m].s_off)
+        got.extend(heights_of(m) for m in members)
+        return orig(walls, frames, i, door_s, heights_of)
+    roofs._door_on_run = spy
+    try:
+        house.parts(roof, house.door_point(at / house.width))
+    finally:
+        roofs._door_on_run = orig
+    return got
+
+
+@pytest.mark.parametrize("deg", [23.0, 151.0])
+def test_a_door_does_not_cross_into_a_wing_of_other_door_heights(deg):
+    """#133: a 12 m south wall of two wings in line, split 8 m along it: eaves 3.0 m west, 2.5 m east, one run (one
+    storey of windows each) whose door heights differ (the east wing's facade top clamps its cell 10 cm lower). The
+    door's point on the joint: its nearest bay (6.9-8.1 m) lies across the joint, so the door goes to the nearest bay
+    whose door lies on one wing (9.9-11.1 m); a point at 5 m keeps its own bay. Eaves alike, it stands across."""
+    house = House(12.0, deg)
+    roof = _two_wings(house, 8.0, 3.0, 2.5)
+    tops = _run_tops(house, roof, 8.0)
+    assert len(tops) == 2 and None not in tops and abs(tops[0][1] - tops[1][1]) > 0.05  # one run, two heights
+    assert _door(house, house.parts(roof, house.door_point(8.0 / 12.0))) == pytest.approx(_bay(12.0, 3),
+                                                                                         abs=SNAPPED_M)
+    assert _door(house, house.parts(roof, house.door_point(5.0 / 12.0))) == pytest.approx(_bay(12.0, 1),
+                                                                                         abs=SNAPPED_M)
+    assert _closes_as_without(house, roof, house.door_point(8.0 / 12.0))
+    alike = _two_wings(house, 8.0, 3.0, 3.0)
+    assert _door(house, house.parts(alike, house.door_point(8.0 / 12.0))) == pytest.approx(_bay(12.0, 2),
+                                                                                          abs=SNAPPED_M)
+
+
+@pytest.mark.parametrize("split, kept", [(8.13, False), (8.16, True)])
+def test_a_door_keeps_door_edge_m_from_a_wing_of_other_door_heights(split, kept):
+    """#133: the stretch of pieces at the door's heights ends at the joint with the lower wing; a door must stand
+    DOOR_EDGE_M (5 cm) inside it. Bay 2's door ends at 8.1 m: 3 cm short of a joint at 8.13 m it goes to the next bay
+    on the east wing; 6 cm short (8.16 m) it stays."""
+    house = House(12.0, 23.0)
+    roof = _two_wings(house, split, 3.0, 2.5)
+    tops = _run_tops(house, roof, 7.5)
+    assert len(tops) == 2 and abs(tops[0][1] - tops[1][1]) > 0.05
+    got = _door(house, house.parts(roof, house.door_point(7.5 / 12.0)))
+    assert got == pytest.approx(_bay(12.0, 2 if kept else 3), abs=SNAPPED_M)
+    assert _closes_as_without(house, roof, house.door_point(7.5 / 12.0))
+
+
+@pytest.mark.parametrize("deg", [23.0, 151.0])
+@pytest.mark.parametrize("west, east, apart", [(2.6, 2.42, 1), (2.142, 2.16, 0)])
+def test_a_door_across_wings_a_hair_apart_takes_one_height(deg, west, east, apart):
+    """#133: eaves 2.6 m and 2.42 m clamp the two wings' cells 0.7 mm apart, 2.142 m and 2.16 m their doors' heads
+    0.6 mm apart (single-storey wings): within Z_TOL_M they are one height, so the door stands across their joint,
+    its notch and the plain cell round it at one height on both pieces (each at its own would leave a step at the
+    joint): the house closes as it does without the door, the door one quad."""
+    house = House(12.0, deg)
+    roof = _two_wings(house, 8.0, west, east)
+    tops = _run_tops(house, roof, 8.0)
+    assert len(tops) == 2 and max(abs(a - b) for a, b in zip(*tops)) < roofs.Z_TOL_M
+    assert tops[0][apart] != tops[1][apart] and tops[0][1 - apart] == tops[1][1 - apart]
+    g = house.parts(roof, house.door_point(8.0 / 12.0))
+    assert _door(house, g) == pytest.approx(_bay(12.0, 2), abs=SNAPPED_M)  # across the joint at 8 m
+    assert _closes_as_without(house, roof, house.door_point(8.0 / 12.0)) and _quads(g) == 1
