@@ -516,6 +516,12 @@ one run); "a D number is not yours until it is on main" (D108.1).
   regions: 4 full builds of 11-13 min for one change, one more after buildings' #105 landed while I waited 25 min in
   the queue, and a pre-build killed when my turn came. Fix the review's notes, docs and comments together, then build
   once; join the queue when that build starts, not after.
+- **2026-12-10 (textures, #127): a file put in data/cache/textures makes every region of every worktree stale.** The
+  cache is one junction shared by all checkouts, and `inputs.listing` records every file under textures/ (name, size,
+  time), sets no build reads included. Fetching four candidate asphalts there to compare them would have cost every
+  lane, and the next Unreal check's pipeline step, a full rebuild. Fetch candidates into your scratch folder and point
+  `photos.TEXTURES_DIR` there (the preview copy: `wip-textures-127/retar.py` on branch `wip/textures-127-scripts`);
+  put the chosen set in the cache only with the push that pins it, and say so in the queue.
 
 ## Unreal
 

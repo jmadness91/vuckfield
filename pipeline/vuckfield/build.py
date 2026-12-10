@@ -314,6 +314,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
 
     road_parts, landmark_road_parts = streets.street_meshes(street_plan, region, surface, drawn_roads, road_landmarks,
                                                             beyond=beyond, kerb_ground=kerb_ground)
+    ground.wear(road_parts, region)  # the tarmac's wear in its vertex colours (#127)
     street_surfaces = shapely.union_all([street_plan.roads_near, street_plan.paved_near])  # not cut at the seam
     door_stats: dict = {}
 

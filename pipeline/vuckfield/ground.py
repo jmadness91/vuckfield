@@ -27,6 +27,7 @@ A seam's two regions read the same polygons: each reads its own OSM download and
 whose members one download lacks is whole in the other's: town-centre lacked two woods west-park has). And the same
 trees: past its own LIDAR a region reads its neighbours' (#107: the dense canopy's blur reaches 32 m past a seam;
 the LIDAR reaches 64 m past a region's box, but nursery-lane's cached DTM only 10 m).
+The tarmac's wear (#127, tarmac_colours) is here too: its vertex colours, by place alone, as the ground's noise.
 """
 from __future__ import annotations
 
@@ -63,7 +64,8 @@ DRYING = {"lawn": 1.0, "meadow": 1.0, "scrub": 0.5, "wood": 0.0}  # how far each
 OCTAVES = ((7.0, 0.2), (22.0, 0.35), (80.0, 0.45))
 DRY_OCTAVES = ((30.0, 0.5), (110.0, 0.5))
 FIELD_OCTAVES = ((260.0, 0.6), (700.0, 0.4))
-SEEDS = {"bright": 11, "dry": 23, "field": 37}
+WEAR_OCTAVES = ((4.0, 0.25), (15.0, 0.4), (60.0, 0.35))  # the tarmac's wear (#127, tarmac_colours)
+SEEDS = {"bright": 11, "dry": 23, "field": 37, "wear": 41}
 EDGE_FADE_M = 30.0  # the world's outer edge: blended into the countryside over this far in
 EDGE_WL = 50.0      # with no noise shorter than this (two of surround.RINGS[0]'s 25 m cells; a test holds them alike)
 
@@ -259,6 +261,25 @@ def countryside(e, n, min_wl: float = 0.0) -> np.ndarray:
     """(k, 4) uint8 COLOR_0 past the regions (the surround): pasture from lawn-green to meadow in field-sized patches,
     with the regions' noise; min_wl as fbm's (a ring's vertices are its cell apart)."""
     return to_colour0(_countryside_tint(e, n, min_wl))
+
+
+def tarmac_colours(e, n) -> np.ndarray:
+    """(k, 4) uint8 COLOR_0 of tarmac at BNG points (#127): its wear, in patches from a few metres to a street's length
+    (WEAR_OCTAVES), from 1 (the texture's mean, photos.TARMAC_MEAN: dusty, aged) down to 1 - 2 x textures.TARMAC_VARY
+    (newer, darker surface); a function of place alone, so a seam's two sides match."""
+    e, n = np.asarray(e, np.float64).ravel(), np.asarray(n, np.float64).ravel()
+    w = np.clip(2.5 * fbm(e, n, WEAR_OCTAVES, SEEDS["wear"]), -1, 1)
+    c = 1 - textures.TARMAC_VARY * (1 - w)
+    return np.column_stack([np.repeat(np.round(c * 255).astype(np.uint8)[:, None], 3, axis=1),
+                            np.full(len(c), 255, np.uint8)])
+
+
+def wear(parts: list, region) -> None:
+    """Give every tarmac mesh of `parts` (glTF y-up, local to `region`) its wear's vertex colours (tarmac_colours)."""
+    for m in parts:
+        if getattr(getattr(m.visual, "material", None), "name", "") == "M_tarmac" and len(m.vertices):
+            v = np.asarray(m.vertices)
+            m.visual.vertex_attributes["color"] = tarmac_colours(v[:, 0] + region.origin_e, region.origin_n - v[:, 2])
 
 
 def wanted(tags: dict) -> bool:

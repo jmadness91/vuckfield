@@ -113,6 +113,12 @@ SETS: dict[str, PhotoSet] = {s.id: s for s in (
                                 "normal": "bd785f2c7be529e23d4afff642614819c02f023e0c8481abb243bf795c5e6c91",
                                 "roughness": "4beef4bbb697d6bab7c7b8c1460ab056576b58b0025fc4be10cba4ba7167faa7",
                                 "ao": "b1f83d8a70b62ccec632677ab55c84f95cda902b0f70175423e5c0336504153e"}),
+    # Roads (#127). Asphalt with its chippings, weathered grey, photographed (ambientCG publishes no size: at 2 m
+    # its chippings are 8-18 mm, a UK road's). No occlusion map.
+    _acg("Asphalt015", {"color": "bcfeaf0b66a5659019c28c98ca814ea7dda430749406f254069f0c0599b5b4bb",
+                        "normal": "99d987030c63b39c72c0742f6daf9b950faa5f0e78da97ae97ee005d18ce38f4",
+                        "roughness": "04ec3c23cac1fb79e1fa3782441b88ec727cb20879e19b7ebc060a761870dfa7"},
+         ao=False),
 )}
 
 
@@ -188,6 +194,9 @@ class Kind:
 # the woods' floor's (#107; it was 111, which held leaf litter to a dark olive); every other tint's vertex colour is
 # lower for it and draws the same colour.
 GRASS_MEAN = (148, 118, 66)
+# The tarmac texture's mean (sRGB, #127): an aged UK asphalt's grey, the lightest its wear (ground.tarmac_colours, which
+# can only darken) leaves a road.
+TARMAC_MEAN = (84, 84, 83)
 
 KINDS = {
     # Bricks a warm red-orange like Uckfield's stock brick, the photograph's wide lime joints a little darker (its
@@ -225,6 +234,9 @@ KINDS = {
     # ground shows: the vertex colours, which can only darken, take it to each land cover's, ground.py), flattened;
     # a third of its occlusion (all of it, mean 0.81, darkened every shaded ground a fifth: a wood's floor near black)
     "grass": Kind("ambientcg-Grass004", None, None, (1.4, 1.4), GRASS_MEAN, 0.92, False, ao=0.35, flatten_m=0.12),
+    # Roads (#127): the carriageway's tarmac at the set's own 2 m, flattened as the grass is (its wear, in its vertex
+    # colours, carries everything larger), its mean TARMAC_MEAN.
+    "tarmac": Kind("ambientcg-Asphalt015", None, None, (2.0, 2.0), TARMAC_MEAN, 0.9, False, flatten_m=0.15),
 }
 FADE_M = 0.12  # crossfade at the seam of a kind without joints
 

@@ -31,6 +31,7 @@ Universal License" (docs.ambientcg.com/license); Poly Haven "Our assets are all 
 | `polyhaven-bitumen` | Poly Haven, [Bitumen](https://polyhaven.com/a/bitumen), Rob Tuytel (20 x 20 m) | Felt: flat roofs, and low slopes of small buildings (#95) | CC0 1.0 |
 | `ambientcg-CorrugatedSteel005` | ambientCG, [CorrugatedSteel005](https://ambientcg.com/view?id=CorrugatedSteel005) (procedural) | Profiled sheet, painted goosewing grey: low slopes of buildings over 200 m^2 (#95) | CC0 1.0 |
 | `ambientcg-Grass004` | ambientCG, [Grass004](https://ambientcg.com/view?id=Grass004) (procedural, Substance: not a photograph; no CC0 photograph of a green lawn in either library, 2026-12-09) (1.4 x 1.4 m) | All open ground, tinted per vertex by OSM land cover (ground batch) | CC0 1.0 |
+| `ambientcg-Asphalt015` | ambientCG, [Asphalt015](https://ambientcg.com/view?id=Asphalt015) (photogrammetry; size unpublished, drawn 2 x 2 m) | Carriageways and platform tops: tarmac, worn per vertex (#127) | CC0 1.0 |
 
 Ridge and hip caps (#95) are drawn by `textures._ridge` (half-round tiles, mortar joints and bedding), no set.
 

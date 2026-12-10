@@ -525,3 +525,155 @@ def test_read_areas_takes_multipolygon_buildings_and_land_cover(tmp_path):
     got = osm.read_areas(tmp_path / "map.osm", ground.wanted)
     assert sorted(("building" in a.tags, a.tags.get("natural")) for a in got) == [(False, "wood"), (True, None)]
     assert [w.id for w in osm.read_ways(tmp_path / "map.osm") if w.id < 0] == [-20]  # read_ways: buildings only
+
+
+# --- the tarmac's wear (#127) ----------------------------------------------------------------------------------------
+
+def test_tarmac_wear_only_darkens_stays_grey_and_is_a_function_of_place():
+    rng = np.random.default_rng(7)
+    e, n = rng.uniform(546000, 549000, 20000), rng.uniform(119000, 122500, 20000)
+    c = ground.tarmac_colours(e, n)
+    assert c.dtype == np.uint8 and c.shape == (len(e), 4) and (c[:, 3] == 255).all()
+    assert (c[:, 0] == c[:, 1]).all() and (c[:, 1] == c[:, 2]).all()  # grey: the photograph's own hue, darkened
+    lo = 255 * (1 - 2 * textures.TARMAC_VARY)
+    assert c[:, 0].min() >= np.floor(lo)
+    assert np.percentile(c[:, 0], 95) - np.percentile(c[:, 0], 5) > 0.6 * (255 - lo)  # it uses its range
+    assert abs(np.median(c[:, 0]) - 255 * (1 - textures.TARMAC_VARY)) < 255 * textures.TARMAC_VARY / 3  # its middle
+    assert (ground.tarmac_colours(e[::-1], n[::-1]) == c[::-1]).all()  # place alone: a seam's two sides agree
+
+
+def test_tarmac_wear_comes_in_patches_of_metres_and_of_a_streets_length():
+    t = np.arange(0.0, 6000.0, 0.5)
+    steps, near, far = [], [], []
+    for a in (0.3, 1.1, 2.0):  # three long lines across the town
+        v = ground.tarmac_colours(547000 + np.cos(a) * t, 120000 + np.sin(a) * t)[:, 0].astype(float)
+        steps.append(np.median(np.abs(v[8:] - v[:-8])))  # 4 m apart
+        d = v - v.mean()
+        near.append((d[:-4] * d[4:]).mean() / d.var())  # alike 2 m apart
+        far.append((d[:-60] * d[60:]).mean() / d.var())  # alike 30 m apart
+    assert min(steps) >= 2  # it changes within a few metres...
+    assert np.mean(near) < 0.94  # ...in patches of about 4 m (0.92; 0.95 with them at 6 m, 0.97 at 8 m)...
+    assert np.mean(far) > 0.1  # ...and still alike 30 m on: patches a street long (about 0 without them)
+
+
+def test_wear_colours_the_tarmac_by_its_bng_and_nothing_else():
+    r = _square("w", 547000, 120000)
+    local = np.array([[-37.0, 41.0, 0.1], [22.0, -63.0, 0.1], [58.0, 17.0, 0.2]])  # z-up, local to r
+    tri = trimesh.Trimesh(local, [[0, 1, 2]], process=False)
+    tarmac = meshes._finish(tri.copy(), "tarmac", uv_m=local[:, :2])
+    paving = meshes._finish(tri.copy(), "paving", uv_m=local[:, :2])
+    span = meshes._finish(tri.copy(), "tarmac", uv_m=local[:, :2])  # a bridge span's ribbon, after the paving
+    ground.wear([tarmac, paving, span], r)
+    want = ground.tarmac_colours(local[:, 0] + r.origin_e, local[:, 1] + r.origin_n)
+    for m in (tarmac, span):
+        assert (np.asarray(m.visual.vertex_attributes["color"]) == want).all()
+    assert "color" not in paving.visual.vertex_attributes
+
+
+def test_the_tarmac_is_its_photograph_at_the_photographs_own_scale_flattened(tmp_path, monkeypatch):
+    """The tarmac drawn from its set (as photos.KINDS has it, on a synthetic photograph): stripes 0.25 m apart across
+    and 0.4 m apart up the photograph are as far apart on the road (the tile, its UVs and the set's size agree), a
+    blotch wider than the flattening is gone and the stripes are not, and the mean is TARMAC_MEAN."""
+    import dataclasses
+    import hashlib
+
+    from PIL import Image
+    from scipy.ndimage import gaussian_filter
+    kind = photos.KINDS["tarmac"]
+    assert meshes._tile("tarmac") == textures.FLAT["tarmac"] == kind.size_m[0] == kind.size_m[1]
+    h = w = 256
+    px_m = w / kind.size_m[0]
+    y, x = np.mgrid[0:h, 0:w]
+    stripes = (1 + 0.3 * np.sin(2 * np.pi * x / (0.25 * px_m))) * (1 + 0.2 * np.sin(2 * np.pi * y / (0.4 * px_m)))
+    blotch = 1 - 0.5 * np.exp(-((x - 128) ** 2 + (y - 128) ** 2) / (2 * (0.4 * px_m) ** 2))
+    grey = 110 * stripes * blotch
+    maps = {"color": np.stack([grey] * 3, -1), "normal": np.zeros((h, w, 3)) + [128, 128, 255],
+            "roughness": np.full((h, w), 230.0), "ao": np.full((h, w), 255.0)}
+    d = tmp_path / "test-asphalt"
+    d.mkdir()
+    pins = {}
+    for role, arr in maps.items():
+        Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB" if arr.ndim == 3 else "L").save(d / f"{role}.png")
+        pins[role] = hashlib.sha256((d / f"{role}.png").read_bytes()).hexdigest()
+    s = photos.PhotoSet("test-asphalt", "test", "asphalt", "", "CC0 1.0", "",
+                        tuple((r, f"{r}.png", pins[r]) for r in photos.ROLES))
+    monkeypatch.setattr(photos, "TEXTURES_DIR", tmp_path)
+    monkeypatch.setattr(photos, "SETS", {s.id: s})
+    monkeypatch.setattr(photos, "KINDS", {"tarmac": dataclasses.replace(kind, set_id=s.id),
+                                          "raw": dataclasses.replace(kind, set_id=s.id, flatten_m=0.0)})
+    monkeypatch.delenv("VUCKFIELD_PHOTOS", raising=False)
+    textures.clear_caches()
+    try:
+        assert textures.is_photo("tarmac") and textures.source("tarmac") == "test:asphalt"
+        base, normal, orm = textures.maps("tarmac")
+        assert normal is not None and orm is not None
+        a = np.asarray(base, np.float64) / 255
+        tile = textures.FLAT["tarmac"]
+        raw = photos.wall_tile("raw", tile, tile, a.shape[1], a.shape[0])[0].mean(axis=2)  # the same, not flattened
+    finally:
+        textures.clear_caches()
+    luma = a.mean(axis=2)
+    across = np.abs(np.fft.rfft(luma - luma.mean(), axis=1)).mean(axis=0)
+    up = np.abs(np.fft.rfft(luma - luma.mean(), axis=0)).mean(axis=1)
+    assert int(np.argmax(across[1:])) + 1 == round(tile / 0.25)  # stripes per tile, across...
+    assert int(np.argmax(up[1:])) + 1 == round(tile / 0.4)       # ...and up
+    raw_across = np.abs(np.fft.rfft(raw - raw.mean(), axis=1)).mean(axis=0)
+    k = round(tile / 0.25)
+    assert across[k] / luma.mean() > 0.8 * raw_across[k] / raw.mean()  # the flattening keeps detail of 0.25 m
+    per_m = a.shape[0] / tile
+    wide = gaussian_filter(luma, 0.25 * per_m, mode="wrap")  # what is left wider than half a metre
+    assert wide.std() / luma.mean() < 0.03  # the blotch (0.5 deep) is gone
+    assert np.allclose(_lin(a.reshape(-1, 3) * 255).mean(axis=0), _lin(photos.TARMAC_MEAN), rtol=0.02)
+
+
+def test_the_procedural_tarmac_has_the_photographs_mean(monkeypatch):
+    """Without the set (CI) the tarmac draws the same grey: its wear is relative to that mean."""
+    monkeypatch.setenv("VUCKFIELD_PHOTOS", "0")
+    textures.clear_caches()
+    try:
+        a = np.asarray(textures.image("tarmac"), np.float64)
+        assert textures.source("tarmac") == "procedural"
+    finally:
+        textures.clear_caches()
+    assert np.allclose(a.reshape(-1, 3).mean(axis=0), photos.TARMAC_MEAN, atol=1.0)
+
+
+def test_built_tarmac_is_worn_and_its_seams_match():
+    """Every region built since #127 (its manifest lists the tarmac's texture source) has every tarmac mesh of its
+    roads.glb worn, and where two regions' carriageways meet on their seam, their vertices there carry one colour."""
+    rs = {p.stem: Region.load(p.stem) for p in sorted(REGIONS_DIR.glob("*.json")) if regions.built(p.stem)}
+    cols, worn = {}, 0
+    for r in rs.values():
+        if "tarmac" not in regions.manifest(r.id).get("textures", {}):
+            continue  # built before #127
+        scene = trimesh.load(regions.path(r.id) / "roads.glb", force="scene", process=False)
+        tarmac = [g for g in scene.geometry.values() if g.visual.material.name == "M_tarmac"]
+        got = [g.visual.vertex_attributes.get("color") for g in tarmac]
+        assert tarmac and all(c is not None and len(c) == len(g.vertices) for c, g in zip(got, tarmac)), r.id
+        v = np.vstack([g.vertices for g in tarmac])
+        c = np.vstack(got)
+        assert c[:, 0].std() > 3, r.id  # it varies
+        worn += 1
+        cols[r.id] = (v[:, 0] + r.origin_e, -v[:, 2] + r.origin_n, c[:, 0].astype(int))
+    if not worn:
+        pytest.skip("no region built with the tarmac's wear")
+    seams, checked, bad = 0, 0, []
+    for a in rs.values():
+        for b in rs.values():
+            if a.id < b.id and a.id in cols and b.id in cols:
+                line = shapely.box(a.min_e, a.min_n, a.max_e, a.max_n).intersection(
+                    shapely.box(b.min_e, b.min_n, b.max_e, b.max_n))
+                if line.length < 10 or line.area > 1e-6:
+                    continue
+                seams += 1
+                x0, y0, x1, y1 = line.bounds
+                on = {}
+                for rid in (a.id, b.id):
+                    e, n, k = cols[rid]
+                    m = (e > x0 - 1e-3) & (e < x1 + 1e-3) & (n > y0 - 1e-3) & (n < y1 + 1e-3)
+                    on[rid] = {(round(x, 2), round(y, 2)): q for x, y, q in zip(e[m], n[m], k[m])}
+                keys = set(on[a.id]) & set(on[b.id])
+                checked += len(keys)
+                bad += [(a.id, b.id, k) for k in keys if abs(on[a.id][k] - on[b.id][k]) > 1]
+    assert not bad, bad[:10]
+    assert checked > 0 or not seams

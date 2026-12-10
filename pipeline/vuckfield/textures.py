@@ -1,11 +1,11 @@
 """Seamlessly tiling textures. Deterministic, so rebuilds are byte-stable.
 
 Each texture covers `tile_m` metres of surface (or (u, v) metres); meshes write UVs in metres / tile_m.
-Walls, roofs and the ground's grass are photographic where their CC0 set is in data/cache/textures (D76, D87, the
-ground batch; photos.py): base colour, normal map and occlusion-roughness-metallic, made by `maps`. Everything else,
-and all of these in a build without the sets (CI), is procedural: a 256 px base colour generated here, no licence
-questions, no binary assets in git. The ground's colour is per vertex (ground.py); `compact_uv` keeps every glb's UVs
-near 0.
+Walls, roofs, the ground's grass and the roads' tarmac are photographic where their CC0 set is in data/cache/textures
+(D76, D87, the ground batch, #127; photos.py): base colour, normal map and occlusion-roughness-metallic, made by `maps`.
+Everything else, and all of these in a build without the sets (CI), is procedural: a 256 px base colour generated
+here, no licence questions, no binary assets in git. The ground's colour and the tarmac's wear are per vertex
+(ground.py); `compact_uv` keeps every glb's UVs near 0.
 """
 from __future__ import annotations
 
@@ -64,6 +64,14 @@ RIDGE_COLOURS = {"roof_ridge_clay": (128, 62, 46), "roof_ridge_slate": (62, 64, 
 GRASS_TILE_M = 1.4
 COVERS = {"lawn": (80, 112, 54), "meadow": (94, 112, 56), "scrub": (70, 86, 48), "wood": (140, 100, 56)}
 DRY, DRY_MAX, GROUND_VARY = (112, 112, 62), 0.25, 0.10
+# Roads (#127): the carriageway's tarmac is one photographed asphalt, TARMAC_TILE_M a repeat (its set's own), flattened
+# like the grass; the merged carriageway's UVs are planar in local metres (asphalt has no direction; a bridge span's
+# ribbon keeps its own). Its wear is its vertex colours' (ground.tarmac_colours), a function of place: patches up to
+# 2 x TARMAC_VARY darker than the texture's mean.
+TARMAC_TILE_M = 2.0
+TARMAC_VARY = 0.2
+# Surfaces drawn at their photograph's own scale and flattened (photos.Kind.flatten_m): metres a repeat.
+FLAT = {"grass": GRASS_TILE_M, "tarmac": TARMAC_TILE_M}
 
 
 def ridge_of(covering: str) -> str | None:
@@ -78,7 +86,7 @@ def ground_wall(wall: str) -> str:
 
 SPECS = {
     "grass": Spec(GRASS_TILE_M, 0.92),
-    "tarmac": Spec(4.0, 0.9),
+    "tarmac": Spec(TARMAC_TILE_M, 0.9),
     "paving": Spec(1.8, 0.85),
     # Plain walls (gables, walls without windows): one bay by one storey, the tile the facades are painted on.
     **{w: Spec((BAY_M, STOREY_M), WALL_ROUGHNESS[w]) for w in WALLS},
@@ -117,7 +125,8 @@ LINTEL_M = (0.1, 0.16)  # a lintel's overhang each side of its opening, and its 
 SILL_M = 0.07           # a window sill's height, under the window
 # How far a window or a door reaches in its bay, lintel and sill included (metres across the bay and up from its
 # floor): a wall shows no more of a bay than the plain wall outside them at its ends (roofs._bays), the top storey of
-# windows fits under the eaves, and a door lies whole on its wall piece (#80).
+# windows fits under the eaves, and a door's bay lies on wall that can hold it (#80; D105.1: across the joint of two
+# straight pieces too).
 WINDOW_REACH = {"x": (WINDOW["x"][0] - LINTEL_M[0], WINDOW["x"][1] + LINTEL_M[0]),
                 "y": (WINDOW["y"][0] - SILL_M, WINDOW["y"][1] + LINTEL_M[1])}
 DOOR_REACH = {"x": (DOOR["x"][0] - LINTEL_M[0], DOOR["x"][1] + LINTEL_M[0]),
@@ -293,9 +302,8 @@ def _make(name: str) -> np.ndarray:
         n = _fbm(11, octaves=(32, 64, 128), gains=(0.3, 0.4, 0.3))
         a = _colour(photos.GRASS_MEAN, n, 0.5)
         return a * (np.array(photos.GRASS_MEAN, float) / a.reshape(-1, 3).mean(axis=0))
-    if name == "tarmac":
-        n = _fbm(21, octaves=(8, 64, 128), gains=(0.3, 0.4, 0.3))
-        return _colour((62, 62, 66), n, 0.35)
+    if name == "tarmac":  # its photograph's mean, so its wear (vertex colours) draws the same without the set
+        return _colour(photos.TARMAC_MEAN, _fbm(21, octaves=(8, 64, 128), gains=(0.3, 0.4, 0.3)), 0.35)
     if name == "paving":   # 600 mm slabs, 3 x 3 per tile
         return _courses(3, 3, 3, (150, 146, 138), (110, 106, 100), 31, stagger=False)
     if name in WALLS:  # one bay by one storey: the tile the facades are painted on
@@ -499,7 +507,7 @@ JOINT_M = 0.075  # a soldier course's bricks stand 65 mm wide with a 10 mm joint
 def _wall_kinds(name: str) -> tuple[str, ...]:
     """The photographic kinds (photos.KINDS) a material is made from (both storeys of a clad facade, a roof's covering
     under its caps); () if none: it is procedural."""
-    if name in ROOF_TILE or name == "grass":
+    if name in ROOF_TILE or name in FLAT:
         return (name,)
     if name in RIDGES:  # drawn, in its covering's photographic company: with it, or procedural with it
         return (RIDGES[name],)
@@ -570,7 +578,7 @@ def source(name: str) -> str:
 
 
 def sources() -> dict[str, str]:
-    """source() of every wall and roof material, for the manifest."""
+    """source() of every material that can be photographic (walls, roofs, grass, tarmac), for the manifest."""
     return {name: source(name) for name in sorted(SPECS) if _wall_kinds(name)}
 
 
@@ -624,8 +632,8 @@ RIDGE_PX = (PHOTO_PX, PHOTO_PX // 8)  # 1.8 m along by 0.16 m across: about 1.8 
 
 
 def _photo_arrays(name: str) -> list[np.ndarray]:
-    if name == "grass":  # the ground's (ground batch): the set's own scale, flattened (photos.Kind.flatten_m)
-        base, nrm, rough, occ = photos.wall_tile(name, GRASS_TILE_M, GRASS_TILE_M, PHOTO_PX, PHOTO_PX)
+    if name in FLAT:  # the ground's grass and the roads' tarmac: the set's own scale, flattened (photos.Kind.flatten_m)
+        base, nrm, rough, occ = photos.wall_tile(name, FLAT[name], FLAT[name], PHOTO_PX, PHOTO_PX)
         return [base * 255, nrm, rough, occ, np.zeros_like(rough)]
     if name in ROOF_TILE:  # a roof's covering (#95): its tile, ROOF_TILE metres, from its photograph
         base, nrm, rough, occ = photos.wall_tile(name, *ROOF_TILE[name], PHOTO_PX, PHOTO_PX)

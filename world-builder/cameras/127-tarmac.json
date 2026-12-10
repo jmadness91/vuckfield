@@ -1,0 +1,14 @@
+{
+  "issue": 127,
+  "lane": "textures",
+  "what": "Tarmac is a photographed asphalt with its chippings, aged grey, worn in patches by place (#127 step 1)",
+  "cameras": [
+    {"id": "church-street-along", "camera": "-21625,-69938,4510,-13.7,45.3", "note": "Church Street (tertiary) at 4 m: chippings near, patches further off"},
+    {"id": "hunters-way-along", "camera": "-46011,-94498,3950,-8.9,93.2", "note": "Hunters Way (residential) at 2.5 m"},
+    {"id": "lewes-road-along", "camera": "14722,96072,5860,-15.4,116.8", "note": "Lewes Road (tertiary) at 2.5 m"},
+    {"id": "sand-ridge-along", "camera": "1069,89591,6305,-7.4,-96.1", "note": "Sand Ridge (residential, nursery-lane) at 2.5 m"},
+    {"id": "vernon-road-side", "camera": "26970,13273,3450,-23.2,115.3", "note": "Vernon Road (residential, new-town) from 8 m, across the street"},
+    {"id": "framfield-aerial", "from": "547760.0,120560.0,150", "look": "547560.0,120760.0,0", "note": "new-town and town-centre from 150 m, Framfield Road along their seam: nothing repeats, the seam meets"},
+    {"id": "station-platform", "from": "547336.8,120911.6,1.7", "look": "547380.0,120923.0,0", "note": "the platform's tarmac top and its coping strip's tarmac: one grey"}
+  ]
+}

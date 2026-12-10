@@ -3242,3 +3242,38 @@ continuous round every loop (all outlines are axis-aligned); in the built surrou
 the whole surround 5,572 (a ground v). It mirrors the grass on skirts facing north and west, which #102's u did not:
 invisible on grass, to revisit if a skirt ever takes a directional material. The add-region skill's bbox step should
 say: 25 m grid first, then D40.
+## D127.1: Tarmac is one photographed asphalt at its own scale, flattened, planar UVs; its wear is its vertex colours, by place
+2026-12-10. #127 step 1. The carriageway's and bridge spans' tarmac is one photographed CC0 asphalt, worn per vertex by
+place (`photos.py`: set ambientCG Asphalt015, Kind "tarmac", TARMAC_MEAN; `textures.py`: TARMAC_TILE_M, TARMAC_VARY,
+FLAT; `ground.py`: tarmac_colours, wear; `build.py`: wear on roads.glb):
+- the asphalt with its chippings (8-18 mm drawn at 2 m: ambientCG publishes no size), flattened as the grass is (no
+  blotch over about 0.3 m: nothing repeats from the air), its mean a weathered asphalt's grey (84, 84, 83) sRGB, the
+  lightest it is drawn; procedural at the same mean without the set (CI);
+- the merged carriageway's UVs stay planar in local metres (asphalt has no direction); a bridge span's ribbon keeps its
+  own (across, along);
+- its wear is COLOR_0, a function of BNG alone (a seam's vertices match): grey, 1 down to 0.6 (TARMAC_VARY 0.2), in
+  patches of 4, 15 and 60 m (WEAR_OCTAVES), median 0.8;
+- platform tops take the texture without wear; the platform edge's strip of tarmac takes the procedural mean.
+Why: the procedural tarmac was a flat (62, 62, 66) grey with noise on a 4 m tile: a clean dark ribbon with blotches
+repeating every 4 m. UK roads are weathered grey with patches, newer stretches darker. Tuned on Blender pairs
+(`127-tarmac.json`'s views): a mean of (100, 100, 98) with wear to 0.7 drew roads as light as the concrete paving from
+the air and at eye level (Blender road luminance 0.148 -> 0.276 on Church Street); (84, 84, 83) to 0.6 reads as
+asphalt, darker than the paving, and its patches show from the air. Of the carriageways the regions' OSM downloads
+give a `surface`, about 2.5 km are not asphalt (compacted, gravel, concrete, paved, paving_stones: mostly service ways
+and tracks); they are drawn asphalt too, until a split by surface (#127 step 2) reaches carriageways.
+Rejected:
+- per-street UVs on the carriageway (#127's plan, item 2): asphalt shows no direction, and the merged surface would
+  take a seam at every junction and stretch on bends; markings will be their own triangles (#127 step 4);
+- lighter wheel tracks: the carriageway's vertices are the 2 m terrain grid cut by its outline (its top's edges median
+  1.94 m, p90 2.83 m): they cannot carry a 0.5 m track (even the 4 m patches sit at the grid's limit: p99 7.5 levels
+  off the function between vertices); a texture across the lane would need v scaled by each road's width (3.5 to 8 m)
+  and would draw a two-lane road's tracks on single-track lanes;
+- a darker gutter within 0.5 m of the kerb in the vertex colours: on the same grid it draws a sawtooth of dark
+  triangles 0.1 to 2 m wide along every kerb (top-down preview); the kerb's own face will carry it (step 2);
+- ambientCG Asphalt031 (finer: kept for footways, step 2), Poly Haven asphalt_04 (its weathered blotches flatten to
+  nothing), asphalt_02 (its cracks repeat in lines every 3 m).
+Consequences: every roads.glb changes (a 1K photographic material, 1.2 MB, and 4 bytes a tarmac vertex: +1.2 to 2.0 MB
+a region, 16.5 MB over 11), and town-centre's rail.glb (its platform, +1.2 MB). roads.glb is the first glb with some
+primitives coloured and some not (paving draws white: no change). The set goes into data/cache/textures with the push:
+every worktree's regions read that folder's listing (`inputs.py`), so every lane rebuilds, which the code change makes
+anyway. UNVERIFIED in Unreal: cameras `world-builder/cameras/127-tarmac.json` (7 views).
