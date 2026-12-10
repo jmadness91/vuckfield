@@ -1,54 +1,56 @@
 # Lane: unreal
 
-Last updated: 2026-12-09 (session 11: check tiers #103, full-precision UVs #102)
+Last updated: 2026-12-10 (session 11: check tiers #103 D89, full-precision UVs #102 D90; both closed and verified)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`. Runs the Unreal
 check for every lane: the only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- Check tiers (D89, #103). Message the coordinator before launching; give a background run a 7,200,000 ms timeout.
+- Paused for the owner. Main is verified up to 351174a: full on 2fedd7e, quick on 351174a (STATE, "Unreal check").
+- Check tiers (D89). Message the coordinator before launching; run it as a background PowerShell command with a
+  7,200,000 ms timeout, piped to `Saved\Vuckfield\run-<sha>.log` (Tee-Object) so a monitor can follow it.
   - Tier 1, every push: `test_unreal_contract.py`. CI builds every region, so it always runs there; locally it
     skips with VUCKFIELD_TEST_BUILD=0 or a build/ older than the pipeline's inputs.
-  - Tier 2, per batch: `unreal\Scripts\build_headless.ps1 -Quick`. World level only, viewpoints near the change,
-    150 m smoke walk; recorded as quick-verified.
-  - Tier 3, daily (coordinator's call; at least every 24 h; whenever `unreal/` changes): `-Full`. Everything; walks at
-    5x, a failure walked again at 3x; then `reports\full-<sha>\report.txt` against `baseline-full\`.
+  - Tier 2, per batch: `build_headless.ps1 -Quick`: world level only, viewpoints near the change, 150 m smoke walk;
+    recorded QUICK-VERIFIED. 16.7 min on 351174a (pipeline 10.8 of it).
+  - Tier 3, daily (coordinator's call; at least every 24 h; whenever `unreal/` changes): `-Full`. 60.9 min on 2fedd7e;
+    walks at 5x (a failure walked again at 3x); `reports\full-<sha>\report.txt` against `baseline-full\`.
   - Both start the editor BEFORE the pipeline: befores of due camera files on the old world level, imports as regions
-    finish (`ready\`), then `go.json`. Afterwards `pairs\<file>-<sha>\` (diff %, stub captions.txt: fill it in).
-  - Quick runs' world shots are diffed against `previous\` (`reports\quick-<sha>\`).
-- Camera files: `world-builder\cameras\<issue>-<slug>.json`, committed with the change. Format in
-  `unreal\Scripts\cameras.py`'s docstring: per camera "camera" (world cm "x,y,z,pitch,yaw"), or "from" (BNG
-  "E,N[,h|<h>aod]") with "look" or "bearing" [+ "pitch"]; "note". Check one: `python -I unreal\Scripts\cameras.py check
-  <file>` (places it on build/, sight-tests it, re-aims a blocked one). Done files: `Saved\Vuckfield\cameras_done.json`.
-- Record each run in STATE's "Unreal check" with its tier. If the script's parent dies the editor runs on: wait for it
-  to exit, then `check_plan.py record`, `shots_report.py cameras --sha <sha>` and the diff by hand (lessons).
+    finish (`ready\`), then `go.json`. After: `pairs\<file>-<sha>\` with a diff % and stub captions.txt: fill them in.
+    A quick run's world shots are diffed against `previous\` (`reports\quick-<sha>\`).
+  - The diff compares at quarter size; a view changed past 1.0 % of pixels (shots_report.py; lessons 2026-12-10).
+- Camera files: `world-builder\cameras\<issue>-<slug>.json`, committed with the change; format in `cameras.py`'s
+  docstring. Check one: `python -I unreal\Scripts\cameras.py check <file>`. Done: `Saved\Vuckfield\cameras_done.json`.
+- If the script's parent dies before go.json the editor calls the run off itself; after it, the editor runs on: wait
+  for it to exit, then `check_plan.py record`, `shots_report.py cameras --sha <sha>` and the diff by hand.
 - Pushing docs only (STATE, this file): pytest with VUCKFIELD_TEST_BUILD=0 and check.py; never rebuild build/ to push.
-  No full pytest during a check. Never pipe a gate (`check.py | tail` hid a failure once).
-- Close views by hand still work: `experiment.ps1 -Level world -Camera "id=x,y,z,pitch,yaw"`, `-CamerasFrom` now takes
-  several specs.
+  No full pytest during a check. Never pipe a gate. Write scripts with the Write tool: heredocs ate `\b`, `\x` and
+  `\0` three times this session.
 
 ## Done this session (11)
-- #102 (D90) pushed as 8718283: full-precision UVs, wide meshes without distance fields (one rebuild with Nanite off),
-  map-check asserts for UV precision and vertex colours, surround UVs from the world origin (94,000 -> 4,600 tiles).
-- Tier 1: the contract test (moved the bounds test into it); found #104 (town-centre platform wall UVs at 224,000).
-- Tiers 2 and 3, camera registry, prestart/ready/go, quick records, cameras_done, shots_report (pairs, diff report),
-  fast walks with fallback, experiment.ps1 multi-spec (D89). `world-builder/cameras/89-pavement-ends.json` (#89's 8).
-- Pruned `Saved\Vuckfield\before-<sha>\` copies (the diff baseline replaces them).
+- #102 (D90): 8718283. Full-precision UVs; region-wide meshes build no distance field, in one rebuild with Nanite off;
+  map-check asserts (UV precision, COLOR_0 kept); surround UVs from the world origin. Verified by 2fedd7e's full PASS.
+- Tiers (D89): a362807, review fixes 1534cc8 and 18fc142 (the reviewer FAILed the first version: record() would refuse
+  every streamed run), tonight's calibration and -Jobs 4 in the handoff. Tier 1 found #104 (fixed by textures).
+- Checks: -Full on 2fedd7e PASS (60.9 min, 26 camera pairs: 89, 96, ground); -Quick on 351174a PASS (16.7 min, #90's
+  4 pairs). Pairs captioned. Pruned 6.5 GB of old befores. Issues: opened #104 (town, closed), #107 (textures:
+  ground under dense trees near black); closed #102, #103.
 
 ## Done earlier (sessions 4-10; detail in this file at 0eb56c7, 1207d0c, 0123eb0 and 57f7ea9)
-- Checks PASS from 20cd5dd to e72882f (STATE). pick_cameras.py, experiment.ps1 -CamerasFrom, #16, #38 (D55), #33, D57's
-  partial checks, #29 (D36), the map check (91b0801), the camera sight test (now cameras.py).
+- Checks PASS from 20cd5dd to e72882f. pick_cameras.py, experiment.ps1, #16, #38 (D55), #33, D57, #29 (D36), the map
+  check (91b0801), the camera sight test (now cameras.py).
 
 ## Next
-1. The first full check under D89 on the coordinator's go: #102 changed `unreal/`, so full. It covers #89 (D88) and
-   whatever is on main; it is the first `baseline-full\` for diff reports (seeded from e72882f's screenshots).
-   Confirm: every mesh full-precision, the surround textured, COLOR_0 shown once textures' ground batch lands.
-2. Measure the first -Quick run against 15-20 min; if over, the levers are in D89's Revisit.
-3. `before-ground-e72882f` (textures' ground batch): superseded once textures commits its camera file with the batch.
+1. The next check after the pause: whatever lands first gets `-Quick`, but tonight's handoff changed check_plan.py and
+   build_headless.ps1 (the Unreal side), so it imports everything afresh (~+5 min); the next `-Full` is due by 00:20
+   on 2026-12-11.
+2. Full-run time: the 132 shots (16.7 min) are now its biggest phase; settle times (2 s + 4 s a shot) are the lever,
+   measured against the diff noise. The pipeline's floor is town-centre's ~10.5 min.
+3. #54 (the land past the edge) on the owner's word; #62.
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.
 - How the town LOOKS is unverified until the owner has seen the pairs (STATE.md, Owner asks) or walked the world.
-- #54: woods and fields past the edge (after #102's full check shows the surround's texture).
+- #54: woods and fields past the edge (the surround now shows its texture).
 - #62: does the black past a region level's edge matter (check levels only)?

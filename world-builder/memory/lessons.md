@@ -399,3 +399,13 @@ Append-only. Things that cost time once and must not cost it twice.
   - A tolerance used as a mask must match the reach of the rule it masks. The cap's mask read 2.99 m + 1 mm against
     `_kerb_cap`'s 3 m, and so uncapped paving beside public roads (new-barn-lane 547180/119530, +0.20 m). The
     reviewer found it.
+- **2026-12-10 (unreal, #103): when a process starts earlier than it did, re-read every check that orders events by
+  time.** The tiers start the editor before the pipeline; record() still refused a run whose automation.json began
+  before plan.json was made, so no streamed run could ever have been recorded. The unit tests wrote both stamps
+  equal and passed; the reviewer found it by reading. Match a run to its plan by an id the run carries (the plan's
+  `made`), not by comparing clocks, and test with the order the real flow produces.
+- 2026-12-10 (unreal, #103): a screenshot-diff threshold set before a content change can be noise after it. The 0.5 %
+  of pixels set on c309a4b/316b726 flagged 29 of 38 views in the first quick run: the ground batch's fine-grained grass
+  and shimmer in dense foliage changed 1.8-3.6 % of views nothing had touched. Compared at a quarter of their size
+  (box-averaged), unchanged views read 0.58-0.89 % and the smallest real change 1.32 %. Recalibrate on a run where most
+  views are known unchanged (a quick run is one), and look at the pairs it flags before trusting a number.

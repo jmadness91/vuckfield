@@ -181,7 +181,7 @@ def test_every_committed_camera_file_reads():
 # --- shots_report.py ---------------------------------------------------------------------------------------------
 
 def png(path, colour, patch=None):
-    a = np.full((54, 96, 3), colour, np.uint8)
+    a = np.full((56, 96, 3), colour, np.uint8)  # divisible by shots_report.DOWNSAMPLE
     if patch:
         (y0, y1, x0, x1), c = patch
         a[y0:y1, x0:x1] = c
@@ -193,7 +193,7 @@ def test_diff_counts_pixels_a_channel_moves_past_the_noise(tmp_path):
     report = load("shots_report")
     png(tmp_path / "a.png", 100)
     png(tmp_path / "b.png", 110)  # +10 everywhere: noise
-    png(tmp_path / "c.png", 100, ((0, 27, 0, 96), 200))  # half the frame changed
+    png(tmp_path / "c.png", 100, ((0, 28, 0, 96), 200))  # half the frame changed
     assert report.diff_pct(tmp_path / "a.png", tmp_path / "b.png") == 0.0
     assert report.diff_pct(tmp_path / "a.png", tmp_path / "c.png") == pytest.approx(50.0)
 
@@ -208,7 +208,7 @@ def test_camera_pairs_with_a_diff_and_a_caption_stub(tmp_path):
         "8-y": {"befores": "none", "cameras": [{"id": "a"}]}, "9-z": {"befores": "shoot", "cameras": [{"id": "a"}]}}}))
     (out / "automation.json").write_text(json.dumps({"verdict": "PASS", "cameras": {"after": {
         "7-x": [{"id": "a", "ok": True}, {"id": "b", "ok": True}], "8-y": [{"id": "a", "ok": True}]}}}))
-    for cid, after in (("a", ((0, 54, 0, 48), 200)), ("b", None)):
+    for cid, after in (("a", ((0, 56, 0, 48), 200)), ("b", None)):
         png(out / "cameras" / "7-x" / "before" / f"{cid}.png", 100)
         png(out / "cameras" / "7-x" / "after" / f"{cid}.png", 100, after)
     png(out / "cameras" / "8-y" / "after" / "a.png", 100)
@@ -225,7 +225,7 @@ def test_camera_pairs_with_a_diff_and_a_caption_stub(tmp_path):
 def test_the_diff_report_pairs_only_views_that_changed(tmp_path):
     report = load("shots_report")
     out = tmp_path / "Vuckfield"
-    for name, new in (("same", None), ("moved", ((0, 54, 0, 96), 250))):
+    for name, new in (("same", None), ("moved", ((0, 56, 0, 96), 250))):
         png(out / "baseline-full" / "world" / f"{name}.png", 100)
         png(out / "screenshots" / "world" / f"{name}.png", 100, new)
     png(out / "screenshots" / "r" / "new.png", 100)

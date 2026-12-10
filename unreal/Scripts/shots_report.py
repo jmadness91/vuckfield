@@ -12,9 +12,12 @@
     ... shots_report.py keep --into DIR [--only world]
         Copy the screenshots into DIR (replacing it): previous (before a run), baseline-full (after a full PASS).
 
-A pixel counts as changed when a channel moves by more than PIXEL_DELTA of 255; a view, when over THRESHOLD_PCT of its
-pixels do. Calibrated on c309a4b and 316b726 (D47's pair of runs): unchanged street views differ in at most 0.02 % of
-pixels at 24, aerials (foliage shimmer) in up to 0.36 %.
+Both shots are compared at a quarter of their size (box-averaged, DOWNSAMPLE): a pixel counts as changed when a channel
+moves by more than PIXEL_DELTA of 255; a view, when over THRESHOLD_PCT of its pixels do. Calibrated on the first quick
+run (351174a against 2fedd7e, #103): at full size, shimmer in dense foliage changed 1.8 % of an unchanged view's pixels
+(Boothland Wood) and the new fine-grained grass lifted aerials to 2-3.6 %, over the first threshold (0.5 %, set on
+c309a4b/316b726, before the ground batch); at a quarter, that view reads 0.58 %, aerials 0.66-0.89 %, while the smallest
+real change seen (#96, one semi's roof) reads 1.32 %.
 """
 from __future__ import annotations
 
@@ -31,19 +34,27 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "Saved" / "Vuckfield"
 PIXEL_DELTA = 24
-THRESHOLD_PCT = 0.5
+DOWNSAMPLE = 4
+THRESHOLD_PCT = 1.0
 
 _spec = importlib.util.spec_from_file_location("compare_shots", HERE / "compare_shots.py")
 compare_shots = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(compare_shots)
 
 
+def _small(path: Path) -> np.ndarray:
+    im = Image.open(path).convert("RGB")
+    if DOWNSAMPLE > 1:
+        im = im.resize((max(1, im.width // DOWNSAMPLE), max(1, im.height // DOWNSAMPLE)), Image.BOX)
+    return np.asarray(im, dtype=np.int16)
+
+
 def diff_pct(a: Path, b: Path) -> float:
-    """The share of pixels (%) where some channel differs by more than PIXEL_DELTA; 100 if the sizes differ."""
-    A = np.asarray(Image.open(a).convert("RGB"), dtype=np.int16)
-    B = np.asarray(Image.open(b).convert("RGB"), dtype=np.int16)
-    if A.shape != B.shape:
+    """The share of pixels (%), at 1/DOWNSAMPLE size, where some channel differs by more than PIXEL_DELTA; 100 if the
+    sizes differ."""
+    if Image.open(a).size != Image.open(b).size:
         return 100.0
+    A, B = _small(a), _small(b)
     return float((np.abs(A - B).max(axis=2) > PIXEL_DELTA).mean() * 100.0)
 
 

@@ -465,7 +465,8 @@ def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint", q
     if quick:
         p = plan_quick(regions, engine, pace)
         save(PLAN, p)
-        print(f"plan ({p['mode']}, quick{': everything, ' + p['why_all'] if p['why_all'] else ''}) on {p['commit']}"
+        print(f"plan ({p['mode']}{', quick' if p['mode'] == 'nothing' else ''}"
+              f"{': everything, ' + p['why_all'] if p['why_all'] else ''}) on {p['commit']}"
               f"{' (uncommitted changes)' if p['dirty'] else ''}")
         print(f"  import again: {', '.join(p['recheck']) or 'no region'}; the world level: {len(p['world_shots'])} of "
               f"{len(p['world']['view_prints']) if p['world'] else 0} viewpoints, smoke walk {p['smoke_walk']}")

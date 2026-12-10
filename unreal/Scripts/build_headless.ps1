@@ -45,7 +45,7 @@ param(
   [switch]$Changed,
   [switch]$Quick,
   [switch]$Full,
-  [int]$Jobs = 3
+  [int]$Jobs = 4  # 4: 10.3 min with the editor alongside (351174a); 3: 15.0 (2fedd7e), nine regions on two slots
 )
 $ErrorActionPreference = "Stop"
 if (@($Quick, $Full, $Changed, $Rebuild | Where-Object { $_ }).Count -gt 1) { throw "one of -Quick, -Full, -Changed, -Rebuild" }
@@ -215,7 +215,8 @@ if ($LASTEXITCODE -ne 0) { Write-Host "AUTOMATION: PASS ($($plan.mode)), NOT REC
 # The world's walks and viewpoints carried over (D57), named once the record holds them, so a check never claims
 # them silently (a failed or unrecorded run carries nothing: `begin` voided the world's record).
 if ($s.world -and $plan.world_carry) {
-  foreach ($w in @($plan.world_carry.walks)) {
+  # A quick run walks no world walk: it carries none either (D57's record keeps them, D89).
+  foreach ($w in @($(if ($plan.mode -ne "quick") { $plan.world_carry.walks }))) {
     if ($w) { Write-Host ("world walk {0}: CARRIED OVER ({1} of {2} m, as verified on {3})" -f $w.id, $w.reached_m, $w.length_m, $w.commit) }
   }
   if ($plan.world_carry.shots) {

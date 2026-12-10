@@ -1,6 +1,6 @@
 # Vuckfield state
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 Shared index (D31). Four lanes (D70) build in parallel, one Claude Code session each in its own worktree; each lane's
 own state (Now / Done / Next / Blocked) is in `world-builder/lanes/<lane>.md`, printed at session start with this
@@ -32,12 +32,18 @@ Updated by the unreal lane after each run of `unreal\Scripts\build_headless.ps1`
 contract test on every push (`test_unreal_contract.py`, no Unreal); 2, `-Quick` per batch (world level only;
 QUICK-VERIFIED); 3, `-Full` daily (everything; diff report against the last full). Every lane commits cameras for its
 change in `world-builder\cameras\<issue>-<slug>.json` (format: `unreal\Scripts\cameras.py`); the next check pairs them.
-- Last run: 2026-12-09 20:48-21:50 on e72882f (#75 D85, #94 D86, #95 D87): **AUTOMATION PASS**, 10 regions, world 38/38
-  viewpoints, 17/17 walks; 62.4 min. Before it 57152eb PASS. Earlier, all PASS (detail: this file at 0eb56c7, 1207d0c,
-  c404b21, 7883952, d01a57c, fdcedaa, ce13b32, 3e48499, 6556749, 57f7ea9; `verified.json`).
-  Unverified: the world spawn check with no world walk due. In no viewpoint: Buckswood Grange, way 424171404 (#18).
-- **Main is verified up to e72882f**; UNVERIFIED after it: town's #89 (D88, 3164c6d); the unreal lane's #102 (D90,
-  8718283) and the tiers (D89). The next check is full (unreal/ changed), on the coordinator's go.
+- Last run: 2026-12-10 01:22-01:39, **-Quick on 351174a** (town's #90 D93): **AUTOMATION PASS, QUICK-VERIFIED**. 4
+  regions imported again, world 37 of 38 viewpoints, 150 m smoke walk, #90's 4 cameras paired. 16.7 min (pipeline
+  10.8 with -Jobs 4, the editor alongside; then world 0.5, shots 4.4, afters 0.5, smoke walk 0.2).
+- Before it 2026-12-10 00:20-01:21, **-Full on 2fedd7e** (#89 D88, #96 D91, ground batch D92, #102 D90, tiers D89):
+  **AUTOMATION PASS**, 10 regions, world, 132 shots, 54 walks (all at 5x, none retried at 3x), 26 camera pairs; every
+  mesh full-precision UVs, COLOR_0 kept. 60.9 min (pipeline 15.6 with -Jobs 3; befores 3.1 and 7 pre-imports during
+  it; levels + world 5.0; shots 16.7; afters 3.3; walks 19.9). Diff report `reports\full-2fedd7e\`: 94 of 132 views
+  changed (the ground batch, town-wide); baseline now 2fedd7e. Earlier, all PASS (detail: this file at 0eb56c7,
+  1207d0c, c404b21, 7883952, d01a57c, fdcedaa, ce13b32, 3e48499, 6556749, 57f7ea9; `verified.json`).
+  In no viewpoint: Buckswood Grange, way 424171404 (#18).
+- **Main is verified up to 351174a**: full on 2fedd7e, quick (world level only) on 351174a for #90. Next full is due by
+  00:20 on 2026-12-11 (24 h), or at the coordinator's call.
 
 ## Owner asks
 - **Your eye** (only you know Uckfield): press Play, walk north from Nursery Lane through New Town to the High
@@ -71,25 +77,17 @@ change in `world-builder\cameras\<issue>-<slug>.json` (format: `unreal\Scripts\c
   grass, tinted by land cover, canopy and noise; no tiling from the air; no colour step at the world's edge (Blender
   `...-textures\previews\ground\final\pairs\`). Do woods, fields and lawns read right? The woods' floor colour?
 - #24: conifers are chosen by LIDAR crown density, not crown shape as its "Done when" said (D25). OK?
-- Unreal (2026-12-08/09, newest), each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
-  - e72882f: `kerbs-75-e72882f\` (06, 01, 02 kerbs level), `sills-94-e72882f\` (01), `roofs-95-e72882f\` (05, 06, 01);
-  - Verified by 57152eb's PASS: `doors-91-57152eb\` (#91), `forge-rise-join-5886c88\` (01, 06, 07: region 10 fills
-    the hole), `walls-80-83-84-5886c88\` (batch 2: 01, 04, 05, 10), `landings-92-5886c88\` (02, 04: no step in paving);
-  - `steps-81-946da0e\` (01 hempstead's row on its own flights; 03 the 8-step flight ending in a block),
-    `roofs-79-946da0e\` (03, 04 ledges gone), `pavements-85-946da0e\` (01 pavements end in a square cut; 08-10 the A22),
-    `landings-92-946da0e\` (#92: the same camera twice, no flicker);
-  - `roads-19a-d01a57c\` (#19 step (a); its banked pavements, 01-02, #85 took off) and `walls-78-d01a57c\` (#78);
-  - `walls-76-3069c77\` (#76 photographic walls; 08-13 the clad houses: no seam every two storeys; #80 #83 #84 marked)
-    and `crossing-station-51-64-3069c77\` (01: Hempstead Lane up to the rails; the station's hump shows in no view);
-  - `house-fronts-73-01a4fd5\` (#73 D74: pavements along house fronts, doors on them; 07, 08, 10: a window head half in
-    the ground below a raised floor, #82; 11: a door high over steep ground) and `roofs-72-74-01a4fd5\` (#72, #74);
-  - `new-barn-lane-join-bfc138a\` (the join: Brome Grove's seam bank, 3 Shepherds Way's ledge, 30 Red Clover Road);
-  - `roofs-71-69-f13abb8\` (#71, #69) and `roads-19-b95fe0b\` (#19 D66; 11-17 its worse spots, #73);
-  - `roofs-55-52-53-c16837d\` (#55 ledges gone, #52 offset roofs, #53 Holy Cross's spire; 01: the garages' tall slope?);
-  - `roofs-61-b5f391e\` (#61), `grading-d61-fa9beba\` (#65: 01 the footway, 1:1 or 1:2?), `semis-63-c9b74c2\` (#63);
-  - `pavements-d58-1b8bfac\` (#40 Rocks Road, Snatts Road, flat streets) and `outlines-41-1b8bfac\` (the Swindells
-    row): do they read right? `rail-d56-0c1cec9\`: the shoulders, the crossing, the platform's east end (raised).
-  - `fog-off-d55-20cd5dd\` (#38; 08 #62), `buildings-d54-20cd5dd\`, `town-checklist-20cd5dd\` (#40, #49, #46, the Uck).
+- Unreal pairs, each with captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\` (newest first):
+  - 2026-12-10: `96-semi-heights-2fedd7e\` (03 New Town's terrace: one roofline; 01, 06), `90-driveway-paths-351174a\`
+    (01 the junction ramp gone; 04 a kink at the bottom: check), `ground-batch-2fedd7e\` (02, 01, 10 no tiling, the
+    edge meets the surround; 05 Boothland Wood and 89's 05 Snatts Road: the floor under dense trees near black: right?),
+    `89-pavement-ends-2fedd7e\` (06, 08; the pavement ends are subtle at this distance).
+  - 2026-12-09: `kerbs-75-e72882f\` (06, 01, 02), `sills-94-e72882f\` (01), `roofs-95-e72882f\` (05, 06, 01),
+    `doors-91-57152eb\`, `forge-rise-join-5886c88\` (01, 06, 07), `walls-80-83-84-5886c88\`, `landings-92-5886c88\`;
+  - 2026-12-08/09, older: the folder names give the issue and commit (steps-81, roofs-79, pavements-85, roads-19a,
+    walls-78, walls-76, house-fronts-73, roofs-72-74, roofs-71-69, roads-19, roofs-55-52-53, grading-d61, semis-63,
+    pavements-d58, outlines-41, rail-d56, fog-off-d55, buildings-d54, town-checklist-20cd5dd); their questions are in
+    this file at 57f7ea9.
 - Unreal (2026-12-07): `...\pairs\hempstead-join-7a8b4ef\` (seams; the flat green past the edge, #54: woods, fields
   or aerial imagery?); `ridgewood-join-4bc4d60\`; `buildings-d50-f427253\`; `station-and-outlines-29615e0\`;
   `ringles-cross-join\`; `owner-2026-12-07\` (walls in tree shade #29, 09; the land past the edge from the air #17, 05).
