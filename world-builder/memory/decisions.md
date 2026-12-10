@@ -3317,3 +3317,51 @@ Consequences: #131's "done when" (a walled door stays on its wall wherever one o
 the ranking keeps #91's wall (437671717 today): the owner's call when #131 closes. The walk drops outline edges under
 roofs.GRID_M, as roofs does (8 real outlines have 1e-6 m jogs; none of them has a walled door). UNVERIFIED in Unreal:
 cameras `world-builder/cameras/131-walled-doors.json`.
+
+## D125.1: The photographic texture maps are made once and kept in build/textures, keyed by what makes them
+2026-12-10. #125 (and #135, narrowed). A build run from the command line (`python -m vuckfield build <id>`, so
+`build changed` and the Unreal check's pipeline too, and `surround`) keeps each photographic material's three maps,
+as the glb stores them (JPEG), in `build/textures/<material>-<key>.<base|normal|orm>.jpg` (`textures.DISK_CACHE`, set
+in `cli.main`):
+- the key (`textures.key`) hashes the code that makes the maps as the process imported it (`CODE_KEY`: textures.py
+  and photos.py, line ends read alike, and the versions of numpy, scipy and Pillow; a test holds the two files'
+  imports to each other, region's CACHE_DIR and those packages), the material, and each kind it is made of (both
+  storeys of a clad facade, a cap's covering) with its parameters (`photos.Kind`) and its set's pinned files; any
+  change makes a new entry, and writing it removes the material's entries of that role with other keys;
+- a build that finds the entry reads it (no photograph read, nothing made); one that does not makes the map, writes
+  it to a temporary file and links it into place (`os.link`: whole, and never over an entry already there), then
+  reads back whatever entry is there: when builds running at once (`build changed --jobs 3`) each make one, the first
+  written stays and every build uses it;
+- `maps()` of a photographic material decodes the entries; trimesh writes them into the glb and `glb.name_images`
+  replaces them with `encoded`'s bytes, as before;
+- in-process callers (the tests, conftest's builds, `tools/street_ground.py`) keep `DISK_CACHE = None` and make the
+  maps in memory as before (an autouse fixture holds the tests to it): tests swap sets and module constants
+  (PHOTO_PX) that no key on files can see, and must not write into the checkout's build/textures.
+Where: under build/ (D17: never committed), one per checkout, so two lanes' builds never write the same cache; not
+data/cache, one junction for every worktree, whose textures/ listing is every region's data input (a file there
+makes every region of every worktree stale; lessons, #127).
+Why: every region builds in its own process, and each made the same 29-35 photographic maps again (67-74 s a region,
+about 12 CPU-min a full rebuild: the unreal lane's profile). Measured on eec1147 (the reviewer): a fresh process
+makes all 36 photographic materials' 108 maps in 65.8 s and reads them from the cache in 0.6 s; the entries of one
+code version are 108 files, 26.8 MB. And #135: a map made twice can differ by a level where a float32 value lies one
+step from a rounding edge (roof_clay's green at 71.4999957 of 255), which no rounding rule removes. Within a checkout,
+every build now reads one entry until its inputs change, so its regions carry the same bytes; an entry remade (a
+change to its inputs, a fresh checkout, another worktree's cache) can still come out a level apart, and the cause of
+#135's one-in-fifty wobble is still unknown (#135 stays open, narrowed to that).
+Rejected:
+- the decoded maps kept losslessly beside the JPEGs: 7 MB a material (28 MB a clad facade), about 1 GB a checkout,
+  and nothing reads them but trimesh, whose images name_images replaces;
+- float64 synthesis (#135's other cure): about twice the photo caches' memory (1.5-3 GB a build process, 3 at once),
+  and still made afresh in every region;
+- the code part read when the first map is made: a build reaches it minutes after import, and an edit or a rebase in
+  between filed the imported code's maps under the edited code's key (reviewer, round 1);
+- a key from the syntax tree (D108.7's code part): a comment edit of textures.py or photos.py remakes the maps once
+  (about 70 s), cheaper than the risk of a second hashing rule; the files are hashed as they are;
+- `os.replace` into place: on Windows it fails while another build reads the entry, and elsewhere the last writer
+  would win, so two regions could carry different bytes;
+- the cache for in-process callers too, keyed on more: a test that swaps a module constant would read a stale entry.
+Consequences: nothing drawn changes: all 138 glbs of the 11 regions byte-identical to main's build (91 image names,
+one hash each across every region, T_roof_clay too); no camera file. A rebuild after a change to anything but
+textures.py or photos.py no longer makes the maps: in the first build (3 at once, under two other lanes' builds),
+the 8 regions built after the cache filled took 12-41 s less each (forge-rise 59 -> 18 s). Not covered: a corrupt
+entry is read until deleted by hand (it fails loudly when decoded); entries of renamed materials stay.

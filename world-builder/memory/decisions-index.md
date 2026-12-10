@@ -113,3 +113,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D32.2** 2026-12-10: A region's edges lie on the surround's 25 m grid first, off buildings second; budletts is E 547000-548350 x N 123000-123900
 - **D127.1** 2026-12-10: Tarmac is one photographed asphalt at its own scale, flattened, planar UVs; its wear is its vertex colours, by place
 - **D131.1** 2026-12-10: A walled front door takes a free bay of its own wall, unless the next wall faces its street better
+- **D125.1** 2026-12-10: The photographic texture maps are made once and kept in build/textures, keyed by what makes them
