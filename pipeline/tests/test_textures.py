@@ -629,14 +629,15 @@ def test_disk_cache_is_the_command_lines_alone(tmp_path, monkeypatch):
     from pathlib import Path
 
     from vuckfield import cli
-    from vuckfield.region import BUILD_DIR
+    from vuckfield import region
 
     out = subprocess.run([sys.executable, "-c", "from vuckfield import textures; print(textures.DISK_CACHE)"],
                          capture_output=True, text=True, cwd=Path(textures.__file__).parents[1])
     assert out.returncode == 0 and out.stdout.strip() == "None", out.stderr
     monkeypatch.setattr(textures, "DISK_CACHE", None)
+    monkeypatch.setattr(cli, "REGIONS_DIR", tmp_path)  # nothing to list: other tests' worlds come and go
     assert cli.main(["regions"]) == 0
-    assert textures.DISK_CACHE == BUILD_DIR.parent / "textures"
+    assert textures.DISK_CACHE == region.BUILD_DIR.parent / "textures"
 
 
 def test_disk_cache_key_covers_the_code_maps_are_made_by():
