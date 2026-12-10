@@ -1,6 +1,6 @@
 # Lane: textures
 
-Last updated: 2026-12-10 (session 7)
+Last updated: 2026-12-10 (session 8)
 Folder `c:\source\vuckfield-textures`, branch `lane/textures`. Owns surface textures (D70):
 `pipeline/vuckfield/textures.py`, `photos.py` (the CC0 sets, pinned), `ground.py` (the ground's vertex colours) and
 `tools/fetch_textures.py`, which surface gets which texture (walls by building kind, roofs' coverings, ground, roads,
@@ -12,35 +12,41 @@ Queue: `gh issue list --label lane:textures`. Unreal cameras: `world-builder/cam
 with the change (D89); check them with `unreal\Scripts\cameras.py check <file>`.
 
 ## Now
-- #127 step 1 (D127.1) pushed as ba8671f: tarmac a photographed asphalt (ambientCG Asphalt015, in data/cache since
-  16:46), mean (84, 84, 83), worn per vertex by place (1 to 0.6, patches 4-60 m). In the -Quick of 17:02 (its
-  verdict: the unreal lane's): pairs of `world-builder/cameras/127-tarmac.json` judged as meant (Sand Ridge road 0.56
-  of the paving's luminance in Unreal, 0.48 in Blender; Unreal draws tarmac 1.3-1.5x Blender's; the platform one
-  grey); TARMAC_MEAN kept. Looks: the owner's. Steps 2-4 of #127's plan (its comment of 2026-12-10) need the town
-  lane: the split of `Streets.paved` by OSM surface, the markings' geometry; #134 (town): paths kerbed paving.
+- #125 (D125.1) on main as da585e1..4252462 (closed): the photographic maps are made once and kept in `build/textures/<material>-<key>.<role>.jpg`
+  (one cache per checkout, never committed). Only `cli.main` (every `python -m vuckfield build`) turns it on; the tests
+  make their maps in memory. Nothing drawn changes, so there is no camera file.
+- #127 step 1 (D127.1, ba8671f): QUICK-VERIFIED on 0e3a9b7 (`127-tarmac.json`, 7 of 7 pairs). Town agreed steps 2 and
+  4 on #127 (its comment of 17:19): town makes `Streets.paved_by` (footway / paving / path) in `plan`; the materials
+  and UVs are ours.
 
 ## Done this session
-- #127 planned on the issue: Uckfield's footways are asphalt (sidewalks tagged 5.0 km asphalt, 0.24 km slabs), 11.5 km
-  of paths unsealed and 27.8 km untagged, markings by `lanes`/class, per-street UVs only for flags. Step 1 previewed
-  in Blender (session scratchpad `textures-s7\r127\final\pairs\`; (100, 100, 98) drew roads as light as the paving),
-  reviewed (round 1 FAIL on tests: the photo path and the build hook unguarded; round 2 PASS-WITH-NOTES, fixed; 24
-  mutants killed), gate: 11 regions built in 10.2 min, 1509 passed. Pushed as ba8671f, UNVERIFIED.
-- #107 PASS on b1741ff (-Full) and closed: shade brown, not black (Unreal +55-60 % at Boothland Wood). Sunlit litter
-  reads orange (18 % lighter than the lawn); one tint cannot fix sun without greying shade (Blender tries
-  (124, 100, 66), (132, 100, 60)): the owner's choice on #114 (keep / duller / a litter texture of its own).
-- #135 found (not fixed): the 46 pixels are one value drawn twice, roof_clay's green at (469, 448) and (981, 448),
-  71.4999957: one float32 step under a rounding edge (50 such values a tile). No wobble reproduced (threads, heap,
-  memory offsets, numpy's power/exp/log: all bit-identical). Rounding cannot fix it; #125 (maps made once, on disk)
-  can. Scripts: branch `wip/textures-127-scripts` (`wip-textures-127/`: retar.py, recolour.py, clay*.py, ...).
+- #125 built, reviewed and gated:
+  - The key covers textures.py and photos.py as imported (CRLF read as LF), numpy, scipy and Pillow, the material,
+    and each kind with its parameters and its set's pins.
+  - A miss links a temporary file into place with `os.link` (first written wins; every build reads it back) and
+    prunes the material's older entries.
+  - Measured: the first build (eec1147) had all 138 glbs byte-identical to main's (18877b1). Every one of the 91
+    images has a single hash in every region; T_roof_clay is 273c52e7a942 in all 11.
+  - Gate on main + #131, warm cache: 11 regions in 6.7 min (session 7: 10.2). The per-region seconds sum to 1,197,
+    against 1,794 before; forge-rise went from 59 s to 12 s. This was under town's pytest.
+  - A fresh process makes the 108 maps in 65.8 s and reads them in 0.6 s. They take 26.8 MB.
+  - Review round 1 was PASS-WITH-NOTES; notes 1, 2, 4, 5 and 7 are fixed. Note 1: the code key is now read at
+    import, not at the first map.
+  - Mutants: 23 and 7 killed. The full pytest failed once, on my CLI test, because cli bound tmp paths inside
+    test_inputs's world (lesson); fixed in 4252462.
+- #135 narrowed (comment), left open. Within a checkout, every build reads one entry. An entry that is remade (a
+  change to its inputs, a fresh checkout, another worktree) can still differ by a level, and the cause is unknown.
 
 ## Next
-1. #127 step 2 when town agrees the split (footway asphalt = ambientCG Asphalt031, flags = Poly Haven
-   concrete_pavement_02, paths = gravel_ground_01, a kerb material on the pavement's skirt); then steps 3 and 4.
-2. #125 (the texture maps on disk, keyed by their inputs: ~1 min off every region's build, and closes #135).
-3. #106, #100, #93. Owner answers on #114 (the woods' floor), #112, #113.
+1. #127 step 2, on town's terms (#127, 17:19): footway asphalt = ambientCG Asphalt031, flags = Poly Haven
+   concrete_pavement_02, paths = gravel_ground_01, a kerb material on the pavement's skirt; then steps 3 and 4.
+2. #106, #100, #93. Owner answers on #114 (the woods' floor), #112, #113.
 - Scratch files in the session scratchpad's `textures-s<n>\` (D108.6); candidate sets there too, never in data/cache.
 
 ## Known, not fixed
+- #125: a corrupt cache entry is read until deleted by hand (it fails loudly when decoded); entries of renamed
+  materials stay; in-process builds (conftest's, tools/street_ground.py) still make maps in memory. Deleting
+  `build/textures` is always safe (the next build remakes it, about 70 s).
 - Ground: the outer ring's grass is 4x larger (invisible past 5 km); the surround has no woods or fields of its own;
   the regions fade to countryside over the last 30 m at the world's edge. `build changed` does not rebuild the
   surround: after a ground change, `python -m vuckfield surround` (30 s; an old surround draws the same).

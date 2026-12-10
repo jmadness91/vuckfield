@@ -579,6 +579,12 @@ one run); "a D number is not yours until it is on main" (D108.1).
   My 23 mutants of the cache all died, but none edited KEY_CODE or KEY_PACKAGES; the reviewer's did (textures.py, or
   Pillow, dropped from the key) and both survived, as did a new third-party import nothing checked. Name the expected
   values in the test (the files, the packages) and check the code's imports against them.
+- 2026-12-10 (textures, #125): `from .region import BUILD_DIR` binds the value the module sees when it is first
+  imported, and in the full pytest that first import can happen inside another test's monkeypatched world. cli.py was
+  first imported by test_inputs's temporary world, so its BUILD_DIR and REGIONS_DIR stayed that world's tmp paths.
+  My CLI test then passed alone and failed in the full run, which cost a second 12-minute pytest with the turn held.
+  Read a path that tests swap from its module when it is used (`region.BUILD_DIR`), and run a new test beside the
+  files whose fixtures it shares before the full gate.
 
 ## Unreal
 
