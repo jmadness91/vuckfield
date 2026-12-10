@@ -82,6 +82,16 @@ def test_an_old_png_at_the_path_is_not_the_new_shot(ue, tmp_path):
     assert found["file"] is None
 
 
+def test_a_png_whose_time_reads_a_hair_before_the_shot_is_still_the_shot(ue, tmp_path):
+    """The file system's clock is coarser than time.time(): a PNG written at once read ~10 ms before `since`."""
+    automation, _, _ = ue
+    path = tmp_path / "shot.png"
+    a_png(path)
+    found = {}
+    assert automation._written(str(path), path.stat().st_mtime + 0.2, found, timeout_s=30.0)()
+    assert found["file"] == str(path)
+
+
 def test_a_png_written_under_saved_screenshots_moves_only_once_complete(ue, tmp_path):
     automation, _, _ = ue
     shots = tmp_path / "Screenshots" / "WindowsEditor"

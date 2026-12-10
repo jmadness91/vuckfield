@@ -36,6 +36,7 @@ SETTLE_AFTER_MOVE_S = 2.0   # let streaming see the new camera before forcing lo
 SETTLE_AFTER_LOAD_S = 4.0   # Lumen and temporal AA accumulate over frames after the camera stops
 SHOT_TIMEOUT_S = 60.0
 SHOT_FILE_TIMEOUT_S = 10.0   # after the task reports done, how long the PNG may take to be written (#121)
+MTIME_SLACK_S = 0.5          # a file's modified time may read this much before the clock that asked for it (#121)
 WALK_DILATION = 3.0          # game time runs 3x so a 1 km walk at sprint (6 m/s) takes ~1 real minute
 # A full check walks at 5x first (#103: 17 world walks took 15.8 min at 3x). A walk that fails at 5x is walked again at
 # 3x, which stays the test (D47 rejected faster walks as a different test): both results are recorded.
@@ -59,7 +60,10 @@ def _after(seconds):
 def _find_shot(requested, since, complete=lambda p: True):
     """take_high_res_screenshot may honour the absolute path or write under Saved/Screenshots;
     accept either, newest file whose name starts with the requested stem. complete(path): whether the file is
-    whole yet (a file still being written is neither returned nor moved)."""
+    whole yet (a file still being written is neither returned nor moved). A file's time may read a little before
+    `since` (the file system's clock is coarser than time.time(): a PNG written at once read ~10 ms early, #121), so
+    MTIME_SLACK_S is allowed; the callers delete the requested file before shooting."""
+    since -= MTIME_SLACK_S
     if os.path.isfile(requested) and os.path.getmtime(requested) >= since:
         return requested if complete(requested) else None
     stem = os.path.splitext(os.path.basename(requested))[0]
@@ -96,7 +100,7 @@ def _written(requested, since, found, timeout_s=SHOT_FILE_TIMEOUT_S):
 
     def done():
         found["file"] = _find_shot(requested, since, png_complete)
-        return found["file"] is not None or time.time() > deadline
+        return found["file"] is not None or time.time() >= deadline
     return done
 
 
