@@ -1,112 +1,65 @@
 # Lessons
 
-Append-only. Things that cost time once and must not cost it twice.
+Things that cost time once and must not cost it twice. Add a lesson under your lane's section (or Process) the moment
+it costs you, not at the handoff: `- **YYYY-MM-DD (<lane>, #issue): <the rule in one line>.** <what happened, with
+numbers; what found it>`. Bold the ones that cost a session or a push. At each pause the coordinator promotes a lesson
+seen twice into CLAUDE.md, a skill or an agent (listed below), and prunes the stale (D108.4).
+
+## Promoted: lessons that recurred, and where they are now enforced
+1. **Measure what is drawn, over everything that could have the defect.** Read the built glbs, not the plan or the
+   rule's own function; count over every pair or wall that could be wrong, not over what the rule grouped. Seen at
+   #63, #73, #76, #81, #95, #96 (and #79's ray reader). Now: reviewer agent, CLAUDE.md.
+2. **A change to a shared value, surface or measure moves its other readers.** Grep every reader of a constant,
+   function or surface first; re-measure what stands on it (paving, kerbs, doors, water, walks) against main's
+   build. Seen at #65, #79, #85, #89, #94, #96. Now: reviewer agent.
+3. **A test that passes without the code proves nothing.** Mutate each new line and watch a test fail; give each
+   branch a case away from zero; synthetic data made by the model being fitted cannot catch a selection bug. Seen in
+   2026-10-11, #75 (a guard that changed nothing), #96 (all 3 mutations passed). Now: reviewer agent.
+4. **Scripts go through the Write tool and `python -I`.** Heredocs and Python strings turned `\b`, `\v`, `\x`, `\0`
+   into control characters five times. Now: CLAUDE.md, lane agents, and check.py fails on a control character
+   in the framework's text files.
+5. **Never `git stash`: the stash is shared by every worktree.** WIP goes on a pushed `wip/<lane>-<topic>` branch.
+   Now: CLAUDE.md, lane agents.
+6. **Gate each step on its own exit code; never pipe a gate.** `check.py | tail && git push` pushed a red main. Now:
+   CLAUDE.md.
+7. **A rebase that pulls pipeline code changes your base.** Rebuild before trusting a test or a number (#69's clean
+   rebase crashed every build; #91/#92's numbers moved under another lane's batch). Now: `pushq.py` and
+   `build changed` (D108.2), CLAUDE.md.
+8. **One shared resource, one owner at a time.** Never rebuild `build/` while Unreal reads it; Blender refuses while
+   Unreal runs; tests run with `VUCKFIELD_BLENDER` pointing at a missing file while the GPU is promised; no full
+   pytest beside a check. Now: CLAUDE.md, the coordinate skill.
+9. **Decision numbers raced** (#76 renumbered four times). Now: IDs keyed by issue (D108.1).
+10. **Comments and commit text with backticks go through a file** (`gh ... --body-file`, `git commit -F`); a subject
+    starting with `#` loses its line in an editor-driven rebase. Now: CLAUDE.md.
+11. **Split a time into phases before blaming the change** (unreal #76, #103). Now: the unreal lane agent, and
+    `unreal-checks.md` records minutes by phase.
+
+Pruned 2026-12-10 (superseded): "keep the last run's screenshots before a new run" (D89 shoots befores and afters in
+one run); "a D number is not yours until it is on main" (D108.1).
+
+## Process (every lane: git, checks, tools, measuring)
 
 - **2026-10-11: An earlier session's work was lost** because it was never committed or pushed before the
   run was stopped. Hence the rule: commit and push after every working step; end with `handoff`.
 - **2026-10-11: Triangle winding is easy to get backwards.** Road ribbons were first generated facing
   down, which Unreal would back-face cull (invisible roads). Caught by `test_road_ribbon_faces_up_and_has_width`.
   Any new mesh generator needs an "up-facing" test.
-- **2026-10-11: Names are not unique.** "The Highlands" is both the pub and a nearby road. Landmarks
-  match on name AND an OSM tag (`amenity=pub`, `highway=*`).
-- **2026-10-11: Overpass blocked from cloud sessions** (connection reset). Use the OSM core API.
 - **2026-10-11: An aggregate tolerance hides a single bad part.** The first in-editor verifier used one
   RMS across all files with a 2 m limit and a 1 m height limit; the reviewer showed a single file 4 m off,
   or roads 99 cm under the terrain, would PASS. Verify per part, with limits sized to the smallest
   meaningful offset (roads are lifted 15 cm, so heights need ~10 cm).
-- **2026-10-11: Sample the surface you draw.** Roads draped on the 1 m DTM dipped up to 19 cm under the
-  2 m terrain mesh. Anything placed on terrain samples `TerrainSurface`, never the raw DTM.
-- **2026-10-11: Decide the verdict last.** The report's verdict was computed before the save step, so a
-  failed save still printed PASS. Caught by a test written for the reviewer's finding.
 - **2026-10-11: The reviewer and an API-docs check paid for themselves** before any local test:
   7 real bugs found with no Unreal available. Run both before handing Unreal work to the user.
 - **2026-10-11: Synthetic tests generated from the model being fitted cannot catch model-selection bugs.**
   Roof tests built LIDAR from the same `_f` the fitter used and passed, while 66 real houses came out flat.
   Measure on real region data too (`test_region_1_has_no_flat_houses_with_sloped_lidar`) and look at renders.
-- **2026-10-11: "Must beat the simple model by X%" fails when every model carries the same noise.**
-  Edge blur and misalignment added ~1.3 m rms to all roof models, so none beat flat by 20%. Put the burden
-  of proof on the less likely answer (flat houses) and use robust (trimmed) fits.
-- **2026-10-11: Texture coordinates need a per-face frame, not a per-building one.** Roof UVs in the
-  building frame ran tile courses down the slope on 40% of faces. Test UV Jacobians: level and 1 m per unit.
 - **2026-10-11: The reviewer failed this milestone's first attempt with evidence; all three items looked
   fine in my own renders.** Keep running it before claiming done.
 - **2026-12-06: A planning brief can be months stale; STATE.md was right.** The pasted brief said the repo
   held only a README; it had a working pipeline and region. Read STATE.md first and surface the mismatch.
-- **2026-12-06: Two months of pipeline work ran with nothing ever opened in Unreal.** The first local run
-  took 2 minutes and passed. On the owner's PC, run `unreal/Scripts/build_headless.ps1` after any
-  pipeline or importer change instead of waiting for the user (D11).
-- **2026-12-06: `-ExecutePythonScript` quits the editor as soon as the script returns,** so tick callbacks
-  never fire; build synchronously. And PowerShell turns `-Arg=a,b` into an array: quote native args with commas.
-- **2026-12-06: Bounding boxes passed a terrain Unreal had simplified 600x.** UE 5.8 turned on Nanite at import
-  and drew the fallback; per-file bounds still matched to 0.3 cm. Compare what Unreal draws with what the
-  pipeline made (triangle counts), and look: the first screenshots showed buried roads within seconds.
-- **2026-12-06: Every new in-editor check found a real bug on its first run** (collision lid, Nanite, Preview
-  shadows). Unreal defaults are not the pipeline's intent; assert the intent.
-- **2026-12-06: A progress dialog re-enters Slate tick callbacks.** Guard tick-driven automation against
-  re-entry, and never quit the editor mid-import (it deadlocked UE 5.8).
-- **2026-12-06: A level that may only fall is ruined by its lowest reading.** Water levels as a running minimum
-  sank whole reaches to one noise hole (15% of the water showed). Use a robust percentile, median-filter, then
-  a least-squares monotone fit; the synthetic weir-and-hole test caught both failure modes.
-- **2026-12-06: Unclamped auto-exposure follows whatever fills the frame.** Under a tree's dark crown, sunlit
-  grass rendered white. Clamp the range (EV100 1-3 here) and judge it on both aerial and under-canopy shots.
-- **2026-12-06: Neighbours must decide shared things in a frame they share.** Each region shifted OSM by its own
-  offset (D9) and then took the buildings whose shifted centroid fell inside its box, so one building was drawn
-  twice and another by nobody. Decide ownership on raw OSM with half-open boxes (D21); a seam test that asks
-  "drawn exactly once?" of every building crossing the line found both on its first run. The same went for
-  roads, worse: a 0.46 m shift difference became 2 m of missing road where a street crosses at 12 degrees
-  (difference / sin(angle)). Test what both sides draw ON the seam line, not what each draws near it (D22).
 - **2026-12-06: Never rebuild `build/` while `build_headless.ps1` runs.** Unreal reads the glbs region by region
   over ~25 minutes; rebuilding underneath it mixed old and new inputs and the run had to be thrown away.
   Do pipeline work that does not write `build/` (tests on fakes, docs) while it runs.
-- **2026-12-07: See-through to the camera is not see-through to the lighting.** Card crowns with cut-out
-  leaves still had solid mesh distance fields, so Lumen and sky occlusion saw each crown as a blob and shaded
-  its inside black; two rounds of normals and material fixes barely moved the measured pixels. What found it:
-  measuring luminance in fixed screenshot regions, then shooting several lighting variants in ONE level from a
-  scratch script (minutes), instead of one full 25-minute run per guess.
-- **2026-12-07: Test geometry on real outlines, rotated, at the region origin.** The first complex-roof tests used
-  exact axis-aligned rectangles at (0, 0) and passed; on real outlines (rotated, not quite square, hundreds of
-  metres from the origin) 103 of 128 buildings were open, walls were drawn three times and valleys went missing
-  far from the origin. A sweep of the same cases rotated every 7 degrees at the real origin found each class in
-  seconds. Measure what can be seen (triangles drawn twice, cracks no edge closes, walls above the roof, tiles on
-  end), not strict vertex-merge watertightness, which flips on sub-millimetre rounding.
-- **2026-12-07: Keep the last run's screenshots before a new Unreal run.** It overwrites them; a before/after pair
-  needs the old set copied aside first (this time it was, with minutes to spare).
-- 2026-12-07 (roofs): pick the best candidate among those that pass the acceptance test, not the best overall and
-  then test it. The wings fit chose its lowest-cost set, then rejected it (too little gain, or pruned to one roof
-  that paid no penalty) and fell back to one roof, while a near-equal set would have passed: 30-180 buildings per
-  region lost their wings this way. Compare a whole-town metric before and after every fitting change; one
-  building's fix (The Highlands) moved hundreds of others.
-- **2026-12-07 (unreal): Unreal's per-mesh limits bite on region-wide meshes.** Each region file is one mesh 600 m+
-  across, and a mesh's distance field is capped at 126 voxels a side: 5 m voxels made walls in shade near black (#29,
-  D36), for a day blamed on the trees whose shadows revealed it. The editor log said so all along ("126x126x126 sparse
-  distance field" for every file). `unreal/Scripts/experiment.ps1` now shoots variants of a view in one level (any
-  mesh hidden, unshadowed or out of distance fields, any console variable) and `compare_shots.py` measures fixed boxes:
-  a cause in about 5 minutes, and the variant that changes nothing is evidence too (the sun's shadows off: no change).
-- 2026-12-07 (buildings, D44): a classified point cloud has more than "building" and "ground". The first outline
-  redraw read every non-building return as evidence of ground and ignored class 1 (unclassified), which here is 97 %
-  raised (roof edges, walls at 3-5 m): houses in a row were halved and the reviewer failed it. Before trusting a
-  class split, measure each class's height above the DTM; and a contact sheet of the results (old outline, new
-  outline, labels) catches shape faults (necks, staircases, run-ons) that totals never show.
-- **2026-12-07 (unreal): Read a run's time against its own limits.** The 5-region check finished 1 s inside the
-  automation's 30-minute limit (19:35:35 to 20:05:34) and nobody noticed; the 6-region run would have failed in its
-  last world walk, reporting a timeout as a FAIL of the world. The limit is now 90 min and `build_headless.ps1`
-  prints the pipeline and Unreal minutes of every run.
-- 2026-12-07 (buildings, D48): when a fit loses a known shape, find out whether the cost or the search is to blame
-  before changing the cost. The Highlands' front gables cost less than the hips it got once given the right box; only
-  the search missed them, because no hypothesis could start inside the footprint. And a beam search is not monotone:
-  the new boxes alone made 4 nursery-lane roofs worse and cost one its wings by crowding out sets that would have won,
-  so new hypotheses are searched as extra finalists (once without them, once with), never in place of the old search.
-- 2026-12-07 (buildings, D49): judge a per-building correction against its neighbours. D44 moved 9 estate houses onto
-  the LIDAR and left 8 neighbours, offset alike but under its evidence threshold, where they were: a 2.5 m step along
-  the street, worse to the eye than the offset it fixed. A threshold applied house by house turns one shared error
-  into a jagged one.
-- 2026-12-07 (town, #10, D45-D46): flat-ground unit tests passed a platform that failed at Uckfield. Walls drawn
-  straight between outline corners up to 26 m apart missed a top conformed to the terrain triangles by up to 0.23 m
-  (a fin at the footway, slits under the coping), the "0.88 m over the rail head" held only at the centreline, and a
-  real-data check passed on luck: one DSM sample per triangle moved its median by 0.1 m when the triangulation
-  changed. Hang walls from the drawn top's own outline edges, measure clearances against what is drawn (the near
-  rail, the paving), sample a surface densely before comparing it to a 1 m raster, and render the view the owner
-  complained about (a numpy z-buffer of the region's glbs takes seconds) before handing it to Unreal.
 - **2026-12-08 (town): `git stash` is shared by every worktree of the repo.** A bare `git stash pop` in the town
   worktree popped the buildings lane's "#41 groups WIP" (stash@{0}) instead of the town's own draft: it was applied
   here and dropped from the list. Recovered exactly (`git fsck --unreachable`, then `git stash store` with its
@@ -118,56 +71,21 @@ Append-only. Things that cost time once and must not cost it twice.
   gate. Related: the real-data tests read `build/`, so after another lane changes `regions/` or the pipeline they
   fail locally until a pipeline run rebuilds it; push a verdict commit right after the next check's pipeline step,
   not by skipping the tests.
-- **2026-12-08 (unreal): During a check, keep the tree clean until its plan line.** `check_plan.py plan` runs after
-  the pipeline step and marks the run `+uncommitted` if `unreal/` or the pipeline inputs have local edits. Nor
-  should anything rebase or stash then: a rebase that pulls pipeline code changes the code under builds that are
-  still starting, and a stash mid-pytest swapped a module under a running test.
-- **2026-12-08 (unreal, #38): an experiment's undo must copy a struct before changing it.** `prop:`'s undo set the
-  fog colour back to the LinearColor that `get_editor_property` returned, and the colour stayed changed for every
-  later shot. Shoot `base` first and last (the lane's rule): the last base differed from the first, which is how
-  it showed.
 - **2026-12-08 (unreal): pytest in a second worktree builds every region and downloads its data.** `conftest.py`
   builds any region missing from that worktree's own `build/`, and a fresh `git worktree add` has neither `build/`
   nor the `data/cache` junction: it fetched OSM and LIDAR for six regions before it was stopped. Run unit tests there
   with `VUCKFIELD_TEST_BUILD=0` (the build-dependent tests then fail; run those in the lane's worktree).
 - 2026-12-08 (unreal): the full pytest (7 min) run beside an Unreal check slowed the check's Unreal step from about
   34 to 46 min. Run it before the check, or after it; during one, run only the tests the change touches.
-- **2026-12-08 (town, #49): where two meshes must meet, measure them sampled densely, not at their vertices.** D56's
-  first bed was level at every vertex across the rails, and m49.py (vertex samples) passed it; the reviewer sampled
-  the bed under the rail heads' faces and found ballast 8 cm over a head between vertices, where a triangle ran from
-  a shoulder the ground lifted. A level smoothed per way also stepped 0.16 m where two ways joined: smooth along the
-  joined track, on a grid that lands on both ends of each way.
-- **2026-12-08 (buildings, #63): measure a rule with a count that does not depend on it.** The first version of
-  D60 reported "933 mismatched semis -> 0", counted only over the pairs its own rule had grouped; semis it missed (a
-  flat rear extension lowered one half's eave below the 1 m test) could never show as mismatched. The reviewer
-  counted every touching pair: 104 still mismatched. Count the defect over everything that could have it, then
-  the rule's share of it.
 - **2026-12-08 (buildings): in a lane worktree, `python` on PATH is another checkout's.** It is
   `c:\source\vuckfield`'s venv, whose editable install is that checkout's pipeline (0434a77, long stale), so
   `python tools/roof_report.py` there imports old code. Use the lane's own `pipeline\.venv\Scripts\python -I`;
   roof_report and outline_sheet now put their own checkout's pipeline first.
-- **2026-12-08 (town, #65): when changing a surface others are drawn on, measure all of them before and after.**
-  D58 graded the ground under pavements and measured only hidden paving (8,757 -> 413 m^2). Its review found what
-  else the same ground carries: paths tilted to 59 deg, road edges sagging 0.84 m, cliffs, and the world's edge
-  lowered under the surround. D61 measured every variant on all of them at once (hidden paving, paving and tarmac
-  slopes, vertex drops, steep terrain, the world's edge) from the build's inputs captured once (`streets.graded`
-  is cheap; the build up to it is not), and picked the trade-off from the table.
-- **2026-12-08 (buildings, #55): a threshold read on a grid must not round towards passing.** The first D63 read
-  the lower roof's depth on the fit's 0.25 m grid and took the first sample outside as the depth: walls 2.6-3.0 m
-  deep passed a 3 m test the old exact rule refused (253 detections in town-centre), and three "better" roofs and
-  one worse came from that, not from the rule. A synthetic probe at 2.85-3.0 m would have shown it. Read a
-  threshold exactly (shapely on the polygon) and round towards refusing; test both sides of it.
 - **2026-12-08 (buildings): measure a change on the base you name, and say which copy it was.** #52's and #53's
   first numbers came from scratch copies of an older #61 (before its review fix, without #55), while the commits
   said "against 689be17's code". They held on the true base, but the reviewer had to prove it. Copy the tree from
   the commit you will cite (`git archive <sha> pipeline`), and name it in the message. Also: `git reset --hard` is
   refused in this environment; rework a reviewed commit with follow-up "Review fixes for #N" commits instead.
-- **2026-12-08 (town, #19): ground that can rise buries what stands on it.** D58 and D61 only ever lowered ground, so
-  nothing on it could be buried; D66's first version also filled, by up to 1 m, and its review found 166 house fronts
-  with the ground along their walls raised more than 0.3 m, three front doors gone, a stream raised 1 m and a
-  footbridge's end pushed up. Every street measure (carriageway, paving, kerbs, terrain, seams) had passed. When a
-  change can raise ground, measure what stands on it too: walls' ground, `front_doors` and the other manifest counts
-  against main's build, water levels, deck ends, walks.
 - 2026-12-08 (town): on this PC, stopping a background Bash task (TaskStop) does not stop the `xargs` and `python`
   processes it started: they ran on, and xargs started the next jobs. Find them by command line
   (`Get-CimInstance Win32_Process`), stop the xargs first, then its children, and leave other lanes' processes alone.
@@ -183,48 +101,157 @@ Append-only. Things that cost time once and must not cost it twice.
   over: put a shared-resource rule in the tool (render_glb refuses while UnrealEditor runs), and while the GPU is
   promised elsewhere run the tests with VUCKFIELD_BLENDER pointing at a file that does not exist (e.g.
   `C:\nonexistent\blender.exe`): an empty value falls back to the default install path and still renders.
-- **2026-12-08 (unreal): a coordinator restart kills `build_headless.ps1`'s parent; the editor runs on.** The check of
-  f13abb8 kept walking after its script died at 19:50, and nothing would have recorded it. Recovery: wait for the editor
-  to exit (`Wait-Process`, not a tight poll), read `automation.json`, then `check_plan.py record` (it refuses a failed,
-  stale or build-changed run). Record each check as soon as it ends; leave HEAD where the check ran until then.
+- 2026-12-08 (buildings): `gh issue close N --comment "..."` with backticks in the text ran them as shell command
+  substitution. #71 got #69's text, and #69 stayed open until it was redone. Write issue comments to a file and pass
+  `--body-file`.
+- 2026-12-08 (textures): a Python heredoc turns Windows paths into control characters: `c:\source\vuckfield` in a
+  Python string became `c:\source` + vertical tab + `uckfield` in STATE.md (`\v`, `\t`). Use raw strings or `chr(92)`, and scan
+  edited files for control characters before committing.
+- 2026-12-09 (town): a commit whose subject starts with `#` (an issue number) loses that line when git opens an editor
+  for it (`rebase --continue` after a conflict, with GIT_EDITOR=true): the default cleanup strips `#` lines as comments,
+  and the body became the subject. Restore it with `git commit --amend --cleanup=verbatim -F <file>` before pushing.
+- 2026-12-09 (buildings, #91, #92): another lane's batch landing mid-test changes the base your numbers describe.
+  Batch 2 (D81: floors follow the door down) cut the doors over their ground from 743 to 298 and raised paving over
+  sills from 36 to 291 by more than 15 cm. #92's consequences were re-measured on it and #94 became urgent. Before
+  recording a change's numbers, check what main gained since the base you measured on, and measure again on it.
+
+## Town
+
+- **2026-10-11: Names are not unique.** "The Highlands" is both the pub and a nearby road. Landmarks
+  match on name AND an OSM tag (`amenity=pub`, `highway=*`).
+- **2026-10-11: Overpass blocked from cloud sessions** (connection reset). Use the OSM core API.
+- **2026-10-11: Sample the surface you draw.** Roads draped on the 1 m DTM dipped up to 19 cm under the
+  2 m terrain mesh. Anything placed on terrain samples `TerrainSurface`, never the raw DTM.
+- **2026-12-06: A level that may only fall is ruined by its lowest reading.** Water levels as a running minimum
+  sank whole reaches to one noise hole (15% of the water showed). Use a robust percentile, median-filter, then
+  a least-squares monotone fit; the synthetic weir-and-hole test caught both failure modes.
+- **2026-12-06: Neighbours must decide shared things in a frame they share.** Each region shifted OSM by its own
+  offset (D9) and then took the buildings whose shifted centroid fell inside its box, so one building was drawn
+  twice and another by nobody. Decide ownership on raw OSM with half-open boxes (D21); a seam test that asks
+  "drawn exactly once?" of every building crossing the line found both on its first run. The same went for
+  roads, worse: a 0.46 m shift difference became 2 m of missing road where a street crosses at 12 degrees
+  (difference / sin(angle)). Test what both sides draw ON the seam line, not what each draws near it (D22).
+- 2026-12-07 (town, #10, D45-D46): flat-ground unit tests passed a platform that failed at Uckfield. Walls drawn
+  straight between outline corners up to 26 m apart missed a top conformed to the terrain triangles by up to 0.23 m
+  (a fin at the footway, slits under the coping), the "0.88 m over the rail head" held only at the centreline, and a
+  real-data check passed on luck: one DSM sample per triangle moved its median by 0.1 m when the triangulation
+  changed. Hang walls from the drawn top's own outline edges, measure clearances against what is drawn (the near
+  rail, the paving), sample a surface densely before comparing it to a 1 m raster, and render the view the owner
+  complained about (a numpy z-buffer of the region's glbs takes seconds) before handing it to Unreal.
+- **2026-12-08 (town, #49): where two meshes must meet, measure them sampled densely, not at their vertices.** D56's
+  first bed was level at every vertex across the rails, and m49.py (vertex samples) passed it; the reviewer sampled
+  the bed under the rail heads' faces and found ballast 8 cm over a head between vertices, where a triangle ran from
+  a shoulder the ground lifted. A level smoothed per way also stepped 0.16 m where two ways joined: smooth along the
+  joined track, on a grid that lands on both ends of each way.
+- **2026-12-08 (town, #65): when changing a surface others are drawn on, measure all of them before and after.**
+  D58 graded the ground under pavements and measured only hidden paving (8,757 -> 413 m^2). Its review found what
+  else the same ground carries: paths tilted to 59 deg, road edges sagging 0.84 m, cliffs, and the world's edge
+  lowered under the surround. D61 measured every variant on all of them at once (hidden paving, paving and tarmac
+  slopes, vertex drops, steep terrain, the world's edge) from the build's inputs captured once (`streets.graded`
+  is cheap; the build up to it is not), and picked the trade-off from the table.
+- **2026-12-08 (town, #19): ground that can rise buries what stands on it.** D58 and D61 only ever lowered ground, so
+  nothing on it could be buried; D66's first version also filled, by up to 1 m, and its review found 166 house fronts
+  with the ground along their walls raised more than 0.3 m, three front doors gone, a stream raised 1 m and a
+  footbridge's end pushed up. Every street measure (carriageway, paving, kerbs, terrain, seams) had passed. When a
+  change can raise ground, measure what stands on it too: walls' ground, `front_doors` and the other manifest counts
+  against main's build, water levels, deck ends, walks.
+- **2026-12-08 (town, #73): measure what is drawn, not what the rule says it drew.** #73's first door rule worked
+  out each door's span on its own and set the floor from it; its measure read the same span, so "sills buried: 0"
+  held by construction. The reviewer read the drawn door meshes: for a third of the doors the wall drew the door in
+  the other bay (a point on a bay boundary, a split wall), and 296 sills stayed buried. Read heights from the mesh
+  that is drawn (or from the code that draws it), and measure on the built glbs.
+- **2026-12-09 (town, #19 step (a), D77): a rule each region runs on its own DTM decides differently near a seam.**
+  The first plan snapped sunken-lane roads from the DTM in every build; harlands and ridgewood proposed Eastbourne Road
+  S's stretch from 548338/119584 and from 548349/119576, because a region's DTM ends 64 m past its edge and a stretch is
+  read along its whole length. A road both draw would have come apart at the seam. When a decision reads data along a
+  whole stretch, take it once and keep it where every region reads the same copy (`road_floors` in the owning region's
+  JSON); and test that what is kept still fits the data it was taken from.
+- 2026-12-09 (town, #85): a surface can be both drawn and an input to the shaping under it. Dropping the pavement bands
+  from the street plan, to stop drawing them, also dropped the ground cut they brought: Rocks Road W's carriageway edge
+  rode up the bank again (over 25 deg 0.3 -> 11.9 m^2), which only the measure of every surface (#65's lesson) showed.
+  Keep what is drawn apart from what shapes (`Streets.paved` vs `paved_near`). And a script that builds region after
+  region imports the pipeline afresh for each: editing the code mid-run mixes versions; stop it and its python
+  children, then start again.
+- 2026-12-09 (town, forge-rise): tests generated per seam assumed every seam has a road and a building across it,
+  and read their candidates along the whole line. The first interior region brought a seam nothing crosses
+  (west-park|forge-rise) and one no building crosses (new-barn-lane|forge-rise): two tests failed, and a third passed
+  by checking west-park|town-centre's buildings further up the same line. A generated test must read only the stretch
+  it is about, and its "am I looking in the right place" guard must come from the data (raw OSM crosses here), not
+  from an assumption. Also: a join can be built in a scratch copy of the tree (`git archive` plus a `data/cache`
+  junction) while the worktree's build still serves the push before it; copy it in when the code is the same.
+- 2026-12-09 (town, #75, D85): a limit that changes by zone needs a taper, and each guard must be measured alone.
+  - The deeper cut held to 1 m near buildings jumped to 2.5 m within a cell where the hold ended, and set new kerbs
+    swinging there (Snatts Road 0.04 -> 0.34 m), found only by counting kerb newly bad as well as kerb fixed.
+  - A second guard for the same risk (a 1 m-rule pass mixed in at building corners) changed nothing on the real data
+    once the hold was in, and its test passed without it; the review found both.
+  - A rule judged once per merged polygon acts on its worst part: "pave a frontage gap only where its ground is within
+    1 m of the street", taken over whole merged gaps, dropped 1,098 m^2 of town-centre forecourts where one end
+    climbed. Before keeping a rule, count everything it changes, everywhere, not only the spot it was written for.
+- 2026-12-09 (town, #89, D88): when a constant becomes a value per point, its other readers still read the
+  constant. The ramp lowered the pavement's drawn top at its ends, but grading read LIFT_PAVED_M to decide how far to
+  take the ground down behind a pavement, so the grass stood up to 7 cm over five ramp ends. Only the reviewer's
+  measure of the ground against the drawn top found it. Grep every reader of a constant before making it vary, and
+  give them one function (`_ramp_share`). Also test a pair rule against its look-alikes: "two ends facing each other
+  within 8 m" caught every notch at a bend, and also two pairs of dead ends facing each other across a gap (Teal
+  Lane). Only listing what the rule dropped, and looking at each, showed it.
+- 2026-12-09 (town, #90, D93): read the spot from the data before writing its test, and look at every place a change
+  moves things, not only the totals.
+  - The hand-off note had the two footways' ids the other way round and the gap 1.25 m short. A synthetic test built
+    from it failed for a reason the real spot does not have; the captured inputs (`plan_args`) had the right numbers.
+  - The first build moved terrain in clusters, and one of them, +0.9 m at harlands 548188/120042, was not beside a
+    driveway at all: The Nightingales is `highway=residential` AND `service=driveway`, and a rule keyed on the tag alone
+    took its pavement bands off. Listing the clusters of moved vertices (`s15\tmoved.py`) and plotting each one found
+    it; the town-wide totals had hidden it.
+  - A tolerance used as a mask must match the reach of the rule it masks. The cap's mask read 2.99 m + 1 mm against
+    `_kerb_cap`'s 3 m, and so uncapped paving beside public roads (new-barn-lane 547180/119530, +0.20 m). The
+    reviewer found it.
+
+## Buildings
+
+- **2026-10-11: "Must beat the simple model by X%" fails when every model carries the same noise.**
+  Edge blur and misalignment added ~1.3 m rms to all roof models, so none beat flat by 20%. Put the burden
+  of proof on the less likely answer (flat houses) and use robust (trimmed) fits.
+- **2026-12-07: Test geometry on real outlines, rotated, at the region origin.** The first complex-roof tests used
+  exact axis-aligned rectangles at (0, 0) and passed; on real outlines (rotated, not quite square, hundreds of
+  metres from the origin) 103 of 128 buildings were open, walls were drawn three times and valleys went missing
+  far from the origin. A sweep of the same cases rotated every 7 degrees at the real origin found each class in
+  seconds. Measure what can be seen (triangles drawn twice, cracks no edge closes, walls above the roof, tiles on
+  end), not strict vertex-merge watertightness, which flips on sub-millimetre rounding.
+- 2026-12-07 (roofs): pick the best candidate among those that pass the acceptance test, not the best overall and
+  then test it. The wings fit chose its lowest-cost set, then rejected it (too little gain, or pruned to one roof
+  that paid no penalty) and fell back to one roof, while a near-equal set would have passed: 30-180 buildings per
+  region lost their wings this way. Compare a whole-town metric before and after every fitting change; one
+  building's fix (The Highlands) moved hundreds of others.
+- 2026-12-07 (buildings, D44): a classified point cloud has more than "building" and "ground". The first outline
+  redraw read every non-building return as evidence of ground and ignored class 1 (unclassified), which here is 97 %
+  raised (roof edges, walls at 3-5 m): houses in a row were halved and the reviewer failed it. Before trusting a
+  class split, measure each class's height above the DTM; and a contact sheet of the results (old outline, new
+  outline, labels) catches shape faults (necks, staircases, run-ons) that totals never show.
+- 2026-12-07 (buildings, D48): when a fit loses a known shape, find out whether the cost or the search is to blame
+  before changing the cost. The Highlands' front gables cost less than the hips it got once given the right box; only
+  the search missed them, because no hypothesis could start inside the footprint. And a beam search is not monotone:
+  the new boxes alone made 4 nursery-lane roofs worse and cost one its wings by crowding out sets that would have won,
+  so new hypotheses are searched as extra finalists (once without them, once with), never in place of the old search.
+- 2026-12-07 (buildings, D49): judge a per-building correction against its neighbours. D44 moved 9 estate houses onto
+  the LIDAR and left 8 neighbours, offset alike but under its evidence threshold, where they were: a 2.5 m step along
+  the street, worse to the eye than the offset it fixed. A threshold applied house by house turns one shared error
+  into a jagged one.
+- **2026-12-08 (buildings, #63): measure a rule with a count that does not depend on it.** The first version of
+  D60 reported "933 mismatched semis -> 0", counted only over the pairs its own rule had grouped; semis it missed (a
+  flat rear extension lowered one half's eave below the 1 m test) could never show as mismatched. The reviewer
+  counted every touching pair: 104 still mismatched. Count the defect over everything that could have it, then
+  the rule's share of it.
+- **2026-12-08 (buildings, #55): a threshold read on a grid must not round towards passing.** The first D63 read
+  the lower roof's depth on the fit's 0.25 m grid and took the first sample outside as the depth: walls 2.6-3.0 m
+  deep passed a 3 m test the old exact rule refused (253 detections in town-centre), and three "better" roofs and
+  one worse came from that, not from the rule. A synthetic probe at 2.85-3.0 m would have shown it. Read a
+  threshold exactly (shapely on the polygon) and round towards refusing; test both sides of it.
 - **2026-12-08 (buildings, #74): a new kind of roof hypothesis wins on the penalty before it wins on the fit.** Run-on
   gables cover the footprint, so refining dropped the flat base and freed a wing (#77). 9 Harlands Mews took one
   fitting worse (rms 0.16 -> 0.26), and four more moved for under 0.015 m, one with a 0.94 m step. Then the first
   "corner" test matched any outline vertex on a cut line, so party-wall points and slight bends counted as turns: 4
   of the 13 chosen came from them, one drawing two run-ons with a valley along a single ridge. Guard a new kind with
   a fit margin over the old choice (RUNON_GAIN), and check that what the rule names (a turn) is what the code tests.
-- 2026-12-08 (buildings): `gh issue close N --comment "..."` with backticks in the text ran them as shell command
-  substitution. #71 got #69's text, and #69 stayed open until it was redone. Write issue comments to a file and pass
-  `--body-file`.
-- **2026-12-08 (town, #73): measure what is drawn, not what the rule says it drew.** #73's first door rule worked
-  out each door's span on its own and set the floor from it; its measure read the same span, so "sills buried: 0"
-  held by construction. The reviewer read the drawn door meshes: for a third of the doors the wall drew the door in
-  the other bay (a point on a bay boundary, a split wall), and 296 sills stayed buried. Read heights from the mesh
-  that is drawn (or from the code that draws it), and measure on the built glbs.
-- **2026-12-08 (textures, #76): a photograph is not a tile the UVs can use as it is.** Its period (Bricks085: 2.1 m)
-  divides no bay (3 m); scaled to fit, bricks stretch 43 %. Rebuilt course by course it works, but each course must keep
-  its place: cutting every course at the joint nearest one column lined the perpends up into a stack-bond seam up every
-  bay edge, and splitting courses mid-joint made a seam row; crossfading the columns across each bed joint hid it. And
-  give a texture as many storeys as the geometry counts: a two-storey clad texture mirrored past its top drew 1,745 m^2
-  of facade upside down. The guard first took each triangle's mean v and saw 56 of 295: a facade triangle runs foot to
-  eaves, so test each triangle's highest corner.
-- 2026-12-08 (textures, #76): tightening a grouping repeats #63's trap. Walls grouped by ridge AND highest eave split 14
-  of 337 semis fitted as mirrored gables, while "mismatched within groups" stayed 0 by construction; only the count over
-  every touching pair (`touching_mismatched`, 17 -> 50) showed it. Count over everything that could have the defect.
-- 2026-12-08 (textures): with four lanes, a D number is not yours until it is on main. #76's was renumbered four times
-  (D71 -> D72 -> D75 -> D76) across 12 files. Cite the issue in code comments while a batch is in review; write the D
-  number only in decisions.md, the lane file and the commit, and check main's highest just before pushing.
-- 2026-12-08 (textures): a Python heredoc turns Windows paths into control characters: `c:\source\vuckfield` in a
-  Python string became `c:\source` + vertical tab + `uckfield` in STATE.md (`\v`, `\t`). Use raw strings or `chr(92)`, and scan
-  edited files for control characters before committing.
-- 2026-12-09 (textures, #80 #83): capture a stage's inputs once, then iterate on them, and compare like with like. A
-  build stopped at `meshes.building_meshes` (its arguments pickled, outputs in the scratchpad, never `build/`) took 2-3
-  min a region; each try of `_wall_bands` then ran in seconds, against a `git archive` copy of main's pipeline as the
-  baseline. But that copy finds no `data/cache` beside it, so it drew procedural walls: it looked 5x faster than the
-  change, which was only photographic texture synthesis (set `VUCKFIELD_PHOTOS=0` on both). And count what the change
-  could lose before trusting the rest: one storey height per building, clamped to 2.4 m, dropped 9 of 593 front doors
-  while every geometry test passed; a wider range and a storey of its own for a wing too low for the building's
-  brought all 593 back.
 - **2026-12-09 (buildings, #78): a black line Unreal draws on a wall can be the glb's normals.** A vertex normal at
   3 Shepherds Way's eave corner pointed into the house (dot -1 against its face). Two causes:
   - a sliver folded back over the wall: a clip that keeps points within a tolerance of its level extrapolated its
@@ -242,21 +269,6 @@ Append-only. Things that cost time once and must not cost it twice.
     false 2 m ledges (the median of 0, 0, 4, 4).
   - A run-on accepted because "the count fell" can lower the count without closing the ledge counted.
   Give the rule and the measure one ray reader, and check that the thing counted is the thing changed.
-- **2026-12-09 (town, #19 step (a), D77): a rule each region runs on its own DTM decides differently near a seam.**
-  The first plan snapped sunken-lane roads from the DTM in every build; harlands and ridgewood proposed Eastbourne Road
-  S's stretch from 548338/119584 and from 548349/119576, because a region's DTM ends 64 m past its edge and a stretch is
-  read along its whole length. A road both draw would have come apart at the seam. When a decision reads data along a
-  whole stretch, take it once and keep it where every region reads the same copy (`road_floors` in the owning region's
-  JSON); and test that what is kept still fits the data it was taken from.
-- 2026-12-09 (town): a commit whose subject starts with `#` (an issue number) loses that line when git opens an editor
-  for it (`rebase --continue` after a conflict, with GIT_EDITOR=true): the default cleanup strips `#` lines as comments,
-  and the body became the subject. Restore it with `git commit --amend --cleanup=verbatim -F <file>` before pushing.
-- 2026-12-09 (unreal, #76): split a check's time into phases before blaming the change. 3069c77's Unreal step took
-  62.4 min against 40.0 the run before, and #76's maps looked to blame. By phase (`pending-scripts\phases.py`), most
-  of it was the full mode's 31 region walks (+13.8 min; a changed-only run walks 2) and a one-off re-import of all
-  115 glbs (+8.3). The maps added about 10 s: the DDC compiles each identical map once. And Interchange's "import
-  completed" line comes before part of the work: one buildings.glb "took" 4.3 s, then 28 s passed before the next file.
-  Time from one file's start to the next (`bslot.py`). Also read the total against the automation's 90-min limit.
 - **2026-12-09 (buildings, #87): when CI and Windows disagree on one result, dump the inputs at each stage and hash
   them; don't suspect the libraries first.** CI fitted 9 Harlands Mews another roof (rms 0.19 against 0.16). The
   seed's files and every library version matched. A probe pushed to a `wip/` branch, with ci.yml cut to the probe
@@ -267,12 +279,6 @@ Append-only. Things that cost time once and must not cost it twice.
   - Fitting CI's outline on Windows reproduced CI's number exactly; from there the cause took minutes.
   A rule that rounds or thresholds geometry must read inputs whose noise sits far below its rounding. GEOS's derived
   shapes (rectangles, buffers) can amplify input noise by 10^4; read extents from the outline itself.
-- 2026-12-09 (town, #85): a surface can be both drawn and an input to the shaping under it. Dropping the pavement bands
-  from the street plan, to stop drawing them, also dropped the ground cut they brought: Rocks Road W's carriageway edge
-  rode up the bank again (over 25 deg 0.3 -> 11.9 m^2), which only the measure of every surface (#65's lesson) showed.
-  Keep what is drawn apart from what shapes (`Streets.paved` vs `paved_near`). And a script that builds region after
-  region imports the pipeline afresh for each: editing the code mid-run mixes versions; stop it and its python
-  children, then start again.
 - **2026-12-09 (buildings, #79): a measure that both reports and decides must be changed for one use at a time.**
   #79's review needed `ledges` to count honestly (a side left the count when a wing came to cover one of its rays,
   its strip still showing). D63 reads the same function to refuse sets of wings, and on the new count it turned The
@@ -284,32 +290,6 @@ Append-only. Things that cost time once and must not cost it twice.
   what stands on a surface against the surface as drawn: steps planned on the terrain + 0.15 m sat on paving drawn
   lower (kerb-capped); planned on the terrain, landing blocks sat within 1 cm of it (#92). A reviewer measuring
   the built glbs, not the plan, found both.
-- **2026-12-09 (textures, #80 review FAIL): a value shared by every part must be checked against every part it now
-  governs.** One storey height per building, taken from the wing with the most roof, cost 1,020 wings in 901 buildings
-  a row of windows. "Whole windows -2.5 %" was explained away as "whole bays, not stretched ones". The same layout
-  rule, sized for a window's reach (0.8 m end margins), cut 321 shop windows, whose glass reaches to 0.16 m of a bay's
-  edges. For each part, count what the old per-part choice gave it (rows per wing, every texture that takes the
-  layout) before trusting a total. And move what is read from a thing's old place along with it: doors drawn up to 5 m
-  from their point still had their floor read at the point, so 50 sills floated.
-- 2026-12-09 (textures): a measure that intercepts a function called several times must keep the result the caller
-  keeps. When the floor was tried up to four times, measure2 took the last call, a discarded try, and reported 3 buried
-  sills that were never drawn. And a fixed point can cycle: a new floor moved the door, which moved the floor back. Stop
-  after N tries and keep the state that is valid (the door standing on its ground).
-- 2026-12-09 (town, forge-rise): tests generated per seam assumed every seam has a road and a building across it,
-  and read their candidates along the whole line. The first interior region brought a seam nothing crosses
-  (west-park|forge-rise) and one no building crosses (new-barn-lane|forge-rise): two tests failed, and a third passed
-  by checking west-park|town-centre's buildings further up the same line. A generated test must read only the stretch
-  it is about, and its "am I looking in the right place" guard must come from the data (raw OSM crosses here), not
-  from an assumption. Also: a join can be built in a scratch copy of the tree (`git archive` plus a `data/cache`
-  junction) while the worktree's build still serves the push before it; copy it in when the code is the same.
-- 2026-12-09 (town, #75, D85): a limit that changes by zone needs a taper, and each guard must be measured alone.
-  - The deeper cut held to 1 m near buildings jumped to 2.5 m within a cell where the hold ended, and set new kerbs
-    swinging there (Snatts Road 0.04 -> 0.34 m), found only by counting kerb newly bad as well as kerb fixed.
-  - A second guard for the same risk (a 1 m-rule pass mixed in at building corners) changed nothing on the real data
-    once the hold was in, and its test passed without it; the review found both.
-  - A rule judged once per merged polygon acts on its worst part: "pave a frontage gap only where its ground is within
-    1 m of the street", taken over whole merged gaps, dropped 1,098 m^2 of town-centre forecourts where one end
-    climbed. Before keeping a rule, count everything it changes, everywhere, not only the spot it was written for.
 - 2026-12-09 (buildings, #94): a test module is one namespace. A helper class named `_Bank`, appended to
   test_facades.py for a new test, replaced textures' `_Bank` further up, and two of their tests failed. Running only
   the new tests (`-k doorstep`) passed and hid it. After adding helpers to a shared test file, grep for the name and
@@ -319,10 +299,6 @@ Append-only. Things that cost time once and must not cost it twice.
   over a doorstep; where that left a door no storey, D74's loop kept the floor where it stood: hempstead w782453252
   ended 0.23 m under its terrain sill. Fall back to the old rule's target before keeping the current value, and
   count the fallbacks (`doors_on_terrain`).
-- 2026-12-09 (buildings, #91, #92): another lane's batch landing mid-test changes the base your numbers describe.
-  Batch 2 (D81: floors follow the door down) cut the doors over their ground from 743 to 298 and raised paving over
-  sills from 36 to 291 by more than 15 cm. #92's consequences were re-measured on it and #94 became urgent. Before
-  recording a change's numbers, check what main gained since the base you measured on, and measure again on it.
 - 2026-12-09 (buildings, #94): a fix that raises one surface can recreate the fault another fix removed. #94 set
   sills level with the highest paving in front; D80 then drew a landing under each raised sill, and 29 of those lay
   within 2 cm over a pavement, the very z-fight #92 had just removed. #92's real-data test caught it, in nine regions.
@@ -330,36 +306,6 @@ Append-only. Things that cost time once and must not cost it twice.
 - 2026-12-09 (buildings, #91): a real-data test must skip a build made before its change. Another lane ran pytest on
   an older build/ and #91's glb test failed eight times. Gate such a test on a manifest key its change writes
   (`front_doors_walled`, `doors_on_terrain`), so an older build skips with "rebuild" instead of failing.
-- 2026-12-09 (textures, #95): a shapely geometry keeps the precision grid it was made on, and operations on it snap
-  to that grid. The roof faces come from `set_precision(..., GRID_M)` (0.1 mm), so `face.buffer(1e-6)` was EMPTY and a
-  side test through it always failed: the first caps went on 235 of 366 buildings, none on a plain gable or hip, with
-  no error. And GEOS's `union_all` of several pieces returns a clockwise ring where one piece's stays counter-clockwise,
-  so pairing edges by exact reversal missed 12 % of creases; a test read at a slope's `representative_point()` put
-  caps in valleys where a slope wraps round. Strip the grid (`set_precision(g, 0.0)`) before working finer than it;
-  read shared lines as `intersection(a.boundary, b.boundary)`, not by matching ring edges; and judge a crease beside
-  it, not from anywhere in the face. The reviewer's measure on the drawn triangles found all three; mine, through the
-  same `_creases`, could not (#63's lesson again). Buildings' review then found half-caps: the band's side read once
-  per merged line, off its first segment, by a 1 cm probe; `line_merge` is undirected and may start a line at either
-  end, beside a neck of the slope. Keep a direction you already have (`directed=True`) rather than probe for it.
-  Also: `building_meshes(ways, region, surface, fitted, ...)` takes `fitted` positionally; a measure that read it from
-  the capture's kwargs saw every roof a default gable.
-- 2026-12-09 (town, #89, D88): when a constant becomes a value per point, its other readers still read the
-  constant. The ramp lowered the pavement's drawn top at its ends, but grading read LIFT_PAVED_M to decide how far to
-  take the ground down behind a pavement, so the grass stood up to 7 cm over five ramp ends. Only the reviewer's
-  measure of the ground against the drawn top found it. Grep every reader of a constant before making it vary, and
-  give them one function (`_ramp_share`). Also test a pair rule against its look-alikes: "two ends facing each other
-  within 8 m" caught every notch at a bend, and also two pairs of dead ends facing each other across a gap (Teal
-  Lane). Only listing what the rule dropped, and looking at each, showed it.
-- 2026-12-09 (unreal, 5886c88): a placement check failed by metres on a mesh that was drawn right. Forge-close's glb
-  held 28 vertices no triangle used, 4.6 m outside the drawn mesh. The pipeline's bounds_local_m counted them; Unreal
-  measures only what it draws. The same stray vertices put every other forge-rise file 28-36 cm off, all under the
-  limit. When one file fails by metres and its neighbours by centimetres, compare the glb's bounds over the vertices
-  its triangles use with its bounds over all of them before suspecting Unreal (town fixed _bounds_local, 57152eb).
-- 2026-12-09 (unreal): a camera given as coordinates is not a camera that sees its target. Of about 60 sent by the
-  lanes, one stood inside a house, four had the eye in a tree crown, and one door's foot lay under the paving. Test
-  each one on the drawn triangles: a ray straight up (under a roof?), crowns along the line, and what the line meets
-  first, by glb and material. pick_cameras' grid fills each triangle's bounding box, so it reports clear lines as
-  blocked; use it only to propose cameras.
 - 2026-12-09 (buildings, #96): a rule that joins things also changes their neighbours. The review (FAIL) found
   three ways it did:
   - A chain refused and split shared one house's slopes with a neighbour and left the house it had met: 51 party walls
@@ -376,6 +322,53 @@ Append-only. Things that cost time once and must not cost it twice.
   test semi's shared ridge stood 1e-6 m off its middle. A test whose parameter sits at the trivial value cannot reach
   the code that handles it. Mutate the code you added, one line at a time, and watch a test fail; give each branch a
   case away from zero (here a ridge 5-10 cm off, the second half's frame turned).
+
+## Textures
+
+- **2026-10-11: Texture coordinates need a per-face frame, not a per-building one.** Roof UVs in the
+  building frame ran tile courses down the slope on 40% of faces. Test UV Jacobians: level and 1 m per unit.
+- **2026-12-08 (textures, #76): a photograph is not a tile the UVs can use as it is.** Its period (Bricks085: 2.1 m)
+  divides no bay (3 m); scaled to fit, bricks stretch 43 %. Rebuilt course by course it works, but each course must keep
+  its place: cutting every course at the joint nearest one column lined the perpends up into a stack-bond seam up every
+  bay edge, and splitting courses mid-joint made a seam row; crossfading the columns across each bed joint hid it. And
+  give a texture as many storeys as the geometry counts: a two-storey clad texture mirrored past its top drew 1,745 m^2
+  of facade upside down. The guard first took each triangle's mean v and saw 56 of 295: a facade triangle runs foot to
+  eaves, so test each triangle's highest corner.
+- 2026-12-08 (textures, #76): tightening a grouping repeats #63's trap. Walls grouped by ridge AND highest eave split 14
+  of 337 semis fitted as mirrored gables, while "mismatched within groups" stayed 0 by construction; only the count over
+  every touching pair (`touching_mismatched`, 17 -> 50) showed it. Count over everything that could have the defect.
+- 2026-12-09 (textures, #80 #83): capture a stage's inputs once, then iterate on them, and compare like with like. A
+  build stopped at `meshes.building_meshes` (its arguments pickled, outputs in the scratchpad, never `build/`) took 2-3
+  min a region; each try of `_wall_bands` then ran in seconds, against a `git archive` copy of main's pipeline as the
+  baseline. But that copy finds no `data/cache` beside it, so it drew procedural walls: it looked 5x faster than the
+  change, which was only photographic texture synthesis (set `VUCKFIELD_PHOTOS=0` on both). And count what the change
+  could lose before trusting the rest: one storey height per building, clamped to 2.4 m, dropped 9 of 593 front doors
+  while every geometry test passed; a wider range and a storey of its own for a wing too low for the building's
+  brought all 593 back.
+- **2026-12-09 (textures, #80 review FAIL): a value shared by every part must be checked against every part it now
+  governs.** One storey height per building, taken from the wing with the most roof, cost 1,020 wings in 901 buildings
+  a row of windows. "Whole windows -2.5 %" was explained away as "whole bays, not stretched ones". The same layout
+  rule, sized for a window's reach (0.8 m end margins), cut 321 shop windows, whose glass reaches to 0.16 m of a bay's
+  edges. For each part, count what the old per-part choice gave it (rows per wing, every texture that takes the
+  layout) before trusting a total. And move what is read from a thing's old place along with it: doors drawn up to 5 m
+  from their point still had their floor read at the point, so 50 sills floated.
+- 2026-12-09 (textures): a measure that intercepts a function called several times must keep the result the caller
+  keeps. When the floor was tried up to four times, measure2 took the last call, a discarded try, and reported 3 buried
+  sills that were never drawn. And a fixed point can cycle: a new floor moved the door, which moved the floor back. Stop
+  after N tries and keep the state that is valid (the door standing on its ground).
+- 2026-12-09 (textures, #95): a shapely geometry keeps the precision grid it was made on, and operations on it snap
+  to that grid. The roof faces come from `set_precision(..., GRID_M)` (0.1 mm), so `face.buffer(1e-6)` was EMPTY and a
+  side test through it always failed: the first caps went on 235 of 366 buildings, none on a plain gable or hip, with
+  no error. And GEOS's `union_all` of several pieces returns a clockwise ring where one piece's stays counter-clockwise,
+  so pairing edges by exact reversal missed 12 % of creases; a test read at a slope's `representative_point()` put
+  caps in valleys where a slope wraps round. Strip the grid (`set_precision(g, 0.0)`) before working finer than it;
+  read shared lines as `intersection(a.boundary, b.boundary)`, not by matching ring edges; and judge a crease beside
+  it, not from anywhere in the face. The reviewer's measure on the drawn triangles found all three; mine, through the
+  same `_creases`, could not (#63's lesson again). Buildings' review then found half-caps: the band's side read once
+  per merged line, off its first segment, by a 1 cm probe; `line_merge` is undirected and may start a line at either
+  end, beside a neck of the slope. Keep a direction you already have (`directed=True`) rather than probe for it.
+  Also: `building_meshes(ways, region, surface, fitted, ...)` takes `fitted` positionally; a measure that read it from
+  the capture's kwargs saw every roof a default gable.
 - **2026-12-09 (textures, ground batch): an engine's import default can be the whole defect.** The surround's "smoother
   grass" was not a texture: Interchange stores UVs as float16 by default, and its BNG-metre UVs (94,000 repeats)
   overflowed. Blender (float32) drew the same glb tiled, Unreal flat. Read the import settings an asset was made with
@@ -388,17 +381,68 @@ Append-only. Things that cost time once and must not cost it twice.
   the map. A mapped wood's clearing rendered as sunlit dirt (no trees drawn there), and unmapped sheds as brown
   blotches in lawns. Tie the ground to what is drawn (the LIDAR canopy the trees come from), and preview from the air
   and at eye level both: each found what the other could not.
-- 2026-12-09 (town, #90, D93): read the spot from the data before writing its test, and look at every place a change
-  moves things, not only the totals.
-  - The hand-off note had the two footways' ids the other way round and the gap 1.25 m short. A synthetic test built
-    from it failed for a reason the real spot does not have; the captured inputs (`plan_args`) had the right numbers.
-  - The first build moved terrain in clusters, and one of them, +0.9 m at harlands 548188/120042, was not beside a
-    driveway at all: The Nightingales is `highway=residential` AND `service=driveway`, and a rule keyed on the tag alone
-    took its pavement bands off. Listing the clusters of moved vertices (`s15\tmoved.py`) and plotting each one found
-    it; the town-wide totals had hidden it.
-  - A tolerance used as a mask must match the reach of the rule it masks. The cap's mask read 2.99 m + 1 mm against
-    `_kerb_cap`'s 3 m, and so uncapped paving beside public roads (new-barn-lane 547180/119530, +0.20 m). The
-    reviewer found it.
+
+## Unreal
+
+- **2026-10-11: Decide the verdict last.** The report's verdict was computed before the save step, so a
+  failed save still printed PASS. Caught by a test written for the reviewer's finding.
+- **2026-12-06: Two months of pipeline work ran with nothing ever opened in Unreal.** The first local run
+  took 2 minutes and passed. On the owner's PC, run `unreal/Scripts/build_headless.ps1` after any
+  pipeline or importer change instead of waiting for the user (D11).
+- **2026-12-06: `-ExecutePythonScript` quits the editor as soon as the script returns,** so tick callbacks
+  never fire; build synchronously. And PowerShell turns `-Arg=a,b` into an array: quote native args with commas.
+- **2026-12-06: Bounding boxes passed a terrain Unreal had simplified 600x.** UE 5.8 turned on Nanite at import
+  and drew the fallback; per-file bounds still matched to 0.3 cm. Compare what Unreal draws with what the
+  pipeline made (triangle counts), and look: the first screenshots showed buried roads within seconds.
+- **2026-12-06: Every new in-editor check found a real bug on its first run** (collision lid, Nanite, Preview
+  shadows). Unreal defaults are not the pipeline's intent; assert the intent.
+- **2026-12-06: A progress dialog re-enters Slate tick callbacks.** Guard tick-driven automation against
+  re-entry, and never quit the editor mid-import (it deadlocked UE 5.8).
+- **2026-12-06: Unclamped auto-exposure follows whatever fills the frame.** Under a tree's dark crown, sunlit
+  grass rendered white. Clamp the range (EV100 1-3 here) and judge it on both aerial and under-canopy shots.
+- **2026-12-07: See-through to the camera is not see-through to the lighting.** Card crowns with cut-out
+  leaves still had solid mesh distance fields, so Lumen and sky occlusion saw each crown as a blob and shaded
+  its inside black; two rounds of normals and material fixes barely moved the measured pixels. What found it:
+  measuring luminance in fixed screenshot regions, then shooting several lighting variants in ONE level from a
+  scratch script (minutes), instead of one full 25-minute run per guess.
+- **2026-12-07 (unreal): Unreal's per-mesh limits bite on region-wide meshes.** Each region file is one mesh 600 m+
+  across, and a mesh's distance field is capped at 126 voxels a side: 5 m voxels made walls in shade near black (#29,
+  D36), for a day blamed on the trees whose shadows revealed it. The editor log said so all along ("126x126x126 sparse
+  distance field" for every file). `unreal/Scripts/experiment.ps1` now shoots variants of a view in one level (any
+  mesh hidden, unshadowed or out of distance fields, any console variable) and `compare_shots.py` measures fixed boxes:
+  a cause in about 5 minutes, and the variant that changes nothing is evidence too (the sun's shadows off: no change).
+- **2026-12-07 (unreal): Read a run's time against its own limits.** The 5-region check finished 1 s inside the
+  automation's 30-minute limit (19:35:35 to 20:05:34) and nobody noticed; the 6-region run would have failed in its
+  last world walk, reporting a timeout as a FAIL of the world. The limit is now 90 min and `build_headless.ps1`
+  prints the pipeline and Unreal minutes of every run.
+- **2026-12-08 (unreal): During a check, keep the tree clean until its plan line.** `check_plan.py plan` runs after
+  the pipeline step and marks the run `+uncommitted` if `unreal/` or the pipeline inputs have local edits. Nor
+  should anything rebase or stash then: a rebase that pulls pipeline code changes the code under builds that are
+  still starting, and a stash mid-pytest swapped a module under a running test.
+- **2026-12-08 (unreal, #38): an experiment's undo must copy a struct before changing it.** `prop:`'s undo set the
+  fog colour back to the LinearColor that `get_editor_property` returned, and the colour stayed changed for every
+  later shot. Shoot `base` first and last (the lane's rule): the last base differed from the first, which is how
+  it showed.
+- **2026-12-08 (unreal): a coordinator restart kills `build_headless.ps1`'s parent; the editor runs on.** The check of
+  f13abb8 kept walking after its script died at 19:50, and nothing would have recorded it. Recovery: wait for the editor
+  to exit (`Wait-Process`, not a tight poll), read `automation.json`, then `check_plan.py record` (it refuses a failed,
+  stale or build-changed run). Record each check as soon as it ends; leave HEAD where the check ran until then.
+- 2026-12-09 (unreal, #76): split a check's time into phases before blaming the change. 3069c77's Unreal step took
+  62.4 min against 40.0 the run before, and #76's maps looked to blame. By phase (`pending-scripts\phases.py`), most
+  of it was the full mode's 31 region walks (+13.8 min; a changed-only run walks 2) and a one-off re-import of all
+  115 glbs (+8.3). The maps added about 10 s: the DDC compiles each identical map once. And Interchange's "import
+  completed" line comes before part of the work: one buildings.glb "took" 4.3 s, then 28 s passed before the next file.
+  Time from one file's start to the next (`bslot.py`). Also read the total against the automation's 90-min limit.
+- 2026-12-09 (unreal, 5886c88): a placement check failed by metres on a mesh that was drawn right. Forge-close's glb
+  held 28 vertices no triangle used, 4.6 m outside the drawn mesh. The pipeline's bounds_local_m counted them; Unreal
+  measures only what it draws. The same stray vertices put every other forge-rise file 28-36 cm off, all under the
+  limit. When one file fails by metres and its neighbours by centimetres, compare the glb's bounds over the vertices
+  its triangles use with its bounds over all of them before suspecting Unreal (town fixed _bounds_local, 57152eb).
+- 2026-12-09 (unreal): a camera given as coordinates is not a camera that sees its target. Of about 60 sent by the
+  lanes, one stood inside a house, four had the eye in a tree crown, and one door's foot lay under the paving. Test
+  each one on the drawn triangles: a ray straight up (under a roof?), crowns along the line, and what the line meets
+  first, by glb and material. pick_cameras' grid fills each triangle's bounding box, so it reports clear lines as
+  blocked; use it only to propose cameras.
 - **2026-12-10 (unreal, #103): when a process starts earlier than it did, re-read every check that orders events by
   time.** The tiers start the editor before the pipeline; record() still refused a run whose automation.json began
   before plan.json was made, so no streamed run could ever have been recorded. The unit tests wrote both stamps

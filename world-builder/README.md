@@ -20,7 +20,8 @@ product to maintain, and the world is the product.
 | Long-term memory | Append-only decision log, lessons, data-source register | `world-builder/memory/` |
 | Plan | Milestones with exit criteria | `world-builder/roadmap.md` |
 | Backlog | GitHub Issues, a `lane:` label each (D32) | `world-builder/backlog/README.md` |
-| Parallel work | Three lanes, each a Claude Code session in its own git worktree (D31) | `world-builder/new_lane.ps1` |
+| Parallel work | Four lanes, each a Claude Code session or agent in its own git worktree (D31, D70), run by a coordinator (D108.4) | `world-builder/new_lane.ps1`, `.claude/skills/coordinate`, `.claude/agents/*-lane.md` |
+| Shared PC | A push queue for pipeline-changing pushes; incremental rebuilds (D108.2) | `world-builder/pushq.py`, `python -m vuckfield build changed` |
 | Guardrails | Framework integrity check + pipeline tests, run in CI | `world-builder/check.py`, `.github/workflows/ci.yml` |
 
 ## Agents
@@ -29,20 +30,23 @@ product to maintain, and the world is the product.
 | `cartographer` | Region definitions, data sources, data QA | Unreal, mesh code |
 | `pipeline-engineer` | `pipeline/` code and `build/` outputs | Region scope decisions, Unreal |
 | `unreal-engineer` | `unreal/` project, config, import scripts | Pipeline geometry |
-| `reviewer` | Read-only verification against acceptance criteria | Anything (reports only) |
+| `reviewer` | Adversarial check before every visual or pipeline push: built result, baseline build, mutated tests, cross-lane | Anything (reports only) |
+| `<lane>-lane` | One lane's session as an agent the coordinator spawns (town, buildings, textures, unreal) | Other lanes' files |
 
 Each lane's main session is the orchestrator for its lane: it reads STATE and its lane file, chooses a skill,
 delegates to agents, and hands off. Agents never update state files; only the lane's session does, via `handoff`.
 
 ## Lanes (D31)
-Three Claude Code sessions build in parallel, each in its own working copy so they never share uncommitted files,
-`build/` outputs or git's index:
+Four Claude Code sessions build in parallel (textures joined as the fourth, D70), each in its own working copy so
+they never share uncommitted files, `build/` outputs or git's index; a coordinator on the main checkout can run them
+as agents (skill `coordinate`, D108.4):
 
 | Lane | Owns | Agents it leans on |
 |---|---|---|
 | `town` | Regions, terrain, roads and streets, water, bridges, seams, the world join (M5) | `cartographer`, `pipeline-engineer` |
 | `buildings` | Building geometry: roofs, facades, doors | `pipeline-engineer` |
 | `unreal` | `unreal/`: importer, materials, lighting, player; runs the Unreal check for every lane | `unreal-engineer` |
+| `textures` | Surface textures and which surface gets which; PBR maps and UVs | `pipeline-engineer` |
 
 - Set up a lane: `world-builder\new_lane.ps1 <lane>` makes `c:\source\vuckfield-<lane>` (branch `lane/<lane>`,
   own venv and `build/`, shared `data/cache`). Open that folder in VS Code, or run `claude` in it.
@@ -58,9 +62,10 @@ Three Claude Code sessions build in parallel, each in its own working copy so th
 | `add-region` | Extending the world to a new street/area |
 | `build-region` | Regenerating a region's assets after pipeline or data changes |
 | `record-decision` | Any choice a future session might otherwise re-litigate |
-| `handoff` | End of every session, or before any risky operation |
+| `handoff` | End of every session, when the context grows long, after a pushed item past 2-3 h |
+| `coordinate` | Running the four lanes from main: briefs, relays, Unreal and Blender scheduling, the pause and retro |
 
 ## Context budget rules
-- `STATE.md` and each lane file stay under ~80 lines. Detail goes to memory files; they link to them.
+- `STATE.md` stays under 70 lines and each lane file under 80 (check.py). Detail goes to memory files; they link to them.
 - `decisions.md` and `lessons.md` are append-only; supersede entries rather than editing them.
 - Agents receive a self-contained brief (goal, files, acceptance), never "see above".

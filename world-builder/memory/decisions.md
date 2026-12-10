@@ -2859,3 +2859,70 @@ and a reserved number never used leaves a gap that check.py would have to excuse
 to main: a push mid-work, and stubs left behind.
 Consequences: the record-decision skill and CLAUDE.md say so; lane briefs no longer take a number before pushing. A
 union merge can leave two index lines in another order: regenerate the index (check.py says so).
+
+## D108.2: Pipeline-changing pushes take turns in a push queue; `build changed` rebuilds only regions whose inputs changed
+2026-12-10. #108. The owner asked for a push queue and incremental rebuilds.
+- `world-builder/pushq.py` (stdlib): `needs` says whether work not on origin/main touches the pipeline's inputs
+  (`pipeline/vuckfield/`, `pipeline/pyproject.toml`, `regions/`, `world.json`); such a push joins the queue, waits
+  for its turn, then rebases, rebuilds, tests and pushes, and says `done`. The state lives in the repository's
+  common git directory, which every worktree on this PC shares. The holder renews its turn at each step
+  (`pushq.py turn`, which also confirms it still holds it); a turn not renewed for 45 min is dropped, and its
+  holder's next `turn` exits 4 so it does not push. Docs-only pushes never queue.
+- Every build records what it read in `build/regions/<id>/inputs.json` (`vuckfield/inputs.py`), by part: code (the
+  files as they stand), packages, its own definition, its neighbours' (within 250 m; every region's floor lines),
+  and its data files. `python -m vuckfield build changed [--jobs 3] [--dry-run]` rebuilds the regions whose parts
+  differ, saying which part, longest first, each in its own process after the OSM shifts are settled (as
+  check_plan.py does), then rejoins the world.
+- With `VUCKFIELD_TEST_BUILD=0`, a region whose build differs from its inputs is skipped by the real-data tests
+  ("built from other inputs: build changed"), instead of read as current.
+Why: a lane that rebases onto another lane's pipeline change must rebuild before its tests mean anything (lessons
+2026-12-08, buildings #69: a clean rebase broke every build), and two lanes doing so at once each rebuild twice. The
+main checkout's real-data tests failed on a build two days old that nothing marked stale.
+Rejected: the coordinator granting turns by message: lanes cannot message it mid-run, and a lock is minutes faster;
+rebuilding per output (terrain only, say): every module feeds every region's build, so the region is the unit;
+file times for staleness (the contract test's): a rebase rewrites files whose content is what the build read.
+Consequences: any code change still rebuilds every region; a docs-only rebase rebuilds nothing; a new region
+rebuilds itself and the regions within 250 m. check_plan.py's pipeline step could read the same records (unreal
+lane's call).
+
+## D108.3: STATE.md keeps the present only: the Unreal check's history is a log of its own, owner questions are issues
+2026-12-10. #108. The owner asked for STATE.md to be restructured.
+- `world-builder/memory/unreal-checks.md`: every run of build_headless.ps1, newest first, with its tier, minutes by
+  phase, what it paired and the pair folders. STATE.md's "Unreal check" keeps the last run and what main is
+  verified up to. The unreal lane writes both.
+- Every question for the owner is a GitHub issue labelled `owner-ask` (and its lane's label, where one lane owns it): the question, where
+  to look (pair folders and shots), and what each answer does. STATE.md's "Owner asks" lists them by number in a
+  few lines. The owner answers in a comment or to the coordinator; the lane acts and closes the issue. Opened on
+  2026-12-10: #109-#120; labelled: #13, #22, #42, #54, #62, #99.
+- check.py: STATE.md at most 70 lines (was 100).
+Why: STATE.md had reached 98 of its 100 lines, 45 of them owner questions and pair folders going back to 2026-12-07;
+every session reads it at start, and answers to questions had nowhere to land but a lane's next session.
+Rejected: a separate owner-asks.md: one more file every lane edits at once; issues number themselves, notify the
+owner and hold the answer next to the question.
+Consequences: lanes open an owner-ask issue instead of adding a STATE line; the handoff skill says so.
+
+## D108.4: A coordinator runs the lanes as agents; every session refines the process as it goes; lessons by lane
+2026-12-10. #108. The owner's process changes of 2026-12-10.
+- The coordinator is a session on the main checkout (skill `coordinate`): it briefs and spawns the four lanes as
+  background agents (`.claude/agents/{town,buildings,textures,unreal}-lane.md`: what each owns, what has cost it
+  before, and one common block of rules), relays between them, calls the unreal lane's checks (`-Quick` per batch,
+  `-Full` daily), keeps a process log and pauses with a retro (`world-builder/memory/retros.md`). Lanes stop and
+  report in one shape (STATUS / PUSHED / NEEDS / SLOWED / LESSONS / NEXT).
+- Continuous refinement (CLAUDE.md): a lesson is written when it costs time, not at the handoff; every report and
+  handoff says what slowed it, with numbers; at each pause a lesson seen twice is promoted into CLAUDE.md, a skill,
+  an agent or a check, and superseded ones are pruned.
+- lessons.md is grouped: Promoted (11 recurring lessons and where each is now enforced), Process, Town, Buildings,
+  Textures, Unreal; 2 superseded lessons pruned (named in it).
+- The reviewer agent mutates every new test, compares the change's build with a baseline build, and reviews from the
+  point of view of a lane whose files or surfaces the change touches. The handoff skill records camera files and
+  QUICK-VERIFIED vs PASS, and starts with "what slowed me".
+- check.py fails on control characters in the framework's text files (lessons, Promoted 4: five times by now).
+- A session hands off after a pushed item once it has run 2-3 hours.
+Why: the coordinator's procedure lived only in a pasted prompt, and lane briefs were rewritten by hand each session;
+the same lessons recurred across lanes (measure what is drawn: six times; backslashes eaten: five) because nothing
+moved them from a date-ordered list into the places sessions read.
+Rejected: a lane agent per role inside a lane (a town reviewer, a town builder): framework growth is earned, and the
+reviewer already serves every lane; one long lessons file in date order with tags: nobody reads 411 lines.
+Consequences: new agent files became spawnable types within the session that wrote them (2026-12-10, minutes
+later); where a type is missing, spawn `general-purpose` with the agent file's text. Revisit the push queue and the
+report shape at the next retro, with its numbers.

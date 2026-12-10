@@ -1,0 +1,73 @@
+---
+name: coordinate
+description: Run the four Vuckfield lanes as background agents from the main checkout - brief and spawn them, relay between them, schedule the PC's Unreal checks and Blender use, send the owner screenshots, keep a process log, and pause with a retro. Use when the session's task is to coordinate the lanes rather than work in one.
+---
+# Coordinate the lanes
+
+You are the integrator on `c:\source\vuckfield` (branch main). Lanes are background agents, one per worktree
+(`.claude/agents/<lane>-lane.md`: town, buildings, textures, unreal). They cannot message you or each other mid-run:
+each stops with a report (`STATUS / PUSHED / NEEDS / SLOWED / LESSONS / NEXT`) and you resume it with SendMessage.
+
+## Start
+1. Read CLAUDE.md, STATE.md, `lanes/*.md`, roadmap.md, lessons.md (Promoted, Process) and any decisions the
+   session's goals name. Check every worktree is clean and on its lane branch (`git -C <wt> status -sb`), nothing
+   running (`tasklist | grep -i -E 'unreal|blender'`), the push queue empty (`pushq.py status`).
+2. Start the process log in the scratchpad (`process-log.md`): sections Framework / Lanes / Unreal runs (tier, sha,
+   start-end, minutes by phase) / Reviews (lane, issue, round, verdict, cause) / Context-outs / Owner questions
+   (asked, answered, turnaround) / Relays by hand (count repeats). One line per event, with times.
+3. Do integrator work (framework changes on main) before spawning lanes that read the files you change.
+
+## Brief template (spawn with `run_in_background: true`; subagent_type `<lane>-lane`, or `general-purpose` with
+the agent file's text pasted when the type is not loaded)
+```
+You are the Vuckfield <lane> lane, worktree c:\source\vuckfield-<lane> (branch lane/<lane>). Session <n>.
+Goals, in order: <issue numbers with one line each: the done-when, the camera file to commit>.
+Known from other lanes since your last session: <relayed facts, pushes that move your base, answers from the owner>.
+Unreal: main verified up to <sha>; the next check is <tier> at about <time>; while UnrealEditor runs, no Blender,
+no full pytest, build with --jobs 1.
+Rules you must keep (also in your agent file): never git stash (WIP on pushed wip/<lane>-* branches); scripts via
+the Write tool and python -I with the lane's venv; tests with VUCKFIELD_BLENDER=C:\nonexistent\blender.exe;
+docs-only pushes with VUCKFIELD_TEST_BUILD=0; decisions D<issue>.<n> (decisions.py next), append-only; a
+pipeline-changing push through pushq.py; the reviewer agent before every visual or pipeline push; the camera file in
+the same commit; handoff at the end, when the context grows long, or after a pushed item past 2-3 h.
+Capture lessons as they happen; your final report and handoff include "what slowed me / what I'd change", with
+numbers.
+Stop and report (STATUS / PUSHED / NEEDS / SLOWED / LESSONS / NEXT) when you push a visual change, when you need an
+Unreal check, an owner answer or another lane, and when you hand off.
+```
+
+## Relay
+- On each report: log it; act on NEEDS; resume the lane with what it needs or its next goal. Relay facts that move
+  another lane's base (a pipeline push it will rebase onto, a shared surface changed, a review it must give) to that
+  lane when you next resume it, in the brief's "Known from other lanes" form.
+- A cross-lane review (the change touches what another lane owns): ask the author to run the reviewer "as the <other>
+  lane"; for anything large, resume the other lane with the diff range to review it itself.
+- The third time you relay the same kind of message by hand, write the lesson and propose a mechanism.
+
+## Schedule the PC
+- **Unreal (one run at a time, the unreal lane only).** `-Quick` per batch: once one or more visual pushes with
+  camera files have landed since the last check and no lane expects to push another within ~20 min (or a lane waits
+  on it). `-Full` when due (24 h after the last full: STATE.md says when), and after any change to `unreal/`. Resume
+  the unreal lane with the tier and the shas it covers; it waits for running Blender renders to end, then runs.
+- **Blender:** free whenever no Unreal run is on; render_glb refuses during one. Two lanes rendering at once is fine.
+- **CPU:** during a check's pipeline step (~11 min) lanes keep to light work; say so in resumes when a check is due.
+- **Push queue:** `python world-builder/pushq.py status` shows who holds the turn; a turn not renewed (`pushq.py turn`) for 45 min is
+  dropped; if a lane stalls holding it, resume it or `done` it yourself.
+
+## The owner
+- Send before/after screenshots as each check's pairs land (standing request): per camera file the 2-4 shots that
+  show the change, as full paths, each with one line on what to look at. Artifacts/pages only if asked.
+- Questions go to `owner-ask` issues (the lane opens them); relay the owner's answers to the lane and log the
+  turnaround.
+
+## Pause (owner's word, or the end of the session)
+1. Resume every lane with "finish or park your current item (WIP on its wip/ branch), hand off, report". Wait for all.
+2. The last check: `-Quick` if anything visual landed since the last one; `-Full` if due before the next session.
+3. Retro, from the process log, appended to `world-builder/memory/retros.md`: what went well; what slowed us, with
+   numbers (check minutes by phase, rebuild cycles, review rounds and causes, context-outs, queue waits, owner
+   turnaround); lessons that repeated. Promote any lesson seen twice (CLAUDE.md, a skill, an agent, a check in
+   check.py), prune the superseded ones, record a decision when the process changes. Framework growth is earned.
+4. Send the owner: the best screenshots, the retro, the framework-change proposals as concrete file edits (made
+   already where standing permission covers them), and a kickoff prompt for the next session (goals by lane, open
+   owner asks, when the next full is due).
+5. Push everything; check every worktree is clean and the push queue empty.

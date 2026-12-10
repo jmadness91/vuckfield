@@ -50,5 +50,7 @@ Exactly one `type:`, at least one `area:`, exactly one `priority:`; open issues 
 | `lane:town` | The town lane: regions, terrain, roads, streets, water, bridges, seams |
 | `lane:buildings` | The buildings lane: building geometry, roofs, facades, doors |
 | `lane:unreal` | The Unreal lane: importer, materials, lighting, player; runs the Unreal check |
+| `lane:textures` | The textures lane: surface textures, which surface gets which, PBR maps, UVs |
+| `owner-ask` | A question for the owner (D108.3): the question, where to look, what each answer does; with its lane's label |
 
 Milestones are the roadmap's (`M1: Looks like Ridgewood, not a diagram`, ...).

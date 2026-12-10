@@ -98,3 +98,6 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D92** 2026-12-09: The ground is one grass texture with nothing in it to repeat, tinted per vertex by land cover, canopy and noise; every glb's UVs are kept near 0
 - **D93** 2026-12-09: A driveway has no pavement: paving beside one alone is a path, on its own ground
 - **D108.1** 2026-12-10: Decisions are numbered by issue, D<issue>.<n>; an index of one line each is kept beside them
+- **D108.2** 2026-12-10: Pipeline-changing pushes take turns in a push queue; `build changed` rebuilds only regions whose inputs changed
+- **D108.3** 2026-12-10: STATE.md keeps the present only: the Unreal check's history is a log of its own, owner questions are issues
+- **D108.4** 2026-12-10: A coordinator runs the lanes as agents; every session refines the process as it goes; lessons by lane

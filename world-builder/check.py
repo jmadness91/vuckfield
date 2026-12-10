@@ -15,7 +15,7 @@ import decisions  # noqa: E402  (world-builder/decisions.py, stdlib only)
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE_SECTIONS = ["## Now", "## Lanes", "## Unreal check", "## Owner asks"]
-STATE_MAX_LINES = 100
+STATE_MAX_LINES = 70
 LANES = ROOT / "world-builder" / "lanes"
 LANE_SECTIONS = ["## Now", "## Done this session", "## Next", "## Blocked / waiting on user"]
 LANE_MAX_LINES = 80
@@ -114,6 +114,7 @@ def check() -> list[str]:
                 errors.append(f"{manifest.relative_to(ROOT)}: landmark {lm['id']!r} not built; rebuild region")
 
     errors += check_build_not_tracked()
+    errors += check_control_characters()
     return errors
 
 
@@ -126,6 +127,26 @@ def check_build_not_tracked() -> list[str]:
         return []  # not a git checkout (e.g. an exported copy): nothing to check
     return [f"{t}: generated output is tracked by git; `git rm --cached` it (D17)" for t in tracked[:5]] + (
         [f"... and {len(tracked) - 5} more"] if len(tracked) > 5 else [])
+
+
+TEXT = ["CLAUDE.md", ".claude/**/*.md", "world-builder/**/*.md", "world-builder/**/*.py", "world-builder/**/*.json",
+        "regions/*.json", "world.json"]
+CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f]")  # tab and a lone CR included: `\t`, `\r` are eaten escapes too
+
+
+def check_control_characters() -> list[str]:
+    """A Windows path written through a heredoc or a plain Python string loses its backslashes to escapes (`\\v`,
+    `\\b`, `\\t`, `\\r`): five times by 2026-12-10 (lessons, Promoted 4). None belongs in the framework's text files.
+    Read as bytes: text mode would turn a lone CR into a line break and hide it."""
+    errors = []
+    for pattern in TEXT:
+        for p in sorted(ROOT.glob(pattern)):
+            for i, line in enumerate(p.read_bytes().decode("utf-8", errors="replace").split("\n"), 1):
+                m = CONTROL.search(line[:-1] if line.endswith("\r") else line)
+                if m:
+                    errors.append(f"{p.relative_to(ROOT)}:{i}: control character {m.group()!r} (a backslash eaten "
+                                  "by a heredoc or Python string? write paths with the Write tool or raw strings)")
+    return errors
 
 
 def main() -> int:
