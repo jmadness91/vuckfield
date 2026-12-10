@@ -3,7 +3,7 @@ changed since they were built (D108.2), and the real-data tests can tell a build
 
 A build records its parts in build/regions/<id>/inputs.json. The parts:
 - code: every file under pipeline/vuckfield (but NOT_READ) and pipeline/pyproject.toml, as they stand (uncommitted
-  edits too);
+  edits too); a Python module by its syntax tree, so comments and docstrings do not count (D108.7);
 - packages: the versions of the pipeline's declared dependencies (pyproject.toml);
 - env: the environment variables a build's output depends on (ENV);
 - region: the region's own definition (regions/<id>.json);
@@ -17,6 +17,7 @@ under a key of the code and data they are made from) is derived from these.
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 import importlib.metadata
 import json
@@ -46,6 +47,36 @@ def _digest(obj) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def _code(f: Path) -> bytes:
+    """What a file contributes to the code part. A Python module: its syntax tree without docstrings, so an edit to a
+    comment or a docstring rebuilds nothing (#107 rebuilt every region four times for review notes, many of them
+    words; D108.7). Anything else, or a module that does not parse: its bytes (CRLF read as LF)."""
+    raw = f.read_bytes().replace(b"\r\n", b"\n")
+    if f.suffix != ".py":
+        return raw
+    key = hashlib.sha256(raw).digest()  # parsing is ~50x slower than hashing: once per text per process
+    if key not in _CODE:
+        _CODE[key] = _syntax(raw)
+    return _CODE[key]
+
+
+_CODE: dict[bytes, bytes] = {}
+
+
+def _syntax(raw: bytes) -> bytes:
+    try:
+        tree = ast.parse(raw)
+    except (SyntaxError, ValueError):
+        return raw
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if (isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body
+                and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
+                and isinstance(body[0].value.value, str)):
+            node.body = body[1:] or [ast.Pass()]
+    return ast.dump(tree, include_attributes=False).encode()
+
+
 def _tree(paths: list[Path]) -> str:
     h = hashlib.sha256()
     for root in paths:
@@ -53,15 +84,17 @@ def _tree(paths: list[Path]) -> str:
         for f in files:
             if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc" and f.name not in NOT_READ:
                 h.update(f.relative_to(PIPELINE).as_posix().encode() + b"\0")
-                h.update(f.read_bytes().replace(b"\r\n", b"\n") + b"\0")  # a CRLF checkout reads as an LF one
+                h.update(_code(f) + b"\0")
     return h.hexdigest()[:16]
 
 
 def listing(region_id: str) -> dict[str, str]:
     """name -> size:mtime of the cache files a build of the region may read: its own, its neighbours', the textures'."""
+    from . import photos  # the pinned sets: a candidate fetched into the shared cache is read by no build (#127)
     close, _ = near(region_id)
     out = {}
-    for d in [CACHE_DIR / region_id, *(CACHE_DIR / r for r in close), CACHE_DIR / "textures"]:
+    sets = [CACHE_DIR / "textures" / s for s in sorted(photos.SETS)]
+    for d in [CACHE_DIR / region_id, *(CACHE_DIR / r for r in close), *sets]:
         for root, _, names in os.walk(d):
             for n in names:
                 if not n.endswith(".part"):
@@ -152,6 +185,6 @@ def stale(region_id: str, now: dict[str, str] | None = None) -> list[str]:
         return ["not built"]
     rec = recorded(region_id)
     if rec is None:
-        return ["no inputs.json (built before D108.2)"]
+        return ["no inputs.json (built before D108.2, or cut short)"]
     now = now or parts(region_id)
     return [p for p in PARTS if p not in rec.get("parts", {}) or rec["parts"][p] != now.get(p)]

@@ -3365,3 +3365,26 @@ one hash each across every region, T_roof_clay too); no camera file. A rebuild a
 textures.py or photos.py no longer makes the maps: in the first build (3 at once, under two other lanes' builds),
 the 8 regions built after the cache filled took 12-41 s less each (forge-rise 59 -> 18 s). Not covered: a corrupt
 entry is read until deleted by hand (it fails loudly when decoded); entries of renamed materials stay.
+## D108.7: The code part counts what Python runs: comments and docstrings rebuild nothing; a build drops its record first
+2026-12-10. #108, #130. Refines D108.2.
+- `inputs._code`: a Python module under pipeline/vuckfield contributes its syntax tree (`ast.dump`, no positions)
+  with every module, class and function docstring removed; any other file, or a module that does not parse, its
+  bytes (CRLF read as LF). A comment, a docstring or a blank line changes no record; a name, a constant or a string
+  that is code does.
+- `build.build` deletes its `out` folder's `inputs.json` before it reads anything (#130): a build cut short leaves
+  new glbs and no record, so `build changed` rebuilds it instead of reading the old record as current.
+Why: textures' #107 rebuilt all 11 regions four times (11-13 min each) after review rounds, partly for words: each
+comment or docstring fixed in ground.py made every region stale. An interrupted build kept the record that vouched
+for its predecessor (the unreal lane's review of #122).
+Rejected: hashing the compiled bytecode (it carries line numbers: a comment line above a function moves them);
+ignoring comments by regex (strings with `#` in them).
+Consequences: every record made before this reads stale once (the code part is computed another way): pushed at a
+pause, so each lane rebuilds once at its next session's start, not mid-session. A module's tree is parsed once per
+text per process (50x the cost of hashing it; `stale()` reads every region). A test fails if build code reads
+`__doc__`, `inspect`, line numbers or tracebacks (the assumption this rests on). The record goes before the first
+fetch, not the first write: a build that fails offline drops a record that still matched (one rebuild for nothing),
+the simpler rule. Review PASS-WITH-NOTES, notes fixed; 13 of 13 mutants killed (`world-builder/mutate.py`). The
+saving is between review rounds: of main's 129 commits that changed the code part, 1 changes nothing now.
+- The data part lists only the texture sets `photos.SETS` pins, not the whole `data/cache/textures`: a candidate set
+  fetched into the shared cache to try (textures, #127) made every region of every worktree stale (lessons
+  2026-12-10, textures). 2 of 2 mutants killed.

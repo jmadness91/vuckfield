@@ -190,6 +190,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     region = Region.load(region_id)
     out = out_dir or region.build_dir
     out.mkdir(parents=True, exist_ok=True)
+    (out / inputs.FILE).unlink(missing_ok=True)  # a build cut short leaves no record that vouches for it (#130)
 
     terrain = Terrain.from_geotiff(sources.fetch_dtm(region, refresh))
     dsm = Terrain.from_geotiff(sources.fetch_dsm(region, refresh))

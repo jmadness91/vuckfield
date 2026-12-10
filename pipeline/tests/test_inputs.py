@@ -35,7 +35,7 @@ def tw(tmp_path, monkeypatch):
     for rid, d in defs.items():
         (regs / f"{rid}.json").write_text(json.dumps(d))
     (tmp_path / "world.json").write_text(json.dumps({"regions": ["a", "b", "c"]}))
-    for d in ("a", "b", "c", "textures/Bricks085"):  # the textures sit a folder deeper, one per set
+    for d in ("a", "b", "c", "textures/ambientcg-Bricks085"):  # a pinned set (photos.SETS), a folder deeper
         (cache / d).mkdir(parents=True)
         (cache / d / "f.bin").write_bytes(b"one")
     (pipe / "vuckfield" / "build.py").write_text("x = 1\n")
@@ -53,6 +53,11 @@ def _edit_definition(tw, rid, **change):
     (tw.regs / f"{rid}.json").write_text(json.dumps({**tw.defs[rid], **change}))
 
 
+def _fetch(d: Path):
+    d.mkdir(parents=True)
+    (d / "f.bin").write_bytes(b"a candidate")
+
+
 def _bump_mtime(p: Path):
     st = p.stat()
     os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 10_000_000_000))
@@ -64,6 +69,9 @@ CHANGES = {  # name: (what to do, the parts that must change)
         tw.pipe / "vuckfield" / "builds.py"), {"code"}),
     "the command line (not read by a build)": (lambda tw, mp: (tw.pipe / "vuckfield" / "cli.py").write_text("y = 2\n"),
                                                set()),
+    "a comment in the code": (lambda tw, mp: (tw.pipe / "vuckfield" / "build.py").write_text("x = 1  # why\n"), set()),
+    "a docstring in the code": (lambda tw, mp: (tw.pipe / "vuckfield" / "build.py").write_text(
+        '"""What this module does."""\nx = 1\n'), set()),
     "own definition": (lambda tw, mp: _edit_definition(tw, "a", acceptance=["a new criterion"]), {"region"}),
     "a close neighbour's definition": (lambda tw, mp: _edit_definition(tw, "b", name="B"), {"neighbours"}),
     "a far region's name": (lambda tw, mp: _edit_definition(tw, "c", name="C"), set()),
@@ -78,7 +86,10 @@ CHANGES = {  # name: (what to do, the parts that must change)
     "a part download (ignored)": (lambda tw, mp: (tw.cache / "a" / "g.bin.part").write_bytes(b"x"), set()),
     "a close neighbour's data": (lambda tw, mp: (tw.cache / "b" / "f.bin").write_bytes(b"two!"), {"data"}),
     "a far region's data": (lambda tw, mp: (tw.cache / "c" / "f.bin").write_bytes(b"two!"), set()),
-    "a texture set": (lambda tw, mp: (tw.cache / "textures" / "Bricks085" / "f.bin").write_bytes(b"two!"), {"data"}),
+    "a pinned texture set": (lambda tw, mp: (tw.cache / "textures" / "ambientcg-Bricks085" / "f.bin").write_bytes(
+        b"two!"), {"data"}),
+    "a candidate set fetched, not pinned": (lambda tw, mp: _fetch(tw.cache / "textures" / "ambientcg-Asphalt999"),
+                                            set()),  # #127: candidates in the shared cache rebuilt every region
     "photos off": (lambda tw, mp: mp.setenv("VUCKFIELD_PHOTOS", "0"), {"env"}),
     "a dependency's version": (lambda tw, mp: mp.setattr(inputs.importlib.metadata, "version", lambda n: "0.0"),
                                {"packages"}),
@@ -162,6 +173,47 @@ def test_the_record_keeps_the_data_as_found_plus_what_the_build_downloaded(tw):
     assert inputs.stale("a") == ["data"]
 
 
+def test_code_counts_what_python_runs_not_its_comments_or_docstrings(tmp_path):
+    f = tmp_path / "m.py"
+
+    def code(text: str) -> bytes:
+        f.write_text(text)
+        return inputs._code(f)
+    base = code("def f(a):\n    return a + 1\n\n\nclass C:\n    k = 2\n")
+    assert code('"""Module."""\n# a note\ndef f(a):\n    """Adds one."""\n    return a + 1  # one\n\n\n'
+                'class C:\n    """A class."""\n    k = 2\n') == base
+    assert code("def f(a):\n    return a + 2\n\n\nclass C:\n    k = 2\n") != base  # a constant
+    assert code("def f(b):\n    return b + 1\n\n\nclass C:\n    k = 2\n") != base  # a name
+    assert code('def f(a):\n    return "doc" + a\n\n\nclass C:\n    k = 2\n') != base  # a string that is not a docstring
+    assert code('def f(a):\n    """Only a docstring."""\n') == code("def f(a):\n    pass\n")
+    # only a bare string statement is a docstring: a first statement that assigns or returns a string is code
+    for one, other in [('class C:\n    k = "a"\n', 'class C:\n    k = "b"\n'),
+                       ('def f():\n    return "x"\n', 'def f():\n    return "y"\n'),
+                       ('MODE = "fast"\nx = 1\n', 'MODE = "slow"\nx = 1\n')]:
+        assert code(one) != code(other), one
+    # methods' and async functions' docstrings too; an empty module hashes
+    assert code('class C:\n    def m(self):\n        """Doc."""\n        return 1\n') == code(
+        "class C:\n    def m(self):\n        return 1\n")
+    assert code('async def g():\n    """Doc."""\n    return 1\n') == code("async def g():\n    return 1\n")
+    assert code("") == code("# only a comment\n")
+    broken = "def f(:\n"
+    assert code(broken) == broken.encode()  # does not parse: its bytes
+    g = tmp_path / "d.toml"
+    g.write_bytes(b"a = 1  # comment\r\n")
+    assert inputs._code(g) == b"a = 1  # comment\n"  # not Python: bytes, comments and all
+
+
+def test_no_build_code_reads_its_docstrings_or_line_numbers():
+    """The code part ignores docstrings and positions (D108.7): that holds only while no build reads them."""
+    found = []
+    for f in (PIPELINE / "vuckfield").glob("*.py"):
+        if f.name not in inputs.NOT_READ:
+            for word in re.findall(r"__doc__|\binspect\b|lineno|linecache|__code__|\btraceback\b", f.read_text(
+                    encoding="utf-8")):
+                found.append(f"{f.name}: {word}")
+    assert found == []
+
+
 def test_code_reads_the_same_from_a_crlf_checkout(tmp_path, monkeypatch):
     monkeypatch.setattr(inputs, "PIPELINE", tmp_path)
     (tmp_path / "a.py").write_bytes(b"x = 1\r\ny = 2\r\n")
@@ -212,6 +264,11 @@ def test_build_records_the_snapshot_it_took_before_reading_anything():
     assert len(calls) == 1 and ast.unparse(calls[0].args[0]) == "out" and ast.unparse(calls[0].args[1]) == snap
     outs = [n for n in fn.body if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "out"]
     assert len(outs) == 1 and ast.unparse(outs[0].value) == "out_dir or region.build_dir"
+    # and its old record goes before it reads or writes anything else (#130): a build cut short vouches for nothing
+    lines = [ast.unparse(n) for n in fn.body]
+    drop = next(i for i, s in enumerate(lines) if s == "(out / inputs.FILE).unlink(missing_ok=True)")
+    first_read = next(i for i, s in enumerate(lines) if "sources.fetch" in s or "osm.read" in s)
+    assert lines.index(ast.unparse(outs[0])) < drop < first_read
 
 
 def test_with_building_off_a_stale_region_is_skipped(monkeypatch, tmp_path):
