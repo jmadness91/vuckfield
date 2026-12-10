@@ -18,6 +18,10 @@ A variant is ops joined by '+', each undone before the next variant:
                          prop:HeightFog.fog_inscattering_luminance=0.5,0.6,0.7 (a colour or vector: 3 or 4 numbers);
                          prop:<label>.z=<cm> moves the actor itself. Set with editor notification so the renderer
                          sees it (the level is marked changed; nothing saves it)
+
+A settle sweep (spec "sweep": [[move_s, load_s], ...], #121) shoots no variants: at each view, the reference
+(spec "reference", REFERENCE) first and last and each pair between, every shot after a cut from the view a check
+shoots before it; frames waited, loading and PNG times go in the summary. unreal/Scripts/settle_report.py reads it.
 """
 import json
 import os
@@ -28,9 +32,13 @@ import traceback
 import unreal
 
 from . import _load_manifest, _world_manifest, world_level_path
-from .automation import (SHOT_RES, SHOT_TIMEOUT_S, _after, _find_shot, _level, _out_dir)
+from .automation import (SHOT_RES, SHOT_TIMEOUT_S, _after, _level, _out_dir, _written)
 
 SETTLE_S = 8.0  # Lumen re-converges over a few seconds after lighting or visibility changes
+# A settle sweep (#121): each shot comes after a cut from the view a check shoots before it, settled there PRE_S as a
+# check is (its 2 + 4 s, before #121); REFERENCE (move, load) is shot first and last at each view.
+PRE_S = 6.0
+REFERENCE = (2.0, 10.0)
 
 
 def parse_variant(text):
@@ -166,14 +174,100 @@ def _views(level, viewpoints, cameras):
         views.append((vid, by_id[vid]["location_cm"], (r["pitch"], r["yaw"])))
     for cam in cameras:  # {"id", "location_cm": [x, y, z], "pitch", "yaw"}: a closer look than any viewpoint
         views.append((cam["id"], cam["location_cm"], (cam["pitch"], cam["yaw"])))
-    return path, views
+    return path, views, shot_before(views, len(viewpoints), known)
+
+
+def shot_before(views, n_viewpoints, known):
+    """{view id: (location_cm, (pitch, yaw))}: the view a check shoots just before each one (#121). The first
+    n_viewpoints of `views` are viewpoints of `known` (the level's manifest, in the order a check shoots them): a
+    viewpoint's is the one before it there (the last one's, for the first); a camera's is the view before it in
+    `views` (the last one's, for the first)."""
+    order = [v["id"] for v in known]
+    out = {}
+    for k, (vid, _, _) in enumerate(views):
+        if k < n_viewpoints:
+            v = known[order.index(vid) - 1]
+            r = v["rotation_deg"]
+            out[vid] = (v["location_cm"], (r["pitch"], r["yaw"]))
+        else:
+            _, loc, rot = views[k - 1]
+            out[vid] = (loc, rot)
+    return out
+
+
+def sweep_runs(configs, reference=REFERENCE):
+    """A settle sweep's shots at one view, in order (#121): [(name, (move_s, load_s))], the reference first and last
+    (their difference is the noise floor, as base first and last is for variants), each configuration between."""
+    ref = ("ref", (float(reference[0]), float(reference[1])))
+    runs = [(f"m{float(m):g}-l{float(l):g}", (float(m), float(l))) for m, l in configs]
+    if not runs or any(m < 0 or l < 0 for _, (m, l) in runs):
+        raise ValueError(f"a sweep wants one or more (move_s, load_s) pairs, none negative: {configs!r}")
+    return [ref] + runs + [ref]
+
+
+def _frames(seconds, rec, key):
+    """_after(seconds), counting into rec[key] the frames it waited (its predicate is polled once a tick)."""
+    t = time.time() + seconds
+    rec[key] = 0
+
+    def done():
+        rec[key] += 1
+        return time.time() >= t
+    return done
+
+
+def _shot(file, rec):
+    """Screenshot the viewport to `file`; rec: task_s (until the task said done), png_s (then until the PNG was
+    complete), file, ok."""
+    if os.path.exists(file):
+        os.remove(file)
+    since = time.time()
+    task = unreal.AutomationLibrary.take_high_res_screenshot(SHOT_RES[0], SHOT_RES[1], file)
+    deadline = time.time() + SHOT_TIMEOUT_S
+    yield lambda: time.time() > deadline or task is None or not task.is_valid_task() or task.is_task_done()
+    rec["task_s"] = round(time.time() - since, 3)
+    t, found = time.time(), {}
+    yield _written(file, since, found)
+    rec["png_s"] = round(time.time() - t, 3)
+    rec["file"], rec["ok"] = found["file"], found["file"] is not None
+
+
+def _sweep(spec, summary, views, before, out_dir):
+    """A settle sweep (#121): at each view, every run of sweep_runs(), each after a cut from the view a check shoots
+    before it (settled there pre_s, and loaded, as a check would have): move there, wait move_s, finish loading, wait
+    load_s, shoot. settle_report.py diffs each against the reference."""
+    ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+    runs = sweep_runs(spec["sweep"], spec.get("reference", REFERENCE))
+    pre = float(spec.get("pre_s", PRE_S))
+    summary["high_res_screenshot_delay"] = unreal.SystemLibrary.get_console_variable_int_value(
+        "r.HighResScreenshotDelay")
+    for vid, loc, (pitch, yaw) in views:
+        (bloc, (bpitch, byaw)) = before[vid]
+        for i, (name, (move_s, load_s)) in enumerate(runs):
+            rec = {"view": vid, "index": i, "variant": name, "move_s": move_s, "load_s": load_s}
+            ues.set_level_viewport_camera_info(unreal.Vector(*bloc), unreal.Rotator(roll=0, pitch=bpitch, yaw=byaw))
+            yield _after(pre)
+            unreal.AutomationLibrary.finish_loading_before_screenshot()
+            ues.set_level_viewport_camera_info(unreal.Vector(*loc), unreal.Rotator(roll=0, pitch=pitch, yaw=yaw))
+            yield _frames(move_s, rec, "move_frames")
+            t = time.time()
+            unreal.AutomationLibrary.finish_loading_before_screenshot()
+            rec["loading_s"] = round(time.time() - t, 3)
+            yield _frames(load_s, rec, "load_frames")
+            yield from _shot(os.path.join(out_dir, f"{vid}--{i}-{slug(name)}.png"), rec)
+            summary["shots"].append(rec)
+            unreal.log(f"VUCKFIELD EXPERIMENT {vid} [{i}] {name}: {rec['file'] or 'MISSING'} ({rec['move_frames']} + "
+                       f"{rec['load_frames']} frames; loading {rec['loading_s']} s, task {rec['task_s']} s, "
+                       f"png {rec['png_s']} s)")
 
 
 def _steps(spec, summary):
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
     variants = [(v, parse_variant(v)) for v in spec["variants"]]  # fail on a typo before anything loads
-    path, views = _views(spec["level"], spec.get("viewpoints", []), spec.get("cameras", []))
+    if spec.get("sweep"):
+        sweep_runs(spec["sweep"], spec.get("reference", REFERENCE))  # likewise
+    path, views, before = _views(spec["level"], spec.get("viewpoints", []), spec.get("cameras", []))
     out_dir = spec["out_dir"]
     os.makedirs(out_dir, exist_ok=True)
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
@@ -183,6 +277,9 @@ def _steps(spec, summary):
     les.editor_set_viewport_realtime(True)
     les.editor_set_game_view(True)
     yield _after(3.0)
+    if spec.get("sweep"):
+        yield from _sweep(spec, summary, views, before, out_dir)
+        return
     settle = float(spec.get("settle_s", SETTLE_S))
     for vid, loc, (pitch, yaw) in views:
         ues.set_level_viewport_camera_info(unreal.Vector(*loc), unreal.Rotator(roll=0, pitch=pitch, yaw=yaw))
@@ -205,8 +302,9 @@ def _steps(spec, summary):
                 task = unreal.AutomationLibrary.take_high_res_screenshot(SHOT_RES[0], SHOT_RES[1], file)
                 deadline = time.time() + SHOT_TIMEOUT_S
                 yield lambda: time.time() > deadline or task is None or not task.is_valid_task() or task.is_task_done()
-                yield _after(1.0)
-                found = _find_shot(file, since)
+                got = {}
+                yield _written(file, since, got)
+                found = got["file"]
                 summary["shots"].append({"view": vid, "index": i, "variant": name, "file": found, "ok": found is not None})
                 unreal.log(f"VUCKFIELD EXPERIMENT {vid} [{i}] {name}: {found or 'MISSING'}")
             finally:
@@ -219,6 +317,8 @@ def run(spec_path):
         spec = json.load(f)
     spec.setdefault("out_dir", os.path.join(_out_dir(), "experiments", spec.get("name", "experiment")))
     summary = {"spec": spec, "shots": [], "error": None}
+    # experiment.ps1 stops the editor timeout_min after starting it; the editor's own limit leaves it 2 for starting up
+    limit_s = max(5.0, float(spec.get("timeout_min", 20)) - 2.0) * 60
     steps = _steps(spec, summary)
     state = {"wait": lambda: True, "t0": time.time(), "done": False, "busy": False, "handle": None}
 
@@ -240,8 +340,8 @@ def run(spec_path):
             return
         state["busy"] = True
         try:
-            if time.time() - state["t0"] > 20 * 60:
-                summary["error"] = "timed out after 20 minutes"
+            if time.time() - state["t0"] > limit_s:
+                summary["error"] = f"timed out after {limit_s / 60:.0f} minutes"
                 finish()
             elif state["wait"]():
                 state["wait"] = next(steps)

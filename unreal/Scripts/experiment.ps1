@@ -22,6 +22,11 @@
   are fixed; their viewpoints are looked up again in the new manifest, and a street viewpoint follows the ground, so
   after a change to the ground it is not quite the same camera (use -Camera for that).
   Measure and pair the shots with unreal\Scripts\compare_shots.py.
+  -Sweep (#121) shoots no variants: a settle sweep. At each view, the reference (-Reference, move:load seconds) first
+  and last and each -Sweep pair between, every shot after a cut from the view a check shoots before it (-PreSeconds
+  there first). Read it with unreal\Scripts\settle_report.py experiments\<Name>. Quote the pairs:
+    unreal\Scripts\experiment.ps1 -Name settle -Level world -Viewpoints harlands--aerial, west-park--seam-east-rocks-road `
+      -Sweep "2:4", "1:1.5", "0.5:1", "0.5:0.5", "0.25:0.25" -TimeoutMinutes 30
 #>
 param(
   [Parameter(Mandatory)][string]$Name,
@@ -29,12 +34,25 @@ param(
   [string[]]$Viewpoints = @(),                   # viewpoint ids from that level's manifest
   [string[]]$Camera = @(),                       # "id=x,y,z,pitch,yaw" (cm, degrees) for a closer look
   [string[]]$CamerasFrom = @(),                  # earlier experiments' spec.json files: their views again, then these
-  [Parameter(Mandatory)][string[]]$Variants,
+  [string[]]$Variants = @(),
   [double]$SettleSeconds = 8,
+  [string[]]$Sweep = @(),                        # "move:load" seconds after a cut, e.g. "2:4" (a check's, before #121)
+  [string]$Reference = "2:10",
+  [double]$PreSeconds = 6,
   [string]$Engine = "",
   [int]$TimeoutMinutes = 20
 )
 $ErrorActionPreference = "Stop"
+if (-not $Variants.Count -and -not $Sweep.Count) { throw "give -Variants, or -Sweep for a settle sweep" }
+if ($Variants.Count -and $Sweep.Count) { throw "-Variants or -Sweep, not both" }
+function ConvertTo-Pair([string]$text) {
+  $v = [double[]]($text -split "[:,]")
+  if ($v.Count -ne 2 -or $v[0] -lt 0 -or $v[1] -lt 0) { throw "'$text': want move:load seconds, e.g. 2:4" }
+  , $v
+}
+$pairs = @(foreach ($s in $Sweep) { , (ConvertTo-Pair $s) })
+$ref = ConvertTo-Pair $Reference
+if ($Sweep.Count) { $Variants = @("base") }
 if (Get-Process UnrealEditor -ErrorAction SilentlyContinue) { throw "an Unreal editor is already running; one run at a time" }
 $project = (Resolve-Path (Join-Path $PSScriptRoot "..\Vuckfield.uproject")).Path
 $script = Join-Path $PSScriptRoot "experiment.py"
@@ -74,7 +92,8 @@ if ($dup) { throw "views named twice (their shots would overwrite each other): $
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }  # only once everything above has been accepted
 New-Item -ItemType Directory -Force $out | Out-Null
 $spec = [ordered]@{ name = $Name; level = $Level; viewpoints = @($Viewpoints); cameras = @($cams);
-                    variants = @($Variants); settle_s = $SettleSeconds; out_dir = $out }
+                    variants = @($Variants); settle_s = $SettleSeconds; out_dir = $out; timeout_min = $TimeoutMinutes }
+if ($Sweep.Count) { $spec.sweep = $pairs; $spec.reference = $ref; $spec.pre_s = $PreSeconds }
 $specPath = Join-Path $out "spec.json"
 $spec | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 $specPath
 

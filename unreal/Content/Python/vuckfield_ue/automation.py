@@ -35,6 +35,7 @@ TIMEOUT_S = 110 * 60  # the editor now starts before the pipeline (#103): ~10 mi
 SETTLE_AFTER_MOVE_S = 2.0   # let streaming see the new camera before forcing loads
 SETTLE_AFTER_LOAD_S = 4.0   # Lumen and temporal AA accumulate over frames after the camera stops
 SHOT_TIMEOUT_S = 60.0
+SHOT_FILE_TIMEOUT_S = 10.0   # after the task reports done, how long the PNG may take to be written (#121)
 WALK_DILATION = 3.0          # game time runs 3x so a 1 km walk at sprint (6 m/s) takes ~1 real minute
 # A full check walks at 5x first (#103: 17 world walks took 15.8 min at 3x). A walk that fails at 5x is walked again at
 # 3x, which stays the test (D47 rejected faster walks as a different test): both results are recorded.
@@ -55,11 +56,12 @@ def _after(seconds):
     return lambda: time.time() >= t
 
 
-def _find_shot(requested, since):
+def _find_shot(requested, since, complete=lambda p: True):
     """take_high_res_screenshot may honour the absolute path or write under Saved/Screenshots;
-    accept either, newest file whose name starts with the requested stem."""
+    accept either, newest file whose name starts with the requested stem. complete(path): whether the file is
+    whole yet (a file still being written is neither returned nor moved)."""
     if os.path.isfile(requested) and os.path.getmtime(requested) >= since:
-        return requested
+        return requested if complete(requested) else None
     stem = os.path.splitext(os.path.basename(requested))[0]
     shots = os.path.join(_full(unreal.Paths.project_saved_dir()), "Screenshots")
     found = [p for p in glob.glob(os.path.join(shots, "**", stem + "*"), recursive=True)
@@ -67,8 +69,35 @@ def _find_shot(requested, since):
     if not found:
         return None
     newest = max(found, key=os.path.getmtime)
+    if not complete(newest):
+        return None
     shutil.move(newest, requested)
     return requested
+
+
+PNG_END = b"IEND\xaeB`\x82"  # a PNG's last 8 bytes: the IEND chunk and its CRC
+
+
+def png_complete(path):
+    """Whether the PNG at `path` has been written to its end (#121: the engine writes it on a worker thread after
+    the screenshot task reports done; 1 s was waited for it, every shot)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(-len(PNG_END), os.SEEK_END)
+            return f.read() == PNG_END
+    except OSError:  # missing, shorter than 8 bytes, or still held open
+        return False
+
+
+def _written(requested, since, found, timeout_s=SHOT_FILE_TIMEOUT_S):
+    """A step's wait: until the shot's PNG is complete (found["file"]: its path) or timeout_s has passed (found["file"]:
+    None). Polled once a frame."""
+    deadline = time.time() + timeout_s
+
+    def done():
+        found["file"] = _find_shot(requested, since, png_complete)
+        return found["file"] is not None or time.time() > deadline
+    return done
 
 
 def _level(region):
@@ -182,8 +211,7 @@ def _take(ues, location_cm, rotation, path, found):
     task = unreal.AutomationLibrary.take_high_res_screenshot(SHOT_RES[0], SHOT_RES[1], path)
     deadline = time.time() + SHOT_TIMEOUT_S
     yield lambda: time.time() > deadline or task is None or not task.is_valid_task() or task.is_task_done()
-    yield _after(1.0)  # the PNG is written on a worker thread after the task reports done
-    found["file"] = _find_shot(path, since)
+    yield _written(path, since, found)  # the PNG is written on a worker thread after the task reports done
 
 
 def _preimport(region, stop=lambda: False):
