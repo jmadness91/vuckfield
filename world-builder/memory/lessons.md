@@ -522,6 +522,13 @@ one run); "a D number is not yours until it is on main" (D108.1).
   lane, and the next Unreal check's pipeline step, a full rebuild. Fetch candidates into your scratch folder and point
   `photos.TEXTURES_DIR` there (the preview copy: `wip-textures-127/retar.py` on branch `wip/textures-127-scripts`);
   put the chosen set in the cache only with the push that pins it, and say so in the queue.
+- **2026-12-10 (textures, #127): a built test that skips when the feature is absent cannot catch its absence.** The
+  wear's built test skipped a region "built before #127" when its tarmac had no colours: deleting build.py's hook
+  then passed it, on a fresh build too (reviewer FAIL, round 1). Key the skip on a record of the code the build ran
+  (the manifest lists the material's source), never on the output under test. And my mutations covered only the new
+  functions: none of 8 one-line edits to the photo path (FLAT, the tile, the Kind) was caught. Mutate every changed
+  line, plumbing included. Previews from a re-textured copy of build/ cost about 1 min a try: the first tarmac mean
+  (100, 100, 98) drew roads as light as the paving, caught there, not after a 10-minute gate build.
 
 ## Unreal
 

@@ -1,6 +1,6 @@
 # Lane: textures
 
-Last updated: 2026-12-10 (session 6)
+Last updated: 2026-12-10 (session 7)
 Folder `c:\source\vuckfield-textures`, branch `lane/textures`. Owns surface textures (D70):
 `pipeline/vuckfield/textures.py`, `photos.py` (the CC0 sets, pinned), `ground.py` (the ground's vertex colours) and
 `tools/fetch_textures.py`, which surface gets which texture (walls by building kind, roofs' coverings, ground, roads,
@@ -12,38 +12,36 @@ Queue: `gh issue list --label lane:textures`. Unreal cameras: `world-builder/cam
 with the change (D89); check them with `unreal\Scripts\cameras.py check <file>`.
 
 ## Now
-- #107 (D107.1) pushed as b1741ff: UNVERIFIED in Unreal (cameras `world-builder/cameras/107-woods-floor.json`, 7
-  views); the coordinator calls the day's -Full on it. Then the roads batch (#127).
+- #127 step 1 (D127.1) pushed as ba8671f: tarmac a photographed asphalt (ambientCG Asphalt015, in data/cache since
+  16:46), mean (84, 84, 83), worn per vertex by place (1 to 0.6, patches 4-60 m). UNVERIFIED in Unreal (cameras
+  `world-builder/cameras/127-tarmac.json`, 7 views). Steps 2-4 of #127's plan (its comment of 2026-12-10) need the
+  town lane: the split of `Streets.paved` by OSM surface, the markings' geometry; #134 (town): paths kerbed paving.
 
 ## Done this session
-- #123 (p1, blocked budletts): `roofs._caps` crashed where a band's clip only touched its slope along a line (a
-  GeometryCollection has no boundary). Fixed in 062a687: the outline reads the placed bands' polygons (`_areal`);
-  6,385 cap calls in 10 regions identical to main's, budletts builds. Not visual; closed.
-- #107 (D107.1): the woods' floor near black in Unreal, sunlit litter sandy by the Uck. Litter only where the canopy
-  is dense over 8 m (a tree belt's floor, a wood's edge, single trees in a clearing: rough grass); litter
-  (140, 100, 56), as light as a lawn; the grass texture's mean (148, 118, 66) so a tint can be that red; CROWN_SHADE
-  not on the litter; a region reads its neighbours' LIDAR past its own (seams exact). Blender pairs (session
-  scratchpad, `textures-s6\after107\pairs\`, before main 062a687). Ground away from woods unchanged (0 of 1.5 M
-  vertices moved > 1.5 sRGB). Reviewer PASS-WITH-NOTES in 3 rounds, notes fixed. Pushed as b1741ff, UNVERIFIED.
-- Opened #127 (the roads and paving batch). Branch `wip/textures-107` is merged (deleted).
+- #127 planned on the issue: Uckfield's footways are asphalt (sidewalks tagged 5.0 km asphalt, 0.24 km slabs), 11.5 km
+  of paths unsealed and 27.8 km untagged, markings by `lanes`/class, per-street UVs only for flags. Step 1 previewed
+  in Blender (session scratchpad `textures-s7\r127\final\pairs\`; (100, 100, 98) drew roads as light as the paving),
+  reviewed (round 1 FAIL on tests: the photo path and the build hook unguarded; round 2 PASS-WITH-NOTES, fixed; 24
+  mutants killed), gate: 11 regions built in 10.2 min, 1509 passed. Pushed as ba8671f, UNVERIFIED.
+- #107 PASS on b1741ff (-Full) and closed: shade brown, not black (Unreal +55-60 % at Boothland Wood). Sunlit litter
+  reads orange (18 % lighter than the lawn); one tint cannot fix sun without greying shade (Blender tries
+  (124, 100, 66), (132, 100, 60)): the owner's choice on #114 (keep / duller / a litter texture of its own).
+- #135 looked at (not fixed): not BLAS threads, not memory layout; 610 channel values sit within 1e-4 of a rounding
+  edge. Scripts: branch `wip/textures-127-scripts` (`wip-textures-127/`: retar.py, recolour.py, topdown.py, ...).
 
 ## Next
-1. The -Full's pairs of `107-woods-floor.json`: is the floor brown with some light, not black (shade luminance in
-   Blender 29 -> 38; Unreal drew it ~25 % lighter than Blender)? Judge sunlit litter in woods' gaps (orange from the
-   air) and the darker rough grass under crowns at woods' edges. If still too dark: a woodland-floor texture of its
-   own (terrain split per material, the town lane's say). If too orange in sun: litter (132, 100, 60) (luminance
-   0.143, red over green 1.82, a measured litter's).
-2. #127 roads and paving: photographic tarmac with wear, markings, per-street UVs, paving along the kerb. With the
-   next edit of textures.py: its comment at :118 ("a door lies whole on its wall piece") is stale since #105.
-3. #106 (p3, party-wall roof courses), #125 (cache the texture maps on disk: ~12 CPU-min a full rebuild), #100, #93.
-- Scratch files go in the session scratchpad's `textures-s<n>\` folder (D108.6); mutation checks through
-  `world-builder/mutate.py`.
+1. The next check's pairs of `127-tarmac.json`: asphalt darker than the paving, patches from the air, the platform one
+   grey. Too light or dark in Unreal: TARMAC_MEAN (photos.py).
+2. #127 step 2 when town agrees the split (footway asphalt = ambientCG Asphalt031, flags = Poly Haven
+   concrete_pavement_02, paths = gravel_ground_01, a kerb material on the pavement's skirt); then steps 3 and 4.
+3. #135 (round the maps so a 1-ulp wobble cannot flip a level), #106, #125, #100, #93.
+- Scratch files in the session scratchpad's `textures-s<n>\` (D108.6); candidate sets there too, never in data/cache.
 
 ## Known, not fixed
 - Ground: the outer ring's grass is 4x larger (invisible past 5 km); the surround has no woods or fields of its own;
   the regions fade to countryside over the last 30 m at the world's edge. `build changed` does not rebuild the
   surround: after a ground change, `python -m vuckfield surround` (30 s; an old surround draws the same).
-- #107: brown litter patches under single trees in a clearing (#107 called them fine) are rough grass now (#114).
+- #107: brown litter patches under single trees in a clearing are rough grass now; sunlit litter reads orange (#114).
 - #95 (#100): caps on pitch breaks 19 m, one-sided 12 m, apex notches and junction slots; about 1 % of open eave
   length starts mid-course; semis' courses step at the party wall (geometry, #106); 423 mortared cap ends. Cap tests
   cannot see closing faces drawn on inner edges (#123 review, N14).
@@ -51,5 +49,5 @@ with the change (D89); check them with `unreal\Scripts\cameras.py check <file>`.
   whose floor flips between two bays (worst 0.41 m); 33 m^2 clad below the first floor.
 
 ## Blocked / waiting on user
-- #114 the ground batch and the woods' floor (now also: single trees' litter patches gone); #112 slate ridges grey or
+- #114 the ground batch and the woods' floor (Unreal pairs and three options posted 2026-12-10); #112 slate ridges grey or
   red; #113 tile-hanging's painted shadow.
