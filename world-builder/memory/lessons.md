@@ -295,6 +295,23 @@ one run); "a D number is not yours until it is on main" (D108.1).
   at 1 job, built during the -Full's Unreal phase) was ready when the turn came; #124 was bit-identical, so it held.
   A test-only change does not make `build changed` rebuild (it keys on the pipeline's code): review notes on tests
   cost no build.
+- **2026-12-10 (town, #101): judge "the outside of a bend" by every way leaving the node, not by what crosses the
+  patch you draw.** Session 17's prototype vetoed a wedge only where a third centreline crossed it.
+  - At River Way (town-centre 547319/120944) a service road leaves the outside of a 36-deg bend beside the wedge, not
+    through it, and the hull paved 2.1 m^2 into its mouth.
+  - At every T-junction it filled the side road's pair with each main way: rings of 12-15 m^2 under the other way's
+    band, a pavement stub wherever that band is missing.
+  - The rule that holds: round a node, only the two ways either side of a gap over 180 deg make a bend.
+  - Plotting each fill that added paving (`town18\plot101.py`) found both. So did one fresh capture: budletts'
+    Millwood Lane showed the two-width ring's sliver, a new ramp end, which the 12-09 captures (no budletts) could not.
+- 2026-12-10 (town, #101): a test helper that fills in the inputs the code reads hides the code that computes them.
+  - `_fills` gave every way a band, so the review's mutants that dropped band-less or service ways from the veto
+    survived. 4 of the review's 6 surviving mutants were that or a parameter at its trivial value (the node at vertex
+    1 of a 3-vertex way).
+  - Keep one test of each rule through the function that feeds it (`plan`), with the real data's odd case (a
+    band-less service road).
+  - Measures on captured inputs cannot see meshing: hempstead's paving lost 1.54 m^2 to an earcut re-triangulation
+    while its plan polygon was unchanged. Only the built glbs show that (Promoted 1).
 
 ## Buildings
 
