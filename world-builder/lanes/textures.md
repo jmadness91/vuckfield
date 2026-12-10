@@ -13,9 +13,11 @@ with the change (D89); check them with `unreal\Scripts\cameras.py check <file>`.
 
 ## Now
 - #127 step 1 (D127.1) pushed as ba8671f: tarmac a photographed asphalt (ambientCG Asphalt015, in data/cache since
-  16:46), mean (84, 84, 83), worn per vertex by place (1 to 0.6, patches 4-60 m). UNVERIFIED in Unreal (cameras
-  `world-builder/cameras/127-tarmac.json`, 7 views). Steps 2-4 of #127's plan (its comment of 2026-12-10) need the
-  town lane: the split of `Streets.paved` by OSM surface, the markings' geometry; #134 (town): paths kerbed paving.
+  16:46), mean (84, 84, 83), worn per vertex by place (1 to 0.6, patches 4-60 m). In the -Quick of 17:02 (its
+  verdict: the unreal lane's): pairs of `world-builder/cameras/127-tarmac.json` judged as meant (Sand Ridge road 0.56
+  of the paving's luminance in Unreal, 0.48 in Blender; Unreal draws tarmac 1.3-1.5x Blender's; the platform one
+  grey); TARMAC_MEAN kept. Looks: the owner's. Steps 2-4 of #127's plan (its comment of 2026-12-10) need the town
+  lane: the split of `Streets.paved` by OSM surface, the markings' geometry; #134 (town): paths kerbed paving.
 
 ## Done this session
 - #127 planned on the issue: Uckfield's footways are asphalt (sidewalks tagged 5.0 km asphalt, 0.24 km slabs), 11.5 km
@@ -26,15 +28,16 @@ with the change (D89); check them with `unreal\Scripts\cameras.py check <file>`.
 - #107 PASS on b1741ff (-Full) and closed: shade brown, not black (Unreal +55-60 % at Boothland Wood). Sunlit litter
   reads orange (18 % lighter than the lawn); one tint cannot fix sun without greying shade (Blender tries
   (124, 100, 66), (132, 100, 60)): the owner's choice on #114 (keep / duller / a litter texture of its own).
-- #135 looked at (not fixed): not BLAS threads, not memory layout; 610 channel values sit within 1e-4 of a rounding
-  edge. Scripts: branch `wip/textures-127-scripts` (`wip-textures-127/`: retar.py, recolour.py, topdown.py, ...).
+- #135 found (not fixed): the 46 pixels are one value drawn twice, roof_clay's green at (469, 448) and (981, 448),
+  71.4999957: one float32 step under a rounding edge (50 such values a tile). No wobble reproduced (threads, heap,
+  memory offsets, numpy's power/exp/log: all bit-identical). Rounding cannot fix it; #125 (maps made once, on disk)
+  can. Scripts: branch `wip/textures-127-scripts` (`wip-textures-127/`: retar.py, recolour.py, clay*.py, ...).
 
 ## Next
-1. The next check's pairs of `127-tarmac.json`: asphalt darker than the paving, patches from the air, the platform one
-   grey. Too light or dark in Unreal: TARMAC_MEAN (photos.py).
-2. #127 step 2 when town agrees the split (footway asphalt = ambientCG Asphalt031, flags = Poly Haven
+1. #127 step 2 when town agrees the split (footway asphalt = ambientCG Asphalt031, flags = Poly Haven
    concrete_pavement_02, paths = gravel_ground_01, a kerb material on the pavement's skirt); then steps 3 and 4.
-3. #135 (round the maps so a 1-ulp wobble cannot flip a level), #106, #125, #100, #93.
+2. #125 (the texture maps on disk, keyed by their inputs: ~1 min off every region's build, and closes #135).
+3. #106, #100, #93. Owner answers on #114 (the woods' floor), #112, #113.
 - Scratch files in the session scratchpad's `textures-s<n>\` (D108.6); candidate sets there too, never in data/cache.
 
 ## Known, not fixed
