@@ -21,7 +21,7 @@ sources, rail, water, trees' placement (shared with care: build.py, meshes.py). 
     8 terrain vertices moved, all at fills; the largest, nursery-lane 547668/119924, rose +1.00 m to the pavements'
     level. Buildings, doors, water and decks are unchanged.
   - **Review rv18:** PASS-WITH-NOTES. Its 6 surviving mutants are now killed by new tests; mutants 25/26 (M3
-    equivalent) + 6/6. Full pytest: see Next 1.
+    equivalent) + 6/6. Full pytest on 0e3a9b7 + 5680759: 1,564 passed.
   - **Camera file** `101-bend-wedges.json` (8 views), UNVERIFIED in Unreal. Blender pairs:
     `c:\source\vuckfield-town\previews\b101\after\pairs\`.
 - **#127:** agreed steps 2 and 4 with the textures lane, on terms. `Streets.paved` stays whole for shaping and is
