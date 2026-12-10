@@ -114,6 +114,13 @@ one run); "a D number is not yours until it is on main" (D108.1).
   Batch 2 (D81: floors follow the door down) cut the doors over their ground from 743 to 298 and raised paving over
   sills from 36 to 291 by more than 15 cm. #92's consequences were re-measured on it and #94 became urgent. Before
   recording a change's numbers, check what main gained since the base you measured on, and measure again on it.
+- **2026-12-10 (coordinator, #108): a staleness check is tested by changing each input it must cover, not by
+  comparing two records.** `build changed`'s first tests set parts by hand and checked `stale()` compared them: they
+  passed with VUCKFIELD_PHOTOS and Pillow unrecorded, and 19 of 26 mutants of the fingerprint survived. A temporary
+  three-region world where each kind of input (code, definition, a near and a far neighbour, data, env, packages,
+  world membership) is changed once, expecting exactly its part to change, killed all 31; a test that greps the
+  pipeline for environment reads guards the next one. Split a push whose review fails on one part: the docs and
+  the queue went out first (5aa3a3f) so four lanes could start, the pipeline part after round 2.
 
 ## Town
 

@@ -28,6 +28,7 @@ import numpy as np
 import pytest
 
 import regions
+from vuckfield import inputs
 
 ROOT = Path(__file__).resolve().parents[2]
 WORLD = ROOT / "build" / "world"
@@ -136,7 +137,7 @@ def newest_input() -> float:
     """The newest modification time of anything a build reads from the repo. Git rewrites only the files a commit,
     checkout or rebase changes, so a build made after an edit is fresh until someone pulls new pipeline code."""
     newest = 0.0
-    for rel in INPUTS:
+    for rel in INPUTS:  # the surround's rule; regions are judged by their records (region_files)
         p = ROOT / rel
         files = [f for f in p.rglob("*") if f.is_file() and "__pycache__" not in f.parts] if p.is_dir() else [p]
         newest = max([newest] + [f.stat().st_mtime for f in files if f.exists()])
@@ -162,8 +163,9 @@ def region_files(region_id: str) -> list[tuple[str, Path, dict]]:
     if not regions.built(region_id):
         pytest.skip(f"{region_id} not built")
     m = regions.manifest(region_id)
-    if _stale(_built_at(m)):
-        pytest.skip(f"{region_id}: build/ is older than the pipeline's inputs (rebuild: python -m vuckfield build all)")
+    why = inputs.stale(region_id)  # what the build read against its inputs now (D108.2), not file times
+    if why:
+        pytest.skip(f"{region_id}: built from other inputs ({', '.join(why)}): python -m vuckfield build changed")
     folder = regions.path(region_id)
     out = [(f["file"], folder / f["file"], f) for f in m["files"].values() if f["file"].endswith(".glb")]
     out += [(p["file"], folder / p["file"], {}) for p in (m.get("trees") or {}).get("prototypes", {}).values()]

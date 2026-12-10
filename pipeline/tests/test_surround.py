@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 import shapely
 
+import regions  # tests/regions.py
 from vuckfield import meshes, surround, world
 from vuckfield.region import Region
 from vuckfield.terrain import Terrain
@@ -207,8 +208,8 @@ def test_rings_fit_round_the_real_data():
         pytest.skip("surround or region DTMs not cached here (python -m vuckfield surround fetches them)")
     terrain_for, surface_for = surround.default_sources()
     surfaces = {r.id: surface_for(r) for r in REGIONS}
-    if not all((r.build_dir / "manifest.json").exists() for r in REGIONS):
-        pytest.skip("regions not built here (their manifests list the aprons)")
+    if not all(regions.built(r.id) for r in REGIONS):  # stale ones too, with VUCKFIELD_TEST_BUILD=0 (D108.2)
+        pytest.skip("regions not built here, or built from other inputs (their manifests list the aprons)")
     aprons = surround.built_aprons(REGIONS)
     layers = surround.layers(REGIONS, terrain_for, lambda r: surfaces[r.id], aprons)
     assert_rings_fit(layers, lambda r: surfaces[r.id])

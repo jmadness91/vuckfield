@@ -2926,3 +2926,21 @@ reviewer already serves every lane; one long lessons file in date order with tag
 Consequences: new agent files became spawnable types within the session that wrote them (2026-12-10, minutes
 later); where a type is missing, spawn `general-purpose` with the agent file's text. Revisit the push queue and the
 report shape at the next retro, with its numbers.
+
+## D108.5: A build's record also holds the environment it ran in, and the data as it found it
+2026-12-10. #108. Refines D108.2 after its review (round 1 FAIL), before its code reached main.
+- A part `env`: the environment variables that change what a build draws (`inputs.ENV`: VUCKFIELD_PHOTOS, default
+  1). A test fails on any other `VUCKFIELD_*` read in the pipeline (VUCKFIELD_OFFLINE is exempt: it decides only
+  whether missing data is fetched, and the data part sees what was there).
+- The data part is the cache as the build found it when it started (`inputs.snapshot`), plus only the files absent
+  then and present at the end (its own downloads). A file another process replaced meanwhile keeps its old entry, so
+  the next `build changed` rebuilds.
+- `pillow` is a declared dependency (photos.py and textures.py import it; it came only through matplotlib, a dev
+  extra), so the packages part sees its version. The neighbours part says whether the region is in the world.
+- With building on, pytest names stale regions in its report header; with VUCKFIELD_TEST_BUILD=0 they are skipped.
+Why: the reviewer showed a photos-off build reading "as built" (`textures.sources()` procedural against
+ambientcg), and 19 of 26 mutants of inputs.py surviving its tests. The tests now change each kind of input in a
+temporary world and expect exactly its part to change: 31 of 31 mutants killed.
+Rejected: recording every environment variable (paths and user names differ between lanes and would mark every
+copied build stale); hashing the data files' contents (the 2.1 GB cache read for every check).
+Consequences: records made before this lack `env` and read as stale once: rebuild (or copy a fresh build).

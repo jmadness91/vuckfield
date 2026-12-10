@@ -5,6 +5,7 @@ from collections import Counter
 
 import hashlib
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,7 +13,7 @@ import numpy as np
 import shapely
 import trimesh
 
-from . import aerial, align, bridges, floors, glb, ground, heightmap, meshes, osm, outlines, rail, roofs, routes, sources, steps, streets, textures, trees, viewpoints, water, world
+from . import aerial, align, bridges, floors, glb, ground, heightmap, inputs, meshes, osm, outlines, rail, roofs, routes, sources, steps, streets, textures, trees, viewpoints, water, world
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -185,6 +186,7 @@ def shift_field(region: Region, alignment: align.Alignment) -> tuple[align.Shift
 
 
 def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) -> dict:
+    started, read = time.time(), inputs.snapshot(region_id)  # what this build reads, for `build changed` (D108.2)
     region = Region.load(region_id)
     out = out_dir or region.build_dir
     out.mkdir(parents=True, exist_ok=True)
@@ -464,5 +466,6 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         ],
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    inputs.record(out, read, region_id, time.time() - started)
     return manifest
 

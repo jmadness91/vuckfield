@@ -59,7 +59,8 @@ python -m vuckfield build all      # every region into build/regions/, then the 
 ```
 macOS / Linux: the same, with `python3 -m venv .venv` and `source .venv/bin/activate`.
 
-Run `python -m vuckfield build all` again after pulling changes to the pipeline or region files.
+After pulling changes to the pipeline or region files, run `python -m vuckfield build changed`: it rebuilds only
+the regions whose inputs changed (D108.2).
 
 ### 3. Open in Unreal and build the level
 1. Double-click `unreal/Vuckfield.uproject`.

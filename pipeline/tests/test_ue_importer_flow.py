@@ -380,7 +380,9 @@ def test_the_pipelines_glbs_name_every_map_the_material_check_follows(tmp_path):
     """The contract between the pipeline's glbs (glb.py; the textures lane's maps) and the check: every textured
     material and every map named, and M_x's base colour T_x. Otherwise the check fails a good import."""
     ue = _import_ue(fake_unreal(tmp_path))
-    files = sorted((ROOT / "build" / "regions").glob("*/*.glb"))
+    files = sorted(f for f in (ROOT / "build" / "regions").glob("*/*.glb") if regions.built(f.parent.name))
+    if not files:
+        pytest.skip("no region built from the present inputs (python -m vuckfield build changed)")
     for f in files:
         for name, maps in ue._glb_maps(str(f)).items():
             assert not name.startswith("#"), (f.name, name)

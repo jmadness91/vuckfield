@@ -12,6 +12,7 @@ dependencies = [
   "trimesh>=4.0",
   "mapbox_earcut>=1.0",
   "scipy>=1.11",  # trimesh vertex normals
+  "pillow>=10",  # photos.py, textures.py: texture images (came only through matplotlib, a dev extra)
 ]
 
 [project.optional-dependencies]

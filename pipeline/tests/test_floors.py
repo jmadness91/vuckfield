@@ -265,6 +265,7 @@ def test_every_region_a_strip_reaches_draws_it_alike():
 def paving_under_along_kept_lines(path):
     """{(region, road): (m^2 of paving more than UNDER_M under the ground drawn inside the strip, the deepest (depth,
     e, n))} on the built world at `path` (regions.path): the paving's top faces, 10 points a face."""
+    import regions
     import trimesh
     from test_world import _drawn_grid
     bary = (np.array([(a, b, 3 - a - b) for a in range(4) for b in range(4 - a)], float) / 3 + 1 / 3) / 2
@@ -278,8 +279,8 @@ def paving_under_along_kept_lines(path):
         mine = [(name, s.intersection(box)) for name, s in strips if s.intersects(box)]
         if not mine:
             continue
-        if not (path(rid) / "manifest.json").exists():
-            pytest.skip(f"{rid} not built")
+        if not (path(rid) / "manifest.json").exists() or rid in regions.STALE:  # stale: D108.2
+            pytest.skip(f"{rid} not built, or built from other inputs")
         o = json.loads((path(rid) / "manifest.json").read_text())["coordinates"]["origin_bng"]
         tops = []
         for g in trimesh.load(path(rid) / "roads.glb", force="scene").geometry.values():

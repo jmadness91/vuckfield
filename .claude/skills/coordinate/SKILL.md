@@ -37,6 +37,8 @@ Unreal check, an owner answer or another lane, and when you hand off.
 ```
 
 ## Relay
+- SendMessage reaches a lane that is still running at its next tool call ("queued for delivery"): send a relay as
+  soon as you have it, not when the lane next stops. A stopped lane is resumed by the same call.
 - On each report: log it; act on NEEDS; resume the lane with what it needs or its next goal. Relay facts that move
   another lane's base (a pipeline push it will rebase onto, a shared surface changed, a review it must give) to that
   lane when you next resume it, in the brief's "Known from other lanes" form.
