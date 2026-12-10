@@ -934,3 +934,84 @@ def test_an_end_on_the_outline_reads_no_gap():
     poly = Polygon([(0, -4), (10 - 4e-9, -4), (10 + 2.5e-9, 2.5), (12, 2.5), (12, 4), (0, 4)])
     gable = roofs.Wing(roofs.Frame(5.0, 0.0, 1.0, 0.0, 5.0, 4.0), "gabled", 4.0, 2.0)
     assert wings.ledges([gable], poly) == [] and wings.ledges([gable], poly, d50=True) == []
+
+
+# #124: the roof fit's hot lines rewritten for speed must give the same bits as the lines they replaced (the bar for
+# the change was every region's glbs byte for byte); each is checked here against the old line, kept as written.
+
+def _hypothesis_samples(seed=7):
+    """Samples over L_PLAN's roof in the frame of its outline (a along x), with noise, a tree and some ground."""
+    rng = np.random.default_rng(seed)
+    x, y = rng.uniform(40, 52, 700), rng.uniform(40, 56, 700)
+    keep = shapely.contains_xy(L_PLAN, x, y)
+    x, y = x[keep], y[keep]
+    h = envelope_z(L_ROOF, x, y) + rng.normal(0, 0.15, len(x))
+    h[:9] += 4.0  # a tree over a corner: residuals past CLIP_M
+    return x - 46.0, y - 48.0, np.maximum(h, wings.LOW_M)
+
+
+def _hypotheses():
+    boxes = [(-6, 6, -8, -2), (-6, 0, -8, 8), (-6, 6, -8, 8), (-3, 0, 2, 8), (0, 6, -5, -2), (20, 24, 20, 24)]
+    return [w for bx in boxes for w in wings._shapes(*bx)]
+
+
+def test_with_is_replace():
+    w = wings._shapes(0.0, 6.0, 0.0, 4.0)[3]
+    for fields in ({"eave": 3.25, "rise": 1.5}, {"a1": 5.5}, {"shape": "shed", "high": 4.0, "n": 2}, {}):
+        new, old = wings._with(w, **fields), dataclasses.replace(w, **fields)
+        assert new == old and hash(new) == hash(old) and vars(new) == vars(old) and type(new) is wings._Box
+        assert new is not w
+    assert vars(w) == vars(wings._shapes(0.0, 6.0, 0.0, 4.0)[3])  # the original is left as it was
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        wings._with(w, eave=1.0).eave = 2.0
+
+
+def test_costs_are_the_old_lines_bits():
+    a, b, h = _hypothesis_samples()
+    _, Z = wings._fit_all(_hypotheses(), a, b, h)
+    rng = np.random.default_rng(1)
+    buf = np.empty_like(Z)
+    for z in (np.full(len(h), 2.5), Z[3], np.maximum(Z[0], rng.uniform(2, 9, len(h)))):  # one buffer, reused
+        old = np.minimum((np.maximum(z[None, :], Z) - h[None, :]) ** 2, wings.CLIP_M ** 2).sum(1)
+        new = wings._costs(z, Z, h, buf)
+        assert new.dtype == old.dtype and np.array_equal(new, old) and new.tobytes() == old.tobytes()
+    assert np.isinf(Z).any() and (np.minimum((np.maximum(2.5, Z) - h) ** 2, 1.0) == 1.0).any()  # boxes and clips
+
+
+def _fit_all_old(hyps, a, b, h):
+    """wings._fit_all as it was before #124 (one chunk)."""
+    M, F = wings._masks_and_heights(hyps, a, b)
+    F = F * M
+    n = M.sum(1).astype(float)
+    S1, S2 = F.sum(1), (F * F).sum(1)
+    Sh, Sfh = (M * h).sum(1), (F * h).sum(1)
+    det = n * S2 - S1 ** 2
+    ok = det > 1e-9
+    rise = np.where(ok, (n * Sfh - S1 * Sh) / np.where(ok, det, 1.0), 0.0)
+    eave = (Sh - rise * S1) / np.maximum(n, 1)
+    out, Z = [], []
+    for k, w in enumerate(hyps):
+        if n[k] < 6:
+            continue
+        if w.shape == "flat":
+            w = dataclasses.replace(w, eave=float(np.median(h[M[k]])), rise=0.0)
+        else:
+            w = dataclasses.replace(w, eave=float(eave[k]), rise=float(rise[k]))
+        if not w.plausible():
+            continue
+        out.append(w)
+        Z.append(np.where(M[k], w.eave + w.rise * F[k], -np.inf))
+    return out, np.array(Z) if Z else np.empty((0, len(h)))
+
+
+def test_fit_all_is_the_old_loops_bits():
+    a, b, h = _hypothesis_samples()
+    hyps = _hypotheses()
+    new, Z = wings._fit_all(hyps, a, b, h)
+    old, Z0 = _fit_all_old(hyps, a, b, h)
+    assert new == old and [vars(w) for w in new] == [vars(w) for w in old]
+    assert Z.shape == Z0.shape and Z.dtype == Z0.dtype and Z.tobytes() == Z0.tobytes()
+    assert 0 < len(new) < len(hyps) - 5  # some kept, the empty box's and some implausible ones not
+    assert any(w.shape == "flat" for w in new) and any(w.shape != "flat" for w in new)
+    nothing, Ze = wings._fit_all([w for w in hyps if w.a0 == 20], a, b, h)  # only the box without samples
+    assert nothing == [] and Ze.shape == (0, len(h))

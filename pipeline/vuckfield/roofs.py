@@ -57,6 +57,7 @@ RIDGE_MIN_SIDE = 0.1             # and each slope stands on at least this share 
 FIT_INSET_M = 1.0          # ignore 1 m round the edge: 1 m pixels there blend roof, gutter and ground
 TRIM_FRACTION = 0.15       # refit without the worst 15% of samples (trees, chimneys, dormers)
 LOCAL_SHIFT_M = 1.0        # per-building search radius for sampling (after the region-wide shift)
+LOCAL_BATCH = 200_000      # _local_offset reads the LIDAR for this many samples at once (shifts x points; ~2 MB each)
 HOUSE_SPREAD_M = 2.0       # a house whose roof spans more height than this is not flat
 HOUSE_TYPES = {"house", "detached", "semidetached_house", "terrace", "residential", "bungalow"}
 SMALL_UNTYPED_M2 = 200.0   # building=yes this small is almost always a house in Ridgewood
@@ -719,12 +720,19 @@ def _local_offset(way: Way, dtm: Terrain, dsm: Terrain,
     if len(pts) < 6:
         return float(around[0]), float(around[1])
     steps = np.arange(-LOCAL_SHIFT_M, LOCAL_SHIFT_M + 1e-9, 0.25)
-    scores = [(float(((dsm.sample(pts[:, 0] + dx, pts[:, 1] + dy)
-                       - dtm.sample(pts[:, 0] + dx, pts[:, 1] + dy)) > 2.0).mean()), dx, dy)
-              for dx in steps + around[0] for dy in steps + around[1]]
-    top = max(sc for sc, _, _ in scores)
-    plateau = np.array([(dx, dy) for sc, dx, dy in scores if sc >= top - 0.02])
-    return float(plateau[:, 0].mean()), float(plateau[:, 1].mean())
+    # every shift (dx outer, dy inner), a row each, read in chunks of about LOCAL_BATCH samples: one LIDAR read a
+    # chunk, not two a shift (#124: 459,000 reads a town-centre build). Shares of booleans sum exactly, so the same
+    # scores and plateau as a shift at a time.
+    dxs, dys = (g.ravel() for g in np.meshgrid(steps + around[0], steps + around[1], indexing="ij"))
+    scores = np.empty(len(dxs))
+    rows = max(1, LOCAL_BATCH // len(pts))
+    for i in range(0, len(dxs), rows):
+        e = pts[None, :, 0] + dxs[i:i + rows, None]
+        n = pts[None, :, 1] + dys[i:i + rows, None]
+        scores[i:i + rows] = ((dsm.sample(e, n) - dtm.sample(e, n)) > 2.0).mean(1)
+    top = scores.max()
+    plateau = scores >= top - 0.02
+    return float(dxs[plateau].mean()), float(dys[plateau].mean())
 
 
 def default_roof(way: Way, ground: float) -> Roof:

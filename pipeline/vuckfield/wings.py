@@ -152,6 +152,15 @@ class _Box:
         return roofs.MIN_PITCHED_RISE_M <= self.rise <= roofs.RISE_RANGE_M[1] and self.rise <= MAX_PITCH * self.run
 
 
+def _with(w: _Box, **fields) -> _Box:
+    """dataclasses.replace(w, **fields), without its checks: a build makes millions of these (#124). The same
+    fields, so an equal box with the same hash; _Box has no __post_init__ for replace() to run."""
+    nw = object.__new__(_Box)
+    nw.__dict__.update(w.__dict__)
+    nw.__dict__.update(fields)
+    return nw
+
+
 def _spire_box(a0: float, a1: float, b0: float, b1: float) -> bool:
     """A box a spire may stand on (#53): a tower, at most SPIRE_MAX_M wide and about square."""
     lo, hi = sorted((a1 - a0, b1 - b0))
@@ -160,6 +169,18 @@ def _spire_box(a0: float, a1: float, b0: float, b1: float) -> bool:
 
 def _cost(z, h) -> float:
     return float(np.sum(np.minimum((z - h) ** 2, CLIP_M ** 2)))
+
+
+def _costs(z: np.ndarray, Z: np.ndarray, h: np.ndarray, buf: np.ndarray) -> np.ndarray:
+    """The error of the envelope `z` raised by each hypothesis (a row of Z), for every row at once:
+    `np.minimum((np.maximum(z[None, :], Z) - h[None, :]) ** 2, CLIP_M ** 2).sum(1)`, worked in `buf` (Z's shape)
+    instead of four temporaries as large. The same operations in the same order, so the same bits; the search spent
+    a third of the roof fit on those temporaries (#124)."""
+    np.maximum(z[None, :], Z, out=buf)
+    np.subtract(buf, h[None, :], out=buf)
+    np.square(buf, out=buf)
+    np.minimum(buf, CLIP_M ** 2, out=buf)
+    return buf.sum(1)
 
 
 _ZCACHE: dict | None = None  # a wing's heights over the samples, kept while fit() runs (the search retries the same
@@ -468,28 +489,32 @@ def _fit_all(hyps: list[_Box], a, b, h, chunk: int = 2000) -> tuple[list[_Box], 
     ok = det > 1e-9
     rise = np.where(ok, (n * Sfh - S1 * Sh) / np.where(ok, det, 1.0), 0.0)
     eave = (Sh - rise * S1) / np.maximum(n, 1)
-    out, Z = [], []
+    out, keep = [], []
     for k, w in enumerate(hyps):
         if n[k] < 6:
             continue
         if w.shape == "flat":
-            w = replace(w, eave=float(np.median(h[M[k]])), rise=0.0)
+            w = _with(w, eave=float(np.median(h[M[k]])), rise=0.0)
         else:
-            w = replace(w, eave=float(eave[k]), rise=float(rise[k]))
+            w = _with(w, eave=float(eave[k]), rise=float(rise[k]))
         if not w.plausible():
             continue
         out.append(w)
-        Z.append(np.where(M[k], w.eave + w.rise * F[k], -np.inf))
-    return out, np.array(Z) if Z else np.empty((0, len(h)))
+        keep.append(k)
+    if not out:
+        return out, np.empty((0, len(h)))
+    # each kept row's heights as w.eave + w.rise * F[k], all rows in one call (a row at a time cost 10 s a build)
+    eaves, rises = np.array([w.eave for w in out])[:, None], np.array([w.rise for w in out])[:, None]
+    return out, np.where(M[keep], eaves + rises * F[keep], -np.inf)
 
 
 def _refit_one(w: _Box, a, b, h, where) -> _Box:
     if where.sum() < 6:
         return w
     if w.shape == "flat":
-        return replace(w, eave=float(max(np.median(h[where]), LOW_M)))
+        return _with(w, eave=float(max(np.median(h[where]), LOW_M)))
     _, eave, rise = roofs._trimmed_fit(w.f(a[where], b[where]), h[where])
-    nw = replace(w, eave=eave, rise=rise)
+    nw = _with(w, eave=eave, rise=rise)
     return nw if nw.plausible() else w
 
 
@@ -598,10 +623,11 @@ def _search(hyps: list[_Box], Z: np.ndarray, h: np.ndarray, base: _Box, lam: flo
     pen = np.array([_penalty(w, lam) for w in hyps])
     beam = [(_cost(np.full(len(h), base.eave), h), (), np.full(len(h), base.eave))]
     seen = {(): beam[0][0]}
+    buf = np.empty_like(Z)
     for _ in range(MAX_WINGS - 1):
         grown = []
         for score, picked, cur_z in beam:
-            costs = np.minimum((np.maximum(cur_z[None, :], Z) - h[None, :]) ** 2, CLIP_M ** 2).sum(1) + pen
+            costs = _costs(cur_z, Z, h, buf) + pen
             spent = sum(pen[k] for k in picked)
             taken = []
             for k in np.argsort(costs)[:BEAM * 40]:
@@ -639,6 +665,7 @@ def _improve(picked: tuple[int, ...], hyps: list[_Box], Z: np.ndarray, h: np.nda
         return float(np.minimum((z - h) ** 2, CLIP_M ** 2).sum() + pen[list(ks)].sum())
 
     cur, best = list(picked), score(picked)
+    buf = np.empty_like(Z)
     for _ in range(MAX_WINGS):
         found = None
         for i in range(len(cur) + 1):  # swap wing i, or (i == len) add one
@@ -646,7 +673,7 @@ def _improve(picked: tuple[int, ...], hyps: list[_Box], Z: np.ndarray, h: np.nda
                 continue
             rest = cur[:i] + cur[i + 1:]
             z = np.maximum(flat, Z[rest].max(0)) if rest else flat
-            costs = np.minimum((np.maximum(z[None, :], Z) - h[None, :]) ** 2, CLIP_M ** 2).sum(1) + pen
+            costs = _costs(z, Z, h, buf) + pen
             costs += pen[rest].sum()
             for k in np.argsort(costs)[:BEAM * 40]:
                 if costs[k] >= best - 1e-6 or (found is not None and costs[k] >= found[0]):
@@ -765,7 +792,7 @@ def _refine(boxes: list[_Box], a, b, h, whole, frame, poly, total) -> list[_Box]
             for end in (0, 1):
                 v0, other = getattr(w, keys[end]), getattr(w, keys[1 - end])
                 for v in np.arange(lims[end], other, SLIDE_M if end == 0 else -SLIDE_M):
-                    nw = replace(w, **{keys[end]: float(v)})
+                    nw = _with(w, **{keys[end]: float(v)})
                     if abs(v - other) < MIN_WING_M or abs(v - v0) < 1e-6 or _sliver(v, lims[end]):
                         continue
                     if nw.shape == "hipped" and (nw.a1 - nw.a0 < nw.b1 - nw.b0) == (nw.along == "a"):
