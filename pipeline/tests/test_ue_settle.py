@@ -108,6 +108,44 @@ def test_a_png_written_under_saved_screenshots_moves_only_once_complete(ue, tmp_
     assert wait() and found["file"] == str(want) and want.read_bytes() == data
 
 
+def test_a_settle_waits_for_both_its_frames_and_its_seconds(ue):
+    automation, _, _ = ue
+    wait = automation._settle(0.0, 3)
+    assert [wait(), wait(), wait()] == [False, False, True]
+    wait = automation._settle(30.0, 1)
+    assert not wait() and not wait()
+
+
+def test_a_shot_settles_after_the_move_and_after_the_loads(ue, tmp_path, monkeypatch):
+    """#121 (D121.1): move, settle, finish loading, settle, shoot; each settle at least its frames."""
+    automation, _, u = ue
+    events = []
+    ues = types.SimpleNamespace(set_level_viewport_camera_info=lambda loc, rot: events.append("move"))
+    u.Vector, u.Rotator = Vec, (lambda **kw: kw)
+
+    def screenshot(w, h, path):
+        events.append("shot")
+        a_png(Path(path))
+        return types.SimpleNamespace(is_valid_task=lambda: True, is_task_done=lambda: True)
+
+    u.AutomationLibrary = types.SimpleNamespace(take_high_res_screenshot=screenshot,
+                                                finish_loading_before_screenshot=lambda: events.append("load"))
+    monkeypatch.setattr(automation, "SETTLE_AFTER_MOVE", (0.0, 5))
+    monkeypatch.setattr(automation, "SETTLE_AFTER_LOAD", (0.0, 7))
+    found = {}
+    for wait in automation._take(ues, [0, 0, 0], (0, 0, 0), str(tmp_path / "s.png"), found):
+        while not wait():
+            events.append("frame")
+    assert events[:13] == ["move"] + ["frame"] * 4 + ["load"] + ["frame"] * 6 + ["shot"]
+    assert found["file"] == str(tmp_path / "s.png")
+
+
+def test_the_settles_are_the_measured_ones():
+    """D121.1: 0.5 s after the move and after the loads, at least 50 frames each (settle-121, passes-121)."""
+    text = (UE_PY / "vuckfield_ue" / "automation.py").read_text(encoding="utf-8")
+    assert "SETTLE_AFTER_MOVE = (0.5, 50)" in text and "SETTLE_AFTER_LOAD = (0.5, 50)" in text
+
+
 # --- the sweep (experiment.py) -------------------------------------------------------------------------------------
 
 def test_a_sweep_shoots_the_reference_first_and_last(ue):
@@ -169,6 +207,35 @@ def test_a_sweep_cuts_from_the_view_before_then_settles_and_shoots(ue, tmp_path)
     assert summary["high_res_screenshot_delay"] == 4
 
 
+def test_passes_shoot_every_view_once_a_pass_in_order(ue, tmp_path):
+    _, experiment, u = ue
+    assert experiment.pass_runs([[0.5, 0.5], [2, 4]]) == [("p0-m0.5-l0.5", (0.5, 0.5)), ("p1-m2-l4", (2.0, 4.0))]
+    with pytest.raises(ValueError):
+        experiment.pass_runs([])
+    moves = []
+    ues = types.SimpleNamespace(set_level_viewport_camera_info=lambda loc, rot: moves.append(loc.x))
+    u.get_editor_subsystem = lambda cls: ues
+    u.UnrealEditorSubsystem = "UnrealEditorSubsystem"
+    u.Vector = Vec
+    u.Rotator = lambda **kw: ((), kw)
+    u.SystemLibrary.get_console_variable_int_value = lambda name: 4
+
+    def screenshot(w, h, path):
+        a_png(Path(path))
+        return types.SimpleNamespace(is_valid_task=lambda: True, is_task_done=lambda: True)
+
+    u.AutomationLibrary = types.SimpleNamespace(take_high_res_screenshot=screenshot,
+                                                finish_loading_before_screenshot=lambda: None)
+    views = [("a", [1000, 0, 100], (-1, 10)), ("b", [2000, 0, 100], (-2, 20))]
+    summary = {"shots": []}
+    for wait in experiment._passes({"passes": [[0, 0.001], [0, 0.002]]}, summary, views, str(tmp_path)):
+        while not wait():
+            pass
+    assert moves == [1000, 2000, 1000, 2000]  # a pass is every view in order, once; no cut back between
+    assert [(s["view"], s["index"]) for s in summary["shots"]] == [("a", 0), ("b", 0), ("a", 1), ("b", 1)]
+    assert all(s["ok"] and s["load_frames"] >= 1 for s in summary["shots"])
+
+
 # --- settle_report.py ----------------------------------------------------------------------------------------------
 
 def load_report():
@@ -206,6 +273,20 @@ def test_the_report_finds_the_shortest_settle_within_the_noise(tmp_path):
     assert by["m0.1-l0.1"]["diff"] == 0.0 and not report.enough(by["m0.1-l0.1"], v["noise"])  # the luma catches it
     lines = report.report(views)
     assert lines[-1] == "shortest enough: m0.5-l1 (1.5 s)"
+
+
+def test_a_shot_is_judged_against_the_nearer_reference_when_the_light_drifts(tmp_path):
+    """settle-121: at two views the mean luma drifted 1.3-1.8 over the minute between the references, every settle
+    alike; a shot between them that matches the later one is as settled as the reference itself."""
+    report = load_report()
+    base = np.full((56, 96, 3), 120, np.uint8)
+    later = base + 2  # the place a little lighter a minute on, settle or none
+    shots = [shot(tmp_path, "v", 0, "ref", base, 2, 10), shot(tmp_path, "v", 1, "m0.1-l0.1", later, 0.1, 0.1),
+             shot(tmp_path, "v", 2, "m0.5-l0.5", base + 5, 0.5, 0.5), shot(tmp_path, "v", 3, "ref", later, 2, 10)]
+    v = report.measure({"shots": shots}, tmp_path)["v"]
+    by = {r["variant"]: r for r in v["runs"]}
+    assert by["m0.1-l0.1"]["dluma"] == pytest.approx(0.0) and report.enough(by["m0.1-l0.1"], v["noise"])
+    assert by["m0.5-l0.5"]["dluma"] == pytest.approx(3.0) and not report.enough(by["m0.5-l0.5"], v["noise"])
 
 
 def test_a_settle_is_enough_within_the_noise_and_well_under_the_checks_threshold():

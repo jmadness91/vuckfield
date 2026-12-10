@@ -2963,3 +2963,28 @@ Rejected: parsing `build changed --dry-run`'s text (a format for people); import
 would stop being stdlib-only and import the pipeline into every planner call).
 Consequences: what Unreal re-checks is still decided by the plan step's own per-region fingerprints (what the
 importer loads), a different question. The first check after D108.2 rebuilds every region once (no records yet).
+
+## D121.1: A check's shot settles 0.5 s after the move and 0.5 s after the loads (each at least 50 frames), and waits for its PNG, not a second
+2026-12-10. #121. Replaces the 2 s + 4 s settle and the fixed 1 s wait for the PNG in `automation._take`.
+- `_take`: move; `_settle(0.5 s, 50 frames)`; `finish_loading_before_screenshot`; `_settle(0.5 s, 50 frames)`; shoot;
+  then poll until the PNG ends in its IEND chunk (`png_complete`), not a fixed second. A settle is whichever comes
+  later, its seconds or its frames (polled once a frame), so a run that renders slower still gets its frames.
+- Measured on 351174a's world level, in two experiment runs (`experiment.ps1 -Sweep` and `-Passes`, both new):
+  - settle-121: 9 world views, each shot after a cut from the view a check shoots before it, at settles of 6, 2.5, 1.5,
+    1, 0.5 and 0.2 s between two 12 s references. Every settle matched a reference within 0.13 % of pixels (the
+    references matched each other within the same); the light at two views drifted over the 90 s spent there (mean
+    luma 1.3 and 1.8), every settle alike, so `settle_report.py` judges a shot against the nearer reference.
+  - passes-121: all 38 world viewpoints in order, cold (the first visit, as a check sees them) at 0.5 + 0.5 s, then
+    at 2 + 4 s; both against 351174a's quick run (another editor session, 2 + 4 s): median 0.00 %, max 0.08 % of
+    pixels, mean luma within 0.12. A shot took 1.37 s at 0.5 + 0.5 s and 6.36 s at 2 + 4 s (7.4 s in the checks,
+    with the 1 s PNG wait; the PNG is complete 0.04 s after the task, the task itself takes 0.49 s).
+Why: the shots were the largest phase of a full check (16.7 of 60.9 min); 7.0 of each shot's 7.4 s were waits.
+Saves about 6 s a shot: about 16 min of a full (132 viewpoints and 26 afters after the pipeline) and about 4 min of a
+quick (about 41 shots).
+Rejected: 0.2 s (enough on warm views, untested cold); a settle by frames alone (at 120 fps it is the same, and
+seconds keep it readable); reading the viewport's pixels until they stop changing (a capture per frame costs more
+than the settle).
+Consequences: the first full after it re-shoots the baseline at the new settle; diffs against the old baseline should
+stay within the 0.08 % measured. Shots in a check are deterministic across sessions on one level (<= 0.08 %): the
+0.6-0.9 % that #103 calibrated THRESHOLD_PCT on, between 2fedd7e and 351174a, were the builds' differences, not
+render noise.

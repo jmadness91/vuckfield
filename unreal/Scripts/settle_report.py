@@ -4,11 +4,13 @@
 
 Reads <name>\\summary.json from `experiment.ps1 -Sweep` (vuckfield_ue/experiment.py). At each view the reference was
 shot first and last: their difference is the noise floor there (foliage shimmer, temporal noise, anything that drifts
-over the minute between them). Each configuration's shot is compared with the first reference by the checks' own
-metric (shots_report.diff_pct: the % of pixels, at a quarter size, where a channel moves more than PIXEL_DELTA/255),
-and by its mean luma against the reference's (exposure still adapting moves every pixel a little, which the % misses).
+over the minute between them). Each configuration's shot is compared with both references by the checks' own metric
+(shots_report.diff_pct: the % of pixels, at a quarter size, where a channel moves more than PIXEL_DELTA/255), and by its
+mean luma (exposure still adapting moves every pixel a little, which the % misses), and counts the nearer of the two:
+a place's light can drift over the minute spent there whatever the settle (settle-121: two views' mean luma moved
+1.3 and 1.8 from the first reference to the last, the shots between following the clock, not their settle).
 A configuration is enough at a view when its diff is within MARGIN_PCT of the noise there, under SHORT_OF_PCT, and
-its mean luma within LUMA_DELTA of the reference's. Writes <name>\\settle_report.txt and prints it.
+its mean luma within LUMA_DELTA of a reference's. Writes <name>\\settle_report.txt and prints it.
 """
 from __future__ import annotations
 
@@ -52,12 +54,14 @@ def measure(summary: dict, base: Path) -> dict:
             continue
         path = lambda s: base / Path(s["file"]).name  # noqa: E731 - the folder may have moved since the run
         ref, last = path(shots[0]), path(shots[-1])
-        ref_luma = mean_luma(ref)
+        ref_luma, last_luma = mean_luma(ref), mean_luma(last)
         runs = []
         for s in shots[1:-1]:
+            lum = mean_luma(path(s))
             runs.append({**{k: s.get(k) for k in ("variant", "move_s", "load_s", "move_frames", "load_frames",
                                                   "loading_s", "task_s", "png_s")},
-                         "diff": shots_report.diff_pct(path(s), ref), "dluma": mean_luma(path(s)) - ref_luma})
+                         "diff": min(shots_report.diff_pct(path(s), ref), shots_report.diff_pct(path(s), last)),
+                         "dluma": min(lum - ref_luma, lum - last_luma, key=abs)})
         out[view] = {"noise": shots_report.diff_pct(last, ref), "dluma_noise": mean_luma(last) - ref_luma,
                      "runs": runs, "png_s": [s.get("png_s") for s in shots], "task_s": [s.get("task_s") for s in shots]}
     return out
@@ -75,7 +79,7 @@ def report(views: dict) -> list[str]:
     if not good:
         return lines
     variants = [r["variant"] for r in next(iter(good.values()))["runs"]]
-    lines.append(f"diff % against the first reference (and mean luma change); noise = the last reference's; "
+    lines.append(f"diff % against the nearer reference (and mean luma change); noise = the references' own; "
                  f"enough = within {MARGIN_PCT} of noise, under {SHORT_OF_PCT} %, luma within {LUMA_DELTA}")
     lines.append(f"{'view':42s} {'noise':>12s}  " + "  ".join(f"{v:>16s}" for v in variants))
     for view, d in good.items():

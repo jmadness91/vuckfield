@@ -37,22 +37,25 @@ param(
   [string[]]$Variants = @(),
   [double]$SettleSeconds = 8,
   [string[]]$Sweep = @(),                        # "move:load" seconds after a cut, e.g. "2:4" (a check's, before #121)
+  [string[]]$Passes = @(),                       # "move:load": every view once in order a pass, as a check shoots
   [string]$Reference = "2:10",
   [double]$PreSeconds = 6,
   [string]$Engine = "",
   [int]$TimeoutMinutes = 20
 )
 $ErrorActionPreference = "Stop"
-if (-not $Variants.Count -and -not $Sweep.Count) { throw "give -Variants, or -Sweep for a settle sweep" }
-if ($Variants.Count -and $Sweep.Count) { throw "-Variants or -Sweep, not both" }
+if (@(@($Variants.Count, $Sweep.Count, $Passes.Count) | Where-Object { $_ }).Count -ne 1) {
+  throw "give one of -Variants, -Sweep (a settle sweep) or -Passes (every view once a pass)"
+}
 function ConvertTo-Pair([string]$text) {
   $v = [double[]]($text -split "[:,]")
   if ($v.Count -ne 2 -or $v[0] -lt 0 -or $v[1] -lt 0) { throw "'$text': want move:load seconds, e.g. 2:4" }
   , $v
 }
 $pairs = @(foreach ($s in $Sweep) { , (ConvertTo-Pair $s) })
+$passPairs = @(foreach ($s in $Passes) { , (ConvertTo-Pair $s) })
 $ref = ConvertTo-Pair $Reference
-if ($Sweep.Count) { $Variants = @("base") }
+if ($Sweep.Count -or $Passes.Count) { $Variants = @("base") }
 if (Get-Process UnrealEditor -ErrorAction SilentlyContinue) { throw "an Unreal editor is already running; one run at a time" }
 $project = (Resolve-Path (Join-Path $PSScriptRoot "..\Vuckfield.uproject")).Path
 $script = Join-Path $PSScriptRoot "experiment.py"
@@ -94,6 +97,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $spec = [ordered]@{ name = $Name; level = $Level; viewpoints = @($Viewpoints); cameras = @($cams);
                     variants = @($Variants); settle_s = $SettleSeconds; out_dir = $out; timeout_min = $TimeoutMinutes }
 if ($Sweep.Count) { $spec.sweep = $pairs; $spec.reference = $ref; $spec.pre_s = $PreSeconds }
+if ($Passes.Count) { $spec.passes = $passPairs }
 $specPath = Join-Path $out "spec.json"
 $spec | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 $specPath
 

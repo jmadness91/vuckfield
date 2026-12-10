@@ -261,12 +261,43 @@ def _sweep(spec, summary, views, before, out_dir):
                        f"png {rec['png_s']} s)")
 
 
+def pass_runs(passes):
+    """Passes (#121): [(name, (move_s, load_s))], one a pass: every view shot once in order, as a check shoots them."""
+    runs = sweep_runs(passes)[1:-1]
+    return [(f"p{i}-{name}", settle) for i, (name, settle) in enumerate(runs)]
+
+
+def _passes(spec, summary, views, out_dir):
+    """Passes (#121): the views in order, once a pass, each pass at its own (move, load) settle, every shot after a cut
+    from the view before it, as a check shoots them; the first pass sees each place cold, as a check does. Compared
+    with an earlier check's shots of the same level (another session, cold, a check's settle) by settle_report.py."""
+    ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+    summary["high_res_screenshot_delay"] = unreal.SystemLibrary.get_console_variable_int_value(
+        "r.HighResScreenshotDelay")
+    for i, (name, (move_s, load_s)) in enumerate(pass_runs(spec["passes"])):
+        for vid, loc, (pitch, yaw) in views:
+            rec = {"view": vid, "index": i, "variant": name, "move_s": move_s, "load_s": load_s}
+            ues.set_level_viewport_camera_info(unreal.Vector(*loc), unreal.Rotator(roll=0, pitch=pitch, yaw=yaw))
+            yield _frames(move_s, rec, "move_frames")
+            t = time.time()
+            unreal.AutomationLibrary.finish_loading_before_screenshot()
+            rec["loading_s"] = round(time.time() - t, 3)
+            yield _frames(load_s, rec, "load_frames")
+            yield from _shot(os.path.join(out_dir, f"{vid}--{i}-{slug(name)}.png"), rec)
+            summary["shots"].append(rec)
+            unreal.log(f"VUCKFIELD EXPERIMENT {vid} [{i}] {name}: {rec['file'] or 'MISSING'} ({rec['move_frames']} + "
+                       f"{rec['load_frames']} frames; loading {rec['loading_s']} s, task {rec['task_s']} s, "
+                       f"png {rec['png_s']} s)")
+
+
 def _steps(spec, summary):
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
     variants = [(v, parse_variant(v)) for v in spec["variants"]]  # fail on a typo before anything loads
     if spec.get("sweep"):
         sweep_runs(spec["sweep"], spec.get("reference", REFERENCE))  # likewise
+    if spec.get("passes"):
+        pass_runs(spec["passes"])
     path, views, before = _views(spec["level"], spec.get("viewpoints", []), spec.get("cameras", []))
     out_dir = spec["out_dir"]
     os.makedirs(out_dir, exist_ok=True)
@@ -279,6 +310,9 @@ def _steps(spec, summary):
     yield _after(3.0)
     if spec.get("sweep"):
         yield from _sweep(spec, summary, views, before, out_dir)
+        return
+    if spec.get("passes"):
+        yield from _passes(spec, summary, views, out_dir)
         return
     settle = float(spec.get("settle_s", SETTLE_S))
     for vid, loc, (pitch, yaw) in views:

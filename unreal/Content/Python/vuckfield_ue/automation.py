@@ -32,8 +32,13 @@ from . import walk as walk_mod
 
 SHOT_RES = (1920, 1080)
 TIMEOUT_S = 110 * 60  # the editor now starts before the pipeline (#103): ~10 min more than the old 90
-SETTLE_AFTER_MOVE_S = 2.0   # let streaming see the new camera before forcing loads
-SETTLE_AFTER_LOAD_S = 4.0   # Lumen and temporal AA accumulate over frames after the camera stops
+# A shot's settle, each as (seconds, frames), whichever comes later (#121, D121.1): after the move, so streaming sees the
+# new camera before loads are forced; after the loads, for Lumen and temporal AA to accumulate. Measured in one level
+# (experiments settle-121, passes-121 on 351174a's world level): from 0.2 s on, a view's shot matched a 12 s one within
+# the noise (<= 0.13 % of pixels, against 0.6-0.7 % between two checks' sessions); at 2 + 4 s, 2.0 + 4.0 s, a shot took
+# 7.4 s. The frames hold the settle at ~60 frames each should a run render slower than the ~120 a second measured.
+SETTLE_AFTER_MOVE = (0.5, 50)
+SETTLE_AFTER_LOAD = (0.5, 50)
 SHOT_TIMEOUT_S = 60.0
 SHOT_FILE_TIMEOUT_S = 10.0   # after the task reports done, how long the PNG may take to be written (#121)
 MTIME_SLACK_S = 0.5          # a file's modified time may read this much before the clock that asked for it (#121)
@@ -55,6 +60,16 @@ def _out_dir():
 def _after(seconds):
     t = time.time() + seconds
     return lambda: time.time() >= t
+
+
+def _settle(seconds, frames):
+    """A step's wait: `seconds` have passed and the predicate has been polled `frames` times (once a frame)."""
+    t, n = time.time() + seconds, [0]
+
+    def done():
+        n[0] += 1
+        return n[0] >= frames and time.time() >= t
+    return done
 
 
 def _find_shot(requested, since, complete=lambda p: True):
@@ -206,9 +221,9 @@ def _take(ues, location_cm, rotation, path, found):
     """Move the level viewport, let it settle and load, screenshot it to `path`; found["file"]: the file or None."""
     pitch, yaw, roll = rotation
     ues.set_level_viewport_camera_info(unreal.Vector(*location_cm), unreal.Rotator(roll=roll, pitch=pitch, yaw=yaw))
-    yield _after(SETTLE_AFTER_MOVE_S)
+    yield _settle(*SETTLE_AFTER_MOVE)
     unreal.AutomationLibrary.finish_loading_before_screenshot()  # shaders, textures, async loads
-    yield _after(SETTLE_AFTER_LOAD_S)
+    yield _settle(*SETTLE_AFTER_LOAD)
     if os.path.exists(path):
         os.remove(path)  # a shot that then fails must not leave an old file looking new
     since = time.time()
