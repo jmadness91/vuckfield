@@ -152,6 +152,18 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-10 (coordinator): the coordinator's brief is a source of truth for four lanes; one contradiction in it
   (step 3 said "every build writes inputs.json", the seed note said it lands within the hour) cost the unreal lane 5
   min. Before sending briefs, read each once as its lane would, and say for every new tool whether it is on main.
+- 2026-12-10 (unreal, -Quick on 0e3a9b7): a check resolves its cameras before the pipeline step, on the build the
+  change has not reached yet. Town's `b32-east-edge` looked at ground the join adds; prestart found none and dropped
+  it, so the change it was written for got no pair and its file is never recorded done (#139). And "no build with more
+  than --jobs 1 while UnrealEditor runs" does not cover a build started a minute before the editor: the buildings
+  lane's `build changed --jobs 3` ran through the whole pipeline step (7 region builds at once; harlands 282 s against
+  225, hempstead 315 against 209). The coordinator's call for a check should hold other lanes' builds, and the check
+  lists the PC's Python jobs before it starts.
+- 2026-12-10 (unreal, #128): "the automation does not wait for asset compilation" went into an issue and the lane's
+  Next as the likely cause of cross-session noise, and was wrong: every shot already calls
+  `finish_loading_before_screenshot()`, which the engine source (installed with UE, `Engine/Source`) shows finishes
+  all asset compilation, distance fields included, and streams all textures. Before naming a missing wait as a cause,
+  read what the shot path already calls, down to the engine's source.
 
 ## Town
 

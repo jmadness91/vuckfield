@@ -14,7 +14,7 @@ Blocked) is in `world-builder/lanes/<lane>.md`, printed at session start with th
 - World: `nursery-lane` (Ridgewood), `new-town`, `town-centre`, `harlands` (Ridgewood east), `west-park`,
   `ringles-cross` (north of the centre), `hempstead` (east of the centre), `ridgewood` (south of N 119500),
   `new-barn-lane` (west of Lewes Road), `forge-rise` (the interior hole), joined in `L_uckfield` (D20); all Unreal
-  PASS; and `budletts` (north of ringles-cross, joined in f35d3fc, UNVERIFIED). Play starts on Nursery Lane.
+  PASS; and `budletts` (north of ringles-cross, joined in f35d3fc, QUICK-VERIFIED on 0e3a9b7). Play starts on Nursery Lane.
   Next region: to choose (#32). Direction (D15):
   realistic town first; people deferred (#22). Claude builds all Unreal-side work.
 - Framework (#108, 2026-12-10): decision IDs `D<issue>.<n>` (D108.1); pipeline-changing pushes take turns in
@@ -39,10 +39,12 @@ Run by the unreal lane only, at the coordinator's call, in tiers (D89): 1 the co
 `-Quick` per batch (world level only; QUICK-VERIFIED); 3 `-Full` daily (and whenever `unreal/` changes). Cameras
 for each visual change: `world-builder\cameras\<issue>-<slug>.json`, committed with it; the next check pairs them.
 Every run, with phase times and pair folders: `world-builder/memory/unreal-checks.md`.
-- Last run: 2026-12-10 14:42-15:37, **-Full on b1741ff** (#105, #107, #121, #122, #123, #41; budletts' own level):
-  **PASS**, 55.4 min.
-- **Main is verified up to b1741ff** (full; budletts in its own level only, not yet in the world). Next full due by
-  14:42 on 2026-12-11.
+- Last run: 2026-12-10 17:11-17:27, **-Quick on 0e3a9b7** (town's budletts join f35d3fc D32.2, textures' #127
+  step 1 ba8671f D127.1, buildings' #124 #133): **PASS, QUICK-VERIFIED**, 16.3 min. World level only: budletts in
+  the world (11 regions in place), 42 of 42 world views, the 150 m smoke walk; the join's world walk
+  ringles-cross-to-five-ash-down is not walked until the -Full.
+- **Main is verified up to b1741ff** (full) and **quick-verified up to 0e3a9b7**. Next full due by 14:42 on
+  2026-12-11 (it walks the budletts join's world walk and shoots `b32-east-edge`, #139).
 
 ## Owner asks
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label

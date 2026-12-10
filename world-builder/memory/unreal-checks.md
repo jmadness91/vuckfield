@@ -9,6 +9,25 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-10 17:11-17:27, -Quick on 0e3a9b7 (#32 budletts join f35d3fc D32.2, #127 step 1 ba8671f D127.1, #124, #133): AUTOMATION PASS, QUICK-VERIFIED
+- 16.3 min (16.7 on 351174a): pipeline 14.0 (10.8; -Jobs 4, all 11 regions rebuilt for code and data, 13.3 min, then
+  world and surround 0.7; town-centre 729 s (615); befores 0.5 and 11 pre-imports during it); world 0.4 (0.5); shots
+  1.0 (4.4: 42 world views at 0.5 + 0.5 s, D121.1); afters 0.4 (0.5); smoke walk 0.2 (0.2); quit 0.3.
+- The pipeline shared the PC: the buildings lane's `build changed --jobs 3` (town-centre, new-town, budletts) and the
+  town lane's mutate.py + pytest ran through it (17:11-17:25), so 7 region builds at once at the peak; region times
+  1.1-1.4x the last quick's (harlands 282 s, 225; west-park 289, 250; hempstead 315, 209).
+- World level: 11 regions in place, budletts' first time; 42 of 42 viewpoints; smoke walk nursery-lane-to-london-road
+  149 of 150 m; 19 imports, 192 reused; surround 156,252 triangles. The join's world walk is NOT walked (a quick walks
+  only the smoke walk): the next -Full.
+- Diff `reports\quick-0e3a9b7\`: 12 of 38 world views over 1.0 %, every one a road view or aerial: the tarmac
+  (harlands mallard 14.0 %, ridgewood new-road 6.1 %, hempstead framfield 4.0 %). The 4 new views are budletts'.
+- Pairs: `127-tarmac-0e3a9b7\` (04 Sand Ridge, 02 Hunters Way: sunlit road luma 98 -> 124, 110 -> 132, neutral grey,
+  fine chippings; 06 no tiling from 150 m; 07 platform one grey), `32-budletts-join-0e3a9b7\` (01 and 02 the seams
+  carry on unbroken; 06 the holloway; 10 Thimble Cottage on its ground from past the edge, CHECK: a lip at the
+  region's edge above the surround; 04 CHECK: camera 6.8 m from the hall's wall).
+- Not shot: `b32-east-edge` (prestart resolved it on the build before the pipeline, which had no ground there; #139),
+  so 32-budletts-join is not recorded done and the next check shoots it again. Nothing failed or was retried.
+
 ## 2026-12-10 14:42-15:37, -Full on b1741ff (#121 D121.1/2, #122 D122.1, #105 D105.1, #107 D107.1, #123, #41; budletts): AUTOMATION PASS
 - 55.4 min (60.9 on 2fedd7e): pipeline 14.8 (-Jobs 4: 11 regions rebuilt once, none had a D108.2 record; town-centre
   830 s; world and surround rejoined; befores 0.8 and 7 pre-imports during it); levels + world 6.6 (5.0; 11 levels,
