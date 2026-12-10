@@ -208,6 +208,14 @@ def test_the_report_finds_the_shortest_settle_within_the_noise(tmp_path):
     assert lines[-1] == "shortest enough: m0.5-l1 (1.5 s)"
 
 
+def test_a_settle_is_enough_within_the_noise_and_well_under_the_checks_threshold():
+    report = load_report()
+    assert report.enough({"diff": 0.4, "dluma": 0.5}, 0.3)
+    assert not report.enough({"diff": 0.6, "dluma": 0.0}, 0.3)   # past the noise's margin
+    assert not report.enough({"diff": 0.7, "dluma": 0.0}, 0.6)   # within it, but half the diff report's threshold gone
+    assert not report.enough({"diff": 0.1, "dluma": -1.5}, 0.3)  # exposure still adapting
+
+
 def test_the_report_names_a_view_with_missing_shots(tmp_path):
     report = load_report()
     img = np.full((56, 96, 3), 120, np.uint8)
