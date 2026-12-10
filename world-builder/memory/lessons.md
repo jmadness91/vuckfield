@@ -339,6 +339,16 @@ one run); "a D number is not yours until it is on main" (D108.1).
   test semi's shared ridge stood 1e-6 m off its middle. A test whose parameter sits at the trivial value cannot reach
   the code that handles it. Mutate the code you added, one line at a time, and watch a test fail; give each branch a
   case away from zero (here a ridge 5-10 cm off, the second half's frame turned).
+- **2026-12-10 (buildings, #81): a real-data test bounded by the build's own count passes a regression that moves
+  the count too.** The first glb test allowed as many bare doors as the manifest's `front_steps_none`. Turning flights
+  into "no room" raised both, and five mutants passed, one of them dropping every flight. A landing "within 2 cm of
+  the door" also passed flights turned into the house or shifted 0.6 m. The review killed both with evidence read
+  from the glbs: each bare door must show its reason (a building, a carriageway or paving in front), and each landing
+  must stand on the door's outside and across its leaf. Bound a count by what the glbs show, and check where a thing
+  stands, not only how near it is.
+- 2026-12-10 (buildings, #81): keep the mutants' outputs. The reviewer's 21 mutants had been rebuilt from captured
+  inputs and saved, each as buildings.glb with its manifest. The revised test ran against all 27 in 2 minutes, with
+  no rebuild (`remut.py`). Save a mutant's built output, not only its patch.
 
 ## Textures
 
