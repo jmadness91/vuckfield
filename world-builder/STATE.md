@@ -9,11 +9,13 @@ Blocked) is in `world-builder/lanes/<lane>.md`, printed at session start with th
 
 ## Now
 - Milestones: **M1** "looks like Ridgewood" (built; exit test #13 is the owner's) and **M5** "the whole town" (#32;
-  10 regions, the rest in the order D33 sets, edges off buildings, D40; a region's CI seed goes out before it).
+  11 regions, the rest in the order D33 sets, edges on the surround's 25 m grid and off buildings, D32.2 and D40;
+  a region's CI seed goes out before it).
 - World: `nursery-lane` (Ridgewood), `new-town`, `town-centre`, `harlands` (Ridgewood east), `west-park`,
   `ringles-cross` (north of the centre), `hempstead` (east of the centre), `ridgewood` (south of N 119500),
   `new-barn-lane` (west of Lewes Road), `forge-rise` (the interior hole), joined in `L_uckfield` (D20); all Unreal
-  PASS. Play starts on Nursery Lane. Next region: `budletts` (11; bbox approved, plan on #32). Direction (D15):
+  PASS; and `budletts` (north of ringles-cross, joined in f35d3fc, UNVERIFIED). Play starts on Nursery Lane.
+  Next region: to choose (#32). Direction (D15):
   realistic town first; people deferred (#22). Claude builds all Unreal-side work.
 - Framework (#108, 2026-12-10): decision IDs `D<issue>.<n>` (D108.1); pipeline-changing pushes take turns in
   `world-builder/pushq.py`, and `python -m vuckfield build changed` rebuilds only stale regions (D108.2).

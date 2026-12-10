@@ -6,43 +6,54 @@ seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, street
 sources, rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `gh issue list --label lane:town`.
 
 ## Now
-- Region 11, Budletts (#32), is on main as **8abd794** (D32.1): defined, on its sunken lanes' floors, built by every
-  lane; **not yet in the world** (world.json). UNVERIFIED in Unreal. Next: the join.
-- Untracked in the worktree, for the join: `world-builder/cameras/32-budletts-join.json` (9 cameras, `cameras.py check`
-  exit 0). Keep it out of any other commit.
+- Budletts (region 11, #32) is **in the world** as **f35d3fc** (D32.2), UNVERIFIED in Unreal: it needs a -Quick of
+  `world-builder/cameras/32-budletts-join.json` (11 cameras). Main is verified up to b1741ff (-Full PASS).
+- Next item: #101 (pavement wedges at bends), prototyped in scratch, not on any branch.
 
-## Done this session (16, 2026-12-10)
-- #89 and #90 judged on their Unreal pairs (89-pavement-ends-2fedd7e, 90-driveway-paths-351174a): both read right;
-  commented and closed. #90's "kink at the bottom" is the ground's own dip (0.40 m in 2 m to the door); steps as steps
-  is #67.
-- **8abd794, #32, D32.1:** `regions/budletts.json` (the #32 draft; coopers-view moved onto Coopers Green Road; the bypass
-  is the A26). Its point classes were re-binned for the approved bbox (the cached ones were the draft's, to N 123864);
-  the CI seed was published first (116.3 MB, 11 regions). The first build's crash became #123 (textures, fixed 062a687).
-  - The A272 (Budletts Lane, 247 m) and Millwood Lane (143 m) go onto their floors, with no pavements (D78).
-    `road_floors.py` merges two stretches of one road on one side within MAX_MISS_M (the A272 came as two overlapping
-    lines) and flags overlaps left apart.
-  - Measured (budletts without -> with the lines): A272 carriageway on its floor line 59 -> 100 %, max over it 1.17 ->
-    0.34 m; carriageway over 15 deg 108.8 -> 92.1 m^2; paving -1,519 m^2.
-  - Looks for the owner (in D32.1): banks cut back to a shelf beside the A272 (shaped for bands not drawn); the
-    Willows Sawmill shed's lane door on a 7-step flight, with saw-tooth ground along that wall.
-  - `test_floors.py`: the tool tested on a rotated road (16 of 16 mutants killed); the kept-line tests read every defined
-    region and skip only at the end. Review rv32: FAIL, then PASS-WITH-NOTES, notes fixed. Full pytest 1384 passed.
-  - Blender pairs `c:\source\vuckfield-town\previews\b32\after\pairs\` (5); viewpoints `previews\b32\views\`.
-- Scripts, scratchpad `...\b08dbacc-...\scratchpad\town16\`: join_edits.py, vfcli.py (another checkout's CLI),
-  crossing2.py, seamz.py, seamdtm.py, mfl.py, tmoved.py, glbdiff.py, prof.py, xsec.py, fsec.py, onfloor.py; builds b0
-  (budletts without floor lines) and join\ (the join tried; its `data\cache` is a junction: `rmdir` it before deleting).
+## Done this session (17, 2026-12-10)
+- **f35d3fc, #32, D32.2: budletts joins the world.**
+  - The world walk ringles-cross-to-five-ash-down is 1,372.9 m with seam gap 0.0; the seam's terrain step is 0.000 m.
+  - Camera file `32-budletts-join.json`, UNVERIFIED. Blender pairs: `c:\source\vuckfield-town\previews\b32j\after\pairs\`.
+    The two edge views (`b32-thimble-cottage`, `b32-east-edge`) are in `previews\b32j\after\`, unpaired.
+  - **D32.2: the bbox moved to the surround's 25 m grid.** The approved E 548340 / N 123902 made the joined surround
+    fail. The region is now E 548350 x N 123900, and two buildings stand over the world's edge on aprons (D41). Asked
+    the owner on #132.
+    - test_surround now checks every defined region.
+  - **Skirt UVs.** The surround's skirt u is now east + north, because the old u reached 8,357 tiles against
+    UV_MAX 8,192.
+  - **Decks past a seam.** `bridges.find_decks(reach=streets.REACH_M)` now selects decks by footprint, and the
+    manifest has a new key, `bridges_past_edge`.
+    - Cause of the 0.010 m seam step: ringles-cross's track bridge 682003870 was a deck only to ringles-cross.
+  - **Measured against main 05e2b87.** 9 regions are byte-identical; ringles-cross and budletts changed only at the
+    seam and the new edges. The consequences are listed in the commit.
+  - **Review and tests.** Review rv17 gave PASS-WITH-NOTES twice; the notes are fixed. Full pytest: 1,501 passed; the
+    manifest fixture is refreshed.
+    - Mutants: 14 of 14 killed (`mut_join2.py`, `mut_join3.py`).
+- **Lessons (Town):** check a region against the world's rules when it is defined, not when it joins. Diff the captured
+  inputs near a seam step. Build the review baseline from the base you will push onto.
+- **#137 opened:** find_decks' candidate box is half a road's width short at a footprint's corner (p3).
+- **Cleanup:** removed the scratch junctions (town16 join, rv32 repo/main, town17 main713/mainb17) and the stale
+  scratch copies. Deleted wip/town-32-join.
+- **Scripts** (scratchpad `...\b08dbacc-...\scratchpad\town17\`):
+  - capshape.py: capture a region's shaping inputs and outputs.
+  - nearest_diff.py, inputs_diff.py, seamrow.py: compare two captures.
+  - samefiles.py, tmoved2.py, tmoved3.py (moved terrain by position), counts.py: compare two builds.
+  - render_cams.py: a camera file through render_glb.
+  - edgecut.py, edgestrip.py: bbox candidates.
+  - The baseline build `mainb17\build` (main 05e2b87; its junction is removed).
 
 ## Next
-1. **The join (#32):** `python -I scratchpad\town16\join_edits.py c:\source\vuckfield-town` makes it: world.json
-   (budletts, walk ringles-cross-to-five-ash-down, 4 viewpoints), ringles-cross's walk `to-budletts` and text, budletts'
-   walks from the joined crossings (London Road 547424.46, Coopers Green Road 547745.10 at N 123000). Tried in
-   `scratchpad\town16\join`: the world walk is 1,372.9 m, seam gap 0.0. **Open:** the terrain steps 0.010 m across the
-   seam at 548276/123000, a track junction (682003871, path 790342673): test limit < 0.01. Both seam rows are the DTM
-   before the join and shaped after; find which shaping step reads past the 64 m DTM margin, or what else each region
-   sees differently there (lesson 2026-12-09, #19). Then push through `pushq.py` with the camera file; every region
-   rebuilds (D77 lines are every region's input, ~15 min at --jobs 3). Ask for an Unreal check of the cameras after.
-2. #101 (pavement wedge gaps at bends), then #97 (the Framfield Road terrace).
+1. **The -Quick of `32-budletts-join.json`** (the unreal lane, at the coordinator's call); then the Unreal pairs go
+   to the owner with #132.
+2. **#101.** Prototype: `town17\n101.md`, `p101_patch.py` + `p101_patch2.py` (apply to a pipeline copy), `m101.py`
+   (measure on `build\street_ground\*.pkl`).
+   - The rule: fill the wedge between two bands' end caps on the outside of a bend under 90 deg, at any node where two
+     ways end, unless a third way's centreline runs through the wedge.
+   - Measured: harlands +11.1 m^2, including Mallard Drive and Bullfinch Gardens; town-centre +14.7 m^2.
+   - Still to do: unit tests with mutate.py, look at 547319/120944 and at the 2 band ends lost, a Blender pair.
+   - Fold #137 into the same push.
+3. **#97** (the Framfield Road terrace).
 
 ## Blocked / waiting on user
-- Owner asks: #115 (Eastbourne Road S's pavement), #42 (bridge pavements), #116 (#88 step 2), #117 (conifers),
-  #120 (the town pairs). The Budletts looks (A272 shelf, the shed) go to the owner with the join's Unreal pairs.
+- Owner asks: #132 (Budletts: the A272 shelf, the sawmill shed's door, and the D32.2 bbox), #115 (Eastbourne Road
+  S's pavement), #42 (bridge pavements), #116 (#88 step 2), #117 (conifers), #120 (the town pairs).

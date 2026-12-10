@@ -277,6 +277,12 @@ one run); "a D number is not yours until it is on main" (D108.1).
   levelled round it, and its banks carried 1 cm onto the seam row. Diff the captured inputs near a step before reading
   the rules; give every detection the shaping reads past the edge the street plan's reach (`find_decks(reach=
   streets.REACH_M)`): the shaped ground then matched to 0.0000 m 6 m either side of the whole seam.
+- 2026-12-10 (town, #32): build a review baseline from the base you will push onto, once your queue turn is near. The
+  join's first baseline (main 713bcc4, 7 of 11 regions, about 20 min of CPU at 2 jobs) was stale within the hour: the
+  -Full stopped it, then main took #107 (every region's ground colour) and #124. The one that served (05e2b87, 34 min
+  at 1 job, built during the -Full's Unreal phase) was ready when the turn came; #124 was bit-identical, so it held.
+  A test-only change does not make `build changed` rebuild (it keys on the pipeline's code): review notes on tests
+  cost no build.
 
 ## Buildings
 
