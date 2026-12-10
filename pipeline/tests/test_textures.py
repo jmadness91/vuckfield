@@ -538,6 +538,18 @@ def test_disk_cache_keeps_the_first_entry_written(photo_walls, tmp_path, monkeyp
     assert textures._keep("brick_red", "base", b"second") == p and p.read_bytes() == b"first"
     assert not old.exists() and all(f.read_bytes() == b"other inputs" for f in others)
     assert sorted(f.name for f in d.iterdir()) == sorted([p.name, *(f.name for f in others)])
+    # An old entry another build is reading (Windows refuses to delete it) stays, for a later build to remove.
+    import pathlib
+    held, unlink = others[1], pathlib.Path.unlink
+
+    def refused(self, *a, **k):
+        if self == held:
+            raise PermissionError(32, "in use by another process")
+        return unlink(self, *a, **k)
+    monkeypatch.setattr(pathlib.Path, "unlink", refused)
+    q = textures._keep("brick_buff", "base", b"buff")
+    assert q.read_bytes() == b"buff" and held.exists()
+    monkeypatch.setattr(pathlib.Path, "unlink", unlink)
     # A build that found no entry, made the map and then lost the race to another build reads the winner's.
     winner, made = d / f"brick_red-{textures.key('brick_red')}.normal.jpg", textures._jpeg
 
@@ -561,31 +573,40 @@ def test_disk_cache_key_changes_with_each_input(photo_walls, tmp_path, monkeypat
 
     name = "facade_tile_hung"
     base = textures.key(name)
+    here = Path(textures.__file__).parent
     code = tmp_path / "code"
     code.mkdir()
-    here = Path(textures.__file__).parent
-    for f in textures.KEY_CODE:
+    for f in ("textures.py", "photos.py"):
         (code / f).write_bytes((here / f).read_bytes().replace(b"\r\n", b"\n"))
-    monkeypatch.setattr(textures, "__file__", str(code / "textures.py"))
+    imported = textures._code_key(here)
+    assert textures.CODE_KEY == imported == textures._code_key(code)
+    for f in ("textures.py", "photos.py"):
+        text = (code / f).read_bytes()
+        (code / f).write_bytes(text.replace(b"\n", b"\r\n"))
+        assert textures._code_key(code) == imported, f"{f} with CRLF"
+        (code / f).write_bytes(text + b"x = 1\n")
+        assert textures._code_key(code) != imported, f"{f} changed"
+        # A process keeps the key of the code it imported: the files edited under it (a rebase mid-build) change
+        # nothing until the next process.
+        monkeypatch.setattr(textures, "__file__", str(code / "textures.py"))
+        textures.clear_caches()
+        assert textures.key(name) == base, f"{f} edited after import"
+        monkeypatch.setattr(textures, "__file__", str(here / "textures.py"))
+        (code / f).write_bytes(text)
+    version = importlib.metadata.version
+    for p in ("numpy", "scipy", "pillow"):
+        monkeypatch.setattr(importlib.metadata, "version", lambda q, p=p: "0" if q == p else version(q))
+        assert textures._code_key(code) != imported, p
+    monkeypatch.setattr(importlib.metadata, "version", version)
+    assert textures._code_key(code) == imported
+    monkeypatch.setattr(textures, "CODE_KEY", b"other code")
+    assert textures.key(name) != base
+    monkeypatch.setattr(textures, "CODE_KEY", imported)
+    assert textures.key(name) == base
 
     def key_now():
         textures.clear_caches()
         return textures.key(name)
-    assert key_now() == base
-    for f in textures.KEY_CODE:
-        text = (code / f).read_bytes()
-        (code / f).write_bytes(text.replace(b"\n", b"\r\n"))
-        assert key_now() == base, f"{f} with CRLF"
-        (code / f).write_bytes(text + b"x = 1\n")
-        assert key_now() != base, f"{f} changed"
-        (code / f).write_bytes(text)
-    assert key_now() == base
-    version = importlib.metadata.version
-    for p in textures.KEY_PACKAGES:
-        monkeypatch.setattr(importlib.metadata, "version", lambda q, p=p: "0" if q == p else version(q))
-        assert key_now() != base, p
-    monkeypatch.setattr(importlib.metadata, "version", version)
-    assert key_now() == base
     made_of_brick = ("brick_red", "facade_brick_red", "door_brick_red_0", "door_brick_red_1")  # one kind each
     assert len({base, *(textures.key(n) for n in made_of_brick)}) == 1 + len(made_of_brick)
     kinds = photos.KINDS
@@ -619,23 +640,29 @@ def test_disk_cache_is_the_command_lines_alone(tmp_path, monkeypatch):
 
 
 def test_disk_cache_key_covers_the_code_maps_are_made_by():
-    """#125: the key hashes KEY_CODE alone, so the maps must be made by those files alone: what they import from the
-    pipeline is each other, and region's CACHE_DIR (where the sets are; their pinned files are in the key)."""
+    """#125: the key hashes textures.py and photos.py and three packages' versions, so the maps must be made by those
+    alone: what the two import from the pipeline is each other, and region's CACHE_DIR (where the sets are; their
+    pinned files are in the key); from outside the standard library, numpy, scipy and Pillow."""
     import ast
+    import sys
     from pathlib import Path
 
+    assert set(textures.KEY_CODE) == {"textures.py", "photos.py"}
+    assert set(textures.KEY_PACKAGES) == {"numpy", "scipy", "pillow"}
     here = Path(textures.__file__).parent
-    stems = {Path(f).stem for f in textures.KEY_CODE}
-    for f in textures.KEY_CODE:
+    outside = set()
+    for f in ("textures.py", "photos.py"):
         for node in ast.walk(ast.parse((here / f).read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
-                assert not any(a.name.split(".")[0] == "vuckfield" for a in node.names), (f, ast.dump(node))
-            elif isinstance(node, ast.ImportFrom) and (node.level or (node.module or "").startswith("vuckfield")):
-                mod = (node.module or "").removeprefix("vuckfield").lstrip(".")
+                outside |= {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                outside.add((node.module or "").split(".")[0])
+            elif isinstance(node, ast.ImportFrom):
                 names = {a.name for a in node.names}
-                if mod == "region":
+                if node.module == "region":
                     assert names == {"CACHE_DIR"}, f
-                elif mod:
-                    assert mod in stems, (f, mod)
+                elif node.module:
+                    assert node.module in ("textures", "photos"), (f, node.module)
                 else:
-                    assert names <= stems, (f, names)
+                    assert names <= {"textures", "photos"}, (f, names)
+    assert outside - set(sys.stdlib_module_names) == {"numpy", "scipy", "PIL"}

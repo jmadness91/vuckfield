@@ -673,9 +673,8 @@ def maps(name: str) -> tuple[Image.Image, Image.Image | None, Image.Image | None
 
 
 def _decoded(data: bytes) -> Image.Image:
-    im = Image.open(io.BytesIO(data))
+    im = Image.open(io.BytesIO(data))  # trimesh writes it as a JPEG (its format), which glb.name_images replaces
     im.load()
-    im.encoderinfo = {"compress_level": 0}  # trimesh's PNG of it, replaced by glb.name_images: cheap
     return im
 
 
@@ -706,23 +705,28 @@ MAP_ROLES = tuple(JPEG)  # in maps' order
 # key cannot see): made in memory. An entry is named for the material, the key of what made it, and the role.
 DISK_CACHE: Path | None = None
 KEY_CODE = ("textures.py", "photos.py")  # the code a map is made by (a test holds their imports to these)
-KEY_PACKAGES = ("numpy", "scipy", "pillow")
+KEY_PACKAGES = ("numpy", "scipy", "pillow")  # and the packages it calls (the same test)
 
 
-@lru_cache(maxsize=None)
-def _code_key() -> bytes:
+def _code_key(folder: Path) -> bytes:
     h = hashlib.sha256()
     for f in KEY_CODE:
-        h.update(f.encode() + b"\0" + (Path(__file__).parent / f).read_bytes().replace(b"\r\n", b"\n") + b"\0")
+        h.update(f.encode() + b"\0" + (folder / f).read_bytes().replace(b"\r\n", b"\n") + b"\0")
     for p in KEY_PACKAGES:
         h.update(f"{p}={importlib.metadata.version(p)}\0".encode())
     return h.digest()
 
 
+# Read as the module is imported: a build reaches its first map minutes later, and an edit or a rebase in between
+# must not file the imported code's maps under the edited code's key.
+CODE_KEY = _code_key(Path(__file__).parent)
+
+
 def key(name: str) -> str:
-    """What a photographic material's maps are made from, hashed: the code that makes them and its packages, the
-    material, and each kind it is made of with its set's pinned files. A change to any makes a new entry."""
-    h = hashlib.sha256(_code_key() + name.encode() + b"\0")
+    """What a photographic material's maps are made from, hashed: the code that makes them (as imported) and its
+    packages, the material, and each kind it is made of with its set's pinned files. A change to any makes a new
+    entry."""
+    h = hashlib.sha256(CODE_KEY + name.encode() + b"\0")
     for k in _wall_kinds(name):
         kind = photos.KINDS[k]
         h.update(repr((k, kind, photos.SETS[kind.set_id])).encode() + b"\0")
@@ -792,4 +796,3 @@ def clear_caches() -> None:
     maps.cache_clear()
     _made.cache_clear()
     encoded.cache_clear()
-    _code_key.cache_clear()

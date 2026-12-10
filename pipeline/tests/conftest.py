@@ -9,11 +9,21 @@ With building on, such a region is read as built. Either way the stale regions a
 """
 import os
 
+import pytest
+
 import regions
+from vuckfield import textures
 from vuckfield.build import build
 from vuckfield.region import BUILD_DIR, REGIONS_DIR
 
 STALE_SEEN: dict[str, str] = {}
+
+
+@pytest.fixture(autouse=True)
+def _texture_maps_in_memory(monkeypatch):
+    """Tests make texture maps in memory (#125): they swap sets and parameters the disk cache's key cannot see, and
+    must never write into the checkout's build/textures."""
+    monkeypatch.setattr(textures, "DISK_CACHE", None)
 
 
 def pytest_sessionstart(session):
