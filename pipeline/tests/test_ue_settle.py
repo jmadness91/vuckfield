@@ -147,10 +147,58 @@ def test_a_shot_settles_after_the_move_and_after_the_loads_then_waits_for_its_wh
     assert found["file"] == str(path) and path.read_bytes() == whole
 
 
+def test_region_levels_keep_the_old_settle_and_the_world_the_new(ue, tmp_path, monkeypatch):
+    """D121.2: region-level shots settle 2 + 4 s (REGION_SETTLE); the world's and the cameras' take _take's default."""
+    automation, _, u = ue
+    les = u.get_editor_subsystem("LevelEditorSubsystem")
+    les.editor_set_viewport_realtime = lambda on: None
+    les.editor_set_game_view = lambda on: None
+    monkeypatch.setattr(automation, "_after", lambda s: (lambda: True))
+    seen = []
+
+    def take(ues, loc, rot, path, found, settle=None):
+        seen.append(settle)
+        found["file"] = path
+        yield lambda: True
+
+    monkeypatch.setattr(automation, "_take", take)
+    vp = {"id": "v", "location_cm": [0, 0, 0], "rotation_deg": {"pitch": 0, "yaw": 0, "roll": 0}}
+    monkeypatch.setattr(automation, "_load_manifest", lambda r: {"viewpoints": [vp]})
+    summary = {"regions": {"r": {}}}
+    for wait in automation._screenshots(["r"], summary):
+        assert wait()
+    for wait in automation._shoot("/Game/L_world", "world", [vp], {}):
+        assert wait()
+    assert seen == [automation.REGION_SETTLE, None]
+    assert summary["regions"]["r"]["screenshots"][0]["ok"]
+
+
+def test_a_shot_takes_the_settle_it_is_given(ue, tmp_path, monkeypatch):
+    automation, _, u = ue
+    events = []
+    ues = types.SimpleNamespace(set_level_viewport_camera_info=lambda loc, rot: events.append("move"))
+    u.Vector, u.Rotator = Vec, (lambda **kw: kw)
+
+    def screenshot(w, h, p):
+        events.append("shot")
+        a_png(Path(p))
+        return types.SimpleNamespace(is_valid_task=lambda: True, is_task_done=lambda: True)
+
+    u.AutomationLibrary = types.SimpleNamespace(take_high_res_screenshot=screenshot,
+                                                finish_loading_before_screenshot=lambda: events.append("load"))
+    found = {}
+    for wait in automation._take(ues, [0, 0, 0], (0, 0, 0), str(tmp_path / "s.png"), found, ((0.0, 3), (0.0, 2))):
+        while not wait():
+            events.append("frame")
+    assert events == ["move", "frame", "frame", "load", "frame", "shot"] and found["file"]
+
+
 def test_the_settles_are_the_measured_ones():
-    """D121.1: 0.5 s after the move and after the loads, at least 50 frames each (settle-121, passes-121)."""
+    """D121.1: 0.5 s after the move and after the loads, at least 50 frames each (settle-121, passes-121); D121.2: the
+    region levels 2 + 4 s, as before #121."""
     text = (UE_PY / "vuckfield_ue" / "automation.py").read_text(encoding="utf-8")
     assert "SETTLE_AFTER_MOVE = (0.5, 50)" in text and "SETTLE_AFTER_LOAD = (0.5, 50)" in text
+    assert "REGION_SETTLE = ((2.0, 0), (4.0, 0))" in text
 
 
 # --- the sweep (experiment.py) -------------------------------------------------------------------------------------

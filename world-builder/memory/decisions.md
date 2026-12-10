@@ -3001,3 +3001,25 @@ more than the settle).
 Consequences: the first full after it re-shoots the baseline at the new settle. Shots in a check are deterministic
 across sessions on one level (<= 0.04 % on the same build): the 0.6-0.9 % that #103 calibrated THRESHOLD_PCT on,
 between 2fedd7e and 351174a, were the builds' differences, not render noise (#128).
+
+## D121.2: The region levels keep the 2 + 4 s settle; the world level and the cameras keep 0.5 + 0.5 s
+2026-12-10. #121. Amends D121.1 by its own revert trigger, before any check ran it.
+- `automation.REGION_SETTLE = ((2.0, 0), (4.0, 0))`: `_screenshots` (every region level's viewpoints) settles 2 s after
+  the move and 4 s after the loads, as before #121; the world level's viewpoints and the committed cameras' befores and
+  afters keep D121.1's 0.5 + 0.5 s (50 frames each). Every shot still waits for its whole PNG, not a second.
+- Measured (experiment passes-121-town-centre, the coordinator's slot, 2026-12-10 12:5x): town-centre's 11
+  viewpoints, cold at 0.5 + 0.5 s, then at 2 + 4 s, in one session: median 0.005 %, max 0.127 % of pixels; two views
+  over D121.1's 0.1 %: bridge-side 0.13 %, river-uck 0.11 % (mean luma -0.40). Both look at the river: their 2 + 4 s
+  shots differ from 2fedd7e's 2 + 4 s shots by 0.11 % and 0.14 % too, and river-uck's mean luma reads 91.35 at 0.5 +
+  0.5 s, 91.76 and 91.22 at 2 + 4 s in two sessions. So the water varies by about as much whatever the settle; but
+  the trigger was set as a plain 0.1 %, the coordinator asked for it to be kept, and the region levels are where it
+  fired.
+Why: a full check is not where a settle should be learned; the conservative half costs ~8 min of a full, not the
+change. Saves: 64 world and camera shots x ~5.8 s + 94 region shots x ~0.8 s (the PNG wait): about 7.5 min of a full
+(was ~15 with D121.1 whole); a quick (world level only) still saves about 4 min.
+Rejected: keeping 0.5 + 0.5 s everywhere on the reading that the river's own noise set the trigger off (the trigger
+should have compared against each view's own noise, but it did not, and nothing after the fact should rewrite it);
+reverting everything (the world level and cameras were measured at 38 + 11 views without a view over 0.04 % on one
+build, apart from these river views).
+Consequences: to bring the region levels to 0.5 + 0.5 s, measure each view's own noise first (two 2 + 4 s passes in
+one session), then compare the cold 0.5 + 0.5 s pass against that, per view (#121).

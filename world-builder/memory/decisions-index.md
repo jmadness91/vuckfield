@@ -104,3 +104,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D108.5** 2026-12-10: A build's record also holds the environment it ran in, and the data as it found it
 - **D122.1** 2026-12-10: An Unreal check's pipeline step rebuilds what the pipeline's own records call stale
 - **D121.1** 2026-12-10: A check's shot settles 0.5 s after the move and 0.5 s after the loads (each at least 50 frames), and waits for its PNG, not a second
+- **D121.2** 2026-12-10: The region levels keep the 2 + 4 s settle; the world level and the cameras keep 0.5 + 0.5 s

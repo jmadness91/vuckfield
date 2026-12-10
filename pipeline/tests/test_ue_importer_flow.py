@@ -830,7 +830,7 @@ def test_a_planned_run_shoots_and_walks_only_the_world_parts_its_plan_names(tmp_
             automation._load_manifest = lambda region: {"walks": [], "viewpoints": [{"id": "bv"}]}
             automation._after = lambda seconds: (lambda: True)
 
-            def shoot(level, name, vps, out, fresh=True, keep=frozenset()):
+            def shoot(level, name, vps, out, fresh=True, keep=frozenset(), settle=None):
                 shot.append((name, [v["id"] for v in vps], fresh, sorted(keep)))
                 out["screenshots"] = [{"id": v["id"], "ok": True} for v in vps]
                 yield lambda: True
@@ -974,7 +974,7 @@ def test_a_streamed_run_shoots_befores_first_preimports_then_waits_for_go(tmp_pa
                                                             for s, cs in cameras.items()}
                 yield lambda: True
 
-            def shoot(level, name, vps, out_, fresh=True, keep=frozenset()):
+            def shoot(level, name, vps, out_, fresh=True, keep=frozenset(), settle=None):
                 events.append(("shoot", name, [v["id"] for v in vps]))
                 out_["screenshots"] = [{"id": v["id"], "ok": True} for v in vps]
                 yield lambda: True

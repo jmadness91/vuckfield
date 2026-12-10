@@ -40,6 +40,10 @@ TIMEOUT_S = 110 * 60  # the editor now starts before the pipeline (#103): ~10 mi
 # should a run render slower: the move's 0.5 s saw 40-42 frames (~80 a second), so it runs on its floor (~0.6 s).
 SETTLE_AFTER_MOVE = (0.5, 50)
 SETTLE_AFTER_LOAD = (0.5, 50)
+# The region levels keep the old 2 + 4 s (D121.2): D121.1's revert trigger fired on town-centre's level (passes-121-
+# town-centre: its two river views differed from a 2 + 4 s pass by 0.13 % and 0.11 %, though 2 + 4 s itself differs
+# by 0.11-0.14 % there between sessions). The world level and the cameras' befores and afters keep 0.5 + 0.5 s.
+REGION_SETTLE = ((2.0, 0), (4.0, 0))  # (after the move, after the loads), each (seconds, frames)
 SHOT_TIMEOUT_S = 60.0
 SHOT_FILE_TIMEOUT_S = 10.0   # after the task reports done, how long the PNG may take to be written (#121)
 MTIME_SLACK_S = 0.5          # a file's modified time may read this much before the clock that asked for it (#121)
@@ -218,13 +222,15 @@ def _shoot_cameras(level_path, cameras, which, summary):
             unreal.log(f"VUCKFIELD CAMERA {which} {stem}/{cam['id']}: {found.get('file') or 'MISSING'}")
 
 
-def _take(ues, location_cm, rotation, path, found):
-    """Move the level viewport, let it settle and load, screenshot it to `path`; found["file"]: the file or None."""
+def _take(ues, location_cm, rotation, path, found, settle=None):
+    """Move the level viewport, let it settle and load, screenshot it to `path`; found["file"]: the file or None.
+    settle: (after the move, after the loads), each (seconds, frames); SETTLE_AFTER_MOVE and _LOAD if None."""
+    after_move, after_load = settle or (SETTLE_AFTER_MOVE, SETTLE_AFTER_LOAD)
     pitch, yaw, roll = rotation
     ues.set_level_viewport_camera_info(unreal.Vector(*location_cm), unreal.Rotator(roll=roll, pitch=pitch, yaw=yaw))
-    yield _settle(*SETTLE_AFTER_MOVE)
+    yield _settle(*after_move)
     unreal.AutomationLibrary.finish_loading_before_screenshot()  # shaders, textures, async loads
-    yield _settle(*SETTLE_AFTER_LOAD)
+    yield _settle(*after_load)
     if os.path.exists(path):
         os.remove(path)  # a shot that then fails must not leave an old file looking new
     since = time.time()
@@ -261,12 +267,13 @@ def _preimport(region, stop=lambda: False):
 
 def _screenshots(regions, summary):
     for region in regions:
-        yield from _shoot(_level(region), region, _load_manifest(region).get("viewpoints", []), summary["regions"][region])
+        yield from _shoot(_level(region), region, _load_manifest(region).get("viewpoints", []), summary["regions"][region],
+                          settle=REGION_SETTLE)
 
 
-def _shoot(level_path, name, viewpoints, out, fresh=True, keep=frozenset()):
+def _shoot(level_path, name, viewpoints, out, fresh=True, keep=frozenset(), settle=None):
     """fresh: empty the level's screenshot folder first. Otherwise (D57) only these viewpoints' shots are replaced,
-    and the carried-over ones in `keep` stay; a shot of a viewpoint no longer in `keep` goes."""
+    and the carried-over ones in `keep` stay; a shot of a viewpoint no longer in `keep` goes. settle: _take's."""
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
     if True:
@@ -291,7 +298,7 @@ def _shoot(level_path, name, viewpoints, out, fresh=True, keep=frozenset()):
             r = vp["rotation_deg"]
             got = {}
             yield from _take(ues, vp["location_cm"], (r["pitch"], r["yaw"], r["roll"]),
-                             os.path.join(shot_dir, f"{vp['id']}.png"), got)
+                             os.path.join(shot_dir, f"{vp['id']}.png"), got, settle)
             found = got.get("file")
             shots.append({"id": vp["id"], "file": found, "ok": found is not None})
             unreal.log(f"VUCKFIELD SHOT {region}/{vp['id']}: {found or 'MISSING'}")

@@ -512,3 +512,7 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-10 (unreal, #121, #128): the same level shot in two editor sessions matches within 0.04 % of pixels; the
   0.6-0.9 % that #103 read as render noise between 2fedd7e and 351174a were the two builds' differences. Before calling
   a difference noise, shoot the same build twice.
+- 2026-12-10 (unreal, #121, D121.2): set a revert trigger against each view's own noise, not a flat number. D121.1's
+  "over 0.1 % of a view" fired on town-centre's two river views (0.13 %, 0.11 %), where the old 2 + 4 s shots differ
+  between sessions by 0.11-0.14 % themselves; the trigger held, and the region levels went back to 2 + 4 s (~7 min a
+  full). Measure the noise per view first (two passes at the old setting), then compare the new one against it.
