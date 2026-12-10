@@ -964,6 +964,22 @@ def test_with_is_replace():
     assert vars(w) == vars(wings._shapes(0.0, 6.0, 0.0, 4.0)[3])  # the original is left as it was
     with pytest.raises(dataclasses.FrozenInstanceError):
         wings._with(w, eave=1.0).eave = 2.0
+    for bad in ({"eaves": 3.0}, {"eave": 3.0, "ridge": 1.0}):  # a misspelt field fails as replace() fails
+        with pytest.raises(TypeError):
+            dataclasses.replace(w, **bad)
+        with pytest.raises(TypeError):
+            wings._with(w, **bad)
+
+
+def test_costs_refuse_a_buffer_unlike_z():
+    # #124 review: out= casts into a float32 buffer without a word, and the costs lose their bits; _search and _improve
+    # allocate their own, which the bits test below does not reach
+    a, b, h = _hypothesis_samples()
+    _, Z = wings._fit_all(_hypotheses(), a, b, h)
+    z = np.full(len(h), 2.5)
+    for buf in (np.empty_like(Z, dtype=np.float32), np.empty((len(Z) + 1, len(h)))):
+        with pytest.raises(ValueError):
+            wings._costs(z, Z, h, buf)
 
 
 def test_costs_are_the_old_lines_bits():

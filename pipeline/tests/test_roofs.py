@@ -697,17 +697,21 @@ def _local_offset_old(way, dtm, dsm, around=(0.0, 0.0)):
 @pytest.mark.parametrize("batch", [roofs.LOCAL_BATCH, 1, 1000, 7 * 61])
 def test_local_offset_is_the_shift_at_a_time_bits(monkeypatch, batch):
     # #124: every shift read in chunks of LOCAL_BATCH samples gives the same bits as one shift at a time; a house 0.6 m
-    # east and 0.35 m north of its outline, a turned one, one at a recorded shift, ragged LIDAR (a plateau of shifts)
+    # east and 0.35 m north of its outline, a turned one, one at a recorded shift, ragged LIDAR (a plateau of shifts).
+    # The review's cases: 5 x 5 m at a shift off the 0.25 m grid, whose plateau's mean changes in its last bit if
+    # summed in another order (dy-major, reversed); 16 x 11 m (600 samples), whose plateau changes if the scores are
+    # held in float32 (a share 0.02 under the top, read either side of it)
     monkeypatch.setattr(roofs, "LOCAL_BATCH", batch)
     true = house_way(x0=50.6, y0=50.35)
     dtm, dsm = lidar_for(true, "gabled", 5.0, 3.0)
     dsm.h += np.random.default_rng(5).normal(0, 0.8, dsm.h.shape)
     turned = Way(2, {"building": "house"}, list(affinity.rotate(house_way().polygon(), 17).exterior.coords))
     small = house_way(x0=60, y0=60, w=1.4, d=1.4, wid=3)  # under 6 samples: returns `around` as it was
-    cases = [(house_way(), (0.0, 0.0)), (house_way(), (0.75, -0.5)), (turned, (0.0, 0.0)), (small, (0.3, 0.2))]
+    cases = [(house_way(), (0.0, 0.0)), (house_way(), (0.75, -0.5)), (turned, (0.0, 0.0)), (small, (0.3, 0.2)),
+             (house_way(w=5.0, d=5.0, wid=4), (0.13, 0.27)), (house_way(w=16.0, d=11.0, wid=5), (0.0, 0.0))]
     plateaus = 0
     for way, around in cases:
         got = roofs._local_offset(way, dtm, dsm, around)
         assert got == _local_offset_old(way, dtm, dsm, around) and all(type(v) is float for v in got)
         plateaus += got != around
-    assert plateaus == 3 and roofs._local_offset(cases[0][0], dtm, dsm) != (0.0, 0.0)
+    assert plateaus == 5 and roofs._local_offset(cases[0][0], dtm, dsm) != (0.0, 0.0)

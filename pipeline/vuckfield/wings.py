@@ -152,9 +152,15 @@ class _Box:
         return roofs.MIN_PITCHED_RISE_M <= self.rise <= roofs.RISE_RANGE_M[1] and self.rise <= MAX_PITCH * self.run
 
 
+_BOX_FIELDS = frozenset(_Box.__dataclass_fields__)
+
+
 def _with(w: _Box, **fields) -> _Box:
-    """dataclasses.replace(w, **fields), without its checks: a build makes millions of these (#124). The same
-    fields, so an equal box with the same hash; _Box has no __post_init__ for replace() to run."""
+    """dataclasses.replace(w, **fields), cheaper: a build makes millions of these (#124). The same fields, so an
+    equal box with the same hash; _Box has no __post_init__ for replace() to run. A name that is no field is a
+    TypeError, as replace() says."""
+    if not _BOX_FIELDS.issuperset(fields):
+        raise TypeError(f"_Box has no field {sorted(set(fields) - _BOX_FIELDS)}")
     nw = object.__new__(_Box)
     nw.__dict__.update(w.__dict__)
     nw.__dict__.update(fields)
@@ -175,7 +181,10 @@ def _costs(z: np.ndarray, Z: np.ndarray, h: np.ndarray, buf: np.ndarray) -> np.n
     """The error of the envelope `z` raised by each hypothesis (a row of Z), for every row at once:
     `np.minimum((np.maximum(z[None, :], Z) - h[None, :]) ** 2, CLIP_M ** 2).sum(1)`, worked in `buf` (Z's shape)
     instead of four temporaries as large. The same operations in the same order, so the same bits; the search spent
-    a third of the roof fit on those temporaries (#124)."""
+    a third of the roof fit on those temporaries (#124). `buf` must be like Z: out= would cast into a narrower one
+    without a word."""
+    if buf.dtype != Z.dtype or buf.shape != Z.shape:
+        raise ValueError(f"buffer {buf.dtype} {buf.shape} for Z {Z.dtype} {Z.shape}")
     np.maximum(z[None, :], Z, out=buf)
     np.subtract(buf, h[None, :], out=buf)
     np.square(buf, out=buf)
