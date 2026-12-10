@@ -1,50 +1,49 @@
 # Lane: town
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 Folder `c:\source\vuckfield-town`, branch `lane/town`. Owns regions, terrain, roads and streets, water, bridges,
 seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, streets, align, floors, world, region,
 sources, rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `gh issue list --label lane:town`.
 
 ## Now
-- M5: 10 regions joined; forge-rise and #75 (D85) verified in Unreal (57152eb, e72882f PASS); #32's region-10 step closed.
-- **UNVERIFIED in Unreal:** #89 (3164c6d, D88): roads.glb in all 10 regions, terrain.glb in 4, buildings.glb in 3.
-- The unreal lane is changing the testing process: a quick tier per batch, a full tier daily, and cameras committed
-  with each change. The coordinator gives the next session the camera format.
+- M5: 10 regions joined; region 11 (Budletts) is next, its bbox approved, not started (the owner's pause).
+- **UNVERIFIED in Unreal:** #89 (3164c6d, D88; cameras `world-builder/cameras/89-pavement-ends.json`) and #90
+  (336e409, D93; cameras `world-builder/cameras/90-driveway-paths.json`). Checks now run in tiers (D89): each camera
+  file is shot before and after in one editor run; pairs land in `unreal\Saved\Vuckfield\pairs\<file stem>-<sha>\`.
 
-## Done this session (14, 2026-12-09)
-- **#89, D88, 3164c6d:** a band that ends with nothing past it ramps down to the road over its last 1.5 m
-  (`streets.band_ends`, `_ramp_share`, `_ramped`); grading takes the ramp's share of its verge.
-  - 595 ends town-wide. Face across an end over 2 cm: 595 -> 0. Kerb at an end over 2 cm: 591 -> 5 (cross-slope
-    sampling; one bank end at 3.6 cm).
-  - Not ends: notches at bends (#101), North Row's width step, footways off an end's corner, a sidewalk carrying on.
-  - Built against main d7b9ad7's own build:
-    - 4 sills down 3.7-9.2 cm onto ramped paving (D86), and 2 short flights gone;
-    - 17 terrain vertices lowered (at most 0.27 m), none raised;
-    - 2 no-room strip ends already in a bank sit 12 cm deeper (harlands 547931/119838, west-park 546797/121660).
-  - Reviewer: PASS-WITH-NOTES (scratchpad `rv89`); its three medium findings were fixed and tested. Scripts are in
-    scratchpad `s14\` (`glbends.py` reads ends on built glbs; `bldcmp.py`, `terrcmp.py` compare two builds).
-  - Blender pairs (before the review fixes): `previews\e89\after\pairs\`, at the unreal lane's
-    `before-89-57152eb` cameras (8; those befores lack #75).
-  - `origin/wip/town-89` is superseded by 3164c6d. Deleting it was refused here; leave it or ask the owner.
-- **#42 commented:** six road decks have their pavements on the ground beside the deck (553 m^2). Owner's choice.
-- **#101 opened:** wedge gaps on the outside of bends between two ways; 36 caps keep block faces.
-- **#32:** region 10's step closed on 57152eb's PASS.
+## Done this session (15, 2026-12-09)
+- **#90, D93, 336e409:** a driveway (service=driveway) has no pavement: paving beside one alone is a path, on its own
+  ground (`streets.kerbed`, `Streets.kerbed_near`, `kerbside_cap`).
+  - FP 12 (440496148) was raised 0.55 m with driveway 714065396 and footway 417724171 fell 0.98 m in 5 m off it
+    (harlands 548109/119788); both now lie on the LIDAR ground (0.41 / 0.43 m in 5 m).
+  - Town-wide: 143 m^2 of paving stops being a pavement; paths 10 deg steeper than the ground 1,053 -> 1,029 m^2;
+    hidden paving, carriageway and kerbs as before (+1 m of kerb).
+  - Rejected: every private way (took 502 m^2 off service roads' pavements, e.g. nursery-lane 547482/119849).
+  - Built: only harlands, new-town, nursery-lane, town-centre change; one nursery-lane door (547663/119631) comes
+    down 0.40 m onto its ground and loses its flight (front_steps 57 -> 56).
+  - Reviewer PASS-WITH-NOTES (`scratchpad\rv90`); its fixes are in (slivers, the cap's reach, tests).
+  - Blender pairs `previews\e90\after\pairs\` (7; e90-path-east is the done-when's).
+  - Scripts in scratchpad `s15\`: m90.py + k90.py (variants on captured inputs), sum90.py, tmoved.py (clusters of
+    moved terrain between two builds), cams90.py; main's build before #90 is `s15\main_build\`.
+- Budletts' bbox settled with the coordinator (below); its data is fetched to `data/cache/budletts` (not yet
+  binned: point classes); the draft definition is a comment on #32.
 
 ## Next
-1. **Judge #89's Unreal pairs** at the 8 e89 cameras, from the next check, which the coordinator relays. The done-when's
-   pair is e89-snatts-rocks-junction. Comment on #89; close it if it reads right.
-2. **#90:** the path ramp at 548109/119788.
-   - Footway 417724171 runs 3 m from a driveway (714065396). It is levelled with the driveway as a pavement (+0.6 m),
-     and footway 440496148 leaves it at 1:2: the walk drops 0.91 m in 5 m.
-   - Decide first: is a mapped footway beside a driveway a pavement to level (D66)?
-   - Then a longer, gentler ramp, measured with `tools/street_ground.py` on every surface and on what stands on the
-     ground.
-3. **Budletts:**
-   - Settle the north edge per D40 first: nothing between N 123650 and 123860 clears every building, so look further
-     north.
-   - Record Coopers View and The Bluebells as known gaps (in neither OSM nor the 2020 LIDAR).
-   - No aerial covers it, so roofs default.
-   - Send the coordinator the bbox, then add-region, CI seed first.
+1. **Judge #89's and #90's Unreal pairs** from the first check that shoots their camera files; comment on each issue,
+   close if they read right (#89's done-when pair: snatts-rocks-junction; #90's: e90-path-east). #90 also: does the
+   nursery-lane door (e90-nursery-steps, 547663/119631) read right on its ground, without its old step?
+2. **Budletts (region 11), add-region**, approved bbox E 547000-548340 x N 123000-123902 (origin 547670/123450):
+   - D40 notes: the A272's houses run on into Five Ash Down; between N 123000 and 124700 only N 123351-123360,
+     123901-123904, 123920, 124200, 124280 and 124660+ clear every building. N 123902 passes 1.6 m north of Thimble
+     Cottage and 2.9 m south of Greenhayes. E 548350 cuts w551484989 (548348/123825), so E 548340 (ringles-cross's
+     N edge E 548340-548350 stays world edge); E 546900 cuts two buildings, so W stays E 547000.
+   - Known gaps: Coopers View (only its site, landuse=construction w1160492040 at 547704/123322) and The Bluebells,
+     in neither OSM nor the 2020 LIDAR; no 2009 aerial: roofs default (D39). 203 OSM buildings by centroid.
+   - Steps: point classes (`tools/point_classes.py budletts`), CI seed (`publish_source_data.py`), definition (draft
+     on #32: landmarks The Pig And Butcher, Five Ash Down Village Hall; walks from the seam on London Road
+     547426.3/123000 and Coopers Green Road 547747.6/123000), build, `tools/road_floors.py`, reviewer, the join
+     (ringles-cross leg `to-budletts` from its pub; world walk `ringles-cross-to-five-ash-down`), and its seam and
+     landmark cameras in `world-builder/cameras/32-budletts-join.json` ("issue": 32).
 
 ## Blocked / waiting on user
 - The owner's walks in STATE.md (Owner asks). #10 and #35 wait on the owner.
@@ -52,3 +51,4 @@ sources, rail, water, trees' placement (shared with care: build.py, meshes.py). 
   override against D78.
 - #88 step 2 (cut the ground back from uphill walls) waits on the owner's look at the blank uphill walls.
 - Direction choices for the owner: #99 (outbuildings from the LIDAR) and #42 (pavements on bridge decks, or none).
+- #101 (wedge gaps at bends) is open, not started.
