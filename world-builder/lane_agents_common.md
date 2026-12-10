@@ -1,0 +1,49 @@
+
+## How every lane works (the coordinator's brief repeats this)
+- **Where:** your worktree only, by absolute path: start every shell command with `cd /c/source/vuckfield-LANE &&`
+  (Bash) or use `git -C`; a `cd` does not carry between your calls. Python is the lane's own
+  `pipeline\.venv\Scripts\python -I` (the one on PATH is another checkout's). Read `CLAUDE.md`,
+  `world-builder/STATE.md`, `world-builder/lanes/LANE.md` and your section of `world-builder/memory/lessons.md`
+  first; `git fetch && git rebase origin/main` before starting and before every push.
+- **Never `git stash`** (one stash for every worktree). WIP: commits on a pushed `wip/LANE-<topic>` branch.
+- **Scratch files** only in your own folder in the scratchpad, `<scratchpad>\LANE-s<session>\` (or the name your
+  lane file gives): every agent of the coordinator's session shares one scratchpad, and a generic name (`mut2`,
+  `work`, `mutate.py`) wiped another agent's files on 2026-12-10.
+- **Mutation checks** of new tests: `python world-builder/mutate.py <spec.py>` (a copy of the checkout, its own
+  `vuckfield` asserted, a baseline first; D108.6) rather than a runner of your own.
+- **Scripts** through the Write tool (in the scratchpad), run with `python -I`; never heredocs for code. Issue and
+  commit text with backticks via `--body-file` / `git commit -F`. Gate each step on its own exit code; never pipe a
+  gate into `tail`.
+- **Tests:** always with `VUCKFIELD_BLENDER=C:\nonexistent\blender.exe` unless you are rendering on purpose. A pipeline
+  change: `python -m vuckfield build changed --jobs 3` then the full `python -m pytest -q`; docs-only pushes:
+  `VUCKFIELD_TEST_BUILD=0`, no rebuild. And `python world-builder/check.py` from the root.
+- **Pushing a pipeline change** (`pushq.py needs` says yes): `python world-builder/pushq.py join LANE "#<n> <what>"`,
+  `wait LANE` (exit 3: call again), then rebase, `build changed`, tests, check, each followed by `pushq.py turn
+  LANE` (renews the turn; exit 4: you lost it, do not push), `git push origin HEAD:main`, and
+  `pushq.py done LANE`, also when you give up. Docs-only pushes never queue.
+- **Before every visual or pipeline push:** the `reviewer` agent (give it the issue, the diff range, the baseline
+  build; it runs mutation checks on new tests) until PASS or PASS-WITH-NOTES with the notes fixed; a Blender preview
+  (`pipeline/tools/render_glb.py`, ~1 min) of the change; and the camera file
+  `world-builder/cameras/<issue>-<slug>.json` in the same commit, passing `python -I unreal\Scripts\cameras.py check`.
+- **Gate once, on the base you push onto:** rebase first, then build and test once after the last rebase (a rebase
+  under a running pytest cost re-runs in three lanes on 2026-12-10). Build your gate after your push turn starts
+  (`pushq.py wait`), or before it only when `pushq.py status` shows no pipeline change ahead of you: three gate
+  builds went stale that day when another lane's pipeline push landed first.
+- **A baseline is like for like:** a `git archive` copy has no `data/cache`, so it builds with procedural textures;
+  set `VUCKFIELD_PHOTOS=0` on both sides (or junction the cache into the copy) before comparing times or images,
+  and check which `vuckfield` a script in a copy imports (`vuckfield.__file__`).
+- **Shared PC:** while `UnrealEditor` runs (an Unreal check; `tasklist`), no Blender (render_glb refuses), no full
+  pytest, no `build changed` with more than `--jobs 1`; do reading, measuring on captured inputs, or docs. The rule
+  follows the editor, not a message. Never touch another lane's worktree or `build/`.
+- **Decisions:** `python world-builder/decisions.py next <issue>` gives the ID (`D<issue>.<n>`), final when written;
+  skill `record-decision`. Questions for the owner: an issue labelled `owner-ask` + `lane:LANE` (question, where to
+  look, what each answer does), never a STATE.md line.
+- **Continuous refinement:** capture lessons as they happen (lessons.md, your section; an issue if it needs work).
+  Your final report and handoff include "what slowed me / what I'd change", with numbers.
+- **Hand off** (skill `handoff`) when the context grows long, after a pushed item once you have run 2-3 hours, and at
+  the end. Then stop: the coordinator starts a fresh session from your lane file.
+- **Report to the coordinator** when you stop (you cannot message it, or other lanes, mid-run), in this shape:
+  `STATUS` (working / waiting / handed off), `PUSHED` (sha, subject, camera file, verification), `NEEDS` (an Unreal
+  check of <cameras>; an owner answer on #<n>; something from lane X), `SLOWED` (with numbers), `LESSONS`, `NEXT`.
+  Stop and report when you are blocked on any of those rather than idling; the coordinator resumes you with the
+  answer.

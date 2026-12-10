@@ -46,9 +46,16 @@ defect (render the same glb in a second renderer before tuning); a region's OSM 
   build; it runs mutation checks on new tests) until PASS or PASS-WITH-NOTES with the notes fixed; a Blender preview
   (`pipeline/tools/render_glb.py`, ~1 min) of the change; and the camera file
   `world-builder/cameras/<issue>-<slug>.json` in the same commit, passing `python -I unreal\Scripts\cameras.py check`.
-- **Shared PC:** while `UnrealEditor` runs (an Unreal check), no Blender (render_glb refuses), no full pytest, no
-  `build changed` with more than `--jobs 1`; do reading, measuring on captured inputs, or docs. Never touch another
-  lane's worktree or `build/`.
+- **Gate once, on the base you push onto:** rebase first, then build and test once after the last rebase (a rebase
+  under a running pytest cost re-runs in three lanes on 2026-12-10). Build your gate after your push turn starts
+  (`pushq.py wait`), or before it only when `pushq.py status` shows no pipeline change ahead of you: three gate
+  builds went stale that day when another lane's pipeline push landed first.
+- **A baseline is like for like:** a `git archive` copy has no `data/cache`, so it builds with procedural textures;
+  set `VUCKFIELD_PHOTOS=0` on both sides (or junction the cache into the copy) before comparing times or images,
+  and check which `vuckfield` a script in a copy imports (`vuckfield.__file__`).
+- **Shared PC:** while `UnrealEditor` runs (an Unreal check; `tasklist`), no Blender (render_glb refuses), no full
+  pytest, no `build changed` with more than `--jobs 1`; do reading, measuring on captured inputs, or docs. The rule
+  follows the editor, not a message. Never touch another lane's worktree or `build/`.
 - **Decisions:** `python world-builder/decisions.py next <issue>` gives the ID (`D<issue>.<n>`), final when written;
   skill `record-decision`. Questions for the owner: an issue labelled `owner-ask` + `lane:textures` (question, where to
   look, what each answer does), never a STATE.md line.

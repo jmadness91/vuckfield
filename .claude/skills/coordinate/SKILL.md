@@ -51,10 +51,24 @@ Unreal check, an owner answer or another lane, and when you hand off.
   camera files have landed since the last check and no lane expects to push another within ~20 min (or a lane waits
   on it). `-Full` when due (24 h after the last full: STATE.md says when), and after any change to `unreal/`. Resume
   the unreal lane with the tier and the shas it covers; it waits for running Blender renders to end, then runs.
+  Before calling one, look at the push queue: a lane holding the turn cannot finish its gate while the editor runs
+  (no full pytest), so call the check after that push lands, and let it carry it (2026-12-10: one -Quick carried
+  town's join and textures' #127 instead of two).
+- **Warn lanes before a check** (it holds the PC 15-60 min), not before a short experiment: their own rule follows
+  the editor (`tasklist`), not your messages. A lane's build started a minute before the check runs through its
+  pipeline step: warn first, then call.
 - **Blender:** free whenever no Unreal run is on; render_glb refuses during one. Two lanes rendering at once is fine.
-- **CPU:** during a check's pipeline step (~11 min) lanes keep to light work; say so in resumes when a check is due.
+- **CPU:** during a check's pipeline step (~14 min for 11 regions) lanes keep to light work. A -Full costs the lanes
+  most: on 2026-12-10 buildings lost ~75 min and town ~25 to gate builds held at --jobs 1. Call fulls when lanes are
+  between items, or at a pause.
 - **Push queue:** `python world-builder/pushq.py status` shows who holds the turn; a turn not renewed (`pushq.py turn`) for 45 min is
-  dropped; if a lane stalls holding it, resume it or `done` it yourself.
+  dropped; if a lane stalls holding it, resume it or `done` it yourself. A turn under load takes 25-40 min (rebuild
+  ~14, full pytest ~14): when two lanes queue, tell the second to prepare (review, preview), not to pre-build.
+- **Lane agent files** (`world-builder/lane_agents.py` writes them): change them at a pause. Rewritten while lanes
+  ran, the four types vanished from this session's spawnable list (2026-12-10); spawn `general-purpose` with
+  "read .claude/agents/<lane>-lane.md as your instructions" when that happens.
+- **Scratchpad:** one per coordinator session, shared by every agent; give each brief its folder (`<lane>-s<n>\`)
+  and keep your own in `coordinator\`.
 
 ## The owner
 - Send before/after screenshots as each check's pairs land (standing request): per camera file the 2-4 shots that

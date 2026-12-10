@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decisions  # noqa: E402  (world-builder/decisions.py, stdlib only)
+import lane_agents  # noqa: E402  (world-builder/lane_agents.py, stdlib only)
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE_SECTIONS = ["## Now", "## Lanes", "## Unreal check", "## Owner asks"]
@@ -81,6 +82,7 @@ def check() -> list[str]:
     errors += check_state()
 
     errors += decisions.check()  # D1-D93 in sequence, then D<issue>.<n> (D108.1); the index in step
+    errors += lane_agents.check()  # the four lane agents built from one common block (D108.8)
 
     for p in sorted((ROOT / "regions").glob("*.json")):
         raw = json.loads(p.read_text())

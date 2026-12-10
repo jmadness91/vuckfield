@@ -5,8 +5,12 @@ description: Extend the Vuckfield world with a new region (street or area) - def
 # Add a region
 
 1. **Define** (delegate to `cartographer`): locate the area and its landmarks with Nominatim/OSM, choose a
-   BNG bbox on whole metres that abuts existing regions where adjacent, origin at the bbox centre (rounded
-   to 10 m), and write `regions/<id>.json` with landmarks (name + OSM tag), a `start_view`
+   BNG bbox that abuts existing regions where adjacent, origin at the bbox centre (rounded to 10 m). Its edges
+   go on the surround's 25 m grid first, with a whole number of 2 m terrain cells across each side (check with
+   `python -m vuckfield surround` on a scratch world.json), then off buildings (D40): an edge
+   off that grid is refused by `python -m vuckfield surround` only when the region joins the world (budletts,
+   D32.2: found at the join, cost a rebuild and a changed bbox the owner had approved). Write `regions/<id>.json`
+   with landmarks (name + OSM tag), a `start_view`
    (`{"from": <landmark id>, "look_at": <landmark id>}`: where Play starts) and testable acceptance criteria.
    Validate: `cd pipeline && python -m vuckfield regions`.
 1a. **Seed CI before any push** (D19): CI builds every region in `regions/` offline, from the `source-data`

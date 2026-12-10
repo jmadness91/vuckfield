@@ -23,5 +23,8 @@ Consequences: <what changes, what is UNVERIFIED, when to revisit>. [Supersedes D
 5. If the decision came from a mistake, also add the lesson to `world-builder/memory/lessons.md` under your lane's
    heading.
 6. Commit with the change it relates to. Cite the ID in code comments freely: it is final when written.
+7. Rewriting your own entry before it is pushed (a review changed the rule)? Squash the edits into one commit before
+   you rebase: decisions.md merges by union, and a rewritten entry rebased onto another lane's append came out
+   twice, old title and new (D32.1, 2026-12-10). Run `python world-builder/decisions.py check` after every rebase.
 
 D1-D93 are the old single sequence; they keep their numbers.
