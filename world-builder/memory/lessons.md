@@ -381,6 +381,10 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-10 (buildings, #81): keep the mutants' outputs. The reviewer's 21 mutants had been rebuilt from captured
   inputs and saved, each as buildings.glb with its manifest. The revised test ran against all 27 in 2 minutes, with
   no rebuild (`remut.py`). Save a mutant's built output, not only its patch.
+- 2026-12-10 (buildings, #105): when you mutate a copy of the pipeline, check which copy the tests import. The venv
+  installs `vuckfield` editable, pointing at the worktree. `python -I -m pytest` run inside a mutant's copy therefore
+  tested the unmutated code, and all 9 mutants "survived". Put the copy first on sys.path and assert
+  `vuckfield.__file__` lies in it (`mut105.py`); then 8 of the 9 were killed.
 
 ## Textures
 
