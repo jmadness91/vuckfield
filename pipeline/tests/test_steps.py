@@ -1,6 +1,7 @@
 """Front steps (#81): steps.py on synthetic ground, at a real origin and turned (lessons: rotated, not at (0, 0)).
 Clearances are written out here (0.3 m, 1.2 m, 0.05 m), not read from steps, so a changed constant fails."""
 import math
+from typing import NamedTuple
 
 import numpy as np
 import pytest
@@ -383,21 +384,40 @@ def _street_tops(path):
 
 
 STEP_MIN = 0.15  # steps.STEP_MIN_M, written out so a changed constant fails
-# A glb's vertices are float32: read from them, a door's height over its ground was within 1e-5 m of the build's own
+# A glb's vertices are float32: read from them, a door's height over its ground was within 2e-5 m of the build's own
 # in the ten regions; a door within this of STEP_MIN may be read either side of it
 FLOAT32_M = 1e-4
+# What leaves a flight no room for even a doorstep (steps.plan), written out: read every 5 cm out from the wall on 5
+# lines across 1.3 m on the door's middle (steps.READ_M, LINES, WIDTH_M), a building within 0.2 m (BUILDING_CLEAR_M +
+# LANDING_MIN_M), a carriageway within 0.45 m (ROAD_CLEAR_M + LANDING_MIN_M), or a street surface 5 cm out within
+# 3 cm under the sill (CLEAR_M) on 3 of the lines (MEET_LINES): the pavement comes up to the door
+NO_ROOM_BUILDING_M, NO_ROOM_ROAD_M, NO_ROOM_MEET_M = 0.2, 0.45, 0.03
 
 
-def _glb_tops(path):
-    """A glb's top faces (_street_tops' plan and heights) with an STRtree of the plan triangles."""
-    plan, top, _ = _street_tops(path)
+def _glb_tops(path, material=None):
+    """A glb's top faces (_street_tops' plan and heights; only those of `material` if given) with an STRtree of the
+    plan triangles; None if it has none."""
+    if material is not None:
+        scene = trimesh.load(path, force="scene", process=False)
+        tri = [g.vertices[g.faces] for g in scene.geometry.values() if g.visual.material.name == material]
+        if not tri:
+            return None
+        tri = np.concatenate(tri)
+        normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        length = np.linalg.norm(normal, axis=1)
+        up = (length > 1e-12) & (normal[:, 1] > 0.2 * length)
+        plan, top = np.stack([tri[up][:, :, 0], -tri[up][:, :, 2]], axis=2), tri[up][:, :, 1]
+    else:
+        plan, top, _ = _street_tops(path)
     return plan, top, shapely.STRtree(shapely.polygons(np.concatenate([plan, plan[:, :1]], axis=1)))
 
 
 def _glb_heights(tops, p):
     """The highest of _glb_tops' faces over each point (nan where none)."""
-    plan, top, tree = tops
     out = np.full(len(p), np.nan)
+    if tops is None:
+        return out
+    plan, top, tree = tops
     pi, ti = tree.query(shapely.points(p), predicate="intersects")
     a, b, c = plan[ti, 0], plan[ti, 1], plan[ti, 2]
     u, w, x = b - a, c - a, p[pi] - a
@@ -412,13 +432,22 @@ def _glb_heights(tops, p):
     return out
 
 
-def built_doors(directory) -> list[tuple[float, np.ndarray, float]]:
-    """#81 read from a built region's glbs alone: each drawn door in buildings.glb as (how far its sill stands over the
-    lowest ground across it, its foot in plan (local x, y), its sill). Its quad starts at its floor (D81), so its two
-    lowest corners are its foot and their height the sill. The ground as steps.over reads it: the terrain drawn on the
-    wall (terrain.glb) at 9 points from jamb to jamb and, where higher, the street surfaces drawn 5 cm (steps.READ_M) out
-    from them (roads.glb). Out is the side of the wall its building's floors (buildings.glb's faces looking down) are
-    not on. over is nan where the terrain is not drawn under all 9 points (a door at or past the region's edge)."""
+class BuiltDoor(NamedTuple):
+    over: float  # how far its sill stands over the lowest ground across it (nan: not read)
+    foot: np.ndarray  # its two lowest corners in plan (local x, y)
+    sill: float
+    out: np.ndarray  # a unit vector in plan out from its wall
+    no_room: str | None  # what the glbs draw in front of it that leaves a flight no room (None: nothing)
+
+
+def built_doors(directory, carriageways=()) -> list[BuiltDoor]:
+    """#81 read from a built region's glbs alone: each drawn door in buildings.glb. Its quad starts at its floor (D81),
+    so its two lowest corners are its foot and their height the sill. Out is the side of its wall that its building's
+    floors (buildings.glb's faces looking down) are not on. Its ground as steps.over reads it: the terrain drawn on the
+    wall (terrain.glb) at 9 points from jamb to jamb and, where higher, the street surfaces drawn 5 cm out from them
+    (roads.glb); over is nan where the terrain is not drawn under all 9 points (a door at or past the region's edge).
+    no_room: "building", "carriageway" or "pavement" where one of them stands in front of it as NO_ROOM_* reads them
+    (the carriageways: roads.glb's tarmac and the glbs `carriageways` names, the landmark roads)."""
     scene = trimesh.load(directory / "buildings.glb", force="scene", process=False)
     floors, doors = [], []
     for g in scene.geometry.values():
@@ -431,6 +460,8 @@ def built_doors(directory) -> list[tuple[float, np.ndarray, float]]:
     footprints = shapely.union_all(shapely.make_valid(np.array(floors, dtype=object)), grid_size=1e-4)
     shapely.prepare(footprints)
     terrain, streets = _glb_tops(directory / "terrain.glb"), _glb_tops(directory / "roads.glb")
+    roads = [_glb_tops(directory / "roads.glb", "M_tarmac")] + [_glb_tops(p) for p in carriageways]
+    ds = np.arange(1, 10) * 0.05  # out from the wall, to NO_ROOM_ROAD_M
     out = []
     for g in doors:
         for c in trimesh.graph.connected_components(g.face_adjacency, min_len=1, nodes=np.arange(len(g.faces))):
@@ -447,7 +478,18 @@ def built_doors(directory) -> list[tuple[float, np.ndarray, float]]:
             over = math.nan
             if np.isfinite(ground).all():
                 over = sill - float(np.min(np.fmax(ground, _glb_heights(streets, q + 0.05 * n))))
-            out.append((over, foot, sill))
+            lines = foot.mean(axis=0) + np.linspace(-0.65, 0.65, 5)[:, None] * np.array([n[1], -n[0]])
+            pts = lines[None] + ds[:, None, None] * n  # (d, line, 2)
+            near = pts[ds <= NO_ROOM_BUILDING_M + 1e-9].reshape(-1, 2)
+            far = pts.reshape(-1, 2)
+            no_room = None
+            if shapely.contains_xy(footprints, near[:, 0], near[:, 1]).any():
+                no_room = "building"
+            elif any(np.isfinite(_glb_heights(r, far)).any() for r in roads):
+                no_room = "carriageway"
+            elif (_glb_heights(streets, pts[0]) >= sill - NO_ROOM_MEET_M - FLOAT32_M).sum() >= 3:
+                no_room = "pavement"
+            out.append(BuiltDoor(over, foot, sill, n, no_room))
     return out
 
 
@@ -470,12 +512,16 @@ def built_landings(directory) -> list[tuple[shapely.Polygon, float]]:
 
 @pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
 def test_built_doors_over_their_ground_read_from_the_glbs(region_id):
-    """#81 on the built regions, read from the glbs alone (the test above takes the build's own counts): each flight's
-    landing lies along one drawn door, the nearest, level with its sill; no door has two. No door whose sill stands
-    within STEP_MIN of its ground has a flight, and of the doors whose sill stands more than STEP_MIN over it, no more
-    have none than the build counts as having no room for one (front_steps_none). A door is judged where the terrain
-    is drawn under it (all but a few at the region's edge, which must lie on it); one within FLOAT32_M of STEP_MIN is
-    not."""
+    """#81 on the built regions, read from the glbs alone (the test above takes the build's own counts):
+    - each flight's landing stands at its nearest door, level with its sill, on the door's outside (reaching more than
+      5 cm out from the wall, nowhere more than 2 cm into it), across its leaf (0.5 m either side of its middle); no
+      door has two;
+    - no door whose sill stands within STEP_MIN of its ground has a flight;
+    - each door whose sill stands more than STEP_MIN over it and has no flight has something in front of it that
+      leaves one no room (BuiltDoor.no_room), and there are no more of them than the build counts (front_steps_none).
+    A door is judged where its region's terrain is drawn under it: all but 56 of 6,181, at the regions' edges, which
+    must lie on them (their ground is the next region's; read on its terrain.glb, the ground the build stood one of
+    them on stood 9 cm higher, #126). One within FLOAT32_M of STEP_MIN is not judged."""
     import regions
     from vuckfield.region import Region
     if not regions.built(region_id):
@@ -483,12 +529,14 @@ def test_built_doors_over_their_ground_read_from_the_glbs(region_id):
     counts = regions.manifest(region_id)["counts"]
     if "doors_on_terrain" not in counts:  # a build from before #94: its sills read the terrain alone
         pytest.skip(f"{region_id} built before #94 (no doors_on_terrain): rebuild")
-    doors = built_doors(regions.path(region_id))
-    assert len(doors) == counts["front_doors"]
-    over = np.array([d[0] for d in doors])
-    feet = [shapely.LineString(d[1]) for d in doors]
-    # a door not read lies on the region's edge: part of its foot within 5 cm of it, or past it
     r = Region.load(region_id)
+    lanes = [regions.path(region_id) / f"landmark_{lm['id']}.glb" for lm in r.landmarks
+             if lm["osm"].startswith("highway=")]
+    doors = built_doors(regions.path(region_id), [p for p in lanes if p.exists()])
+    assert len(doors) == counts["front_doors"]
+    over = np.array([d.over for d in doors])
+    feet = [shapely.LineString(d.foot) for d in doors]
+    # a door not read lies on the region's edge: part of its foot within 5 cm of it, or past it
     inner = shapely.box(r.min_e - r.origin_e, r.min_n - r.origin_n, r.max_e - r.origin_e,
                         r.max_n - r.origin_n).buffer(-0.05, join_style="mitre")
     off = [i for i in np.flatnonzero(~np.isfinite(over)) if inner.contains(feet[i])]
@@ -497,8 +545,14 @@ def test_built_doors_over_their_ground_read_from_the_glbs(region_id):
     landed = np.zeros(len(doors), int)
     for landing, top in built_landings(regions.path(region_id)):
         i = int(tree.nearest(landing))
-        assert feet[i].distance(landing) <= 0.02, f"{region_id}: a flight by no door, at {landing.centroid}"
-        assert abs(top - doors[i][2]) < FLOAT32_M, f"{region_id}: a landing at {top:.3f}, its sill {doors[i][2]:.3f}"
+        d = doors[i]
+        at = f"{region_id}: the flight at {np.round(d.foot.mean(0), 1).tolist()}"
+        assert feet[i].distance(landing) <= 0.02, f"{at} stands by no door"
+        assert abs(top - d.sill) < FLOAT32_M, f"{at}: its landing at {top:.3f}, the sill {d.sill:.3f}"
+        p = shapely.get_coordinates(landing) - d.foot.mean(0)
+        out, along = p @ d.out, p @ np.array([d.out[1], -d.out[0]])
+        assert out.min() > -0.02 and out.max() > 0.05, f"{at}: not on the door's outside ({out.min():.3f})"
+        assert along.min() < -0.5 and along.max() > 0.5, f"{at}: not across its leaf ({along.min():.3f})"
         landed[i] += 1
     assert landed.max(initial=0) <= 1, f"{region_id}: doors with two flights: {np.flatnonzero(landed > 1)[:5]}"
     read = np.isfinite(over)
@@ -506,11 +560,13 @@ def test_built_doors_over_their_ground_read_from_the_glbs(region_id):
     low = read & (over < STEP_MIN - FLOAT32_M)
 
     def where(sel):  # (over, local x, y) of the doors selected
-        return [(round(float(over[i]), 3), *np.round(doors[i][1].mean(0), 1).tolist()) for i in np.flatnonzero(sel)]
+        return [(round(float(over[i]), 3), *np.round(doors[i].foot.mean(0), 1).tolist()) for i in np.flatnonzero(sel)]
     lifted = where(low & (landed > 0))
     assert not lifted, f"{region_id}: flights at doors within {STEP_MIN} m of their ground (over, x, y): {lifted[:5]}"
-    bare = where(high & (landed == 0))
-    assert len(bare) <= counts["front_steps_none"], f"{region_id}: doors over their ground, no flight: {bare[:5]}"
+    bare = high & (landed == 0)
+    room = where(bare & np.array([d.no_room is None for d in doors]))
+    assert not room, f"{region_id}: doors over their ground with no flight, and room for one (over, x, y): {room[:5]}"
+    assert bare.sum() <= counts["front_steps_none"], f"{region_id}: doors over their ground, no flight: {where(bare)}"
 
 
 def flush_treads(directory, gap=0.02, share=0.05, level=None, over=False):
