@@ -408,6 +408,19 @@ one run); "a D number is not yours until it is on main" (D108.1).
   the map. A mapped wood's clearing rendered as sunlit dirt (no trees drawn there), and unmapped sheds as brown
   blotches in lawns. Tie the ground to what is drawn (the LIDAR canopy the trees come from), and preview from the air
   and at eye level both: each found what the other could not.
+- **2026-12-10 (textures, #123): "fixes only the crash" means the output elsewhere is the same, array for array; read
+  your own measure before anyone else does.** The issue's first suggested fix (keep only a clip's polygons) also
+  reordered one town-centre cap's vertices: main had tolerated 4 such clips where a later band absorbed the line.
+  My harness (every `ridge_caps` call of a region's build, run through main's roofs.py too, arrays compared) said
+  `differ: 1`, and I spawned the reviewer before reading it; its FAIL found it. Reading only the outline from the
+  polygons left every non-crashing call identical (6,385 calls in 10 regions).
+- 2026-12-10 (textures, #123): never mutate a worktree file while a background process may import it. A
+  `sed -i` mutation loop on roofs.py ran while three region builds that import roofs.py were starting: any of them
+  could have measured a mutant. Mutate a `git archive` copy (the reviewer's rule), and rerun what overlapped.
+- 2026-12-10 (textures, #107): the cap on a tint is the texture's mean. COLOR_0 can only darken, so the woods' floor
+  could not be brighter or warmer than the grass texture's mean in any channel: (104, 88, 62) against (111, 118, 66)
+  was already at the cap in red and blue, and rendered near black in shade (sRGB luminance 28, Blender and Unreal
+  alike). Raise the texture's mean (vertex colours lower everywhere else, rendering the same) to give a tint room.
 
 ## Unreal
 

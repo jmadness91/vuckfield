@@ -997,6 +997,16 @@ def _mitred(c: np.ndarray, normals: np.ndarray, d: np.ndarray) -> np.ndarray:
     return o
 
 
+def _areal(g):
+    """g's polygons alone (#123): where a band only touches its slope along a line or at a point, the clip returns
+    those with the polygon as a GeometryCollection, and so do the bands placed, which then have no boundary (shapely
+    2.2: None); anything else as it is. Only the outline reads it: the clips stay as they were, so no cap that was
+    drawn changes (one in town-centre would have, by the order of its vertices)."""
+    if g.geom_type != "GeometryCollection":
+        return g
+    return shapely.union_all([q for p in shapely.get_parts(g) for q in shapely.get_parts(p) if isinstance(q, Polygon)])
+
+
 def _caps(faces: list[tuple[Polygon, np.ndarray]], ks: list[int]) -> Part:
     """Ridge and hip caps (#95), their own part: no vertex of the roof or the walls moves, and none is added.
     Over each crease line (_creases; a ridge running into a hip is one line), each slope gets a band RIDGE_CAP_M down
@@ -1047,7 +1057,8 @@ def _caps(faces: list[tuple[Polygon, np.ndarray]], ks: list[int]) -> Part:
             return _plane_z(plane, v2) + CAP_RISE_M + (CAP_FOOT_M - CAP_RISE_M) * w, w
 
         crease = shapely.MultiLineString([[p0, p1] for p0, p1 in segs])
-        outline = placed.boundary if placed is not None else None  # the band's own edge: its pieces' inner ones not
+        # the band's own edge (its pieces' inner ones not): of its polygons, as a clip can bring a line along (#123)
+        outline = _areal(placed).boundary if placed is not None else None
         for p, a, nrm, d, along, scale in drawn:
             v2, f = _triangulate(p)
             z, w = lift(v2, a, nrm, d)

@@ -325,6 +325,94 @@ def test_both_halves_of_a_cap_are_drawn_beside_a_sliver_neck(flip):
         assert _covered(tops, xy), xy
 
 
+def test_a_band_that_only_touches_its_slope_along_a_line_is_capped(monkeypatch):
+    """#123: budletts' house w678496780, a hipped wing under a gabled one. One band's clip against its slope came back
+    as a polygon and a line where they only touch: a GeometryCollection, whose boundary is None (shapely 2.2), so the
+    build crashed. Only its polygons are the band's edge: every crease is capped on both sides, and every edge of the
+    caps that is not on a crease is closed down to the roof."""
+    footprint = Polygon([(547611.5543448774, 123482.96472695025), (547602.3150824489, 123481.6218336513),
+                         (547601.4596534768, 123487.48424946386), (547610.6989054884, 123488.8271414352)])
+    ux, uy, hw = 0.9896017089350093, 0.14383482774665288, 2.9622
+    roof = roofs.Roof("complex", 44.84037282736132, 4.157530025312302, 2.7282869025985343, "lidar", (
+        roofs.Wing(roofs.Frame(547606.5069991638, 123485.22448829837, ux, uy, 4.6698, hw), "hipped",
+                   4.157530025312302, 2.5301022436971117),
+        roofs.Wing(roofs.Frame(547607.9913871011, 123485.44023841414, ux, uy, 3.1698147796955616, hw), "gabled",
+                   4.62488674102097, 2.260930186889866)))
+    origin = (547670.0, 123450.0)
+    poly, _, faces = roofs._local_roof(footprint, roof, origin)
+    slopes = roofs._cap_slopes([(f, pl) for f, pl, _ in faces], [k for _, _, k in faces])
+    creases = roofs._creases(slopes)
+    seen, areal = [], roofs._areal
+    monkeypatch.setattr(roofs, "_areal", lambda g: (seen.append(g.geom_type), areal(g))[1])
+    _, tops, sides = _cap_parts(footprint, roof, origin)
+    assert "GeometryCollection" in seen  # the case itself: the bands placed bring a line along
+    lines = shapely.MultiLineString([[p0[:2], p1[:2]] for segs in creases.values() for p0, p1 in segs])
+    walls = [shapely.LineString(t[:, :2]) for t in sides]  # a closing face seen from above: a line
+    edge = shapely.union_all([shapely.Polygon(t[:, :2]) for t in tops])
+    edge = edge.buffer(1e-4, join_style="mitre").buffer(-1e-4, join_style="mitre").boundary  # no 1e-16 m^2 slit
+    closed = 0
+    for g in shapely.get_parts(edge):
+        c = np.asarray(g.coords)
+        for q0, q1 in zip(c[:-1], c[1:]):
+            m = shapely.Point((q0 + q1) / 2)
+            if np.linalg.norm(q1 - q0) < 1e-3 or lines.distance(m) < 1e-4:
+                continue
+            assert any(w.distance(m) < 1e-5 for w in walls), (q0, q1)
+            closed += 1
+    assert closed >= 4
+    checked = 0
+    for segs in creases.values():
+        for p0, p1 in segs:
+            p0, p1 = np.asarray(p0)[:2], np.asarray(p1)[:2]
+            if np.linalg.norm(p1 - p0) < roofs.CAP_MIN_LINE_M:
+                continue
+            t = (p1 - p0) / np.linalg.norm(p1 - p0)
+            left = np.array([-t[1], t[0]])  # each segment comes with its slope on its left
+            for f in (0.25, 0.5, 0.75):
+                xy = p0 + f * (p1 - p0) + 0.03 * left
+                if poly.buffer(-0.05).contains(shapely.Point(xy)):
+                    assert _covered(tops, xy), (p0, p1, f)
+                    checked += 1
+    assert checked >= 6
+
+
+def test_caps_main_drew_despite_a_clip_with_a_line_are_drawn_as_before(monkeypatch):
+    """#123 review: main tolerated a clip with a line where a later band absorbed it (town-centre's house at
+    547365/121349). Keeping only a clip's polygons reordered that cap's vertices; only the outline reads them: its caps
+    are main's, the arrays as they were (_areal as identity is main's)."""
+    footprint = Polygon([(547362.6770761854, 121352.67874558692), (547368.3094671313, 121351.03622765935),
+                         (547366.503405178, 121344.875511413), (547360.871008354, 121346.51803140598)])
+    ux, uy, hw = -0.28131838427535427, -0.9596144885675205, 2.9335
+    roof = roofs.Roof("complex", 39.25177138084102, 3.0435501299806016, 2.4500559395368247, "lidar", (
+        roofs.Wing(roofs.Frame(547364.5902377426, 121348.77712953267, ux, uy, 3.2142, hw), "gabled",
+                   3.0435501299806016, 2.450055939536825),
+        roofs.Wing(roofs.Frame(547364.1682601662, 121347.33770779982, ux, uy, 1.7142, hw), "gabled",
+                   4.354929031783486, 1.1340119989385362)))
+    origin = (547400.0, 121350.0)
+    seen, areal = [], roofs._areal
+    monkeypatch.setattr(roofs, "_areal", lambda g: (seen.append(g.geom_type), areal(g))[1])
+    got = roofs.ridge_caps(footprint, roof, origin)
+    monkeypatch.setattr(roofs, "_areal", lambda g: g)
+    main = roofs.ridge_caps(footprint, roof, origin)
+    assert len(got.faces) and len(seen)
+    for a, b in ((got.verts, main.verts), (got.faces, main.faces), (got.uv, main.uv)):
+        assert a.shape == b.shape and np.array_equal(a, b)
+
+
+def test_a_clips_polygons_are_kept_and_its_lines_and_points_dropped():
+    """#123: _areal keeps a collection's polygons (also those of a multipolygon in it), and returns anything else as
+    it is, so a clip that was a polygon is drawn exactly as before."""
+    a, b = shapely.box(0, 0, 1, 1), shapely.box(2, 0, 3, 1)
+    mixed = shapely.GeometryCollection([shapely.MultiPolygon([a, b]), shapely.LineString([(1, 0), (2, 0)]),
+                                        shapely.Point(5, 5)])
+    got = roofs._areal(mixed)
+    assert got.boundary is not None and got.area == pytest.approx(2.0) and got.equals(shapely.MultiPolygon([a, b]))
+    flat = shapely.GeometryCollection([shapely.LineString([(1, 0), (2, 0)]), a, b])  # as GEOS returns: line first
+    assert roofs._areal(flat).equals(shapely.MultiPolygon([a, b]))
+    for g in (a, shapely.MultiPolygon([a, b]), shapely.Polygon()):
+        assert roofs._areal(g) is g
+
+
 def test_caps_leave_the_roof_and_walls_as_they_were_in_the_build(monkeypatch):
     """Buildings' review of #95: compare the meshes drawn with caps against those drawn without them: every other
     material's vertices, faces and UVs are the same."""
