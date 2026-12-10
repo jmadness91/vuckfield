@@ -442,6 +442,18 @@ one run); "a D number is not yours until it is on main" (D108.1).
   while five regions were still building, and the reviewer caught it. A byte-for-byte check of a whole build can also
   fail for reasons outside the change: base hempstead's `T_roof_clay` differed from the other ten regions' made
   from the same inputs (#135). Hash each image across every region before blaming the change.
+- **2026-12-10 (buildings, #131): an issue's "done when", met to the letter, can make one of its cases worse; look at
+  every changed building before accepting the count.** "A walled door stays on its wall wherever a bay is free" moved
+  2 of 329 doors. The Blender pair of the second (town-centre 437671717) showed its door leaving the row of its
+  neighbours' doors for the end of a staggered terrace, facing a path 23 m off instead of 4.6 m. A ranking as
+  front_door's (D131.1) kept it. With two cases, render both; the totals said "fixed".
+- 2026-12-10 (buildings, #131): a timing against a `git archive` copy compares photos on with photos off. The copy has
+  no `data/cache`, so it made no photographic textures, and the worktree's run took 40 s longer in town-centre for
+  `photos.wall_tile`, not for the change (20 min spent on it). Time both sides with `VUCKFIELD_PHOTOS=0`, count the
+  work done (buildings drawn: 3,927 -> 3,929) and profile before blaming the change.
+- 2026-12-10 (buildings, #131): `np.allclose` at BNG magnitudes passes anything within 5 m: its default `rtol` (1e-5)
+  is relative to 547,900. A test "at a real origin" was blind until `rtol=0` (caught before the push). Give
+  `rtol=0` and an `atol` in metres wherever coordinates are absolute.
 
 ## Textures
 
