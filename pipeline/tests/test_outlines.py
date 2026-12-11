@@ -226,7 +226,8 @@ def test_an_extension_behind_both_halves_is_not_given_to_the_one_shown_wrong():
 
 
 def test_a_wrong_outline_touching_only_outlines_the_point_cloud_does_not_judge_stays():
-    pc = _classes(buildings=[box(30, 40, 38, 49)], unseen=[box(37, 38, 60, 60)])
+    # (open ground across its middle, roof at both ends: no one side's trim puts it right, #41)
+    pc = _classes(buildings=[box(30, 40, 38, 49), box(30, 54, 38, 55)], unseen=[box(37, 38, 60, 60)])
     west, east = _way(box(30, 40, 38, 55), 1), _way(box(38, 40, 46, 55), 2)
     checks = outlines.check_all([west, east], pc)
     assert checks[2].verdict == "not-seen"
@@ -234,7 +235,7 @@ def test_a_wrong_outline_touching_only_outlines_the_point_cloud_does_not_judge_s
 
 
 def test_outlines_meeting_at_a_corner_stay():
-    pc = _classes(buildings=[box(30, 40, 38, 49), box(38, 49, 46, 58)])
+    pc = _classes(buildings=[box(30, 40, 38, 49), box(38, 49, 46, 58), box(30, 54, 38, 55)])  # (no trim puts 1 right)
     west, east = _way(box(30, 40, 38, 49 + 6), 1), _way(box(38, 55, 46, 58 + 6), 2)
     checks = outlines.check_all([west, east], pc)
     assert checks[1].verdict == "shared-walls" and checks[1].why == "group: members meet at a corner"
@@ -243,7 +244,7 @@ def test_outlines_meeting_at_a_corner_stay():
 def test_a_group_member_that_clashes_with_another_redraw_sends_the_group_back(monkeypatch):
     """No real group clashes today, so one is forced: the group's redraw of 1 runs into 3's redraw. Both go back:
     1 to `shared-walls` (why: group: clash), its ok neighbour 2 to `ok`, and 3 is rejected (why: clash)."""
-    pc = _classes(buildings=[box(30, 40, 46, 47), box(60, 40, 72, 48)])
+    pc = _classes(buildings=[box(30, 40, 46, 47), box(60, 40, 72, 48), box(30, 54, 38, 55)])  # (no trim puts 1 right)
     west, east, other = _way(box(30, 40, 38, 55), 1), _way(box(38, 40, 46, 48), 2), _way(box(60, 43, 72, 51), 3)
     assert outlines.check_all([west, east, other], pc)[3].verdict == "redrawn"
     group = outlines._group
@@ -307,6 +308,134 @@ def test_a_street_drawn_off_its_houses_stays_in_line():
     checks = outlines.check_all(ws, _classes(buildings=houses[:3]))
     assert checks[2].verdict == "redrawn" and checks[1].verdict == checks[3].verdict == "ok"
     assert checks[2].outline.symmetric_difference(houses[1]).area < 3.0
+
+
+E0, N0 = 547900.0, 121300.0  # a real origin (BNG): coordinates there carry the rounding the build's do
+
+
+def _real(pc, *geoms, turn=23.0):
+    """`pc` and `geoms` turned by `turn` degrees about the square's middle (the classes are built from geoms turned
+    alike) and moved to the real origin E0, N0."""
+    pc.west, pc.north = pc.west + E0, pc.north + N0
+    return [shapely.affinity.translate(shapely.affinity.rotate(g, turn, origin=(50, 50)), E0, N0) for g in geoms]
+
+
+def _turned(*geoms, turn=23.0):
+    return [shapely.affinity.rotate(g, turn, origin=(50, 50)) for g in geoms]
+
+
+def test_an_outline_left_for_its_shared_wall_is_trimmed_on_its_open_side():
+    """#41: the west half of a semi drawn 6 m too deep, over its garden; the east half not seen (D59 leaves the west
+    half: it touches only an outline the point cloud does not judge). Its open side is moved in, its other sides and
+    its shared wall kept exactly where OSM draws them: turned, at a real origin."""
+    west, east, true = box(30, 40, 38, 55), box(38, 40, 46, 55), box(30, 40, 38, 49)
+    pc = _classes(buildings=_turned(true), unseen=_turned(box(37, 38, 60, 60)))
+    west, east, true = _real(pc, west, east, true)
+    checks = outlines.check_all([_way(west, 1), _way(east, 2)], pc)
+    k = checks[1]
+    assert (k.verdict, k.why) == ("redrawn", outlines.TRIMMED) and checks[2].verdict == "not-seen"
+    assert 8.5 * 8 <= k.outline.area <= 9.5 * 8 and k.outline.difference(west).area < 1e-6  # to its roof's edge
+    assert k.removed == pytest.approx(west.area - k.outline.area, abs=1e-6) and k.added == 0.0
+    assert k.outline.symmetric_difference(true).area <= 0.5 * 8
+    new = set(k.outline.exterior.coords)
+    kept = [p for p in west.exterior.coords if shapely.Point(p).distance(true) < 1.0]
+    assert len(set(kept)) == 2 and set(kept) <= new  # OSM's corners on the far side, exactly (BNG, no rounding)
+    wall = k.outline.boundary.intersection(east.buffer(1e-6))
+    assert 8.5 <= wall.length <= 9.5 and wall.difference(west.boundary.buffer(1e-6)).length < 1e-6
+    (way,) = outlines.apply([_way(west, 1)], {1: k})
+    assert way.polygon().equals(k.outline)
+
+
+def test_a_trim_is_refused_where_an_offset_explains_the_open_ground():
+    """#41: a house drawn 5 m north of its building has open ground along one side, as one drawn 5 m too deep does; a
+    shift putting it right, clear of the other outlines, says it is offset (left for the alignment, #43), not too big.
+    Where every such shift runs into another outline, its neighbours decide (D49's vote): offset alike, so is it, even
+    when drawn so far off that the point cloud does not see them where drawn (town-centre's Oaklea Way)."""
+    building = box(40, 40, 52, 52)
+    pc = _classes(buildings=[building])
+    off, deep = box(40, 45, 52, 57), box(40, 40, 52, 57)
+    assert outlines._trim(off, [], [], pc) == (None, "offset")
+    new, note = outlines._trim(deep, [], [], pc)
+    assert note == "trimmed" and new.difference(building).area <= 0.5 * 12 and building.difference(new).area < 1e-6
+    # a row: every shift putting the house right runs into the shed drawn south of it, which the point cloud does
+    # not see (only its north edge is on the building class)
+    row = box(16, 40, 76, 52)
+    pc = _classes(buildings=[row])
+    shed = box(16, 33, 76, 42.5)
+    for gap in (5.0, 9.0):  # the neighbours drawn as far off (seen where drawn), or further (not seen there)
+        sides = [box(16, 40 + gap, 40, 52 + gap), box(52, 40 + gap, 76, 52 + gap)]
+        assert outlines._trim(off, [shed] + sides, [shed] + sides, pc) == (None, "offset"), gap
+    sides = [box(16, 40, 40, 52), box(52, 40, 76, 52)]  # the neighbours where they stand: no vote for the shift
+    assert outlines._trim(off, [shed] + sides, [shed] + sides, pc)[1] != "offset"
+
+
+def test_a_trim_never_moves_a_shared_wall_but_may_shorten_one():
+    """#41: open ground along the side a house shares with its neighbour says nothing about which of them OSM drew
+    wrong: that side stays. A wall shared across the side moved in is shortened, as D59 shortens one."""
+    pc = _classes(buildings=[box(40, 40, 47, 52)])
+    house = box(40, 40, 52, 52)
+    assert outlines._trim(house, [box(52, 40, 60, 52)], [], pc) == (None, "no trim")
+    new, note = outlines._trim(house, [box(52.5, 40, 60.5, 52)], [], pc)  # 0.5 m apart: no shared wall
+    assert note == "trimmed" and 47.0 <= new.bounds[2] <= 47.5 and new.bounds[0] == 40.0
+    pc = _classes(buildings=[box(40, 40, 52, 49), box(28, 40, 40, 52)])
+    neighbour = box(28, 40, 40, 52)
+    new, note = outlines._trim(box(40, 40, 52, 55), [neighbour], [neighbour], pc)
+    assert note == "trimmed" and 49.0 <= new.bounds[3] <= 49.5
+    assert new.boundary.intersection(neighbour.buffer(1e-6)).length == pytest.approx(new.bounds[3] - 40.0)
+
+
+def test_a_trim_cuts_off_only_open_ground():
+    """#41: what a trim cuts off is open ground: not roof (at most OK_REMOVED_BUILDING of it BUILDING), and not a
+    strip only the canopy answered over (a roof could be under it, as D44 keeps)."""
+    house = box(40, 40, 52, 55)
+    assert outlines._trim(house, [], [], _classes(buildings=[box(40, 40, 52, 49)]))[1] == "trimmed"
+    assert outlines._trim(house, [], [], _classes(buildings=[box(40, 40, 52, 49)], canopy=[box(38, 49, 54, 57)])
+                          ) == (None, "no trim")
+    assert outlines._trim(house, [], [], _classes(buildings=[box(40, 40, 52, 49), box(40, 54, 52, 55)])
+                          ) == (None, "no trim")
+
+
+def test_a_trim_is_refused_where_what_is_left_stands_on_a_neighbours_roof():
+    """#41 (town-centre 488343698, Ashgrove): the building class under what a trim keeps runs on, across the gap
+    between them, from a neighbour's roof seen past that neighbour's outline. Nothing then says where the house
+    stands. With open ground in the gap, the house is trimmed to its own roof."""
+    neighbour, house = box(30, 30, 42, 38.4), box(30, 40, 42, 51)
+    pc = _classes(buildings=[box(30, 30, 42, 46)])
+    assert outlines._trim(house, [neighbour], [neighbour], pc) == (None, "a neighbour's roof")
+    pc = _classes(buildings=[neighbour, box(30, 40, 42, 46)])
+    new, note = outlines._trim(house, [neighbour], [neighbour], pc)
+    assert note == "trimmed" and 46.0 <= new.bounds[3] <= 46.5
+
+
+def test_only_outlines_left_as_osm_draws_them_are_offered_a_trim(monkeypatch):
+    """#41: shared walls and rejected redraws are offered a trim, judged against the other outlines as drawn (a redraw
+    in place of its OSM outline); not one standing in a larger building (RUNS_ON: D59.2 gives it the default roof),
+    nor an outline ok, offset, not seen, or redrawn."""
+    ways = [_way(box(10 + 14 * i, 40, 20 + 14 * i, 50), i + 1) for i in range(7)]
+    redrawn = box(94, 40, 103, 49)  # way 7's, beside way 6
+    verdicts = {1: ("rejected", "checks", None), 2: ("rejected", outlines.RUNS_ON, None), 3: ("ok", "", None),
+                4: ("offset", "", None), 5: ("not-seen", "", None), 6: ("shared-walls", "", None),
+                7: ("redrawn", "", redrawn)}
+    monkeypatch.setattr(outlines, "check", lambda w, near, pc, avoid=None, neighbours=None: outlines.Check(
+        w.id, 100.0, 0.7, 20.0, verdicts[w.id][0], verdicts[w.id][2], why=verdicts[w.id][1]))
+    offered = {}
+
+    def trim(poly, others, neighbours, pc):
+        offered[round(poly.centroid.x)] = others
+        return poly.buffer(-0.5, join_style="mitre"), "trimmed"
+
+    monkeypatch.setattr(outlines, "_trim", trim)
+    checks = outlines.check_all(ways, _classes())
+    assert sorted(offered) == [15, 85]  # ways 1 and 6 (shared walls touching nothing: left alone, D59)
+    assert any(o.equals(redrawn) for o in offered[85]) and not any(o.equals(ways[6].polygon()) for o in offered[85])
+    for wid in (1, 6):
+        k = checks[wid]
+        assert (k.verdict, k.why, k.added) == ("redrawn", outlines.TRIMMED, 0.0)
+        assert k.outline.equals(ways[wid - 1].polygon().buffer(-0.5, join_style="mitre"))
+        assert k.removed == pytest.approx(100.0 - 81.0)
+    assert (checks[2].verdict, checks[2].why) == ("rejected", outlines.RUNS_ON) and outlines.runs_on(checks) == {2}
+    assert [checks[i].verdict for i in (3, 4, 5, 7)] == ["ok", "offset", "not-seen", "redrawn"]
+    assert checks[7].outline.equals(redrawn) and checks[6].why == outlines.TRIMMED
 
 
 def test_a_redraw_that_would_take_in_a_neighbour_is_rejected():
@@ -570,6 +699,31 @@ def test_a_house_in_a_row_keeps_its_outline_unless_its_trim_is_open_ground():
         assert new[wid].symmetric_difference(osm[wid]).area < 1e-6, wid
     assert new[460094940].difference(osm[460094940]).area < 0.01 < osm[460094940].difference(new[460094940]).area
     assert osm[422968690].difference(new[422968690]).area > 10.0  # an ok member losing open ground (83 % OPEN)
+
+
+TRIMMED = {"budletts": {492854646}, "hempstead": {464603929}, "new-town": {454072680}, "ringles-cross": {460347873},
+           "town-centre": {421838035, 424171399, 441743636, 462396005, 548750613}}
+
+
+@regions.needs(*EVERY)
+def test_outlines_left_as_drawn_are_trimmed_on_one_side_where_nothing_else_explains_them():
+    """#41 (D41.2): of the 56 outlines D44 and D59 left as OSM draws them, these 9 are trimmed on one side, each to
+    its building class's edge, and nothing is added. A row drawn 5 m off its houses (ringles-cross 484248781-785) and
+    a house drawn 7 m off (town-centre 471248309) stay offset; Ashgrove (488343698) stays where OSM draws it: what
+    a trim would keep is its neighbour's roof. A new one (a region added, the point classes remade): look at it over
+    the point classes and the DSM, then name it here."""
+    for rid in EVERY:
+        _need_classes(rid)
+        o = regions.manifest(rid)["outlines"]
+        trimmed = {k["osm_way_id"]: k for k in o["redrawn"] if k.get("why") == outlines.TRIMMED}
+        assert set(trimmed) == TRIMMED.get(rid, set()), rid
+        for k in trimmed.values():
+            assert k["added_m2"] == 0.0 and 0.0 < k["removed_m2"] <= k["area_m2"] / 2, (rid, k)
+            assert k["new_area_m2"] == pytest.approx(k["area_m2"] - k["removed_m2"], abs=0.16), (rid, k)
+    left = {rid: {k["osm_way_id"] for k in regions.manifest(rid)["outlines"]["left"]}
+            for rid in ("ringles-cross", "town-centre")}
+    assert {484248781, 484248782, 484248785} <= left["ringles-cross"]
+    assert {471248309, 488343698} <= left["town-centre"]
 
 
 @regions.needs("ringles-cross")

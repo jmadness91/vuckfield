@@ -26,7 +26,9 @@ that lie nearer to it than to any other outline and in no other outline, in part
 and stop short of GROW_M (else the building class runs on into something else: rejected); smoothed, squared to the
 old outline's axes, and snapped to its edges where they agree. A redraw that cannot be squared, would have to be
 cut to clear a neighbour, or would stand on a carriageway is rejected. HIDDEN and UNKNOWN cells keep what OSM
-says. The way keeps its
+says. An outline left so (shared walls, a rejected redraw) that one side moved in over open ground puts right is
+trimmed, its other sides exact, unless an offset explains the open ground or what is left stands on a neighbour's
+roof (_trim, #41). The way keeps its
 id and tags; only its outline changes, in the LIDAR's frame (the region's shift is applied before). Without the
 raster the outlines stay as OSM draws them, which the build says (an error in CI).
 """
@@ -87,6 +89,11 @@ OFFSET_M = 3.0          # an outline that a shift of at most this would make rig
 OFFSET_NEAR_M = 15.0    # ... at least half its neighbours within this (one at least) that the point cloud sees ...
 OFFSET_GAIN = 0.05      # ... would stand this much more on BUILDING moved by it too: left as OSM draws it, in line
                         # with them (local shifts are the alignment's job, #43)
+TRIM_MAX_M = 6.0        # an outline left as OSM draws it (shared walls, a rejected redraw) may have one side moved in
+                        # by up to this, in steps of STEP_M, the others kept exactly (#41) ...
+TRIM_SHIFT_M = 10.0     # ... unless a shift of up to this puts it right as drawn: an offset explains its open ground
+TRIM_OPEN = 0.5         # what a trim cuts off is at least this share OPEN (canopy and unknown cells say nothing)
+TRIMMED = "one side trimmed"  # a trimmed outline's `why` (verdict redrawn)
 FOOTWAYS = {"footway", "path", "cycleway", "pedestrian", "bridleway", "steps", "corridor"}
 SKIP_KINDS = {"greenhouse", "glasshouse", "conservatory", "carport", "roof", "canopy", "construction", "ruins"}
 RUNS_ON = "runs on past the window"  # a rejected redraw's `why`: the building class beside the outline runs on past
@@ -448,13 +455,14 @@ def _additions(o: Polygon, in_o: np.ndarray, building: np.ndarray, rim: np.ndarr
     return added
 
 
-def _share(poly: Polygon, pc: PointClasses, dx: float = 0.0, dy: float = 0.0, step: float = STEP_M) -> float | None:
-    """The share of `poly` (BNG) that is BUILDING when moved by (dx, dy), sampled every `step`; None if it covers no
-    sample. A strip a metre or two wide needs a finer step than the cells (FINE_M)."""
+def _share(poly: Polygon, pc: PointClasses, dx: float = 0.0, dy: float = 0.0, step: float = STEP_M,
+           of: int = BUILDING) -> float | None:
+    """The share of `poly` (BNG) that is BUILDING (or `of`) when moved by (dx, dy), sampled every `step`; None if it
+    covers no sample. A strip a metre or two wide needs a finer step than the cells (FINE_M)."""
     x0, y0, x1, y1 = poly.bounds
     xs, ys = np.meshgrid(np.arange(x0 + step / 2, x1, step), np.arange(y0 + step / 2, y1, step))
     m = shapely.contains_xy(poly, xs, ys)
-    return float((pc.at(xs[m] + dx, ys[m] + dy) == BUILDING).mean()) if m.any() else None
+    return float((pc.at(xs[m] + dx, ys[m] + dy) == of).mean()) if m.any() else None
 
 
 def _offset(lab: np.ndarray, in_o: np.ndarray, deep: np.ndarray, evidence: float, to_bng, neighbours, pc):
@@ -731,6 +739,147 @@ def _group(members: list[tuple[Way, Polygon, Check]], others: list[Polygon], pc:
     return out
 
 
+def _trim(poly: Polygon, others: list[Polygon], neighbours: list[Polygon], pc: PointClasses
+          ) -> tuple[Polygon | None, str]:
+    """#41: an outline left as OSM draws it (shared walls, a rejected redraw; BNG) put right by moving one side in, by
+    at most TRIM_MAX_M in steps of STEP_M, every other side kept exactly (shared walls among them): the side moved is
+    no shared wall (along it, no other outline within TOUCH_M), what it cuts off is open ground (at most
+    OK_REMOVED_BUILDING BUILDING and at least TRIM_OPEN OPEN, read every FINE_M), and what is left is one block of
+    at least half the area that D44 would leave as it is: OPEN ground deeper than EDGE_M under its own evidence, and
+    at least NEW_BUILDING_SHARE BUILDING. Once it is, the side moves on while each further step it cuts off is open
+    ground too, to the building class's edge (D44's own test leaves up to its evidence, a strip 2.5 m deep along a
+    12 m side). Of the sides that can be, the one cutting off least is moved. `others`: the other outlines near it as
+    drawn now; `neighbours`: OSM's within OFFSET_NEAR_M.
+    No side is moved where an offset explains the open ground: a shift of up to TRIM_SHIFT_M that puts the outline
+    right as drawn (D49's test) and leaves it clear of `others`, or that its neighbours want too (D49's vote, among
+    those the point cloud sees where drawn or moved by it). A row drawn 5 m off its houses (ringles-cross
+    484248781-785) would be halved, a house drawn 7 m off (town-centre 471248309) cut to its southern half.
+    Nor where what is left stands on a neighbour's roof: the building class under it runs on, through no other
+    outline nor the strip cut off, MIN_PART_M2 into an outline it does not touch (town-centre 488343698's strip is
+    439592136's roof, seen past that outline across a 1.6 m gap): nothing then says where this building stands.
+    Nor where it opens a slit narrower than twice GAP_M to the buildings round it.
+    Returns (the trimmed outline, oriented, in BNG, or None; what was found: "trimmed", "offset", "no trim",
+    "a neighbour's roof", "a gap at a wall")."""
+    th, c = _orientation(poly), poly.centroid
+    to_frame = lambda g: affinity.rotate(affinity.translate(g, -c.x, -c.y), -th, origin=(0, 0), use_radians=True)  # noqa: E731
+    to_bng = lambda g: affinity.translate(affinity.rotate(g, th, origin=(0, 0), use_radians=True), c.x, c.y)  # noqa: E731
+    o = to_frame(poly)
+    a0, b0, a1, b1 = o.buffer(GROW_M, **MITRE).bounds
+    a0, b0 = math.floor(a0 / STEP_M) * STEP_M, math.floor(b0 / STEP_M) * STEP_M
+    A, B = np.meshgrid(a0 + (np.arange(math.ceil((a1 - a0) / STEP_M)) + 0.5) * STEP_M,
+                       b0 + (np.arange(math.ceil((b1 - b0) / STEP_M)) + 0.5) * STEP_M)
+    cos, sin = math.cos(th), math.sin(th)
+    lab = pc.at(c.x + A * cos - B * sin, c.y + A * sin + B * cos)
+    is_open, is_building = lab == OPEN, lab == BUILDING
+    pts = shapely.points(A.ravel(), B.ravel())
+    inside = lambda g: (shapely.contains(g, pts).reshape(A.shape) if not g.is_empty  # noqa: E731
+                        else np.zeros(A.shape, bool))
+    cell = STEP_M * STEP_M
+    in_o, deep = inside(o), inside(o.buffer(-EDGE_M, **MITRE))
+    evidence = max(EVIDENCE_M2, EVIDENCE_SHARE * poly.area)
+
+    # an offset: shifts (cells; the window runs GROW_M past the outline, so a roll wraps nothing in) that put it right
+    n = int(round(TRIM_SHIFT_M / STEP_M))
+    cands = []
+    for i in range(-n, n + 1):
+        for j in range(-n, n + 1):
+            if (i == 0 and j == 0) or math.hypot(i, j) * STEP_M > TRIM_SHIFT_M + 1e-9:
+                continue
+            if (is_open & np.roll(deep, (j, i), axis=(0, 1))).sum() * cell >= evidence:
+                continue
+            share = float(is_building[np.roll(in_o, (j, i), axis=(0, 1))].mean())
+            if share >= NEW_BUILDING_SHARE:
+                cands.append((share, -math.hypot(i, j), (i * cos - j * sin) * STEP_M, (i * sin + j * cos) * STEP_M))
+    if cands:
+        cands.sort(reverse=True)
+        drawn = shapely.union_all(others) if others else Polygon()
+        if any(affinity.translate(poly, dx, dy).intersection(drawn).area <= MAX_CUT_M2 for _, _, dx, dy in cands):
+            return None, "offset"
+        samples = []  # each neighbour's sample points (as _share takes them) and its share of BUILDING as drawn
+        for q in neighbours:
+            x0, y0, x1, y1 = q.bounds
+            xs, ys = np.meshgrid(np.arange(x0 + STEP_M / 2, x1, STEP_M), np.arange(y0 + STEP_M / 2, y1, STEP_M))
+            m = shapely.contains_xy(q, xs, ys)
+            if m.any():
+                samples.append((xs[m], ys[m], float((pc.at(xs[m], ys[m]) == BUILDING).mean())))
+        for _, _, dx, dy in cands:
+            shifted = [(s, float((pc.at(xs + dx, ys + dy) == BUILDING).mean())) for xs, ys, s in samples]
+            votes = [t - s for s, t in shifted if max(s, t) >= SEEN_SHARE]
+            if votes and 2 * sum(g >= OFFSET_GAIN for g in votes) >= len(votes):
+                return None, "offset"
+
+    # the sides: half-planes in the frame keeping all but a strip d deep along one side of the bounds
+    x0, y0, x1, y1 = o.bounds
+    far = 2 * GROW_M
+    touching = shapely.union_all([to_frame(q) for q in others if q.distance(poly) < TOUCH_M]).buffer(TOUCH_M)
+
+    def open_ground(g):  # at most OK_REMOVED_BUILDING of it BUILDING, at least TRIM_OPEN OPEN
+        return ((_share(g, pc, step=FINE_M) or 0.0) <= OK_REMOVED_BUILDING
+                and (_share(g, pc, step=FINE_M, of=OPEN) or 0.0) >= TRIM_OPEN)
+
+    best = None
+    for side in range(4):
+        found, prev = None, poly
+        for d in np.arange(1, int(round(TRIM_MAX_M / STEP_M)) + 1) * STEP_M:
+            half = (shapely.box(x0 + d, y0 - far, x1 + far, y1 + far),
+                    shapely.box(x0 - far, y0 - far, x1 - d, y1 + far),
+                    shapely.box(x0 - far, y0 + d, x1 + far, y1 + far),
+                    shapely.box(x0 - far, y0 - far, x1 + far, y1 - d))[side]
+            parts = _polygons(shapely.make_valid(poly.intersection(to_bng(half))))  # in BNG: OSM's vertices exact
+            if not parts:
+                break
+            kept = max(parts, key=lambda g: g.area)
+            if kept.area < poly.area / MAX_AREA_RATIO or sum(g.area for g in parts) - kept.area > MIN_PART_M2:
+                break
+            lost = shapely.make_valid(poly.difference(kept))
+            if not open_ground(lost):
+                break  # the strip is roof, or says nothing: deeper ones too
+            if found is not None and not open_ground(shapely.make_valid(prev.difference(kept))):
+                break  # past the open ground's edge
+            # the side moved: OSM's sides in the strip that run along the cut (a shared wall across it is shortened)
+            moved = o.boundary.difference(half)
+            along = [seg for g in getattr(moved, "geoms", [moved]) if g.geom_type == "LineString"
+                     for seg in zip(g.coords[:-1], g.coords[1:])
+                     if (abs(seg[1][1] - seg[0][1]) >= abs(seg[1][0] - seg[0][0])) == (side < 2)]
+            if along and not touching.is_empty and \
+                    shapely.MultiLineString(along).intersection(touching).length > STEP_M:
+                break  # a shared wall: it stays where OSM draws it
+            k = to_frame(kept)
+            in_k = inside(k)
+            if not in_k.any():
+                break
+            open_k = float((is_open & inside(k.buffer(-EDGE_M, **MITRE))).sum() * cell)
+            if (open_k < max(EVIDENCE_M2, EVIDENCE_SHARE * kept.area)
+                    and float(is_building[in_k].mean()) >= NEW_BUILDING_SHARE):
+                found = (float(lost.area), kept)  # right: on while what it cuts off is open ground
+            elif found is not None:
+                break
+            prev = kept
+        if found is not None and (best is None or found[0] < best[0]):
+            best = found
+    if best is None:
+        return None, "no trim"
+    new = orient(Polygon(best[1].exterior))
+    in_k = inside(to_frame(new))
+    masks = [inside(to_frame(q)) for q in others]
+    for idx, q in enumerate(others):
+        if q.distance(poly) < TOUCH_M or not masks[idx].any():
+            continue
+        blocked = in_o & ~in_k  # the strip cut off, and every other outline
+        for jdx, m in enumerate(masks):
+            if jdx != idx:
+                blocked |= m
+        parts, _ = ndimage.label(is_building & ~blocked, structure=np.ones((3, 3)))
+        ids = np.intersect1d(parts[in_k], parts[masks[idx]])
+        if (np.isin(parts, ids[ids > 0]) & masks[idx]).sum() * cell >= MIN_PART_M2:
+            return None, "a neighbour's roof"
+    fixed = [q for q in others if q.distance(poly) < 2 * GAP_M]
+    slit = lambda g: g.buffer(GAP_M, **MITRE).buffer(-GAP_M, **MITRE).difference(g).area  # noqa: E731
+    if slit(shapely.union_all([new] + fixed)) > slit(shapely.union_all([poly] + fixed)) + GAP_M2:
+        return None, "a gap at a wall"
+    return new, "trimmed"
+
+
 def _touching(idx: list[int], polys: list[Polygon], tree) -> list[list[int]]:
     """The outlines among `idx` that touch (nearer than TOUCH_M), in connected groups."""
     parent = {i: i for i in idx}
@@ -805,6 +954,21 @@ def check_all(ways: list[Way], pc: PointClasses | None, width=None) -> dict[int,
                                                                   why="group: clash")
         else:
             out[wid] = Check(k.way_id, k.area, k.seen, k.open_deep, "rejected", why="clash")
+    # #41: an outline left as OSM draws it that one side moved in puts right, no offset explaining it, is trimmed
+    # (_trim; not one standing in a larger building, RUNS_ON). Each is judged against the others as drawn before.
+    drawn = [out[w.id].outline if out[w.id].outline is not None else polys[i] for i, w in enumerate(blds)]
+    trimmed = {}
+    for i, w in enumerate(blds):
+        k = out[w.id]
+        if k.verdict not in ("shared-walls", "rejected") or k.why == RUNS_ON:
+            continue
+        near = [drawn[j] for j in tree.query(polys[i].buffer(GROW_M + 1.0)) if j != i]
+        neighbours = [polys[j] for j in tree.query(polys[i].buffer(OFFSET_NEAR_M)) if j != i]
+        new, _ = _trim(polys[i], near, neighbours, pc)
+        if new is not None:
+            trimmed[w.id] = Check(k.way_id, k.area, k.seen, k.open_deep, "redrawn", new,
+                                  float(polys[i].difference(new).area), 0.0, why=TRIMMED)
+    out.update(trimmed)
     return out
 
 
