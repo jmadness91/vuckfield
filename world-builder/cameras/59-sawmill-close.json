@@ -1,0 +1,13 @@
+{
+  "issue": 59,
+  "lane": "buildings",
+  "what": "Two Sawmill Close houses (ridgewood) built since 2020 where the point cloud saw the old sawmill's larger sheds take the default pitched roof, as the seven others of the close: 1322256901 (flat at 3.2 m before) and 1322256897 (a flat wing at 2.1 m and a lean-to before)",
+  "cameras": [
+    {"id": "sawmill-901", "from": "547480.0,119418.0", "look": "547465.9,119422.7,3.5",
+     "note": "1322256901's south-east wall, flat at 3.2 m before: pitched, two storeys, as 1322256903 behind it"},
+    {"id": "sawmill-897", "from": "547452.0,119432.0", "look": "547437.2,119438.3,3.5",
+     "note": "1322256897's south wall, a flat wing at 2.1 m with a lean-to before: pitched, two storeys, as 1322256900 behind it"},
+    {"id": "sawmill-above", "from": "547490.0,119400.0,25", "look": "547450.0,119445.0,4.0",
+     "note": "the close from above: its nine houses at one height"}
+  ]
+}

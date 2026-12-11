@@ -113,6 +113,18 @@ def test_two_blocks_joined_by_a_neck_are_not_one_outline():
     assert k.verdict == "redrawn" and k.outline.symmetric_difference(box(40, 40, 56, 50)).area < 3.0
 
 
+def test_an_outline_standing_in_a_larger_building_is_rejected_as_running_on():
+    """#59 (D59.2): a house drawn partly over a long shed the point cloud saw (Sawmill Close on the old sawmill's
+    sheds): open ground deep inside it, and the building class beside it running on past the window. Rejected with
+    outlines.RUNS_ON (roofs.fit_roof's `replaced`). A shed that ends within the window is not that."""
+    house = _way(box(44, 56, 52, 63))
+    k = _check(house, _classes(buildings=[box(20, 40, 80, 59)]))
+    assert (k.verdict, k.why) == ("rejected", outlines.RUNS_ON) and k.outline is None
+    assert k.seen >= outlines.SEEN_SHARE and k.open_deep >= outlines.EVIDENCE_M2
+    k = _check(house, _classes(buildings=[box(42, 47, 54, 59)]))
+    assert k.why != outlines.RUNS_ON and k.verdict != "not-seen"
+
+
 def test_a_redraw_onto_a_road_is_rejected():
     pc = _classes(buildings=[box(40, 40, 52, 48)])
     road = box(30, 39, 60, 42)  # a service road's carriageway where the building class lies

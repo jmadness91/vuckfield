@@ -459,6 +459,66 @@ def test_ridgewoods_shells_with_scaffold_on_their_decks_take_the_default_roof():
     assert regions.manifest("ridgewood")["counts"]["roof_shells"]["not_seen"] == 3  # D54's: 59, 61, 24 Red Clover Road
 
 
+def test_a_home_standing_in_a_larger_building_the_point_cloud_saw_takes_the_default_roof():
+    """#59 (D59.2): where the outline check finds the outline standing in a larger building (outlines.RUNS_ON), a home
+    was built since and the LIDAR over it is the older building's roof: None, the default roof, whatever shape that roof
+    fits, counted as "replaced". A building that is no home keeps its fit; so does a home without the flag."""
+    way = _estate_way()
+    for shape, rise in (("flat", 0.0), ("gabled", 3.0)):
+        dtm, dsm, tops = _site(way, 3.2, shape=shape, rise=rise)
+        assert roofs.fit_roof(way, dtm, dsm, True, (0.0, 0.0), tops).shape == shape
+        assert roofs.fit_roof(way, dtm, dsm, True, (0.0, 0.0), tops, replaced=False).shape == shape
+        shells = {}
+        assert roofs.fit_roof(way, dtm, dsm, True, (0.0, 0.0), tops, shells, replaced=True) is None, shape
+        assert shells == {"replaced": 1}, shape
+        for kind in ("apartments", "semidetached_house", "yes"):
+            assert roofs.fit_roof(_estate_way(tags={"building": kind}), dtm, dsm, replaced=True) is None, kind
+        for kind in ("commercial", "garages", "industrial"):
+            assert roofs.fit_roof(_estate_way(tags={"building": kind}), dtm, dsm, replaced=True) is not None, kind
+    big = Way(8, {"building": "yes"}, list(affinity.scale(way.polygon(), 2.5, 2.5).exterior.coords))
+    dtm, dsm, _ = _site(big, 3.2)
+    assert big.polygon().area > roofs.SMALL_UNTYPED_M2
+    assert roofs.fit_roof(big, dtm, dsm, replaced=True).shape == "flat"  # an untyped building this large: no home
+    shells = {}
+    assert roofs.fit_roof(way, dtm, dtm, shells=shells, replaced=True) is None and shells == {}  # the LIDAR shows none
+
+
+SAWMILL = {1322256901: "", 1322256897: "Sawmill Close"}  # ridgewood: the two of Sawmill Close's nine it sees
+
+
+@regions.needs("ridgewood")
+def test_ridgewoods_homes_standing_in_the_old_sawmills_sheds_take_the_default_roof():
+    """#59 (D59.2): Sawmill Close was built after 2020 on the sawmill's site. The point cloud sees seven of its nine
+    houses not at all (the default roof already); two stand partly over the sheds it saw, which run on past their walls
+    (outlines.RUNS_ON), and were fitted flat at 3.2 m and as a flat wing at 2.1 m with a lean-to. They take the default
+    roof, as their neighbours; no other outline in eleven regions runs on so (every outline check read)."""
+    from test_outlines import _need_tops
+    _need_tops("ridgewood")
+    rr = _roof_report()
+    _, dtm, dsm, ways = rr.region_buildings("ridgewood")
+    assert rr.REPLACED["ridgewood"] == set(SAWMILL)
+    by_id = {w.id: w for w in ways}
+    for wid, street in SAWMILL.items():
+        w = by_id[wid]
+        assert (w.tags.get("building"), w.tags.get("building:levels"), w.tags.get("addr:street", "")) == (
+            "house", "2", street)
+        args = (w, dtm, dsm, wid not in rr.UNSEEN["ridgewood"], rr.SHIFTS["ridgewood"].get(wid, (0.0, 0.0)),
+                rr.TOPS["ridgewood"])
+        alone = roofs.fit_roof(*args)
+        assert alone is not None and any(x.shape == "flat" for x in (alone.wings or (alone,))), wid
+        shells = {}
+        assert roofs.fit_roof(*args, shells, replaced=True) is None and shells == {"replaced": 1}, wid
+    # tools/roof_report.py fits them as the build does
+    assert not set(rr.region_roofs("ridgewood", [by_id[w] for w in SAWMILL], dtm, dsm, alone=True))
+    every = sorted(p.stem for p in (Path(__file__).resolve().parents[2] / "regions").glob("*.json"))
+    for rid in [rid for rid in every if regions.built(rid)]:
+        shells = regions.manifest(rid)["counts"].get("roof_shells", {})
+        if "replaced" not in shells:
+            pytest.skip(f"{rid} built before D59.2's roof_shells.replaced: python -m vuckfield build changed")
+        # a new one elsewhere (a region added, the point classes remade): look at it in the points, then name it here
+        assert shells["replaced"] == (len(SAWMILL) if rid == "ridgewood" else 0), rid
+
+
 FOOTPRINTS = {
     "rectangle": Polygon([(0, 0), (10, 0), (10, 7), (0, 7)]),
     "rotated": Polygon([(0, 0), (8, 6), (4, 11.2), (-4, 5.2)]),

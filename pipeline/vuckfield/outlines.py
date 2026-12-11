@@ -89,6 +89,8 @@ OFFSET_GAIN = 0.05      # ... would stand this much more on BUILDING moved by it
                         # with them (local shifts are the alignment's job, #43)
 FOOTWAYS = {"footway", "path", "cycleway", "pedestrian", "bridleway", "steps", "corridor"}
 SKIP_KINDS = {"greenhouse", "glasshouse", "conservatory", "carport", "roof", "canopy", "construction", "ruins"}
+RUNS_ON = "runs on past the window"  # a rejected redraw's `why`: the building class beside the outline runs on past
+                                     # GROW_M into something larger (roofs.fit_roof's `replaced`, #59)
 MITRE = dict(join_style="mitre", mitre_limit=10.0)
 
 
@@ -544,7 +546,7 @@ def check(way: Way, others: list[Polygon], pc: PointClasses, avoid=None, neighbo
     # building) and stop inside the window (else the building class runs on into something larger)
     added = _additions(o, in_o, building, rim, a0, b0)
     if added is None:
-        return rejected("runs on past the window")
+        return rejected(RUNS_ON)
     new = o.difference(_cells_polygon((lab == OPEN) & in_o, a0, b0)).union(_cells_polygon(added, a0, b0))
     new = new.buffer(-SMOOTH_M, **MITRE).buffer(SMOOTH_M, **MITRE)
     new = new.buffer(SMOOTH_M, **MITRE).buffer(-SMOOTH_M, **MITRE)

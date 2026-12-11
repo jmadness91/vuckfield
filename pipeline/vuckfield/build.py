@@ -217,12 +217,14 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     shop_points = list(zip((raw_shops[:, 0] + sdx).tolist(), (raw_shops[:, 1] + sdy).tolist()))
     shops = _buildings_containing(buildings, shop_points)
     unseen = {wid for wid, k in outline_checks.items() if k.verdict == "not-seen"}  # by the 2020 point cloud (#59)
+    # standing in a larger building the point cloud saw, which runs on past them (D59.2): built since, where it stood
+    replaced = {wid for wid, k in outline_checks.items() if (k.verdict, k.why) == ("rejected", outlines.RUNS_ON)}
     shifts = outlines.offset_shifts(outline_checks)  # roofs sampled where offset outlines' buildings stand (#52)
     tops = outlines.load_tops(region.cache_dir, bbox)  # scaffold on a 2020 shell's deck (#59)
     shells: dict[str, int] = {}
     fitted = {w.id: r for w in buildings
               if (r := roofs.fit_roof(w, terrain, dsm, w.id not in unseen, shifts.get(w.id, (0.0, 0.0)), tops,
-                                      shells)) is not None}
+                                      shells, replaced=w.id in replaced)) is not None}
     # roof colours from the 2009 aerial photo where it reaches (D35), not where it shows the bare ground (#59)
     photo = aerial.load(region.cache_dir, (region.min_e, region.min_n, region.max_e, region.max_n))
     all_outlines = [shapely.make_valid(w.polygon()) for w in ways if "building" in w.tags and w.closed]
@@ -238,8 +240,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     seam_houses = meshes.seam_neighbours(buildings, [w for w in ways if "building" in w.tags and w.closed
                                                      and w.id not in owned], reach)
     seam_fitted = {w.id: r for w in seam_houses
-                   if (r := roofs.fit_roof(w, terrain, dsm, w.id not in unseen, shifts.get(w.id, (0.0, 0.0)), tops))
-                   is not None}
+                   if (r := roofs.fit_roof(w, terrain, dsm, w.id not in unseen, shifts.get(w.id, (0.0, 0.0)), tops,
+                                           replaced=w.id in replaced)) is not None}
     seam_seen = aerial.roofs_seen(photo, {w.id: w.polygon() for w in seam_houses}, all_outlines)
     seam_shops = _buildings_containing(seam_houses, shop_points)
     # The houses of a semi or a terrace share their gable's slopes where the LIDAR lets them (#96), the houses across a
@@ -424,8 +426,10 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                 meshes.wall_groups(buildings, lambda w: meshes.building_roof(w, surface, wall_fits), shops)),
             "building_heights_from_lidar": len(fitted),
             # #59: 2020 shells (walls up, no roof) drawn with the default roof: flat and not seen by the point cloud
-            # (D54), and flat with scaffold standing on the deck; and whether the point tops were there to tell them
-            "roof_shells": {**{k: shells.get(k, 0) for k in ("not_seen", "scaffolded")}, "point_tops": tops is not None},
+            # (D54), and flat with scaffold standing on the deck; and whether the point tops were there to tell them.
+            # `replaced`: homes built since where a larger building stood, which the point cloud saw (D59.2)
+            "roof_shells": {**{k: shells.get(k, 0) for k in ("not_seen", "scaffolded", "replaced")},
+                            "point_tops": tops is not None},
             "roof_shapes": {shape: sum(1 for w in buildings
                                        if meshes.building_roof(w, surface, fitted).shape == shape)
                             for shape in (*roofs.SHAPES, "complex")},

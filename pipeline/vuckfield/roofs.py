@@ -88,6 +88,11 @@ DECK_SHARE = 0.8
 RAIL_M = (0.6, 2.2)        # a guard rail stands ~1 m over a scaffold's boards, the next lift ~2 m
 SCAFFOLD_REACH_M = 0.6
 SCAFFOLD_M2_PER_M = 0.15
+# #59 (D59.2): a home whose outline the point cloud shows standing in a larger building (the outline check's
+# outlines.RUNS_ON: open ground deep inside the outline, and the building class beside it running on past GROW_M) was
+# built since 2020 where that building stood; the LIDAR over it is the older building's roof, so it takes the default
+# roof (fit_roof's `replaced`). Sawmill Close's two on the old sawmill's sheds are the only such outlines in eleven
+# regions.
 
 
 def tagged_shape(tags: dict) -> str | None:
@@ -342,19 +347,24 @@ def _trimmed_rise(f: np.ndarray, h: np.ndarray, eave: float) -> float:
 
 
 def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
-             shift: tuple[float, float] = (0.0, 0.0), tops=None, shells: dict | None = None) -> Roof | None:
+             shift: tuple[float, float] = (0.0, 0.0), tops=None, shells: dict | None = None,
+             replaced: bool = False) -> Roof | None:
     """Least-squares eave/rise for each shape against LIDAR heights; None if the LIDAR doesn't
     show this building (e.g. built after the survey). `seen`: whether the 2020 point cloud sees a building in the
     outline (outlines.py); a house it does not see that the LIDAR shows flat at two storeys' height is a shell,
     walls built and no roof yet (#59: three on ridgewood's new estate), so None: the default roof. `tops`
     (outlines.PointTops, or None): a home fitted flat with scaffold standing on its deck is a shell too
-    (_scaffolded). `shells`, if given, counts the shells by kind ("not_seen", "scaffolded"). `shift` (BNG
+    (_scaffolded). `replaced`: whether the outline check found the outline standing in a larger building
+    (outlines.RUNS_ON); a home there was built since, and the LIDAR shows the building it replaced, so None (D59.2).
+    `shells`, if given, counts them by kind ("not_seen", "scaffolded", "replaced"). `shift` (BNG
     east, north): where the outline check found the building, offset with its street (verdict "offset", D49/D50):
     the LIDAR is sampled within LOCAL_SHIFT_M of it, not of the outline (#52); the mesh stays on the outline."""
     got = roof_samples(way, dtm, dsm, shift)
     if got is None:
         return None
     pts, h, ground, (dx, dy) = got
+    if replaced and _is_home(way):
+        return _shell(shells, "replaced")
     frame = Frame.of(way.polygon())
     a, b = frame.to_ab(pts[:, 0], pts[:, 1])
 
@@ -733,8 +743,14 @@ def _is_house(way: Way) -> bool:
     return kind in HOUSE_TYPES or (kind == "yes" and way.polygon().area < SMALL_UNTYPED_M2)
 
 
+def _is_home(way: Way) -> bool:
+    """A house kind, a small untyped building (_is_house), or apartments."""
+    return way.tags.get("building", "") in HOMES or _is_house(way)
+
+
 def _shell(shells: dict | None, kind: str) -> None:
-    """A 2020 shell takes the default roof (fit_roof returns None); counted by kind in `shells` if given."""
+    """A 2020 shell (or a home built since where a larger building stood) takes the default roof (fit_roof returns
+    None); counted by kind in `shells` if given."""
     if shells is not None:
         shells[kind] = shells.get(kind, 0) + 1
     return None
@@ -754,7 +770,7 @@ def _scaffolded(way: Way, roof: Roof, pts: np.ndarray, h: np.ndarray, dtm: Terra
     - tops stand RAIL_M above the deck in the cells over the outline and SCAFFOLD_REACH_M round it (read at `at`;
       a cell past the walls over the highest wing within SCAFFOLD_REACH_M of it), SCAFFOLD_M2_PER_M of them per metre
       of outline at least."""
-    if tops is None or way.tags.get("building", "") not in HOMES and not _is_house(way):
+    if tops is None or not _is_home(way):
         return False
     if not all(w.shape == "flat" for w in (roof.wings or (roof,))):
         return False

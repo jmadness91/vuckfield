@@ -38,6 +38,7 @@ UNSEEN: dict[str, set[int]] = {}  # per region: the outlines the 2020 point clou
 SHIFTS: dict[str, dict] = {}       # per region: offset outlines' recorded shifts, where their roofs are sampled (#52)
 SHOPS: dict[str, frozenset] = {}   # per region: buildings with a shop point inside (as the build reads them: #63, #96)
 TOPS: dict[str, object] = {}       # per region: the point cloud's see-through tops (outlines.PointTops or None, #59)
+REPLACED: dict[str, set[int]] = {}  # per region: outlines standing in a larger building the point cloud saw (D59.2)
 HIDDEN_SHARE = 0.1    # a roof hides a higher wing (hidden()) over more than this share of it
 STEP_IN_M = 0.3       # a wing's end this far (or more) inside a higher wing's box stands on its roof (steps())
 STEP_M = 0.3          # a face on a higher roof this tall is a step (compare)
@@ -113,7 +114,8 @@ def region_buildings(region_id: str, redraw: bool = True):
     """The region's buildings as the build sees them (OSM warped onto the LIDAR, outlines the point cloud shows are
     wrong redrawn from it unless `redraw` is false), with its DTM and DSM. With `redraw`, UNSEEN[region_id] then holds
     the outlines the point cloud does not see, for roofs.fit_roof's `seen` (as the build passes it), and SHIFTS[region_id]
-    the offset outlines' shifts, for its `shift`, and TOPS[region_id] the see-through tops, for its `tops`; without,
+    the offset outlines' shifts, for its `shift`, TOPS[region_id] the see-through tops, for its `tops`, and
+    REPLACED[region_id] the outlines standing in a larger building (outlines.RUNS_ON), for its `replaced`; without,
     they are left as a call with `redraw` set them (fit --osm alone: none, so 2020 shells are fitted flat)."""
     region = Region.load(region_id)
     dtm = Terrain.from_geotiff(sources.fetch_dtm(region))
@@ -132,6 +134,7 @@ def region_buildings(region_id: str, redraw: bool = True):
         UNSEEN[region_id] = {wid for wid, k in checks.items() if k.verdict == "not-seen"}
         SHIFTS[region_id] = outlines.offset_shifts(checks)
         TOPS[region_id] = outlines.load_tops(region.cache_dir, (region.min_e, region.min_n, region.max_e, region.max_n))
+        REPLACED[region_id] = {wid for wid, k in checks.items() if (k.verdict, k.why) == ("rejected", outlines.RUNS_ON)}
     mine = [w for w in ways if w.id in owned]
     SHOPS[region_id] = build._buildings_containing(mine, shop_points)
     return region, dtm, dsm, mine
@@ -144,7 +147,7 @@ def region_roofs(region_id: str, ways, dtm, dsm, alone: bool = False) -> dict:
     out, shifts = {}, SHIFTS.get(region_id, {})
     for w in ways:
         r = roofs.fit_roof(w, dtm, dsm, w.id not in UNSEEN.get(region_id, ()), shifts.get(w.id, (0.0, 0.0)),
-                           TOPS.get(region_id))
+                           TOPS.get(region_id), replaced=w.id in REPLACED.get(region_id, ()))
         if r is not None:
             out[w.id] = r
     if not alone:
