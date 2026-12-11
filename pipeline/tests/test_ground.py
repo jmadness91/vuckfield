@@ -130,6 +130,16 @@ def test_land_cover_colours_woods_meadows_town_and_country_and_blends_their_edge
     assert c.shape[1] == 4 and (c[:, 3] == 255).all()
 
 
+def test_a_point_is_in_the_town_on_its_lawn_not_in_a_wood_a_meadow_or_the_country():
+    """#127: where an untagged path runs out of the town it is unsealed (streets.paved_by reads Ground.in_town)."""
+    import pickle
+    g = ground.Ground([WOOD, MEADOW, TOWN, HOUSE], (900, 900, 1300, 1200))
+    e = np.array([970.0, 1030.0, 1150.0, 1250.0, 1245.0])
+    n = np.array([1050.0, 1050.0, 1050.0, 1050.0, 1120.0])
+    assert g.in_town(e, n).tolist() == [True, False, False, False, True]  # a house's garden in the country too
+    assert pickle.loads(pickle.dumps(g.in_town))(e, n).tolist() == g.in_town(e, n).tolist()  # captures pickle it
+
+
 def test_a_woods_floor_is_leaf_litter_under_its_canopy_and_rough_grass_in_its_clearings():
     """The LIDAR's canopy: the wood (1000-1100) has trees in its west half only; an unmapped copse stands at
     1200-1260 (in the meadow); a lone crown in the town at 950."""

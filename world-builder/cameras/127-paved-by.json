@@ -1,0 +1,12 @@
+{
+  "issue": 127,
+  "lane": "town",
+  "what": "#127 step 2 (D127.2): the paved surface cut by what it is made of, all still drawn as paving; about 50 m of pavement-edge skirt main was missing is now drawn (a zero-area face had hidden it)",
+  "cameras": [
+    {"id": "hempstead-bird-in-eye", "from": "547946.0,120784.0,3.0", "look": "547951.0,120788.6,0.1", "note": "hempstead, 2.1 m of a pavement's edge that had no skirt (a slot under it), now skirted"},
+    {"id": "hempstead-north", "from": "548012.0,120902.0,3.0", "look": "548017.1,120906.4,0.1", "note": "hempstead, 1.8 m of skirt added"},
+    {"id": "budletts-millwood", "from": "547450.0,123630.0,3.0", "look": "547455.1,123634.8,0.1", "note": "budletts, 1.8 m of skirt added"},
+    {"id": "budletts-buxted-road", "from": "548250.0,123577.0,3.0", "look": "548254.8,123581.7,0.1", "note": "budletts, 1.7 m of skirt added by Buxted Road"},
+    {"id": "town-centre-air", "from": "547260.0,121040.0,40", "look": "547280.0,121080.0,0.0", "note": "town-centre's High Street from the air: the flags piece (PAVED_MATERIALS still all paving) should look as before"}
+  ]
+}

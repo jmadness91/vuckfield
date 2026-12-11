@@ -3600,3 +3600,62 @@ Consequences:
   next textures.py change: a comment edit changes `textures.CODE_KEY`, which remakes every texture map (#135).
 - UNVERIFIED in Unreal: cameras `world-builder/cameras/106-courses.json`, five party walls that were 0.37 to 0.50 of a
   course out.
+
+## D127.2: The paved surface is cut by what it is made of in `plan` (Streets.paved_by), and drawn one top per piece with skirts on its outline only
+
+2026-12-11. #127 step 2, the town lane's part; review rv127 (FAIL twice, fixed).
+
+**Context.** In #127 step 2 the textures lane draws footways by their surface:
+- sealed (`footway`), flags (`paving`) or unsealed (`path`);
+- with the kerb's face apart.
+
+Town agreed (#127, 2026-12-10 17:19) to make the split as a partition of `Streets.paved`. `paved` stays whole for
+shaping, and skirts go only on its outer rim. The design and its review (rv127, FAIL, then fixed) are on #127.
+
+**Decision.**
+1. **`plan` makes `Streets.paved_by`.** It maps SURFACES to polygons: a partition of `paved`, cut on the bbox as
+   `paved` is. The first rule that holds:
+   1. a footway's tagged surface (flags / sealed);
+   2. within SHOP_REACH_M (8 m) of a shop, mitred with limit 1.42: bands and frontage fills are flags;
+   3. other bands and fills are sealed;
+   4. tagged unsealed, after the bands (a gravel path ends at a pavement's back);
+   5. within reach of a shop, anything else is flags;
+   6. an untagged path, footway or bridleway (not a sidewalk or crossing) out of the town is unsealed;
+   7. the rest is sealed.
+
+   Rule 6 cuts each segment between two nodes into equal pieces of at most 10 m. A piece is judged at its middle by
+   `ground.Ground.in_town`: the lawn's share is at least 0.5. Two regions warp a seam's nodes alike (D22), so they cut
+   a path there alike.
+2. **Each rule's area is grown 5 cm and cut on one 1 mm grid** before the pieces are cut from `paved`; unsealed is
+   cut by flags. No piece edge runs a hair from `paved`'s own (GEOS misread one such sliver as a 38 m^2 overlap).
+   No two rules' areas overlap by half a grid (1e-4 m^2 in harlands and west-park).
+3. **A part of a piece narrower than 10 cm** (2 x area / outline) joins the piece beside it.
+4. **`street_meshes` draws `paved` with `paved_meshes`.**
+   - One top per piece; heights are functions of position, and vertices are shared across pieces.
+   - A skirt only on rim edges within RIM_M of `paved`'s outline, keyed by side (`kerb` on a carriageway's edge,
+     `edge` elsewhere) and by the piece it hangs from.
+   - Materials come from `PAVED_MATERIALS[piece]` and `SKIRT_MATERIALS[(side, piece)]`, all `paving` until the textures
+     lane sets them.
+5. **build.py reads ground.py's cover before `plan`.** The manifest counts `paved_m2` per piece and
+   `paved_by_error_m2`.
+
+**Alternatives.**
+- **Shopping street = frontage fills + the bands they touch** (the 17:19 terms). That made 30 % of town-centre's
+  paving flags, and whole residential bands.
+- **A per-way vote on the cover in build.py, or pieces from a way's first node.** Each region sees a different stretch
+  of a way crossing a seam, or warps its far nodes differently.
+- **Cutting pieces as `paved` ∩ each rule's bodies.** The bodies' edges are `paved`'s edges: slivers and GEOS
+  misreads.
+- **Splitting the one drawn top's faces by piece afterwards.** Its faces straddle the pieces.
+
+**Consequences.**
+- Until the tables are set, roads.glb keeps one paving primitive and draws what it did, with one change for the
+  better.
+  - Faces that merged near-duplicate points made zero-area are dropped before the outline is read. That draws
+    about 50 m of pavement-edge skirt main had lost: hempstead 20 m, budletts 9.5 m.
+  - The same guard in `surface_mesh`, for the tarmac and landmarks, is #143.
+  - Cameras: `127-paved-by.json`.
+- #142: thin strips of one piece along another, due before the materials differ.
+- The paving's triangles along the pieces' boundaries grow 0.1 to 0.9 %.
+- A few vertices on the new boundaries take their exact kerb-cap height (up to 8.7 cm from the interpolated one).
+- Measured on the 11 regions: footway 245,132 m^2, flags 9,061, unsealed 52,914 (16,180 by tags alone).
