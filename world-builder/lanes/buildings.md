@@ -7,9 +7,10 @@ D80, D83), and the building parts of meshes (shared with care: build.py, meshes.
 lane:buildings`.
 
 ## Now
-- Session 18 pushed #59's last case (D59.2) as 2eb6607..e4192e0, **UNVERIFIED in Unreal** (cameras
-  `world-builder/cameras/59-sawmill-close.json`); #59 closed. D59.1 is QUICK-VERIFIED on 73a3168 (pairs
-  `unreal\Saved\Vuckfield\pairs\59-trefoil-shells-73a3168\` in the unreal worktree).
+- Session 18 handed off (context long) after pushing #59's last case (D59.2) as 2eb6607..e4192e0, **UNVERIFIED in
+  Unreal** (cameras `world-builder/cameras/59-sawmill-close.json`; the coordinator sends its pairs, likely from the
+  pause's -Full); #59 closed. D59.1 is QUICK-VERIFIED on 73a3168 (pairs `59-trefoil-shells-73a3168\`). #41 started:
+  captures on main only, no code.
 
 ## Done this session (eighteenth buildings session, 2026-12-11)
 - **#59, D59.2 (2eb6607..e4192e0; #59 closed):** Sawmill Close's 1322256901 and 1322256897 are no shells. They are
@@ -29,10 +30,14 @@ lane:buildings`.
 
 ## Next
 1. The next Unreal check pairs `59-sawmill-close.json`.
-2. #41: a one-side trim behind an offset test. Candidates in the #41 comment: town-centre 421838035, 462396005,
-   548750613, 420045093, 441743636, hempstead 464603929, new-town 454072680, ringles-cross 460347873. Session 15's
-   scripts (`trim41.py`, `scan41.py`, `cap41.py`, captures at 713bcc4) are in an older scratchpad,
-   `...\b08dbacc-02d0-44c3-ae43-31653e66c662\scratchpad\b15\` (may be gone): recapture on main first. Then #30.
+2. #41: a one-side trim behind an offset test. Recaptured on main (fb667af): `buildings-s18\cap41\cap_<region>.pkl`
+   (ways, point classes, checks, owned, roads; `cap41.py`, seconds a region with the worktree's alignment caches).
+   Session 15's `trim41.py` / `scan41.py` rerun on them (`trim41.txt`, `scan41.txt`): the same 8 clean candidates,
+   each with a one-side trim (town-centre 421838035, 462396005, 548750613, 420045093, 441743636, hempstead
+   464603929, new-town 454072680, ringles-cross 460347873); 28 of the 56 left outlines take one; 4 rejected would
+   move. Next: the offset test that refuses the trims an offset explains (ringles-cross 484248781/782/785, town-centre
+   471248309), then measure, render, camera file `41-<slug>.json`, review, queue. Town's #142 and textures' #127
+   materials are pipeline pushes due today: rebuild after rebasing before trusting numbers. Then #30.
 
 Helpers in the session's scratchpad `buildings-s18\` (may be gone):
 - `saw59.py`, `plan59.py` (plan view of the class-6 returns round a point, every outline labelled), `chk59.py` (an
