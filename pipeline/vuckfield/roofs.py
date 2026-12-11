@@ -81,7 +81,7 @@ SHELL_EAVE_M = 4.0         # a house the point cloud does not see, flat in the L
 # flat (DECK_SHARE of its LIDAR samples within DECK_WITHIN_M of it), and see-through tops (outlines.PointTops) stand
 # RAIL_M over it in the cells over the outline and SCAFFOLD_REACH_M round it, SCAFFOLD_M2_PER_M of them per metre of
 # outline. Ridgewood's six 2020 shells read 0.18-0.45 m^2/m on decks of 0.86-0.98; no other flat roof in eleven
-# regions passes both (the nearest home: 0.12 at 0.78, a pitched roof fitted as flat wings).
+# regions passes both (the nearest home on both: 0.12 at 0.78, a pitched roof fitted as flat wings).
 HOMES = HOUSE_TYPES | {"apartments"}
 DECK_WITHIN_M = 0.25
 DECK_SHARE = 0.8
@@ -744,12 +744,15 @@ def _scaffolded(way: Way, roof: Roof, pts: np.ndarray, h: np.ndarray, dtm: Terra
     """#59: a home whose roof is fitted flat (or as flat wings) on a deck with scaffold standing on it: walls up and no
     roof yet in January 2020. Ridgewood's estate was half built: 53 and 55 Trefoil Way stood at 4.5 m, 18 and 20 and
     two blocks of flats at 2.8-3.0 m, flat among pitched houses, each with guard rails and a scaffold's next lift
-    standing on its deck, which the laser saw through (outlines.PointTops). A flat roof has nothing see-through on it
-    (a parapet or a taller wall beside it returns once), and a tree over it stands higher than a rail.
+    standing on its deck, which the laser saw through (outlines.PointTops). A flat roof seldom has anything
+    see-through a rail's height over it (a parapet or a taller wall beside it returns once); branches can be
+    (town-centre's 27 Church Street reads 0.158 m^2/m from a tree), which is why the deck must be flat too. Railings
+    round a roof terrace, or a hedge a metre over the deck by the walls, would read as scaffold.
     - the deck is flat: DECK_SHARE of the roof's LIDAR samples (`pts`, BNG; `h`, over the ground, read at `at` as
       roof_samples reads them) within DECK_WITHIN_M of the roof as drawn;
-    - tops stand RAIL_M above the deck in the cells over the outline and SCAFFOLD_REACH_M round it (read at `at`),
-      SCAFFOLD_M2_PER_M of them per metre of outline at least."""
+    - tops stand RAIL_M above the deck in the cells over the outline and SCAFFOLD_REACH_M round it (read at `at`;
+      a cell past the walls over the highest wing within SCAFFOLD_REACH_M of it), SCAFFOLD_M2_PER_M of them per metre
+      of outline at least."""
     if tops is None or way.tags.get("building", "") not in HOMES and not _is_house(way):
         return False
     if not all(w.shape == "flat" for w in (roof.wings or (roof,))):
@@ -760,7 +763,10 @@ def _scaffolded(way: Way, roof: Roof, pts: np.ndarray, h: np.ndarray, dtm: Terra
         return False
     e, n = tops.cells(affinity.translate(poly, *at).buffer(SCAFFOLD_REACH_M))
     top = tops.at(e, n)
-    over = top + dtm.sample(e, n) - drawn_z(roof, poly, e - at[0], n - at[1])[0]  # over the deck beneath
+    deck, k = drawn_z(roof, poly, e - at[0], n - at[1])
+    past = k < 0  # past every wing's box: beside the highest wing within reach
+    deck[past] = drawn_z(roof, poly, e[past] - at[0], n[past] - at[1], reach=SCAFFOLD_REACH_M)[0]
+    over = top + dtm.sample(e, n) - deck
     rail = (top > 0) & (over > RAIL_M[0]) & (over < RAIL_M[1])
     return float(rail.sum()) * tops.res ** 2 / poly.length >= SCAFFOLD_M2_PER_M
 

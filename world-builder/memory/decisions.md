@@ -3502,32 +3502,51 @@ once). A flat roof has nothing see-through standing on it.
   apartments) fitted flat, or as wings that are all flat, not tagged `roof:shape=flat`, is a shell when its deck is
   flat (`DECK_SHARE` 0.8 of its LIDAR samples within `DECK_WITHIN_M` 0.25 m of the roof as drawn) and tops stand
   `RAIL_M` 0.6-2.2 m over the deck in the cells over the outline and `SCAFFOLD_REACH_M` 0.6 m round it (read where the
-  building stands, as the fit reads it), `SCAFFOLD_M2_PER_M` 0.15 m^2 of them per metre of outline. `fit_roof`
-  returns None: the kind's default roof. Manifest `roof_shells`: `not_seen` (D54) and `scaffolded`.
+  building stands, as the fit reads it; a cell past the walls is read over the highest wing within that reach),
+  `SCAFFOLD_M2_PER_M` 0.15 m^2 of them per metre of outline. `fit_roof` returns None: the kind's default roof.
+  Manifest `roof_shells`: `not_seen` (D54), `scaffolded`, and `point_tops` (whether the raster was there).
 Why: "flat among pitched neighbours" is no rule (21 of town-centre's 22 flat houses pass it, #59); the street's age
 reads the neighbours, not the building. The points themselves tell a deck under scaffold from a roof.
 Measured (eleven regions, every `fit_roof` call captured from a build of 8c759dc, refitted with the tops; every
-flat roof's points read from the LAZ; `scratchpad\buildings-s17\rule59.py`, `refit59.py`):
+flat roof's points read from the LAZ; `scratchpad\buildings-s17\rule59.py`, `refit59.py`; the review recomputed the
+tops from the LAZ on its own, 0-3 cells in 4.4-5.7 million differing by 1 cm, and evaluated 1,553 flat or complex
+roofs, owned and across seams):
 - 95 buildings are fitted flat or as flat wings. The rule takes the six named and nothing else: their rails read
-  0.18-0.45 m^2/m on decks of 0.86-0.98. The nearest others: town-centre 25 Woodlands Close (a pitched roof fitted
-  as flat wings) 0.12 at 0.78; a commercial unit on Bell Lane (no home; perhaps itself building in 2020) 0.22 at
-  0.72; among homes with a deck as flat, the most hempstead 513100938 (0.86) at 0.07.
+  0.18-0.45 m^2/m (55 passes by 0.031, about four cells) on decks of 0.86-0.98. The nearest others:
+  - town-centre 25 Woodlands Close, a pitched roof fitted as flat wings: 0.12 at 0.78;
+  - town-centre 27 Church Street (not seen as drawn, an offset outline): 0.16 from a tree's branches, held only by
+    its deck share (0.39);
+  - a commercial unit on Bell Lane (no home; perhaps itself building in 2020): 0.22 at 0.72;
+  - among homes with a deck as flat, the most is hempstead 513100938 (0.86) at 0.07; it would turn at a reach of
+    1.5 m (0.17).
+  Loosened (0.10 m^2/m, a deck share of 0.70, rails 0.5-2.5 m), the rule takes no other building.
 - Every other `fit_roof` result in the eleven regions is unchanged (refitted, compared field by field). Ridgewood as
-  built against main's: buildings.glb changes in those six buildings only, every other file byte for byte; doors 218
-  at the same feet; flat roofs 7 -> 2, from the LIDAR 124 -> 118; 53 and 55 now pair as a semi (wall pairs 50 -> 52),
-  so 53 takes 55's render (D76); roof materials felt 7 -> 2, clay 104 -> 107, slate 117 -> 119 (D39's mix and D60).
+  built against main's: buildings.glb changes in those six buildings only (728 triangles), every other file byte for
+  byte; doors 218 at the same feet (18 and 20's doors 2.47 -> 2.09 m tall, the flats' 2.35 -> 2.51 m); flat roofs
+  7 -> 2, from the LIDAR 124 -> 118; 53 and 55 now pair as a semi (wall pairs 50 -> 52), so 53 takes 55's render
+  (D76); roof materials felt 7 -> 2, clay 104 -> 107, slate 117 -> 119 (D39's mix and D60); 96 ridge-cap triangles
+  more (the textures lane's caps, 9 cm over each new ridge).
 - The 1 m composite DSMs cannot carry it: first-return cells 0.6-2.2 m over 53's and 55's decks read 0.11-0.12 m^2/m,
   a real flat roof (new-town 449581754) 0.31. Nor can the point classes' counts (55: 4 % unclassified).
+Review: PASS-WITH-NOTES. Fixed before the push: a cell past the walls was read over the lowest wing (now the highest
+within reach); tests for a hedge out of reach, flat wings read through a shift over a stepped DTM, a pitched wing
+under scaffold, `make()` on a small point cloud, the stale tops' four edges, `roof_report`'s fits, and the manifest's
+`point_tops`. Mutants: 24 of 24 and 11 of 12 (the twelfth, the first `drawn_z` read off the shift, is undone by the
+reach read after it).
 Rejected:
 - Raster features from the DSMs or the class counts (above).
 - The returns' classes (unclassified or vegetation over the deck): a taller wall beside a low roof is often
   unclassified; see-through returns only.
 - A count of returns rather than cells: one raster per region is enough, and the tops are what the pipeline can read.
 - No home restriction: nothing else passes today, but a commercial roof is flat by default anyway.
-Consequences: the four houses take the house default (5.2 m to the eaves, a gable along the long side, ridges 7.1 m;
-the street's fitted roofs: eaves median 5.1 m, ridges 8.5 m, most gabled across). The two blocks of flats take the
-apartments' default, 9 m to the eaves, ridges 12.8 and 14.0 m: nothing in the data says how tall they were finished
-(an OSM `building:levels` tag would). A flat roof under repair with a scaffold on it in January 2020 would turn
-pitched too: none in eleven regions. The tops file goes into the shared cache for every region with the push (only
-the new file; budletts' point classes, made for its earlier bbox, stay as they are). UNVERIFIED in Unreal: cameras
-`world-builder/cameras/59-trefoil-shells.json`.
+Consequences: the four houses take the house default (5.2 m to the eaves, a gable along the long side, tops
+6.8-7.2 m, as the street's 16 other default-roof houses, 7.0-8.4 m). The two blocks of flats take the apartments'
+default, 9 m to the eaves, tops 12.9 and 14.1 m: taller than any LIDAR-fitted block of flats in the eleven regions but
+one (their tops: median 8.6 m, max 13.9 m). Nothing in the data says how tall they were finished (an OSM
+`building:levels` tag would); the apartments' default is its own question (an issue). A flat roof under repair with a
+scaffold on it in January 2020, railings round a roof terrace, or a hedge a metre over a deck by its walls would turn
+pitched too: none in eleven regions; the deck share and the reach are the only guards. Two flat outlines in
+ridgewood's Sawmill Close (1322256901, 1322256897; `building:levels=2`, among neighbours the point cloud does not see)
+may be shells too: no scaffold reads on them, and #59 names them. The tops file goes into the shared cache for every
+region with the push (only the new file; budletts' point classes, made for its earlier bbox, stay as they are), and
+into the CI seed before it. UNVERIFIED in Unreal: cameras `world-builder/cameras/59-trefoil-shells.json`.

@@ -419,8 +419,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                 meshes.wall_groups(buildings, lambda w: meshes.building_roof(w, surface, wall_fits), shops)),
             "building_heights_from_lidar": len(fitted),
             # #59: 2020 shells (walls up, no roof) drawn with the default roof: flat and not seen by the point cloud
-            # (D54), and flat with scaffold standing on the deck
-            "roof_shells": {k: shells.get(k, 0) for k in ("not_seen", "scaffolded")},
+            # (D54), and flat with scaffold standing on the deck; and whether the point tops were there to tell them
+            "roof_shells": {**{k: shells.get(k, 0) for k in ("not_seen", "scaffolded")}, "point_tops": tops is not None},
             "roof_shapes": {shape: sum(1 for w in buildings
                                        if meshes.building_roof(w, surface, fitted).shape == shape)
                             for shape in (*roofs.SHAPES, "complex")},

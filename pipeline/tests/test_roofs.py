@@ -329,6 +329,53 @@ def test_scaffold_must_stand_along_enough_of_the_walls():
         assert (roofs.fit_roof(way, dtm, dsm, tops=tops) is None) == shell, cells
 
 
+def test_scaffold_is_read_within_reach_of_the_walls():
+    """#59: tops further than SCAFFOLD_REACH_M from the walls are no scaffold: a hedge a metre over the deck, 0.75-1.5 m
+    out all round (the review of D59.1: read 1.5 m out, or over the band's bounding box, hempstead 513100938 turned)."""
+    way = _estate_way()
+    plan = way.polygon()
+
+    def hedge(e, n):
+        d = shapely.distance(plan, shapely.points(e, n))
+        return np.where((d > 0.75) & (d < 1.5), 3.8, 0.0)
+    dtm, dsm, tops = _site(way, 2.8, hedge)
+    assert roofs.fit_roof(way, dtm, dsm, tops=tops).shape == "flat"
+
+
+def test_scaffold_on_flat_wings_is_read_where_the_building_stands_over_each_wing():
+    """#59: an L of apartments as two flat wings (decks 2.8 and 4.0 m), its outline drawn 14 m south of where it
+    stands, on a terrace 2 m over the ground beneath the outline as drawn. A rail 2.0 m over the high wing's deck
+    (along the walls just past it: read over the highest wing within reach) and 0.7 m over the low wing's: each alone
+    under SCAFFOLD_M2_PER_M (0.14 and 0.12 m^2/m), together a shell; the tops read over the DTM where they stand."""
+    plan = Polygon([(547175, 119425), (547191, 119425), (547191, 119431), (547181, 119431), (547181, 119439),
+                    (547175, 119439)])
+    high = shapely.box(547181, 119425, 547191, 119431)
+    drawn = Way(7, {"building": "apartments"}, [(x, y - 14.0) for x, y in plan.exterior.coords])
+    west, north = SITE
+    X, Y = np.meshgrid(west + (np.arange(240) + 0.5) * 0.25, north - (np.arange(240) + 0.5) * 0.25)
+    ground = np.where(Y > 119423.5, GROUND, GROUND - 2.0)
+    deck = np.where(shapely.contains_xy(high.buffer(-0.01), X, Y), 4.0, 2.8)
+    dtm = Terrain(ground, west, north, 0.25)
+    dsm = Terrain(ground + np.where(shapely.contains_xy(plan, X, Y), deck, 0.0), west, north, 0.25)
+    roof = roofs.fit_roof(drawn, dtm, dsm, True, (0.0, 14.0))
+    assert roof.shape == "complex" and sorted(round(w.eave, 1) for w in roof.wings) == [2.8, 4.0]
+    E, N = np.meshgrid(west + (np.arange(120) + 0.5) * 0.5, north - (np.arange(120) + 0.5) * 0.5)
+    by_high = (((E > 547191) & (E < 547191.5) & (N > 119425) & (N < 119431))     # east of the high wing
+               | ((N > 119424.5) & (N < 119425) & (E > 547181) & (E < 547191.5)))  # and south of it
+    by_low = (E > 547174.5) & (E < 547175) & (N > 119425) & (N < 119439)         # west of the low wing
+    for rails, shell in ((by_high, False), (by_low, False), (by_high | by_low, True)):
+        cm = np.where(by_high & rails, 600, np.where(by_low & rails, 350, 0))     # over the DTM (40 m) there
+        tops = outlines.PointTops(cm.astype(np.uint16), west, north, 0.5)
+        assert (roofs.fit_roof(drawn, dtm, dsm, True, (0.0, 14.0), tops) is None) == shell
+    # the high wing roofed (a gable along it, 2 m rise), the scaffold still up: no shell
+    a = np.abs(Y - 119428.0) / 3.0
+    deck = np.where(shapely.contains_xy(high.buffer(-0.01), X, Y), 4.0 + 2.0 * (1 - a), 2.8)
+    dsm = Terrain(ground + np.where(shapely.contains_xy(plan, X, Y), deck, 0.0), west, north, 0.25)
+    roof = roofs.fit_roof(drawn, dtm, dsm, True, (0.0, 14.0))
+    assert roof.shape == "complex" and {w.shape for w in roof.wings} != {"flat"}
+    assert roofs.fit_roof(drawn, dtm, dsm, True, (0.0, 14.0), tops) == roof
+
+
 def test_scaffold_is_read_where_the_building_stands():
     """#59: an outline drawn 14 m south of its building (an offset street, D49/D50: fit_roof's `shift`) is read where
     the building stands, its deck and the scaffold on it alike."""
@@ -384,7 +431,7 @@ SCAFFOLDED = {1082551500: "18", 1355410271: "20", 1160659297: "23;25;27;29;31;33
 def test_ridgewoods_shells_with_scaffold_on_their_decks_take_the_default_roof():
     """#59: the six homes of Trefoil Way the point cloud saw as decks with scaffold on them take the default roof, as
     D54's shells it did not see. No other building in any region does: every flat roof in eleven regions was measured
-    (the nearest home, a pitched roof read as flat wings, at 0.12 m^2/m and a deck share of 0.78)."""
+    (the nearest home on both measures, a pitched roof read as flat wings, 0.12 m^2/m at a deck share of 0.78)."""
     from test_outlines import _need_tops
     _need_tops("ridgewood")
     rr = _roof_report()
@@ -398,13 +445,17 @@ def test_ridgewoods_shells_with_scaffold_on_their_decks_take_the_default_roof():
         assert alone is not None and all(x.shape == "flat" for x in (alone.wings or (alone,))), num
         shells = {}
         assert roofs.fit_roof(*args, rr.TOPS["ridgewood"], shells) is None and shells == {"scaffolded": 1}, num
+    # tools/roof_report.py fits them as the build does
+    assert not set(rr.region_roofs("ridgewood", [by_id[w] for w in SCAFFOLDED], dtm, dsm, alone=True))
     every = sorted(p.stem for p in (Path(__file__).resolve().parents[2] / "regions").glob("*.json"))
     built = [rid for rid in every if regions.built(rid)]
     for rid in built:
-        counts = regions.manifest(rid)["counts"]
-        if "roof_shells" not in counts:
+        shells = regions.manifest(rid)["counts"].get("roof_shells", {})
+        if "point_tops" not in shells:
             pytest.skip(f"{rid} built before #59's roof_shells: python -m vuckfield build changed")
-        assert counts["roof_shells"]["scaffolded"] == (len(SCAFFOLDED) if rid == "ridgewood" else 0), rid
+        assert shells["point_tops"], f"{rid} built without point tops (python tools/point_classes.py {rid})"
+        # a new shell elsewhere (a region added, a tops file remade): look at it, then name it here
+        assert shells["scaffolded"] == (len(SCAFFOLDED) if rid == "ridgewood" else 0), rid
     assert regions.manifest("ridgewood")["counts"]["roof_shells"]["not_seen"] == 3  # D54's: 59, 61, 24 Red Clover Road
 
 
