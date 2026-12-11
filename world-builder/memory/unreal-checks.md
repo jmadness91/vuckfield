@@ -9,6 +9,30 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-11 00:24-01:10, -Full on 8c759dc (budletts in the world f35d3fc D32.2, #127 step 1 ba8671f D127.1, #131 1421cc6 + 47aef67 D131.1, #125 D125.1, D108.7; docs since f060dfb): AUTOMATION PASS
+- 45.4 min (55.4 on b1741ff): pipeline 0.6 (14.8; every region "as built" by D108.7's records, so nothing rebuilt;
+  the world joined again and the surround rebuilt to the same bytes: its import folder a79bf3270d is 0e3a9b7's);
+  befores 0.0 (32-budletts-join's kept from 0e3a9b7's run); editor start 0.2; levels + world 10.2 (6.6: 11 levels
+  and the world, 139 imports, all after the pipeline, where b1741ff's overlapped 7 imports with its 14.8-min
+  pipeline); shots 12.6 (12.5: 102 region shots at 2 + 4 s in 11.6, 42 world shots in 1.0); afters 0.3 (10
+  cameras); walks 22.0 (20.9: 40 region walks 11.7, 18 world walks 10.3, all at 5x, none retried); reports 0.5.
+- PC: no other Python job at launch (00:24, `Win32_Process`); no Blender; the other lanes held off by the brief.
+- The same drawn bytes as f060dfb's quick: no glb in `build/regions` newer than that run; `imports: 139 imported,
+  141 reused` says nothing here (a full imports every region afresh). First full check of budletts in the world:
+  its level (8 shots, 2 walks) and the world walk ringles-cross-to-five-ash-down, PASS 1368.8 of 1372.9 m, max
+  1.95 m off route. World level: 11 regions, 42 of 42 viewpoints, 18 of 18 world walks.
+- Diff `reports\full-8c759dc\` against b1741ff: 34 of 140 views over 1.0 % (budletts' 4 world views are new): 28
+  #127's tarmac (road views and aerials: harlands seam-west-mallard 14.0 % world, 13.8 % region; nursery-lane
+  eastbourne-road 13.0 %; west-park bellbrook 11.9 %); 3 budletts' own level since D32.2 moved its box east
+  (overview 28.4 %, seam-south-coopers-green-road 24.5 %, seam-south-london-road 8.4 %); 3 render state on unchanged
+  bytes: hempstead/manor-primary-school 1.22 % (b1741ff's shot had black smudges on the school's walls, gone now;
+  its landmark glb 67c2aa2f70 is unchanged since 2026-12-09), ridgewood/ridgewood-stream 1.02 % (crown shimmer),
+  world/hempstead--aerial 1.17 % (the far town's tarmac and the far wood, #128). Baseline now 8c759dc.
+- Pairs: `32-budletts-join-8c759dc\`, shot a third time only because `b32-east-edge` keeps the file due: it is still
+  unshot (prestart places cameras on the build before the pipeline; #139 is the fix). The afters match 0e3a9b7's
+  within 0.09-0.11 % and f060dfb's within 0.15-0.63 %. Nothing failed or was retried. The script printed a phantom
+  `cameras  before: 0 of 1 shot` (no befores shot: build_headless.ps1 lists a missing key; fixed with #139).
+
 ## 2026-12-10 18:59-19:09, -Quick on f060dfb (#131 1421cc6 + 47aef67 D131.1, #125 D125.1, D108.7): AUTOMATION PASS, QUICK-VERIFIED
 - 9.8 min (16.3 on 0e3a9b7): pipeline 7.7 (14.0; -Jobs 4, all 11 regions rebuilt once for code (D108.7's records),
   7.2 min (13.3), then world and surround 0.5; town-centre 428 s (729); befores 0.0 (2 cameras) and 11 pre-imports

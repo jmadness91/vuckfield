@@ -1,6 +1,6 @@
 # Vuckfield state
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 Shared index (D31). Four lanes (D70) build in parallel, one Claude Code session each in its own worktree, run by a
 coordinator session on `c:\source\vuckfield` (main; skill `coordinate`). Each lane's own state (Now / Done / Next /
@@ -41,13 +41,14 @@ Run by the unreal lane only, at the coordinator's call, in tiers (D89): 1 the co
 `-Quick` per batch (world level only; QUICK-VERIFIED); 3 `-Full` daily (and whenever `unreal/` changes). Cameras
 for each visual change: `world-builder\cameras\<issue>-<slug>.json`, committed with it; the next check pairs them.
 Every run, with phase times and pair folders: `world-builder/memory/unreal-checks.md`.
-- Last run: 2026-12-10 18:59-19:09, **-Quick on f060dfb** (buildings' #131 1421cc6 + 47aef67 D131.1, textures'
-  #125 D125.1, the coordinator's D108.7): **PASS, QUICK-VERIFIED**, 9.8 min (pipeline 7.7, all 11 regions rebuilt
-  once for D108.7's records, the first with #125's texture cache). Nothing else drawn changed: 1 glb imported again
-  (town-centre's buildings), 210 reused byte for byte. 420045089's door, flight and ground-floor windows are back on
-  its east wall: `pairs\131-walled-doors-f060dfb\`.
-- **Main is verified up to b1741ff** (full) and **quick-verified up to f060dfb**. Next full due by 14:42 on
-  2026-12-11 (it walks the budletts join's world walk and shoots `b32-east-edge`, #139).
+- Last run: 2026-12-11 00:24-01:10, **-Full on 8c759dc** (the bytes f060dfb's quick drew: budletts in the world
+  D32.2, #127 step 1 D127.1, #131 D131.1, #125, D108.7; only docs since): **PASS**, 45.4 min (pipeline 0.6: nothing
+  rebuilt). 11 region levels and the world, 144 views, 58 walks at 5x, none retried, among them budletts' world walk
+  ringles-cross-to-five-ash-down (1368.8 of 1372.9 m). Diff against b1741ff: 34 of 140 views over 1.0 %, all #127's
+  tarmac or budletts' own level (D32.2), but 3 render-state views on unchanged bytes. `b32-east-edge` is still
+  unshot (#139). Baseline now 8c759dc.
+- **Main is verified up to 8c759dc** (full). Next full due by 00:24 on 2026-12-12, or sooner: #139 and #138 change
+  `unreal/`.
 
 ## Owner asks
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label

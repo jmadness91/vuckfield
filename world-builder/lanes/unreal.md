@@ -1,17 +1,17 @@
 # Lane: unreal
 
-Last updated: 2026-12-10 (session 15: the -Quick on f060dfb PASS, 9.8 min, #131 QUICK-VERIFIED; #128's far wood)
+Last updated: 2026-12-11 (session 16: the -Full on 8c759dc PASS, 45.4 min; next #139, #138)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
 Runs the Unreal check for every lane: the only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- **Main is verified up to b1741ff** (full, 2026-12-10 14:42-15:37) and **quick-verified up to f060dfb** (18:59-19:09:
-  #131, #125, D108.7). **The -Full is due by 14:42 on 2026-12-11**: it walks the budletts join's world walk
-  (ringles-cross-to-five-ash-down) and shoots `b32-east-edge` (#139); a -Quick per batch at the coordinator's call.
-- Every region has a D108.7 record from this run, and `build\textures` holds #125's 108 maps (26.8 MB), so the
-  next check's pipeline step rebuilds only what later pushes make stale, with the maps already made.
+- **Main is verified up to 8c759dc** (full, 2026-12-11 00:24-01:10, 45.4 min, PASS; budletts' world walk walked).
+  **The next -Full is due by 00:24 on 2026-12-12**, or sooner: #139 and #138 change `unreal/`. `b32-east-edge` stays
+  unshot until #139 is in; a -Quick per batch at the coordinator's call.
+- Every region has a D108.7 record, and `build\textures` holds #125's 108 maps (26.8 MB), so a check's pipeline step
+  rebuilds only what later pushes make stale (8c759dc's: nothing, 0.6 min).
 - Check tiers (D89). Message the coordinator before launching; run it as a background PowerShell command with a
   7,200,000 ms timeout: `Push-Location <worktree>; & <worktree>\unreal\Scripts\build_headless.ps1 -Quick *>&1 |
   Tee-Object -FilePath <worktree>\unreal\Saved\Vuckfield\run-<sha>.log; Pop-Location`. Follow the log with Monitor
@@ -57,9 +57,7 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   #38 (D55), #33, D57, #29 (D36), the map check, cameras.py, #121 (D121.1/2), #122 (D122.1), town-centre profiled.
 
 ## Next
-1. **The -Full by 14:42 on 2026-12-11**, at the coordinator's call. It walks budletts' world walk
-   ringles-cross-to-five-ash-down. `b32-east-edge` will be dropped again until #139 is fixed (prestart resolves it
-   on the old world): say so in the record.
+1. Done in session 16: the -Full on 8c759dc (PASS). The next full is due by 00:24 on 2026-12-12.
 2. #139 (re-resolve prestart's dropped cameras after the pipeline), then #138 (the colour check per mesh). Both
    change `unreal/`, so a -Full checks them.
 3. #128: one experiment session at the coordinator's call. Shoot hempstead--aerial and the 42 world views as now,
