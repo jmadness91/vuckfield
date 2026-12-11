@@ -120,5 +120,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D59.1** 2026-12-11: A home fitted flat with scaffold standing on its deck is a 2020 shell: the default roof, from the point cloud's see-through tops
 - **D106.1** 2026-12-11: A gable houses share counts its courses down from its ridge; every other roof from its eaves, as before
 - **D127.2** 2026-12-11: The paved surface is cut by what it is made of in `plan` (Streets.paved_by), and drawn one top per piece with skirts on its outline only
-- **D59.2** 2026-12-11: A home whose outline stands in a larger building the point cloud saw was built since: the default roof
 - **D59.2** 2026-12-11: A home whose outline stands in a larger building the point cloud saw takes the default roof, as built since

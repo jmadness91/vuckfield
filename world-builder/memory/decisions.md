@@ -3659,7 +3659,7 @@ shaping, and skirts go only on its outer rim. The design and its review (rv127, 
 - The paving's triangles along the pieces' boundaries grow 0.1 to 0.9 %.
 - A few vertices on the new boundaries take their exact kerb-cap height (up to 8.7 cm from the interpolated one).
 - Measured on the 11 regions: footway 245,132 m^2, flags 9,061, unsealed 52,914 (16,180 by tags alone).
-## D59.2: A home whose outline stands in a larger building the point cloud saw was built since: the default roof
+
 ## D59.2: A home whose outline stands in a larger building the point cloud saw takes the default roof, as built since
 2026-12-11. #59. Completes D54 and D59.1. Sawmill Close (ridgewood) was built after the EA flew in January 2020, on the
 site of the sawmill's sheds. Seven of its nine houses the point cloud does not see (D54: the default roof). Two,
@@ -3703,4 +3703,7 @@ Measured (eleven regions; every outline check and every `fit_roof` call captured
   1322256901 buff brick -> red brick with a weatherboarded upper storey (D76 reads the roof fitted alone: the house
   table, as its neighbours'); buff 35 -> 34, weatherboard 17 -> 18. Doors 218 at the same feet; 897's 1.81 -> 2.23 m
   tall (it stood under the 2.06 m wing), 901's 2.40 -> 2.25 m. All nine houses of the close now have eaves at 5.70 m.
+- The push gate (every region rebuilt on 73a3168, against a copy of the unreal lane's build of it, its code part
+  checked): ridgewood as above; every other region's files byte for byte, its manifest differing only by
+  `roof_shells.replaced: 0`.
 - UNVERIFIED in Unreal: cameras `world-builder/cameras/59-sawmill-close.json`.

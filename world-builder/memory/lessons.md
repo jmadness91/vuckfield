@@ -522,6 +522,10 @@ one run); "a D number is not yours until it is on main" (D108.1).
   before D59.2". Skip only a build `inputs.stale` calls older than the code (`test_roofs._shell_counts`); a fresh build
   without the key fails. And look for a measure the pipeline already makes before inventing one: the outline check's
   "runs on past the window" named exactly Sawmill Close's two houses, in a minute, after two side views of the points.
+- 2026-12-11 (buildings, #59 D59.2): `merge=union` (decisions.md, lessons.md) keeps both sides of a conflict, so a
+  rebase of two commits, the second editing the first's new decision, left two `## D59.2` headings and lost a blank
+  line; check.py caught it. Run `python world-builder/check.py` after every rebase, before the gate, or fold an edit of
+  an unpushed entry into the commit that adds it.
 
 ## Textures
 
