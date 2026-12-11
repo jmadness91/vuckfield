@@ -710,6 +710,11 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-11 (textures): a Windows path inside `sed` via `$(...)` broke the inner sed (backslashes), its empty output
   became the replacement, and the outer sed silently erased every `<scratch>` in a brief. Any replacement that holds
   a Windows path goes through a Write-tool script.
+- 2026-12-11 (textures, #127): a gate outlasts the turn's 15-minute lease (build 8.9 min, pytest 13.6 min): run a
+  background loop beside it, `pushq.py turn textures` every 4 minutes until the gate writes a flag file (exit 4 stops
+  it: the turn is lost). Squash WIP commits with `git reset --soft origin/main` + one commit while pytest runs: it
+  changes no file the tests read. And run `check.py` before any pytest gate: an 81-line lane file failed a 6.8-minute
+  docs pytest that check.py would have failed in a second.
 
 ## Unreal
 
