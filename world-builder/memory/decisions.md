@@ -3867,3 +3867,29 @@ tile; the ridge caps' v clamped) change, and town-centre's rail.glb (the platfor
 data/cache/textures (every worktree's regions rebuild). Readers of `M_paving` as the pavement read every piece's top
 (five tests; `unreal/Scripts/pick_cameras.py` is the unreal lane's). UNVERIFIED in Unreal: cameras
 `world-builder/cameras/127-paving.json`.
+
+## D108.9: A check's call names its launch time; check.py first; one waiter; mutate.py copies unreal/ code
+2026-12-11. #108. The retro of coordinator session 2 promoted the lessons seen twice or more that day into the lane
+agents' common block (`world-builder/lane_agents_common.md`, rewritten into `.claude/agents/<lane>-lane.md` by
+`lane_agents.py`), the coordinate skill and `world-builder/mutate.py`:
+- **A check's call names its launch time,** and from it lanes start nothing heavy that would still be running (a
+  build over `--jobs 1`, a full pytest, a preview build, Blender). "No full pytest until the editor exits" let town's
+  pytest (started 01:41) and textures' preview build (03:24) run through the 01:50 and 03:32 quicks' pipeline steps
+  (11.2 min against 7.7; town-centre 741 s against 428), as buildings' build did on 2026-12-10.
+- **`check.py` first, after every rebase and before any pytest:** decisions.md's union merge doubled an edited
+  decision twice (D32.1, D59.2), and a lane file over its line limit failed a 6.8-min pytest that check.py fails in 1 s.
+- **One background waiter and Monitor:** textures stacked 8 then 3 waiters, unreal restarted one.
+- **No Windows path through `sed`** (nor heredocs): sed erased paths in a reviewer brief.
+- **Baselines:** a build made before your last rebase is not your base (check its code hash); the unreal lane's
+  post-check build is a ready baseline when its hash matches (saved buildings ~11 min); measure with every rule on
+  (town #127's review round 1 FAILed on overlaps its design numbers, made without one rule, missed); previews from
+  an archive copy, never the worktree a gate needs (textures lost 14 min).
+- **`mutate.py` copies `unreal/Scripts` and `unreal/Content/Python`,** and a mutant path starting `unreal/` is the
+  copy's: the unreal lane staged that copy by hand in sessions 16 and 17 (~5 min each). `--work` may name an existing
+  folder (buildings hit FileExistsError).
+- **The coordinate skill:** a queue turn taken just before a -Full is held for its length (town: 60 min); fold short
+  experiments into a check's slot; owner answers are read by text (every lane posts as the owner's account).
+Why: each cost two or more lanes time on 2026-12-11 (numbers in world-builder/memory/retros.md).
+Rejected: a lock file that lanes poll before heavy jobs (the editor already is one; the gap was the minutes before
+it starts, which a named launch time closes with no new mechanism).
+Consequences: agent files changed at this pause, after the lanes stopped (D108.8).

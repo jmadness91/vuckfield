@@ -33,6 +33,16 @@ seen twice into CLAUDE.md, a skill or an agent (listed below), and prunes the st
     starting with `#` loses its line in an editor-driven rebase. Now: CLAUDE.md.
 11. **Split a time into phases before blaming the change** (unreal #76, #103). Now: the unreal lane agent, and
     `unreal-checks.md` records minutes by phase.
+12. **A heavy job started minutes before a check's launch runs through its pipeline step** (buildings' build
+    2026-12-10; town's pytest and textures' preview build 2026-12-11: the 01:50 quick's pipeline 11.2 min against
+    7.7). Now: the coordinator names a launch time; lanes start nothing heavy that would run past it (the lane
+    agents' common block, the coordinate skill; D108.9).
+13. **check.py first: after every rebase and before any pytest.** decisions.md's union merge doubled an edited
+    decision (D32.1, D59.2); a lane file over its limit failed a 6.8-min pytest that check.py fails in 1 s. Now: the
+    common block (D108.9).
+14. **One background waiter and Monitor, never stacked waits** (textures 8 then 3 stacked; unreal restarted its).
+    Now: the common block (D108.9). And no Windows path through `sed` either (promoted 4's backslashes, again via
+    sed and a heredoc on 2026-12-11).
 
 Pruned 2026-12-10 (superseded): "keep the last run's screenshots before a new run" (D89 shoots befores and afters in
 one run); "a D number is not yours until it is on main" (D108.1).

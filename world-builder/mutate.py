@@ -5,12 +5,15 @@ Promoted 3; D108.6). Stdlib only.
 
 The spec (any .py file, written with the Write tool) defines:
     TESTS = ["tests/test_inputs.py"]          # pytest arguments, relative to pipeline/
-    MUTANTS = [                               # (name, path under pipeline/, old text, new text)
+    MUTANTS = [                               # (name, path under pipeline/ or unreal/..., old text, new text)
         ("M1 stale ignores data", "vuckfield/inputs.py", 'PARTS = ("code", "data")', 'PARTS = ("code",)'),
+        ("M2 combine drops items", "unreal/Scripts/check_plan.py", "sorted(items.items()):", "sorted(items.items())[:1]:"),
     ]
 Each mutant replaces `old` (exactly once; CRLF and LF read alike) in a copy of this checkout (pipeline/ without its
-venv, regions/, world.json; never the worktree), runs TESTS there with building and Blender off, and must make them
-fail. A baseline run with no mutant must pass first.
+venv, regions/, world.json, and the Unreal side's code the ue tests load by path: unreal/Scripts, unreal/Content/Python;
+never the worktree), runs TESTS there with building and Blender off, and must make them fail. A path starting
+`unreal/` is the copy's unreal/ (the unreal lane staged it by hand twice, 2026-12-11); any other is under pipeline/.
+A baseline run with no mutant must pass first. `--work DIR` may name an existing folder: the copy is refreshed in it.
 
 The copy imports its own `vuckfield` (PYTHONPATH and cwd set to it), and its conftest asserts so: a lane's editable
 install once took the copy's place and every mutant "survived" (lessons 2026-12-10, buildings). Real-data tests skip
@@ -43,11 +46,15 @@ def python() -> str:
     return sys.executable
 
 
+UNREAL_CODE = ("unreal/Scripts", "unreal/Content/Python")
+
+
 def make_copy(work: Path) -> Path:
     skip = shutil.ignore_patterns(".venv", "__pycache__", "*.egg-info", ".pytest_cache")
-    shutil.copytree(ROOT / "pipeline", work / "pipeline", ignore=skip)
-    if (ROOT / "regions").exists():
-        shutil.copytree(ROOT / "regions", work / "regions")
+    shutil.copytree(ROOT / "pipeline", work / "pipeline", ignore=skip, dirs_exist_ok=True)
+    for rel in ("regions", *UNREAL_CODE):
+        if (ROOT / rel).exists():
+            shutil.copytree(ROOT / rel, work / rel, ignore=skip, dirs_exist_ok=True)
     for f in ("world.json",):
         if (ROOT / f).exists():
             shutil.copy2(ROOT / f, work / f)
@@ -87,7 +94,7 @@ def main(argv: list[str]) -> int:
             return 2
         results = []
         for name, rel, old, new in mutants:
-            f = pipe / rel
+            f = (work / rel) if rel.replace("\\", "/").startswith("unreal/") else (pipe / rel)
             original = f.read_bytes()
             text = original.decode("utf-8").replace("\r\n", "\n")
             o, n = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")

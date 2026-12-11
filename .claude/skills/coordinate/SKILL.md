@@ -55,8 +55,12 @@ Unreal check, an owner answer or another lane, and when you hand off.
   (no full pytest), so call the check after that push lands, and let it carry it (2026-12-10: one -Quick carried
   town's join and textures' #127 instead of two).
 - **Warn lanes before a check** (it holds the PC 15-60 min), not before a short experiment: their own rule follows
-  the editor (`tasklist`), not your messages. A lane's build started a minute before the check runs through its
-  pipeline step: warn first, then call.
+  the editor (`tasklist`), not your messages. **Name the launch time** ("from 01:50 start nothing heavy that would
+  still run then"), not "until the editor exits": a build or pytest started minutes before the editor runs through
+  its pipeline step (three times, 2026-12-10/11: the 01:50 quick's pipeline took 11.2 min against 7.7). Fold a short
+  experiment into the check's slot (2026-12-11: #128's and #136's ran straight after quicks, 5 and 3.5 min).
+- **A queue turn taken just before a -Full is held for its length** (town, 2026-12-11: 60 min, build at --jobs 1 29.5
+  min, pytest waiting for the editor): let a lane join after the full, or hold the full until the push lands.
 - **Blender:** free whenever no Unreal run is on; render_glb refuses during one. Two lanes rendering at once is fine.
 - **CPU:** during a check's pipeline step (~14 min for 11 regions) lanes keep to light work. A -Full costs the lanes
   most: on 2026-12-10 buildings lost ~75 min and town ~25 to gate builds held at --jobs 1. Call fulls when lanes are
@@ -74,7 +78,7 @@ Unreal check, an owner answer or another lane, and when you hand off.
 - Send before/after screenshots as each check's pairs land (standing request): per camera file the 2-4 shots that
   show the change, as full paths, each with one line on what to look at. Artifacts/pages only if asked.
 - Questions go to `owner-ask` issues (the lane opens them); relay the owner's answers to the lane and log the
-  turnaround.
+  turnaround. Every lane posts under the owner's GitHub account, so a comment's author says nothing: read the text.
 
 ## Pause (owner's word, or the end of the session)
 1. Resume every lane with "finish or park your current item (WIP on its wip/ branch), hand off, report". Wait for all.

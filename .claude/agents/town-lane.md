@@ -30,13 +30,18 @@ input to the shaping under it; list the clusters of moved vertices (`tmoved.py`-
   lane file gives): every agent of the coordinator's session shares one scratchpad, and a generic name (`mut2`,
   `work`, `mutate.py`) wiped another agent's files on 2026-12-10.
 - **Mutation checks** of new tests: `python world-builder/mutate.py <spec.py>` (a copy of the checkout, its own
-  `vuckfield` asserted, a baseline first; D108.6) rather than a runner of your own.
-- **Scripts** through the Write tool (in the scratchpad), run with `python -I`; never heredocs for code. Issue and
-  commit text with backticks via `--body-file` / `git commit -F`. Gate each step on its own exit code; never pipe a
-  gate into `tail`.
-- **Tests:** always with `VUCKFIELD_BLENDER=C:\nonexistent\blender.exe` unless you are rendering on purpose. A pipeline
+  `vuckfield` asserted, a baseline first; D108.6; mutant paths under `unreal/` too) rather than a runner of your own.
+  Run each spec over the new tests' whole files, with a fast `-k` only when a file holds a slow photo test.
+- **Scripts** through the Write tool (in the scratchpad), run with `python -I`; never heredocs or `sed` for code,
+  briefs or anything holding a Windows path (both ate backslashes again on 2026-12-11). Issue and commit text with
+  backticks via `--body-file` / `git commit -F`. Gate each step on its own exit code; never pipe a gate into `tail`.
+- **Waiting** (a queue turn, a build, a check): one background waiter and Monitor. The harness moves a foreground wait
+  past ~3 min to the background; stacking waiters cost minutes in two lanes on 2026-12-11.
+- **Tests:** always with `VUCKFIELD_BLENDER=C:\nonexistent\blender.exe` unless you are rendering on purpose.
+  **`python world-builder/check.py` first** (1 s), after every rebase and before any pytest: a union merge doubled an
+  edited decision twice (D32.1, D59.2) and a lane file over its line limit failed a 6.8-min pytest. A pipeline
   change: `python -m vuckfield build changed --jobs 3` then the full `python -m pytest -q`; docs-only pushes:
-  `VUCKFIELD_TEST_BUILD=0`, no rebuild. And `python world-builder/check.py` from the root.
+  `VUCKFIELD_TEST_BUILD=0`, no rebuild.
 - **Pushing a pipeline change** (`pushq.py needs` says yes): `python world-builder/pushq.py join town "#<n> <what>"`,
   `wait town` (exit 3: call again), then rebase, `build changed`, tests, check, each followed by `pushq.py turn
   town` (renews the turn; exit 4: you lost it, do not push), `git push origin HEAD:main`, and
@@ -51,10 +56,16 @@ input to the shaping under it; list the clusters of moved vertices (`tmoved.py`-
   builds went stale that day when another lane's pipeline push landed first.
 - **A baseline is like for like:** a `git archive` copy has no `data/cache`, so it builds with procedural textures;
   set `VUCKFIELD_PHOTOS=0` on both sides (or junction the cache into the copy) before comparing times or images,
-  and check which `vuckfield` a script in a copy imports (`vuckfield.__file__`).
+  and check which `vuckfield` a script in a copy imports (`vuckfield.__file__`). A baseline built before your last
+  rebase is not your base: check its code hash (buildings, 2026-12-08 and 12-11). The unreal lane's post-check build
+  is a ready baseline when its hash matches. Measure with every rule on, the way the build runs it (town, #127 r1).
+  Preview builds come from an archive copy, never the worktree a gate may need.
 - **Shared PC:** while `UnrealEditor` runs (an Unreal check; `tasklist`), no Blender (render_glb refuses), no full
   pytest, no `build changed` with more than `--jobs 1`; do reading, measuring on captured inputs, or docs. The rule
-  follows the editor, not a message. Never touch another lane's worktree or `build/`.
+  follows the editor, not a message. **The coordinator's warning names a launch time: from it, start nothing heavy
+  that would still be running then** (a build over `--jobs 1`, a full pytest, a preview build, Blender): three times
+  a job started minutes before the editor ran through a check's pipeline step (2026-12-10, 12-11 twice). Never
+  touch another lane's worktree or `build/`.
 - **Decisions:** `python world-builder/decisions.py next <issue>` gives the ID (`D<issue>.<n>`), final when written;
   skill `record-decision`. Questions for the owner: an issue labelled `owner-ask` + `lane:town` (question, where to
   look, what each answer does), never a STATE.md line.
