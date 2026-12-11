@@ -3660,23 +3660,35 @@ shaping, and skirts go only on its outer rim. The design and its review (rv127, 
 - A few vertices on the new boundaries take their exact kerb-cap height (up to 8.7 cm from the interpolated one).
 - Measured on the 11 regions: footway 245,132 m^2, flags 9,061, unsealed 52,914 (16,180 by tags alone).
 ## D59.2: A home whose outline stands in a larger building the point cloud saw was built since: the default roof
+## D59.2: A home whose outline stands in a larger building the point cloud saw takes the default roof, as built since
 2026-12-11. #59. Completes D54 and D59.1. Sawmill Close (ridgewood) was built after the EA flew in January 2020, on the
 site of the sawmill's sheds. Seven of its nine houses the point cloud does not see (D54: the default roof). Two,
 1322256901 and 1322256897 (both `building=house`, `building:levels=2`), stand partly over sheds it saw: the LIDAR over
-them is the sheds' low roofs (2.5-4 m), which run on 4-10 m past their walls on every side, and open ground covers the
-rest of each outline. They were fitted flat at 3.23 m, and as a flat wing at 2.06 m with a lean-to at 2.99 m, among
-pitched two-storey neighbours. They are no shells (no scaffold reads on them, D59.1): the roof fitted is another
-building's.
-- **Rule** (`roofs.fit_roof`'s `replaced`, from `build.py` and `tools/roof_report.py`): a home (`roofs._is_home`: a
-  house kind, a small untyped building, or apartments; D59.1's test) whose outline check is rejected with
-  `outlines.RUNS_ON` ("runs on past the window": at least `EVIDENCE_M2` / `EVIDENCE_SHARE` of open ground more than
-  `EDGE_M` inside it, and the building class beside it running on past `GROW_M`, 12 m) takes its kind's default roof,
-  whatever shape the LIDAR fits. Checked after the LIDAR samples (a home the LIDAR shows nothing of is not counted).
-  Manifest `roof_shells.replaced`.
+them is the sheds' low roofs (2.5-4 m), and open ground covers the rest of each outline. The sheds run on past the
+outlines' four sides by 9.3, 7.8, 11.7 and 0.7 m (901) and 11.0, 11.5, 3.7 and 8.7 m (897), reaching 14.9 and 14.4 m
+out (measured in each outline's frame by the review). They were fitted flat at 3.23 m, and as a flat wing at 2.06 m
+with a lean-to at 2.99 m, among pitched two-storey neighbours. They are no shells (no scaffold reads on them, D59.1):
+the roof fitted is another building's.
+- **Rule** (`roofs.fit_roof`'s `replaced`, from `build.py` and `tools/roof_report.py` through `outlines.runs_on`): a
+  home (`roofs._is_home`: a house kind, a small untyped building, or apartments; D59.1's test) whose outline check is
+  rejected with `outlines.RUNS_ON` ("runs on past the window": at least `EVIDENCE_M2` / `EVIDENCE_SHARE` of open ground
+  more than `EDGE_M` inside it, and the building class beside it running on past `GROW_M`, 12 m) takes its kind's
+  default roof, whatever shape the LIDAR fits (one shape or wings). Checked after the LIDAR samples (a home the LIDAR
+  shows nothing of is not counted). Manifest `roof_shells.replaced`.
 - Not covered: a group's union rejected so (`shared-walls`, why `group: runs on past the window`): none in eleven
-  regions.
-Why: the outline check already reads exactly this (an outline the point cloud shows wrong, and a larger building where
-it stands); it is the only verdict that does. "Flat, tagged two levels" is no rule (the review of D59.1 counted 95 flat
+  regions, and no shared-walls member runs on judged alone either (the review). The region test fails on the first
+  one, to be looked at.
+- **The verdict does not prove "built since".** The review built synthetic point clouds: an existing pitched house in
+  a terrace OSM leaves unmapped, its outline drawn 3 m off its walls, is rejected as running on too and would lose a
+  close fit (eave 5.53 m, rise 2.5 against 5.0 and 3.0) for the default. 2 m off, mapped neighbours, a mapped factory,
+  or an unmapped one 4 m away do not trigger it. The region test (every built region's `roof_shells.replaced` and
+  `outlines.left`) fails on any new one: look at it in the points before naming it.
+- **901's verdict is thin:** its open ground deep inside is 10.25 m^2 against the 10.0 m^2 threshold (one 0.5 m cell
+  is 0.25 m^2); moved 0.5 m it reads ok in 4 of 8 directions and would be fitted flat again. 897 has 8 m^2 to spare
+  and reads rejected in all 8. An OSM edit, a new alignment or remade point classes can flip 901; the test's
+  `REPLACED == SAWMILL` then fails.
+Why: the outline check already reads this (an outline the point cloud shows wrong, and a larger building where it
+stands); it is the only verdict that does. "Flat, tagged two levels" is no rule (the review of D59.1 counted 95 flat
 roofs, and town-centre's rear blocks fit flat at 2.5-2.8 m among pitched houses, #59).
 Measured (eleven regions; every outline check and every `fit_roof` call captured from a build of 8c759dc,
 `scratchpad\buildings-s17\cap\`; `buildings-s18\scan59.py`, `refit592.py`; side and plan views of the points,
@@ -3684,7 +3696,11 @@ Measured (eleven regions; every outline check and every `fit_roof` call captured
 - 8,778 outline checks (a building near a seam checked by both regions): 2 rejected as running on, both these. Of
   6,716 buildings fitted, these two change and no other (every other call takes `replaced=False`, the code path as
   before).
-- Ridgewood built against main's (a5c2c24): buildings.glb changes in those two only (doors 218 at the same feet), every
-  other file byte for byte; roofs from the LIDAR 118 -> 116, from tags 7 -> 9; flat 2 -> 1, gabled 146 -> 148, complex
-  34 -> 33; felt 2 -> 1, slate 119 -> 120 (1322256897 stays clay); walls: 1322256901 buff brick -> red brick with a
-  weatherboarded upper storey (D76 reads the roof fitted alone).
+- Ridgewood built against main's (a5c2c24; the review built both sides again from git archives): buildings.glb
+  changes in those two only, every other file byte for byte. Roofs from the LIDAR 118 -> 116, from tags 7 -> 9; flat
+  2 -> 1, gabled 146 -> 148, complex 34 -> 33 (two wings 16 -> 15); felt 2 -> 1, slate 119 -> 120 (1322256897 stays
+  clay; the 2009 photo reaches none of the close); roof material sources flat 2 -> 1, default 222 -> 223. Walls:
+  1322256901 buff brick -> red brick with a weatherboarded upper storey (D76 reads the roof fitted alone: the house
+  table, as its neighbours'); buff 35 -> 34, weatherboard 17 -> 18. Doors 218 at the same feet; 897's 1.81 -> 2.23 m
+  tall (it stood under the 2.06 m wing), 901's 2.40 -> 2.25 m. All nine houses of the close now have eaves at 5.70 m.
+- UNVERIFIED in Unreal: cameras `world-builder/cameras/59-sawmill-close.json`.

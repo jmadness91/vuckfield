@@ -134,7 +134,7 @@ def region_buildings(region_id: str, redraw: bool = True):
         UNSEEN[region_id] = {wid for wid, k in checks.items() if k.verdict == "not-seen"}
         SHIFTS[region_id] = outlines.offset_shifts(checks)
         TOPS[region_id] = outlines.load_tops(region.cache_dir, (region.min_e, region.min_n, region.max_e, region.max_n))
-        REPLACED[region_id] = {wid for wid, k in checks.items() if (k.verdict, k.why) == ("rejected", outlines.RUNS_ON)}
+        REPLACED[region_id] = outlines.runs_on(checks)
     mine = [w for w in ways if w.id in owned]
     SHOPS[region_id] = build._buildings_containing(mine, shop_points)
     return region, dtm, dsm, mine

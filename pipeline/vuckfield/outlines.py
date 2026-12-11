@@ -814,6 +814,13 @@ def offset_shifts(checks: dict[int, Check]) -> dict[int, tuple[float, float]]:
     return {wid: k.shift for wid, k in checks.items() if k.verdict in ("offset", "ok") and k.shift is not None}
 
 
+def runs_on(checks: dict[int, Check]) -> set[int]:
+    """The outlines whose redraw was refused because the building class beside them runs on past the window (RUNS_ON):
+    each stands in a larger building the point cloud saw (roofs.fit_roof's `replaced`, D59.2). A group's union refused
+    so (a member's verdict "shared-walls", why "group: " + RUNS_ON) is not one: none in eleven regions."""
+    return {wid for wid, k in checks.items() if (k.verdict, k.why) == ("rejected", RUNS_ON)}
+
+
 def apply(ways: list[Way], checks: dict[int, Check]) -> list[Way]:
     """The ways with each redrawn outline in place of OSM's (same id, tags)."""
     out = []

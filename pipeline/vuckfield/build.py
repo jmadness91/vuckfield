@@ -217,8 +217,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     shop_points = list(zip((raw_shops[:, 0] + sdx).tolist(), (raw_shops[:, 1] + sdy).tolist()))
     shops = _buildings_containing(buildings, shop_points)
     unseen = {wid for wid, k in outline_checks.items() if k.verdict == "not-seen"}  # by the 2020 point cloud (#59)
-    # standing in a larger building the point cloud saw, which runs on past them (D59.2): built since, where it stood
-    replaced = {wid for wid, k in outline_checks.items() if (k.verdict, k.why) == ("rejected", outlines.RUNS_ON)}
+    # standing in a larger building the point cloud saw, which runs on past them: taken as built since (D59.2)
+    replaced = outlines.runs_on(outline_checks)
     shifts = outlines.offset_shifts(outline_checks)  # roofs sampled where offset outlines' buildings stand (#52)
     tops = outlines.load_tops(region.cache_dir, bbox)  # scaffold on a 2020 shell's deck (#59)
     shells: dict[str, int] = {}
@@ -427,7 +427,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             "building_heights_from_lidar": len(fitted),
             # #59: 2020 shells (walls up, no roof) drawn with the default roof: flat and not seen by the point cloud
             # (D54), and flat with scaffold standing on the deck; and whether the point tops were there to tell them.
-            # `replaced`: homes built since where a larger building stood, which the point cloud saw (D59.2)
+            # `replaced`: homes standing in a larger building the point cloud saw, taken as built since (D59.2)
             "roof_shells": {**{k: shells.get(k, 0) for k in ("not_seen", "scaffolded", "replaced")},
                             "point_tops": tops is not None},
             "roof_shapes": {shape: sum(1 for w in buildings

@@ -447,25 +447,48 @@ def test_ridgewoods_shells_with_scaffold_on_their_decks_take_the_default_roof():
         assert roofs.fit_roof(*args, rr.TOPS["ridgewood"], shells) is None and shells == {"scaffolded": 1}, num
     # tools/roof_report.py fits them as the build does
     assert not set(rr.region_roofs("ridgewood", [by_id[w] for w in SCAFFOLDED], dtm, dsm, alone=True))
-    every = sorted(p.stem for p in (Path(__file__).resolve().parents[2] / "regions").glob("*.json"))
-    built = [rid for rid in every if regions.built(rid)]
-    for rid in built:
-        shells = regions.manifest(rid)["counts"].get("roof_shells", {})
-        if "point_tops" not in shells:
-            pytest.skip(f"{rid} built before #59's roof_shells: python -m vuckfield build changed")
+    counts, old = _shell_counts("point_tops")
+    if "ridgewood" in old:
+        pytest.skip("ridgewood built before #59's roof_shells: python -m vuckfield build changed")
+    for rid, shells in counts.items():
         assert shells["point_tops"], f"{rid} built without point tops (python tools/point_classes.py {rid})"
         # a new shell elsewhere (a region added, a tops file remade): look at it, then name it here
         assert shells["scaffolded"] == (len(SCAFFOLDED) if rid == "ridgewood" else 0), rid
-    assert regions.manifest("ridgewood")["counts"]["roof_shells"]["not_seen"] == 3  # D54's: 59, 61, 24 Red Clover Road
+    assert counts["ridgewood"]["not_seen"] == 3  # D54's: 59, 61, 24 Red Clover Road
+    if old:
+        pytest.skip(f"{old} built before #59's roof_shells, not checked: python -m vuckfield build changed")
+
+
+def _shell_counts(key: str) -> tuple[dict, list]:
+    """Each built region's manifest `roof_shells` that has `key`, by region id, and the regions whose build lacks it.
+    Those must be built by older code (inputs.stale): one the current code made without it fails (the review of D59.2:
+    a dropped counter read as an old build, and the check of every region skipped)."""
+    from vuckfield import inputs
+    every = sorted(p.stem for p in (Path(__file__).resolve().parents[2] / "regions").glob("*.json"))
+    counts, old = {}, []
+    for rid in [rid for rid in every if regions.built(rid)]:
+        shells = regions.manifest(rid)["counts"].get("roof_shells", {})
+        if key in shells:
+            counts[rid] = shells
+        else:
+            assert inputs.stale(rid), f"{rid} built by the current code without roof_shells.{key}"
+            old.append(rid)
+    return counts, old
 
 
 def test_a_home_standing_in_a_larger_building_the_point_cloud_saw_takes_the_default_roof():
     """#59 (D59.2): where the outline check finds the outline standing in a larger building (outlines.RUNS_ON), a home
-    was built since and the LIDAR over it is the older building's roof: None, the default roof, whatever shape that roof
-    fits, counted as "replaced". A building that is no home keeps its fit; so does a home without the flag."""
+    is taken to be built since, the LIDAR over it the older building's roof: None, the default roof, whatever shape that
+    roof fits (one shape, or wings: 1322256897 was fitted as a flat wing and a lean-to), counted as "replaced". A
+    building that is no home keeps its fit; so does a home without the flag."""
     way = _estate_way()
-    for shape, rise in (("flat", 0.0), ("gabled", 3.0)):
-        dtm, dsm, tops = _site(way, 3.2, shape=shape, rise=rise)
+    dtm, dsm, tops = _site(way, 3.2)
+    X, Y = np.meshgrid(SITE[0] + (np.arange(240) + 0.5) * 0.25, SITE[1] - (np.arange(240) + 0.5) * 0.25)  # _site's grid
+    a, _ = roofs.Frame.of(way.polygon()).to_ab(X, Y)
+    low = (a < 0) & (dsm.h > GROUND + 1.0)  # the west half of the house, 1.2 m lower: two flat wings
+    two = (dtm, Terrain(np.where(low, dsm.h - 1.2, dsm.h), dsm.west, dsm.north, dsm.res), tops)
+    for shape, (dtm, dsm, tops) in (("flat", _site(way, 3.2)), ("gabled", _site(way, 3.2, shape="gabled", rise=3.0)),
+                                    ("complex", two)):
         assert roofs.fit_roof(way, dtm, dsm, True, (0.0, 0.0), tops).shape == shape
         assert roofs.fit_roof(way, dtm, dsm, True, (0.0, 0.0), tops, replaced=False).shape == shape
         shells = {}
@@ -510,13 +533,20 @@ def test_ridgewoods_homes_standing_in_the_old_sawmills_sheds_take_the_default_ro
         assert roofs.fit_roof(*args, shells, replaced=True) is None and shells == {"replaced": 1}, wid
     # tools/roof_report.py fits them as the build does
     assert not set(rr.region_roofs("ridgewood", [by_id[w] for w in SAWMILL], dtm, dsm, alone=True))
-    every = sorted(p.stem for p in (Path(__file__).resolve().parents[2] / "regions").glob("*.json"))
-    for rid in [rid for rid in every if regions.built(rid)]:
-        shells = regions.manifest(rid)["counts"].get("roof_shells", {})
-        if "replaced" not in shells:
-            pytest.skip(f"{rid} built before D59.2's roof_shells.replaced: python -m vuckfield build changed")
-        # a new one elsewhere (a region added, the point classes remade): look at it in the points, then name it here
+    counts, old = _shell_counts("replaced")
+    if "ridgewood" in old:
+        pytest.skip("ridgewood built before D59.2's roof_shells.replaced: python -m vuckfield build changed")
+    for rid, shells in counts.items():
+        # a new one elsewhere (a region added, the point classes remade): look at it in the points (D59.2 names a
+        # house in an unmapped terrace, drawn 3 m off, as reading so too), then name it here
         assert shells["replaced"] == (len(SAWMILL) if rid == "ridgewood" else 0), rid
+        # a terrace or a semi standing in a larger building is not covered (outlines.runs_on): none yet, look first
+        left = regions.manifest(rid)["outlines"]["left"]
+        assert not [k["osm_way_id"] for k in left if k.get("why") == "group: " + outlines.RUNS_ON], rid
+        assert {k["osm_way_id"] for k in left if k.get("why") == outlines.RUNS_ON} == (
+            set(SAWMILL) if rid == "ridgewood" else set()), rid
+    if old:
+        pytest.skip(f"{old} built before D59.2's roof_shells.replaced, not checked: python -m vuckfield build changed")
 
 
 FOOTPRINTS = {

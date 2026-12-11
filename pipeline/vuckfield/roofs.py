@@ -89,10 +89,11 @@ RAIL_M = (0.6, 2.2)        # a guard rail stands ~1 m over a scaffold's boards, 
 SCAFFOLD_REACH_M = 0.6
 SCAFFOLD_M2_PER_M = 0.15
 # #59 (D59.2): a home whose outline the point cloud shows standing in a larger building (the outline check's
-# outlines.RUNS_ON: open ground deep inside the outline, and the building class beside it running on past GROW_M) was
-# built since 2020 where that building stood; the LIDAR over it is the older building's roof, so it takes the default
-# roof (fit_roof's `replaced`). Sawmill Close's two on the old sawmill's sheds are the only such outlines in eleven
-# regions.
+# outlines.RUNS_ON: open ground deep inside the outline, and the building class beside it running on past GROW_M) is
+# taken to be built since 2020 where that building stood; the LIDAR over it is the older building's roof, so it takes
+# the default roof (fit_roof's `replaced`). Sawmill Close's two on the old sawmill's sheds are the only such outlines in
+# eleven regions. The verdict does not prove it: a house in a terrace OSM leaves unmapped, its outline drawn 3 m off
+# its walls, reads so too (the review's synthetic case) and would lose a fair fit; a new one is looked at in the points.
 
 
 def tagged_shape(tags: dict) -> str | None:
@@ -355,7 +356,8 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
     walls built and no roof yet (#59: three on ridgewood's new estate), so None: the default roof. `tops`
     (outlines.PointTops, or None): a home fitted flat with scaffold standing on its deck is a shell too
     (_scaffolded). `replaced`: whether the outline check found the outline standing in a larger building
-    (outlines.RUNS_ON); a home there was built since, and the LIDAR shows the building it replaced, so None (D59.2).
+    (outlines.runs_on); a home there is taken to be built since, the LIDAR showing the building it replaced: None
+    (D59.2).
     `shells`, if given, counts them by kind ("not_seen", "scaffolded", "replaced"). `shift` (BNG
     east, north): where the outline check found the building, offset with its street (verdict "offset", D49/D50):
     the LIDAR is sampled within LOCAL_SHIFT_M of it, not of the outline (#52); the mesh stays on the outline."""

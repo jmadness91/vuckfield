@@ -123,6 +123,10 @@ def test_an_outline_standing_in_a_larger_building_is_rejected_as_running_on():
     assert k.seen >= outlines.SEEN_SHARE and k.open_deep >= outlines.EVIDENCE_M2
     k = _check(house, _classes(buildings=[box(42, 47, 54, 59)]))
     assert k.why != outlines.RUNS_ON and k.verdict != "not-seen"
+    checks = {wid: outlines.Check(wid, 56.0, 0.6, 12.0, verdict, why=why) for wid, verdict, why in (
+        (1, "rejected", outlines.RUNS_ON), (2, "rejected", "checks"), (3, "shared-walls", "group: " + outlines.RUNS_ON),
+        (4, "ok", ""), (5, "not-seen", ""), (6, "rejected", "two blocks"))}
+    assert outlines.runs_on(checks) == {1}
 
 
 def test_a_redraw_onto_a_road_is_rejected():
