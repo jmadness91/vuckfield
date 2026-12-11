@@ -7,42 +7,45 @@ D80, D83), and the building parts of meshes (shared with care: build.py, meshes.
 lane:buildings`.
 
 ## Now
-- Session 17 handed off after pushing #59 (D59.1) as fa6d41a..dd94cef, **UNVERIFIED in Unreal** (cameras
-  `world-builder/cameras/59-trefoil-shells.json`). The point tops are in data/cache and the CI seed.
+- Session 18 pushed #59's last case (D59.2) as 2eb6607..e4192e0, **UNVERIFIED in Unreal** (cameras
+  `world-builder/cameras/59-sawmill-close.json`); #59 closed. D59.1 is QUICK-VERIFIED on 73a3168 (pairs
+  `unreal\Saved\Vuckfield\pairs\59-trefoil-shells-73a3168\` in the unreal worktree).
 
-## Done this session (seventeenth buildings session, 2026-12-11)
-- **#59, D59.1 (fa6d41a; review fixes fc73909, dd94cef):** a home fitted flat, or as flat wings, with scaffold
-  standing on a flat deck is a 2020 shell and takes the default roof (`roofs._scaffolded`). New data:
-  `point_tops_2020.tif` per region (the highest
-  return of a multi-return pulse per 0.5 m cell, cm over the DTM; `tools/point_classes.py`, `outlines.PointTops`,
-  `load_tops`); manifest `roof_shells` {not_seen, scaffolded, point_tops}.
-  - Takes exactly six of 95 flat roofs in eleven regions (the review: of 1,553 flat or complex): Trefoil Way 18, 20,
-    53, 55 (house default, tops ~7.1 m) and the flats at 23-33, 35-51 (apartments default, tops 12.9 / 14.1 m: #141).
-  - Ridgewood's buildings.glb changes in those six only; every other file and region byte for byte.
-  - Review PASS-WITH-NOTES, notes fixed (cells past the walls read over the highest wing within reach; 8 tests
-    added), re-check PASS. Mutants 24/24, 11/12, reviewer's 14/16. Blender pairs `buildings-s17\r59\after\pairs\`.
-- Lessons: look at the points before choosing what to read from a raster made of them; a tool that remakes a shared
-  cache file for every region can change a region made from other inputs (budletts' classes); junction in a copy.
+## Done this session (eighteenth buildings session, 2026-12-11)
+- **#59, D59.2 (2eb6607..e4192e0; #59 closed):** Sawmill Close's 1322256901 and 1322256897 are no shells. They are
+  new houses standing partly over the old sawmill's sheds, which the 2020 point cloud saw running on past their walls.
+  A home whose outline check is rejected as "runs on past the window" (`outlines.runs_on`) takes the default roof
+  (`roofs.fit_roof`'s `replaced`; manifest `roof_shells.replaced`). Exactly these two of 8,778 checks in eleven
+  regions.
+  - Ridgewood's buildings.glb changes in those two only. Every other file and region is as main's but the manifest's
+    new counter (gate build against a copy of the unreal lane's build of 73a3168, its code part checked). Full pytest
+    1679 passed.
+  - Review PASS-WITH-NOTES, notes fixed (one `runs_on`; the region tests fail on a fresh build without their counter,
+    via `inputs.stale`; wings and groups tested; caveats in D59.2), re-check PASS. Mutants: mine 11/11
+    (`mut592b.py`); the reviewer's 6/9 before the fixes, 15/15 unit and 3/3 on rebuilt data after. Blender pairs
+    `buildings-s18\r592\after\pairs\`.
+- Lessons: a baseline built before a rebase is not the base (check its code part); a region test must not skip a fresh
+  build missing its key; `merge=union` doubled an edited unpushed decision on a rebase (run check.py after a rebase).
 
 ## Next
-1. The next Unreal check pairs `59-trefoil-shells.json` (the owner judges the two blocks of flats: #141).
-2. #59 stays open for Sawmill Close (ridgewood 1322256901, 1322256897: flat, `building:levels=2`, no scaffold read);
-   look at them in the points (`buildings-s17\side59.py`), then close #59 or rule.
-3. #41: a one-side trim behind an offset test (candidates in the #41 comment). Then #30.
+1. The next Unreal check pairs `59-sawmill-close.json`.
+2. #41: a one-side trim behind an offset test. Candidates in the #41 comment: town-centre 421838035, 462396005,
+   548750613, 420045093, 441743636, hempstead 464603929, new-town 454072680, ringles-cross 460347873. Session 15's
+   scripts (`trim41.py`, `scan41.py`, `cap41.py`, captures at 713bcc4) are in an older scratchpad,
+   `...\b08dbacc-02d0-44c3-ae43-31653e66c662\scratchpad\b15\` (may be gone): recapture on main first. Then #30.
 
-Helpers in the session's scratchpad `buildings-s17\` (may be gone):
-- `cap59.py` (every fit_roof call, the outline checks and the LIDAR of a region's build, stopped at shared_roofs:
-  11 regions in ~13 min one at a time), `cap\<region>.pkl` (8c759dc), `laz59.py` / `laz\<region>.npz` (the LAZ
-  points per region, 41 s for both tiles), `pc\<region>\` (the tool's output).
-- `side59.py` (side views of the returns round a building), `feat59.py` / `rank59.py` (per-building point features),
-  `rule59.py` (the rule from the points), `refit59.py` (every captured call refitted), `build59.py` (a build reading
-  tops from a folder), `install59.py` (tops into data/cache, sha-checked), `glbcmp.py`; mutant specs `mut59.py`,
-  `mut59b.py`.
-- `base\`: a git archive of 8c759dc (its data/cache junction removed); `bbase\`, `bnew\`: ridgewood built at 8c759dc
-  without and with #59 (`regions\ridgewood\`, for render_glb `--build`).
+Helpers in the session's scratchpad `buildings-s18\` (may be gone):
+- `saw59.py`, `plan59.py` (plan view of the class-6 returns round a point, every outline labelled), `chk59.py` (an
+  outline check from a capture), `scan59.py` (every verdict in eleven captures), `refit592.py`.
+- `codehash.py` (the code part of a pipeline copy's inputs: is a baseline the base?), `cmpall.py` (every region's files
+  and manifest against a baseline), `glbcmp.py` (s17's, reading `cap\<region>.pkl`'s calls), `waitfor.py` (wait for a
+  log line); mutant specs `mut592.py`, `mut592b.py`; `b3check.py`.
+- `bmain2\regions\`: main's build at 73a3168 (a copy of the unreal lane's); `base2\`: a git archive of 73a3168.
+- s17's captures (`buildings-s17\cap\`, `laz\`, `side59.py`) are still the 8c759dc ones.
 
 Lane venv: `pipeline\.venv\Scripts\python -I`. Blender befores: `--build <dir>` with `<dir>\regions\<id>\`.
 
 ## Blocked / waiting on user
-- #131: 437671717's door in the row of doors, not on the stagger (close if agreed). #110: the 3 flights capped at 8
-  risers down a bank; #111: doors facing gardens; #119: the buildings pairs; #99: outbuildings from the LIDAR.
+- #141: the two blocks of flats' height (53 taking 55's render). #131: 437671717's door in the row of doors, not on
+  the stagger (close if agreed). #110: the 3 flights capped at 8 risers down a bank; #111: doors facing gardens; #119:
+  the buildings pairs; #99: outbuildings from the LIDAR.
