@@ -431,7 +431,7 @@ SCAFFOLDED = {1082551500: "18", 1355410271: "20", 1160659297: "23;25;27;29;31;33
 def test_ridgewoods_shells_with_scaffold_on_their_decks_take_the_default_roof():
     """#59: the six homes of Trefoil Way the point cloud saw as decks with scaffold on them take the default roof, as
     D54's shells it did not see. No other building in any region does: every flat roof in eleven regions was measured
-    (the nearest home on both measures, a pitched roof read as flat wings, 0.12 m^2/m at a deck share of 0.78)."""
+    (a home on a deck as flat reads 0.06 m^2/m at most; one under a tree 0.17, on a deck share of 0.39)."""
     from test_outlines import _need_tops
     _need_tops("ridgewood")
     rr = _roof_report()

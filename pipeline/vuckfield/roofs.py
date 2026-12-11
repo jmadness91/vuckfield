@@ -81,7 +81,7 @@ SHELL_EAVE_M = 4.0         # a house the point cloud does not see, flat in the L
 # flat (DECK_SHARE of its LIDAR samples within DECK_WITHIN_M of it), and see-through tops (outlines.PointTops) stand
 # RAIL_M over it in the cells over the outline and SCAFFOLD_REACH_M round it, SCAFFOLD_M2_PER_M of them per metre of
 # outline. Ridgewood's six 2020 shells read 0.18-0.45 m^2/m on decks of 0.86-0.98; no other flat roof in eleven
-# regions passes both (the nearest home on both: 0.12 at 0.78, a pitched roof fitted as flat wings).
+# regions passes both (other homes: 0.17 from a tree on a deck share of 0.39; on a deck as flat, 0.06 at most).
 HOMES = HOUSE_TYPES | {"apartments"}
 DECK_WITHIN_M = 0.25
 DECK_SHARE = 0.8
@@ -746,7 +746,7 @@ def _scaffolded(way: Way, roof: Roof, pts: np.ndarray, h: np.ndarray, dtm: Terra
     two blocks of flats at 2.8-3.0 m, flat among pitched houses, each with guard rails and a scaffold's next lift
     standing on its deck, which the laser saw through (outlines.PointTops). A flat roof seldom has anything
     see-through a rail's height over it (a parapet or a taller wall beside it returns once); branches can be
-    (town-centre's 27 Church Street reads 0.158 m^2/m from a tree), which is why the deck must be flat too. Railings
+    (town-centre's 27 Church Street reads 0.17 m^2/m from a tree), which is why the deck must be flat too. Railings
     round a roof terrace, or a hedge a metre over the deck by the walls, would read as scaffold.
     - the deck is flat: DECK_SHARE of the roof's LIDAR samples (`pts`, BNG; `h`, over the ground, read at `at` as
       roof_samples reads them) within DECK_WITHIN_M of the roof as drawn;

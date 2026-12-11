@@ -3513,11 +3513,12 @@ tops from the LAZ on its own, 0-3 cells in 4.4-5.7 million differing by 1 cm, an
 roofs, owned and across seams):
 - 95 buildings are fitted flat or as flat wings. The rule takes the six named and nothing else: their rails read
   0.18-0.45 m^2/m (55 passes by 0.031, about four cells) on decks of 0.86-0.98. The nearest others:
-  - town-centre 25 Woodlands Close, a pitched roof fitted as flat wings: 0.12 at 0.78;
-  - town-centre 27 Church Street (not seen as drawn, an offset outline): 0.16 from a tree's branches, held only by
-    its deck share (0.39);
+  - town-centre 27 Church Street (not seen as drawn; its local offset at the 1 m search's limit): 0.17 from a
+    tree's branches, held only by its deck share (0.39);
+  - town-centre 25 Woodlands Close, a pitched roof fitted as flat wings: 0.05 at 0.78 (0.12 before the review's
+    fix read the cells past its walls over its highest wing);
   - a commercial unit on Bell Lane (no home; perhaps itself building in 2020): 0.22 at 0.72;
-  - among homes with a deck as flat, the most is hempstead 513100938 (0.86) at 0.07; it would turn at a reach of
+  - among homes with a deck as flat, the most is hempstead 513100938 (0.86) at 0.06; it would turn at a reach of
     1.5 m (0.17).
   Loosened (0.10 m^2/m, a deck share of 0.70, rails 0.5-2.5 m), the rule takes no other building.
 - Every other `fit_roof` result in the eleven regions is unchanged (refitted, compared field by field). Ridgewood as
@@ -3531,8 +3532,9 @@ roofs, owned and across seams):
 Review: PASS-WITH-NOTES. Fixed before the push: a cell past the walls was read over the lowest wing (now the highest
 within reach); tests for a hedge out of reach, flat wings read through a shift over a stepped DTM, a pitched wing
 under scaffold, `make()` on a small point cloud, the stale tops' four edges, `roof_report`'s fits, and the manifest's
-`point_tops`. Mutants: 24 of 24 and 11 of 12 (the twelfth, the first `drawn_z` read off the shift, is undone by the
-reach read after it).
+`point_tops`. Re-check: PASS, the same six over all 1,553. Mutants: 24 of 24, 11 of 12 and the reviewer's 14 of 16
+(the survivors only lower the reading, towards refusing). The `make()` test needs laspy, which CI does not
+install: it runs where the tool can run.
 Rejected:
 - Raster features from the DSMs or the class counts (above).
 - The returns' classes (unclassified or vegetation over the deck): a taller wall beside a low roof is often
