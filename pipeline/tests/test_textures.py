@@ -671,6 +671,52 @@ def test_disk_cache_key_covers_the_code_maps_are_made_by():
 
 # --- paved surfaces and the kerb (#127 step 2) -----------------------------------------------------------------------
 
+def test_the_glb_clamps_an_axis_that_never_leaves_one_tile_and_mirrors_v_as_before():
+    """#127 step 2 (review note 4): each texture takes its material's wrap (glb.wrap). The kerb's v and the ridge
+    caps' v (textures.ONE_TILE) are clamped, so a filter or a mip never blends the kerb's top with its deepest row;
+    the platform edge's u likewise; a MIRROR_V facade mirrors v; the rest repeat, with no sampler (glTF's default)."""
+    assert glb.wrap("kerb") == (glb.REPEAT, glb.CLAMP_TO_EDGE)
+    assert glb.wrap("roof_ridge_clay") == (glb.REPEAT, glb.CLAMP_TO_EDGE)
+    assert glb.wrap("platform_edge") == (glb.CLAMP_TO_EDGE, glb.REPEAT)
+    assert glb.wrap("platform_wall") == (glb.REPEAT, glb.CLAMP_TO_EDGE)
+    assert glb.wrap("facade_tile_hung") == (glb.REPEAT, glb.MIRRORED_REPEAT)
+    assert glb.wrap("paving") == glb.wrap("tarmac") == (glb.REPEAT, glb.REPEAT)
+    names = ["kerb", "paving", "facade_tile_hung", "roof_ridge_slate", "platform_edge"]
+    parts = [meshes._finish(trimesh.creation.box(), n, uv_m=np.zeros((8, 2))) for n in names]
+    doc = _doc(glb.name_images(trimesh.Scene(parts).export(file_type="glb")))
+    tex, samplers = doc["textures"], doc["samplers"]
+    for m in doc["materials"]:
+        x = m["name"][2:]
+        refs = [m["pbrMetallicRoughness"].get("baseColorTexture"), m.get("normalTexture"),
+                m["pbrMetallicRoughness"].get("metallicRoughnessTexture")]
+        for ref in filter(None, refs):
+            t = tex[ref["index"]]
+            got = (glb.REPEAT, glb.REPEAT) if "sampler" not in t else \
+                (samplers[t["sampler"]]["wrapS"], samplers[t["sampler"]]["wrapT"])
+            assert got == glb.wrap(x), (x, t["name"])
+    assert len(samplers) == len({(s["wrapS"], s["wrapT"]) for s in samplers}) == 3  # one each, none a default
+
+
+def test_the_pavings_sets_colours_and_kerb_are_the_ones_chosen():
+    """#127 step 2 (D127.3), named here (review note 1: a test that reads a constant cannot catch a change to it): the
+    pinned set each piece is drawn from, at what mean and wear; the flags' scale and colour; the kerb's units, depth
+    and face, its foot at the road's level (streets' kerb height over the carriageway)."""
+    from vuckfield import streets
+    assert textures.PAVED == ("footway", "paving", "path") == streets.SURFACES
+    assert {n: photos.KINDS[n].set_id for n in textures.PAVED} == {
+        "footway": "ambientcg-Asphalt031", "paving": "polyhaven-concrete_pavement_02",
+        "path": "polyhaven-gravel_ground_01"}
+    assert (photos.FOOTWAY_MEAN, photos.PAVING_MEAN, photos.PATH_MEAN) == ((92, 92, 90), (150, 146, 138), (126, 110, 84))
+    assert min(photos.FOOTWAY_MEAN) > max(photos.TARMAC_MEAN)  # a footway a little lighter than the road
+    assert textures.FOOTWAY_VARY == 0.12 < textures.TARMAC_VARY
+    k = photos.KINDS["paving"]
+    assert (k.size_m, k.paint, k.ao, k.flatten_m) == ((2.7, 2.7), 0.5, 0.6, 0.15)  # 450 mm flags, 6 x 6 a tile
+    assert {n: (photos.KINDS[n].size_m, photos.KINDS[n].flatten_m) for n in ("footway", "path")} == {
+        "footway": ((1.0, 1.0), 0.1), "path": ((3.0, 3.0), 0.08)}
+    assert (textures.KERB_UNIT_M, textures.KERB_UNITS, textures.KERB_V_M) == (0.915, 4, 0.3)  # BS 7263's 915 mm
+    assert textures.KERB_FACE_M == pytest.approx(streets.KERB_M)
+
+
 def test_each_paved_piece_has_a_material_drawn_at_its_photographs_scale(monkeypatch):
     """The pieces of streets' paving (footway, paving, path) each have a material whose tile, the metres its UVs are
     scaled by, is the scale its photograph is drawn at, from a pinned CC0 set; the kerb is drawn, in the flags' company,
@@ -691,11 +737,17 @@ def test_each_paved_piece_has_a_material_drawn_at_its_photographs_scale(monkeypa
         assert {textures.source(n) for n in (*textures.PAVED, "kerb")} == {"procedural"}
         means = {n: np.asarray(textures.image(n), float).reshape(-1, 3).mean(axis=0) for n in ("footway", "path")}
         kerb = np.asarray(textures.image("kerb"), float)
+        flags = np.asarray(textures.image("paving"), float).mean(axis=2)
     finally:
         textures.clear_caches()
-    assert np.allclose(means["footway"], photos.FOOTWAY_MEAN, atol=1.0)
-    assert np.allclose(means["path"], photos.PATH_MEAN, atol=1.0)
+    # within the half level the image's uint8 floors off (scaled to the mean: path 0.50 off; as made, 0.98)
+    assert np.allclose(means["footway"], photos.FOOTWAY_MEAN, atol=0.51)
+    assert np.allclose(means["path"], photos.PATH_MEAN, atol=0.51)
     assert kerb.shape[1] == 16 * kerb.shape[0]  # 3.66 m by 0.3 m: its joints a few pixels wide
+    joints = flags.mean(axis=0) < 0.85 * np.median(flags.mean(axis=0))  # dark columns: the joints across u
+    assert (joints & ~np.roll(joints, 1)).sum() == 6  # 450 mm flags, 6 a 2.7 m tile, procedural too
+    top, face = kerb[-max(2, kerb.shape[0] // 40):].mean(), kerb[kerb.shape[0] // 2].mean()
+    assert abs(top - face) > 4  # the arris shaded into the colour (no normal map without the sets)
 
 
 def _upright_kerb():
@@ -723,10 +775,15 @@ def test_the_kerb_is_units_with_their_joints_an_arris_and_a_darker_foot():
     assert np.all(np.abs(u[dark] - unit * np.floor(u[dark] / unit) - textures.KERB_JOINT_M / 2)
                   <= textures.KERB_JOINT_M / 2 + du)  # each a joint wide
     tones = [luma[face][:, (np.floor(u / unit) == k) & ~dark].mean() for k in range(n)]
-    assert max(tones) - min(tones) > 4  # each unit its own
+    assert max(tones) - min(tones) > 8  # each unit its own (+-4.5 %, against +-1 % of speckle)
     green = nrm[..., 1] - 0.5  # OpenGL: + is up the image as stored, which is down the kerb
     assert green[d < 0.6 * textures.KERB_ARRIS_M][:, ~dark].mean() < -0.1  # the arris faces up, out of the face
     assert abs(green[face][:, ~dark].mean()) < 0.02
+    arris = d < 0.6 * textures.KERB_ARRIS_M
+    assert luma[arris][:, ~dark].mean() > 1.03 * luma[face][:, ~dark].mean()  # worn pale
+    red = nrm[..., 0] - 0.5  # + leans along u
+    edges = dark ^ np.roll(dark, 1)  # a joint's two sides: its walls lean in
+    assert np.abs(red[face][:, edges]).mean() > 10 * np.abs(red[face][:, ~dark & ~edges]).mean()
     foot = (d > textures.KERB_FACE_M) & (d < textures.KERB_FACE_M + 0.03)
     assert luma[foot][:, ~dark].mean() < 0.85 * luma[face][:, ~dark].mean()
     assert occ[foot].mean() < occ[face].mean()
@@ -740,9 +797,10 @@ def _ring(n, r=5.0, c=(0.0, 0.0), first=0):
 
 
 def test_rim_starts_marks_one_vertex_on_each_closed_rim_with_no_split():
-    """A closed rim with no split vertex (and every vertex one rim edge in, one out) gets one start, its first by x
-    then y, whatever order its edges and vertices come in; a rim already split, an open chain, a vertex where two
-    rims touch (two in, two out: a split of its own in surface_mesh) get none."""
+    """A closed rim with no split vertex (and every vertex one rim edge in, one out) gets one start, where it turns
+    least, among equal turns its first by x then y, whatever order its edges and vertices come in; a rim already
+    split, an open chain, a vertex where two rims touch (two in, two out: a split of its own in surface_mesh) get
+    none."""
     a, ea = _ring(12)                       # its first by x: angle 180 deg, index 6
     b, eb = _ring(8, c=(30, 0), first=12)   # split at 15 by the caller
     c = np.array([[50.0, 0], [51, 0], [52, 1]])
@@ -765,6 +823,10 @@ def test_rim_starts_marks_one_vertex_on_each_closed_rim_with_no_split():
     xy2 = np.vstack([a, d])
     assert not textures.rim_starts(np.vstack([ea, ed]), xy2).any()
     assert not textures.rim_starts(np.empty((0, 2), int), xy2).any()
+    # A ring that runs straight on at one vertex starts there (no shading break), wherever x puts it.
+    e = np.array([[0.0, 0], [2, 0], [4, 0], [6, 1], [4, 2], [0, 2], [-0.3, 1]])  # straight on at (2, 0)
+    ee = np.column_stack([np.arange(7), (np.arange(7) + 1) % 7])
+    assert np.nonzero(textures.rim_starts(ee, e))[0].tolist() == [1]
 
 
 def test_kerb_uv_runs_along_each_chain_of_the_top_and_down_from_it():
@@ -814,6 +876,26 @@ def test_a_kerbs_uvs_run_along_its_top_round_every_rim_surface_mesh_draws():
     for geom in (ring, spike, edge):
         mesh = streets.surface_mesh(geom, r, surface, streets.LIFT_PAVED_M, "paving")
         _assert_skirt_uv_runs_along_its_top(mesh, "paving")
+        # Where u restarts (two skirt vertices at one place with different u): the ring's two circles once each;
+        # the spike only at its corners, which already split (none more); none on the edge's open chain.
+        v3, uv = np.asarray(mesh.vertices), np.asarray(mesh.visual.uv) * textures.FLAT["paving"]
+        side = np.unique(mesh.faces[np.abs(mesh.face_normals[:, 1]) < 0.1].ravel())
+        top = side  # every skirt vertex, by place
+        _, place = np.unique(np.round(v3[top][:, [0, 2]], 4), axis=0, return_inverse=True)
+        place = place.ravel()
+        lo, hi = np.full(place.max() + 1, np.inf), np.full(place.max() + 1, -np.inf)
+        np.minimum.at(lo, place, uv[top, 0])
+        np.maximum.at(hi, place, uv[top, 0])
+        restarts = np.unique(np.round(v3[top][:, [0, 2]], 4), axis=0)[hi - lo > 1e-3]
+        if geom is ring:
+            assert len(restarts) == 2, restarts
+        elif geom is spike:  # its 7 corners (x, z local: z is minus local y), all already split
+            corners = np.array([(120, 60), (180, 60), (180, 80), (150.4, 80), (150.2, 95), (150.0, 80), (120, 80)])
+            want = np.column_stack([corners[:, 0] - r.origin_e, r.origin_n - corners[:, 1]])
+            near = np.hypot(*(restarts[:, None, :] - want[None]).transpose(2, 0, 1)).min(axis=1)
+            assert len(restarts) <= len(corners) and (near < 1e-3).all(), restarts
+        else:  # an open chain, cut by the region's edge, turning less than SKIRT_CREASE_DEG everywhere
+            assert len(restarts) == 0, restarts
 
 
 def _assert_skirt_uv_runs_along_its_top(mesh, material: str, at_least: int = 20) -> None:

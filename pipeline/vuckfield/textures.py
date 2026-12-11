@@ -540,9 +540,11 @@ def _kerb(px_u: int, px_v: int, shaded: bool = False) -> list[np.ndarray]:
 def rim_starts(rim: np.ndarray, xy: np.ndarray, split: np.ndarray | None = None) -> np.ndarray:
     """(len(xy),) bool: where a kerb's u (kerb_uv) starts again, besides `split` (the rim vertices whose skirt quads
     keep their own vertices: streets.surface_mesh's sharp ones; and every vertex with other than one rim edge in and
-    one out): one vertex on each closed rim that has none of those, its first by x then y, so u can run round it from
-    there. Elsewhere a chain of rim edges already starts at an end or a split. rim: (k, 2) directed rim edges, as
-    indices into xy (the surface's vertices; x, y first)."""
+    one out): one vertex on each closed rim that has none of those, so u can run round it from there: where the rim
+    turns least (each skirt quad at a split keeps its own normal, so the shading breaks there by that turn alone:
+    none where the rim runs straight on; #127 review), among equal turns (to 1e-9) its first by x then y. Elsewhere
+    a chain of rim edges already starts at an end or a split. rim: (k, 2) directed rim edges, as indices into xy
+    (the surface's vertices; x, y first)."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     rim = np.asarray(rim, np.int64).reshape(-1, 2)
@@ -565,7 +567,12 @@ def rim_starts(rim: np.ndarray, xy: np.ndarray, split: np.ndarray | None = None)
     idx = np.nonzero(ring)[0]
     if not len(idx):
         return out
-    order = np.lexsort((idx, xy[idx, 1], xy[idx, 0]))  # by x, then y, then index (the last key sorts first)
+    d = xy[rim[:, 1], :2] - xy[rim[:, 0], :2]
+    d /= np.maximum(np.linalg.norm(d, axis=1), 1e-12)[:, None]
+    d_in, d_out = np.zeros((n_vertices, 2)), np.zeros((n_vertices, 2))
+    d_in[rim[:, 1]], d_out[rim[:, 0]] = d, d  # on a ring each vertex has one edge in and one out
+    turn = np.round((d_in[idx] * d_out[idx]).sum(axis=1), 9)  # the cosine of its turn: 1 runs straight on
+    order = np.lexsort((idx, xy[idx, 1], xy[idx, 0], -turn))  # gentlest first (the last key sorts first)
     first = np.unique(label[idx[order]], return_index=True)[1]
     out[idx[order][first]] = True
     return out

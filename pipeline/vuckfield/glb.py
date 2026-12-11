@@ -8,10 +8,19 @@ import struct
 from . import textures
 
 JSON_CHUNK, BIN_CHUNK = 0x4E4F534A, 0x004E4942
-REPEAT, MIRRORED_REPEAT = 10497, 33648
+REPEAT, MIRRORED_REPEAT, CLAMP_TO_EDGE = 10497, 33648, 33071
 # (where the texture reference sits, its key, the image name's suffix, textures.encoded's role)
 SLOTS = (("pbr", "baseColorTexture", "", "base"), ("material", "normalTexture", "_N", "normal"),
          ("pbr", "metallicRoughnessTexture", "_ORM", "orm"), ("material", "occlusionTexture", "_ORM", "orm"))
+
+
+def wrap(x: str) -> tuple[int, int]:
+    """(wrapS, wrapT) of material M_x's textures: mirrored in v for a textures.MIRROR_V material; clamped along an
+    axis whose UVs never leave one tile (textures.ONE_TILE), so filtering and mips never blend the tile's two ends
+    (the kerb's top with its deepest row, #127); else repeated."""
+    one = textures.ONE_TILE.get(x)
+    return (CLAMP_TO_EDGE if one == "u" else REPEAT,
+            MIRRORED_REPEAT if x in textures.MIRROR_V else CLAMP_TO_EDGE if one == "v" else REPEAT)
 
 
 def _pad(b: bytes, fill: bytes) -> bytes:
@@ -30,8 +39,8 @@ def name_images(glb: bytes) -> bytes:
     Also (D76): a photographic material's maps are stored as the JPEG textures.encoded gives (trimesh writes PNG,
     several times larger for a photograph); normal and ORM maps with the same bytes and sampler are stored once (the
     four door colours of a wall share its normal map), named after the first material by name that uses them, but a
-    base colour never is (the in-editor check wants M_x to show its own T_x); and a textures.MIRROR_V material's
-    textures repeat mirrored in v."""
+    base colour never is (the in-editor check wants M_x to show its own T_x); and each texture takes its material's
+    wrap (`wrap`: a MIRROR_V material's mirrored in v, a ONE_TILE axis clamped)."""
     magic, version, _ = struct.unpack("<4sII", glb[:12])
     json_len, json_type = struct.unpack("<II", glb[12:20])
     if magic != b"glTF" or json_type != JSON_CHUNK:
@@ -71,7 +80,7 @@ def name_images(glb: bytes) -> bytes:
             mime = "image/jpeg" if data is not None else old["mimeType"]
             data = data if data is not None else view_bytes(old["bufferView"])
             # A base colour is never shared: the in-editor check expects M_x to show T_x itself; maps may be.
-            wanted.append((ref, f"T_{x}{suffix}" if x else old.get("name", ""), data, mime, x in textures.MIRROR_V,
+            wanted.append((ref, f"T_{x}{suffix}" if x else old.get("name", ""), data, mime, wrap(x),
                            x if role == "base" else None))
 
     # Rebuild the binary chunk: geometry views first, as they were (renumbered), then each distinct image.
@@ -89,22 +98,22 @@ def name_images(glb: bytes) -> bytes:
         for part in ("indices", "values"):
             if part in acc.get("sparse", {}):
                 acc["sparse"][part]["bufferView"] = remap[acc["sparse"][part]["bufferView"]]
-    images, texs, index = [], [], {}
-    for ref, name, data, mime, mirror, own in wanted:
-        key = (hashlib.sha256(data).hexdigest(), mime, mirror, own)
+    images, texs, index, samplers = [], [], {}, {}
+    for ref, name, data, mime, wraps, own in wanted:
+        key = (hashlib.sha256(data).hexdigest(), mime, wraps, own)
         if key not in index:
             new_views.append({"buffer": 0, "byteOffset": len(out), "byteLength": len(data)})
             out += _pad(data, b"\0")
             images.append({"bufferView": len(new_views) - 1, "mimeType": mime, "name": name})
             tex = {"source": len(images) - 1, "name": name}
-            if mirror:
-                tex["sampler"] = 0
+            if wraps != (REPEAT, REPEAT):  # glTF's default: no sampler
+                tex["sampler"] = samplers.setdefault(wraps, len(samplers))
             index[key] = len(texs)
             texs.append(tex)
         ref["index"] = index[key]
     doc["images"], doc["textures"], doc["bufferViews"] = images, texs, new_views
-    if any("sampler" in t for t in texs):
-        doc["samplers"] = [{"wrapS": REPEAT, "wrapT": MIRRORED_REPEAT}]
+    if samplers:
+        doc["samplers"] = [{"wrapS": s, "wrapT": t} for s, t in samplers]  # in the order first used
     doc["buffers"][0]["byteLength"] = len(out)
 
     body = _pad(json.dumps(doc, separators=(",", ":")).encode(), b" ")  # JSON pads with spaces
