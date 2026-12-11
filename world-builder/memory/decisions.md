@@ -3736,3 +3736,71 @@ b1741ff full, #128); world-level camera views by 0.14-0.63 % between sparse and 
 afters, #128); and region views up to 1.22 % in 8c759dc's full (manor-primary-school; ridgewood-stream 1.02 %).
 D136.1's evidence is the two experiments above, not that diff; a region view flagged then is read against its own pair and those numbers before blaming D136.1, and a one-off mean
 luma step of up to ~0.8 on a view like forge-close is expected. After it the baselines are 0.5 + 0.5 s too.
+
+## D142.1: A strip of one paved piece along another joins it: what an opening by a 10 cm disc takes, moved in the rules' areas, cut 10 m past the region's edge
+
+2026-12-11. #142, the town lane; before the textures lane gives each piece of `Streets.paved_by` its own material
+(#127 step 2). Review rv142 (PASS-WITH-NOTES, notes fixed).
+
+**Context.** D127.2 point 3 moved only whole parts narrower than 10 cm (2 x area / outline). A strip that is the neck,
+fin or tapering tip of a larger part stayed. Review rv127 counted 86 of them, 46.6 m long, 5 mm to 10 cm wide. The
+longest was 2.36 m x 25 mm of flags at new-town 547573/120698. Each would be a hairline of the wrong material once the
+pieces differ. (rv127 also read a 4.3 cm gap in the drawn top at ringles-cross 548349/122052. rv142 showed it to be a
+T-junction whose two open edges' ends lie 42 mm apart at one height: main draws no gap there.)
+
+**Decision.**
+1. **What is a stray (`streets._strays`).** Two kinds:
+   - a whole part of 2 x area / outline under SLIVER_M (10 cm), as before;
+   - each part of at least STRIP_M2 (1e-4 m^2) that an opening by a disc SLIVER_M across takes from a larger part.
+2. **Where it goes.** To the piece whose body (what the opening keeps) its outline runs along most. `_along` reads
+   this every 5 mm, within 1e-6 m. It moves only if that body is another piece's, and only if it runs along it
+   STRIP_SHARE (1.5) times as far as along its own body. So:
+   - a corner of one piece poking into another stays square at 70 deg or blunter (a 90 deg corner runs 1.27 times
+     as far along the other piece as along its own);
+   - a tip along one other piece goes when sharper than about 28 deg;
+   - a neck of `paved` itself, its outline on both sides, stays.
+
+   A whole part beside no body goes to the piece it shares the most outline with, as D127.2 had it. One beside no
+   other piece stays.
+3. **A disc, not a mitred square.** A mitre puts a tapering tip back: it reaches 5 x 5 cm past the eroded tip
+   (ringles-cross 548349/122052, a footway's tip round a dirt path's end).
+4. **Moved in the rules' areas, not the pieces (`_relabel`).** Each part is grown 2 mm and cut on the 1 mm grid. It is
+   added to the area of the piece it joins and taken from the others. The pieces are then cut from `paved` again, as
+   in D127.2. Moving the pieces themselves by union and difference left float-noise slivers along shared edges: a
+   moved strip stayed a separate polygon of its new piece, was a strip again, and went back and forth.
+5. **At most STRIP_PASSES (3) passes.** A strip given away can leave a strip of the piece it joins. On the 11 regions
+   the first pass moves everything and the second finds nothing.
+6. **The body is grown 10 um** before the strips are cut from a part. The opening's edges stray from the part's own
+   by float noise. That left a strip with a hair-thin tail metres along its body (town-centre 547250/121161), and the
+   tail read as running along it.
+7. **Cut and tidied PIECES_REACH_M (10 m) past the region's edge, then clipped** (`paved_by(..., clip=bbox)`). Both
+   regions at a seam then decide a strip across it alike (D22). Clipped first, as D127.2 did, a piece edge crossing a
+   seam at a shallow angle leaves each region a sliver against the seam, and each gives its own away: the seam test
+   fails on D127.2's code too. On today's 11 regions the seams' pieces match either way. A strip over about 10 m long
+   across a seam, whose neighbours change along it, could still be decided differently (none today).
+
+**Consequences.** Measured on the captured street inputs (all 11 regions) and on five regions built, against main.
+- **Strips.** rv127's measure: 86 strips, 46.6 m -> 5 strips, 1.42 m. rv142's finer measure: 88 strips, 41.5 m ->
+  5 strips, 1.06 m. None left runs 0.5 m along another piece (30 did). The 5 left are 28-40 deg tips against
+  `paved`'s outline, 0.19-0.35 m long.
+- **What moved.** 90 places changed piece, 1.67 m^2. Seen at 1e-6 m^2, 84 places (1.72 m^2), 35 of them over 3 m
+  across: there the 1 mm grid pivots a shared edge by 0.01-0.16 mm over up to 17 m.
+- **The partition.** Error at most 1.9e-8 m^2, no overlap. The pieces on every seam match.
+- **Time.** paved_by takes 7.7 s -> 13-15 s over the 11 regions.
+- **Drawn.** Tarmac is identical face for face, and skirts identical both ways. Paving plan area changes by
+  -0.006 m^2 a region.
+  - The pieces' new edges add vertices. earcut fans long thin triangles from them and `sliver_free` drops them, so
+    sub-mm slits in the top grow from 778 to 825 (1,537 -> 1,590 m) in the five regions rv142 built. Every slit in
+    either build averages under 1.03 mm wide. Main has the same kind by the thousand: a meshing matter (#143's
+    `_top`), not this rule's.
+  - A kerb line bends 10.3 mm at town-centre 547229.84/121130.96, where a new vertex splits a 1.86 m outline edge,
+    and 5.4 mm at ridgewood 548126/119399.
+
+**Alternatives.**
+- **A mitred opening** (the issue's suggestion): kept ringles-cross's tip (point 3).
+- **Moving the pieces' parts by union and difference:** float noise (point 4).
+- **Deciding a strip against the other pieces, not their bodies:** a strip beside another piece's strip went back and
+  forth.
+- **No ratio (STRIP_SHARE 1):** rounds off every square corner of one piece in another (5 cm radius).
+- **Growing the moved parts more (5 mm to 2 cm), or only past `paved`, or snapping them to the rules' vertices:**
+  none left fewer piece vertices under 2 mm apart (418-449, against 350 on main).

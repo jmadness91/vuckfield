@@ -311,7 +311,14 @@ SHOP_MITRE = 1.42               # ...its reach mitred at a square corner, bevell
 LABEL_GROW_M = 0.05             # each rule's area reaches this far past what it covers, so no piece's edge runs a
                                 # hair from `paved`'s own (a sliver GEOS can misread), and ...
 LABEL_GRID_M = 1e-3             # ...is cut on this grid, so no two of its vertices lie closer (slivers when meshed)
-SLIVER_M = 0.1                  # a piece's part narrower than this (2 x area / outline) joins the piece beside it
+SLIVER_M = 0.1                  # a piece's part narrower than this joins the piece beside it (`_strays`): a whole part
+                                # (2 x area / outline), or a strip of a larger one (where no disc this wide fits)...
+STRIP_M2 = 1e-4                 # ...of at least this area (#142)...
+STRIP_SHARE = 1.5               # ...that runs along the other piece this many times as far as along its own (so the
+                                # corner of one piece poking into another, 90 deg or blunter, stays square), in at most
+STRIP_PASSES = 3                # this many passes (a strip given away can leave one of the piece it joins)
+PIECES_REACH_M = 10.0           # the pieces are cut and tidied this far past the region's edge, then clipped to it, so
+                                # both regions at a seam give a strip across it to the same piece (D22)
 RIM_M = 1e-4                    # a top's edge this close to `paved`'s outline is on it: it has a skirt
 # The materials (the textures lane's to set, #127 step 2): each piece's top; and its skirts, by where they stand (a
 # `kerb` on a carriageway's edge, an `edge` elsewhere: a pavement's back, a path's sides) and the piece they hang from
@@ -359,11 +366,12 @@ def _rural(way: Way, half: float, town):
     return shapely.union_all(out)
 
 
-def paved_by(paved, foot_ways, bands, fills=None, shops=(), town=None) -> dict:
+def paved_by(paved, foot_ways, bands, fills=None, shops=(), town=None, clip=None) -> dict:
     """`paved` cut by what it is made of (#127): SURFACES -> (Multi)Polygon, disjoint, together `paved` (to float
     noise). foot_ways: (way, body, width) of each way of meshes.FOOTWAY_CLASSES; bands: the pavement bands drawn
     (with #101's bend fills); fills: the frontage gaps paved; shops: their outlines (`plan`'s frontages); town: (e, n)
-    -> whether points are in the town (ground.Ground.in_town), or None: all of it. The first rule that holds:
+    -> whether points are in the town (ground.Ground.in_town), or None: all of it; clip: the region's box, which the
+    pieces are clipped to once tidied (`paved` reaching PIECES_REACH_M past it), or None. The first rule that holds:
     1. a footway's own tagged surface (surface_of), flags or sealed: a sidewalk mapped over a band keeps its own;
     2. within SHOP_REACH_M of a shop (mitred: the flags end square past the last one's wall), bands and fills: flags;
     3. the rest of the bands and fills: sealed (`footway`);
@@ -371,7 +379,8 @@ def paved_by(paved, foot_ways, bands, fills=None, shops=(), town=None) -> dict:
     5. within SHOP_REACH_M of a shop, anything else: flags;
     6. an untagged way of RURAL_CLASSES out of the town (_rural): unsealed;
     7. the rest: sealed.
-    A part of a piece narrower than SLIVER_M (where two rules' edges run close) joins the piece beside it."""
+    A part of a piece narrower than SLIVER_M (where two rules' edges, or a rule's and `paved`'s, run close) joins the
+    piece beside it (_strays): moved in the rules' areas, from which the pieces are cut again."""
     empty = shapely.Polygon()
     paved = _polygonal(paved)
     if paved.is_empty:
@@ -407,35 +416,88 @@ def paved_by(paved, foot_ways, bands, fills=None, shops=(), town=None) -> dict:
     flags = shapely.union_all(area["paving"], grid_size=LABEL_GRID_M) if area["paving"] else empty
     unsealed = shapely.union_all(area["path"], grid_size=LABEL_GRID_M) if area["path"] else empty
     unsealed = unsealed.difference(flags, grid_size=LABEL_GRID_M)  # on one grid, sharing their edges exactly
-    # each piece cut from `paved` by the rules' areas, whose edges cross it (not run along it)
-    pieces = {"paving": _polygonal(paved.intersection(flags)), "path": _polygonal(paved.intersection(unsealed)),
-              "footway": _polygonal(paved.difference(flags).difference(unsealed))}
-    return _absorb_slivers(pieces)
+    pieces = _cut(paved, flags, unsealed)
+    for _ in range(STRIP_PASSES):
+        moves = _strays(pieces)
+        if not moves:
+            break
+        flags, unsealed = _relabel(flags, unsealed, moves)
+        pieces = _cut(paved, flags, unsealed)
+    if clip is not None:
+        pieces = {k: _polygonal(g.intersection(clip)) for k, g in pieces.items()}
+    return pieces
 
 
-def _absorb_slivers(pieces: dict) -> dict:
-    """Each piece's parts narrower than SLIVER_M (2 x area / outline; a strip left between two rules' edges) join the
-    piece they share the most outline with, so no hairline of another material is drawn."""
-    parts = [(k, p) for k in SURFACES for p in _polygons(pieces.get(k))]
-    if not parts:
-        return {k: shapely.Polygon() for k in SURFACES}
-    geoms = np.array([p for _, p in parts], dtype=object)
-    tree = shapely.STRtree(geoms)
-    owner = [k for k, _ in parts]
-    for i, (k, p) in enumerate(parts):
-        if 2 * p.area / max(p.length, 1e-12) >= SLIVER_M:
-            continue
-        best, shared = None, 0.0
-        for j in tree.query(p, predicate="dwithin", distance=1e-6):
-            if owner[j] == k:
+def _cut(paved, flags, unsealed) -> dict:
+    """Each piece cut from `paved` by the rules' areas (disjoint, on one grid), whose edges cross it (not run along
+    it): SURFACES -> (Multi)Polygon."""
+    return {"footway": _polygonal(paved.difference(flags).difference(unsealed)),
+            "paving": _polygonal(paved.intersection(flags)), "path": _polygonal(paved.intersection(unsealed))}
+
+
+def _strays(pieces: dict) -> list:
+    """[(part, piece)]: each part of a piece narrower than SLIVER_M (where two rules' edges, or a rule's and `paved`'s,
+    run close), with the piece it joins, so no hairline of another material is drawn:
+    - a whole part of 2 x area / outline under SLIVER_M;
+    - a strip of a larger part: what an opening by a disc SLIVER_M across takes from it (a neck, a fin, a tapering
+      tip), in parts of at least STRIP_M2 (#142).
+    Each joins the piece whose body (what the opening keeps) its outline runs along most, if that is another's and it
+    runs along it STRIP_SHARE times as far as along its own (a whole part runs along none of its own); a whole part
+    beside no body, the piece it shares the most outline with (a sliver at a spike of `paved`, beside another piece's
+    strip: ridgewood 548126/119399); one beside no other piece stays. A disc, not a mitred square: a mitre puts a
+    tapering tip back (ringles-cross 548349/122052, a footway's tip round a path's end)."""
+    r = SLIVER_M / 2
+    bodies, parts = {}, []
+    for k in SURFACES:
+        kept = []
+        for c in _polygons(pieces.get(k)):
+            if 2 * c.area / max(c.length, 1e-12) < SLIVER_M:
+                parts.append((k, c, True))
                 continue
-            s = p.boundary.intersection(geoms[j].buffer(1e-6)).length
-            if s > shared:
-                best, shared = owner[j], s
-        if best is not None:
-            owner[i] = best
-    return {k: _polygonal(shapely.union_all([geoms[i] for i in range(len(parts)) if owner[i] == k]))
-            if k in owner else shapely.Polygon() for k in SURFACES}
+            body = c.buffer(-r, quad_segs=4).buffer(r, quad_segs=4)
+            # 10 um over: the opening's edges stray from the part's own by float noise, which left a strip a hair-thin
+            # tail metres along its body (town-centre 547250/121161), counted as running along it
+            body = body.buffer(1e-5, join_style="mitre")
+            kept.append(body)
+            parts += [(k, p, False) for p in _polygons(c.difference(body)) if p.area >= STRIP_M2]
+        if kept:
+            bodies[k] = shapely.union_all(kept)
+    for g in bodies.values():
+        shapely.prepare(g)
+    moves = []
+    for k, p, whole in parts:
+        along = _along(p, bodies)
+        if whole and not any(along.values()):
+            along = _along(p, {j: g for j, g in pieces.items() if j != k and g is not None and not g.is_empty})
+        j = max(along, key=along.get) if along else None
+        if j is not None and j != k and along[j] > 0 and along[j] >= STRIP_SHARE * along.get(k, 0.0):
+            moves.append((p, j))
+    return moves
+
+
+def _along(p, geoms: dict) -> dict:
+    """How far polygon p's outline runs along each of geoms (within 1e-6 m), read every 5 mm: {key: m}."""
+    rings = [np.asarray(shapely.segmentize(r, 0.005).coords) for r in (p.exterior, *p.interiors)]
+    a, b = np.vstack([c[:-1] for c in rings]), np.vstack([c[1:] for c in rings])
+    mid, step = shapely.points((a + b) / 2), np.linalg.norm(b - a, axis=1)
+    return {k: float(step[shapely.dwithin(g, mid, 1e-6)].sum()) for k, g in geoms.items()}
+
+
+def _relabel(flags, unsealed, moves):
+    """The rules' areas (flags, unsealed) with each part of `moves` given to its piece: grown 2 x LABEL_GRID_M and cut
+    on that grid, so it covers the part's own edges (on `paved`'s outline, or across a strip's ends) though they are
+    off the grid; the 2 mm it reaches past them go with it. Each part's area leaves the one it is not given to, so the
+    two stay disjoint."""
+    g = LABEL_GRID_M
+    for j in SURFACES:
+        ps = [p for p, to in moves if to == j]
+        if not ps:
+            continue
+        q = shapely.set_precision(shapely.union_all(ps).buffer(2 * g, join_style="mitre"), g)
+        flags = shapely.union_all([flags, q], grid_size=g) if j == "paving" else flags.difference(q, grid_size=g)
+        unsealed = (shapely.union_all([unsealed, q], grid_size=g) if j == "path"
+                    else unsealed.difference(q, grid_size=g))
+    return flags, unsealed
 
 
 def partition_error(s: Streets) -> float:
@@ -645,7 +707,8 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
         out.landmarks[lid] = lg.intersection(bbox)
     out.carriageway = carriageway.intersection(bbox)
     out.paved = drawn.intersection(bbox)
-    out.paved_by = paved_by(out.paved, foot_ways, drawn_bands, fills, shops_near, town)
+    out.paved_by = paved_by(drawn.intersection(bbox.buffer(PIECES_REACH_M, join_style="mitre")), foot_ways,
+                            drawn_bands, fills, shops_near, town, clip=bbox)
     return out
 
 
