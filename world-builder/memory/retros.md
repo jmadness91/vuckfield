@@ -66,3 +66,82 @@ records; region build-seconds 1,530 against 2,987). town-centre (428 s) is now t
    the common block's "Shared PC" line, D89 note.
 3. Call the daily -Full at a pause (end of a session, or before lanes start), not mid-day: it would have saved the
    ~100 lane-minutes above. Edit: coordinate skill "Schedule the PC".
+
+## 2026-12-11, coordinator session 2 (00:21-08:40): eleven lane sessions overnight, 3 checks, #127's paving landed
+
+**Delivered.** 7 pipeline pushes on main, each reviewed, gated through the queue and measured on all 11 regions
+against main's build; main is **verified (full) up to 18ef948**.
+- town (19, 20): #101 + #137 (D101.1, bea8291: pavements round the outside of bends, 65 fills, +55 m^2); #127 step 2's
+  split (D127.2, cb9505d: `Streets.paved_by`, footway / flags / path, and ~50 m of pavement skirt main had lost);
+  #142 (D142.1, aab1252: 86 strips -> 5). Opened #140, #142-#145.
+- buildings (17, 18, 19): #59 (D59.1, fa6d41a..dd94cef: six ridgewood 2020 shells read by the scaffold the laser saw
+  through; `point_tops_2020.tif`, a new data product; CI seed republished); D59.2 (2eb6607..e4192e0: Sawmill Close's
+  two houses over pre-2020 sheds); #59 closed; #41 parked on wip/buildings-41 (review FAIL: the Oast House's kiln).
+  Opened owner-ask #141.
+- textures (9, 10): #106 (D106.1, 045b912: shared gables' courses from the ridge; party walls in step 65.4 -> 99.5 %);
+  #127 step 2's materials (D127.3, dffcd9a: asphalt footways, 450 mm flags by shops, gravel paths, a drawn precast
+  kerb; roads.glb +38.6 MB, +33.8 %).
+- unreal (16, 17, 18): #139, #138, #136 (D136.1) closed; the stream-128 diagnostic (texture streaming ruled out as
+  #128's cause); pick_cameras for the new materials; #146 (new bytes read in the run log).
+- coordinator: D108.9 (below).
+Checks, all PASS: -Full 8c759dc 45.4 min (pipeline 0.6: nothing stale under D108.7's records); -Quick 07b7e03 14.2
+(#101); -Quick 73a3168 18.6 (#59, #106, #127 split; #139/#138 first run); the pause's -Full 18ef948 55.8 (pipeline
+10.7, levels + world 17.8 against 10.2 (not yet split), shots 4.0 against 12.6 (D136.1), walks 21.9). Experiments
+rode check slots (#128 5 min, #136 3.5 min). Owner pairs sent for budletts, #101, #59, #106, #127, #142, D59.2.
+
+**Went well.**
+- The daily -Full called first (00:24), before any lane built: 0.6 min of pipeline. The pause's -Full ran alone.
+- No red main, no rebuild under a running check, no lost work; 7 pipeline pushes through the queue in order.
+- Reviews earned their time: town's pieces overlapping (r1) and a collapsed face (r2, which also found 50 m of skirt
+  main had lost); #106's first rule cost unshared roofs (85 % of eave length) their eave course; #138's issue's own
+  case untested; the unreal batch's generator waits never driven; #146 reading another run's plan; #41's row step.
+- The cross-lane #127 split went design -> answers -> split -> strips -> materials in four pushes in one night, each
+  reviewed from the other lane's side; the kerb's clamp held in Unreal first time.
+- D136.1 cut a full's region shots from 11.6 to 3.0 min, measured within each view's own noise first.
+
+**What slowed us (numbers).**
+- Heavy work into a check's launch, 2 more times (3 in all): town's pytest 01:41 and textures' preview build 03:24
+  ran through the 01:50 and 03:32 quicks' pipeline steps (11.2 and 13.1 min against 7.7; town-centre 640, 741 s vs 428).
+- Queue: town held a turn 60 min through the 00:24 full (it joined at the full's start, at my word: build at --jobs 1
+  29.5 min, pytest waiting for the editor); textures waited 53 min (01:47-02:40), buildings 22, town 35.
+- Review rounds: 17 over 10 changes, 6 FAILs (town #127 x2, unreal #138, the unreal batch, #146, buildings #41);
+  20-85 min per change. Causes: measuring a subset of the rules; tests that never drive what they guard or skip a
+  tier; a rule checked on one outline, not its row (D49 again).
+- Docs-only gates: 10 runs of the full pytest with building off, 6.8-14.6 min each (~120 lane-minutes); one failed
+  only on a lane file's line count (check.py: 1 s); one lane skipped it on judgment, one folded it into a gated push.
+- Slips: a heredoc and a sed ate backslashes in reviewer briefs (2 + 3 min); stacked waiters (textures 8, then 3);
+  expired Monitors left watcher shells running; union merge doubled D59.2's heading; stale baselines (buildings 7 min,
+  a reviewer 13 min); a preview built in the worktree (textures 14 min); render_glb's --camera read in the first
+  --region's frame (textures, buildings: 600 m off).
+- A phantom defect: a crack measure read a T-junction as a 4.3 cm gap; town wrote a camera, decision and issue round
+  it (~25 min).
+- Context: lanes handed off at 1 h 30 to 3 h 10; two for context (buildings 18 at ~1 h 40, unreal 16 at 2 h 10); none
+  lost work. The coordinator's context was summarised three times; log lines 00:31-02:35 were rebuilt from reports and
+  git; four log times came from a lane's own clock, 15 min fast (now: stamp from `date`).
+- Owner: no answers this session (overnight); 21 owner asks open (+#141).
+
+**Lessons that repeated, and where they went (D108.9).**
+- Heavy work started minutes before a check (3) -> a named launch time: the lane agents' common block, the coordinate
+  skill; lessons Promoted 12.
+- Union merge doubling an edited decision (2); a lane file over its limit failing a pytest -> check.py first, after
+  every rebase and before any pytest: the common block; Promoted 13.
+- Stacked waiters (2 lanes) -> one background waiter and Monitor; backslashes through sed and heredocs (again) -> the
+  common block; Promoted 14.
+- Stale or partial baselines (buildings 12-08 and today; town's subset) -> the common block's baseline line.
+- Mutating unreal/ code by a hand-staged copy (unreal 16, 17) -> mutate.py copies unreal/ code (tested).
+- Tests that skip a tier (#139, #146) or never drive the issue's case (#138, the batch) -> the reviewer agent's
+  mutation step.
+- The byte read on a full re-import (3rd) -> #146, a run-log line (the unreal lane's own rule).
+- A queue turn taken at a -Full's start; short experiments folded into check slots; owner answers read by text ->
+  the coordinate skill.
+- Seen once, logged: new data in the shared cache before the code that reads it lands (buildings' point tops); the
+  lane agent types came back when lane_agents.py rewrote the files mid-session (D108.8 says they vanish).
+
+**Proposed, not made (the owner's call).**
+1-3. From 2026-12-10, still open: (1) docs-only pushes gate on check.py + `tests/test_pipeline.py tests/test_inputs.py`
+   (today: 10 full runs, ~120 lane-minutes); (2) --jobs 2 and the full pytest once a check's pipeline step has ended;
+   (3) the daily -Full at a pause or before lanes start (practised today at both ends).
+4. Cross-lane questions on an issue (#127 took 4 relays by hand): a brief lists "issues to watch" and a lane reads new
+   comments there before each step. Edit: the common block's Decisions line and the coordinate skill's brief template.
+5. `render_glb.py` refuses world-level `--camera` strings with several `--region`s (two lanes rendered 600 m off).
+   Edit: pipeline/tools/render_glb.py, by the textures or buildings lane.

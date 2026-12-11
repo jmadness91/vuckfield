@@ -25,7 +25,11 @@ Check, in order:
    and run the test: it must fail. Use `python world-builder/mutate.py <spec.py>` (spec: TESTS and MUTANTS; it
    works on a copy, never the worktree, asserts the copy's own `vuckfield` is imported, runs a baseline first);
    write the spec in your own scratchpad folder (`reviewer-<lane>-<issue>\`: the scratchpad is shared). A test that passes on a mutant, or whose parameter sits at a trivial value (a ridge exactly
-   centred, an axis-aligned box at the origin), is a finding. Report mutants tried / killed.
+   centred, an axis-aligned box at the origin), is a finding. Report mutants tried / killed. Also a finding: a test
+   that never drives the case the issue names, or the path the real runner takes (a generator's yielded waits; a
+   value restored at the engine's real default); a change to the Unreal check whose tests do not run every tier it
+   touches (-Quick, -Full, -Changed: missed twice, #139 and #146); a fixture another rule catches first (probe each
+   alone). Mutant paths may name `unreal/...` files; run a spec over the new tests' whole files.
 4. **Readers of what changed.** Grep every reader of each changed constant, function or surface; for each, say
    whether the change was carried to it (lessons, Promoted 2).
 5. Tests and framework check pass: `cd pipeline && python -m pytest -q` (with `VUCKFIELD_BLENDER` pointing at a
