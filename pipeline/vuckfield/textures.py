@@ -45,9 +45,10 @@ WALL_ROUGHNESS = {"brick_red": 0.85, "brick_buff": 0.85, "render": 0.9, "render_
                   "weatherboard": 0.75}
 
 
-# Roofs (#95): each covering's tile is a whole number of courses up the slope from the eaves (photos.KINDS: clay 20
-# of 110 mm, slate 11 of 200 mm); felt and sheet at the photograph's own scale, the sheet one photograph exactly (its
-# ribs then wrap). UVs are metres along the eaves and up the slope from them (roofs._roof_uv).
+# Roofs (#95): each covering's tile is a whole number of courses up the slope (photos.KINDS: clay 20 of 110 mm, slate
+# 11 of 200 mm); felt and sheet at the photograph's own scale, the sheet one photograph exactly (its ribs then wrap).
+# UVs are metres along the eaves and up the slope from where its courses start (roofs._roof_uv, _course_origin): its
+# eaves, or its ridge on a gable houses share (D106.1).
 ROOF_TILE = {"roof_clay": (2.2, 2.2), "roof_slate": (2.2, 2.2), "roof_felt": (8.0, 8.0), "roof_metal": (2.5, 2.5)}
 ROOF_ROUGHNESS = {"roof_clay": 0.75, "roof_slate": 0.72, "roof_felt": 0.9, "roof_metal": 0.5}  # as photos.KINDS' roofs
 # Ridge and hip caps (roofs._caps): half-round tiles RIDGE_TILE_M long, u along the crease, v across one slope's half
@@ -699,7 +700,7 @@ def _wall_kinds(name: str) -> tuple[str, ...]:
 # gone. Small UVs still keep float32 fine and every glb within test_unreal_contract.UV_MAX, and hold if an import
 # ever falls back to 16 bits.
 SMALL_UV = 8.0  # repeats: a piece whose UVs all lie this close to 0 is left as it is (float16 keeps them to 1/256
-                # of a repeat; a roof's v, up the slope from its eave, stays as drawn)
+                # of a repeat; a roof's v, up the slope from where its courses start, stays as drawn)
 
 
 def compact_uv(name: str, uv: np.ndarray, faces: np.ndarray) -> np.ndarray:
