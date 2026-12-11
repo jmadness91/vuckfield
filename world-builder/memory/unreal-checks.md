@@ -9,6 +9,37 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-11 06:21-07:17, -Full on 18ef948 (textures' #127 step 2 dffcd9a D127.3, town's #142 aab1252 D142.1, buildings' D59.2 2eb6607..e4192e0; the unreal lane's #139, #138, s17 batch 48b4f57 with D136.1): AUTOMATION PASS
+- 55.8 min (45.4 on 8c759dc): pipeline 10.7 (0.6; -Jobs 4, all 11 rebuilt for code and data, town-centre 607 s the
+  critical path, the others 18-202 s); befores 0.3 (11 cameras of three files, during the editor's start) and 7
+  pre-imports during the pipeline (06:26-06:32); levels + world 17.8 (10.2: 06:32:41-06:50:28, 139 imports, the
+  levels 1.0-3.6 min apart, town-centre 3.6; roads.glb +34 % and three new photo sets; not split further); shots 4.0
+  (12.6: 102 region shots at 0.5 + 0.5 s in 3.0, D136.1, against 11.6 at 2 + 4 s; 42 world shots in 1.0); afters 0.3
+  (11 cameras) and #128's diagnostic 0.05; walks 21.9 (22.0: 40 region walks 11.5, 18 world walks 10.3, all at 5x,
+  none retried); reports 0.6.
+- PC at launch (06:21, `Win32_Process`): no Python job but the run's own (check_plan pipeline and its four builds
+  from 06:21:41); no Blender; the queue empty after textures' push (06:21).
+- New bytes, read against the import folders as they stood before the run (`scratchpad\unreal-s18\bytes_read.py`): every
+  region's roads.glb and buildings.glb, 9 street landmarks (forge-rise 2, new-barn-lane 2, town-centre 2, new-town,
+  nursery-lane, ridgewood) and town-centre's rail.glb (the footbridge decks); terrain, water and trees as before.
+  `imports: 139 imported, 182 reused` says nothing on a full. The old world level's 481 LoadErrors (its regions'
+  stale buildings folders already replaced) came before it was rebuilt: harmless.
+- Diff `reports\full-18ef948\` against 8c759dc: 111 of 144 views over 1.0 %, the paving town-wide (#127 step 2) and
+  #59, #106, #142 since. D136.1's first full: the 42 region views with a world twin changed no more than their
+  twins (region minus world: median -0.27 points, region higher in 3, by at most 0.08), and the top flagged view
+  without one (town-centre/holy-cross 20.6 %) is sharp flags turned asphalt. Baseline now 18ef948.
+- #128's diagnostic: a sparse session (world/hempstead--aerial 1.34 % from 8c759dc's dense, 0.20 % from the sparse
+  quicks 73a3168 and 07b7e03). Forcing `r.Streaming.FullyLoadUsedTextures` (was 0, forced 1, set back 0) raised the
+  streamed textures from 10.8 MB to 832.9 MB, and the shot moved 0.00 %: texture mips are not the cause.
+- #139: all 11 cameras placed at prestart (no late one needed), all three files done. #138: 0 meshes lost colour in
+  72 files (11 levels and the world).
+- Pairs, all as meant (captions judged): `127-paving-18ef948\` (03 the residential footway asphalt with a drawn kerb,
+  joints and a clean top edge at full size; 01, 02 the High Street's 450 mm flags; 04 the footbridge deck asphalt, its
+  near approach a gravel path; 05, 06 the country path pale earth and gravel, no repeat); `142-strips-18ef948\` (mixed
+  with #127's materials: 02 the 1.7 m strip of flags drawn as its pavement's asphalt and kerb; 01 the outline as
+  before); `59-sawmill-close-18ef948\` (01 and 02 two storeys under gables, 03 the close at one height). Landmark
+  roads' red is #27's highlight, as before.
+
 ## 2026-12-11 03:33-03:52, -Quick on 73a3168 (buildings' #59 fa6d41a..dd94cef D59.1, textures' #106 045b912 D106.1, town's #127 step 2 cb9505d D127.2; #139, #138): AUTOMATION PASS, QUICK-VERIFIED
 - 18.6 min (14.2 on 07b7e03): pipeline 13.1 (11.2; -Jobs 4, all 11 regions rebuilt for code and data, 12.4 min,
   then world and surround 0.7; town-centre 741 s (640), the critical path; the other ten 28-214 s); befores 0.4

@@ -855,3 +855,10 @@ one run); "a D number is not yours until it is on main" (D108.1).
   under `-k stream`; the reviewer's 9 more over the whole UE test files all survived (FAIL, one review round, ~35 min).
   Call each yielded wait until done in the test, parametrize a saved-and-restored value over the default, and run a
   new spec over the module's whole test files (~1 s a mutant).
+- 2026-12-11 (unreal, #128, 18ef948): a variant that changes nothing is evidence only if it took effect. The full's
+  diagnostic forced `r.Streaming.FullyLoadUsedTextures` in a sparse session and the shot moved 0.00 %; what made that
+  a result and not a no-op was the stats dump beside each shot: streamed textures 10.8 MB before, 832.9 MB after.
+  Print the variable's measurable effect next to every forced variant (#38's undo, #128's s16 cold load had none).
+- 2026-12-11 (unreal, 18ef948): a full's "levels + world" took 17.8 min against 10.2 though 7 of 11 regions were
+  imported during the pipeline; the levels still came 1.0-3.6 min apart after it. An overlap that should have saved
+  time is not shown to have: split the phase per step (import, place, check, save) before counting on it.
