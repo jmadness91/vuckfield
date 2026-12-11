@@ -1538,15 +1538,15 @@ def test_what_beats_what_near_a_shop_and_in_the_country():
 
 
 def test_an_untagged_path_is_unsealed_in_the_country_in_equal_pieces_of_each_segment():
-    step = streets.RURAL_STEP_M
+    step, edge = 10.0, 93.0  # RURAL_STEP_M; the town edge between a piece's start and middle, off any 20 m cut
     for first, last in (((20, 180), (180, 180)), ((180, 180), (25, 180))):
         path = Way(4, {"highway": "path"}, [first, last])
-        plan = streets.plan([path], [], [], region(), town=_west_town)
+        plan = streets.plan([path], [], [], region(), town=lambda e, n: np.asarray(e) < edge)
         x0, x1 = first[0], last[0]
         n = int(np.ceil(abs(x1 - x0) / step))
         cuts = np.sort(x0 + (x1 - x0) * np.arange(n + 1) / n)    # the segment in n equal pieces
-        k = np.searchsorted(cuts, 100) - 1                        # the piece holding e = 100: its middle decides
-        cut = cuts[k] if (cuts[k] + cuts[k + 1]) / 2 >= 100 else cuts[k + 1]  # the rural pieces start here, going east
+        k = np.searchsorted(cuts, edge) - 1                       # the piece holding the edge: its middle decides
+        cut = cuts[k] if (cuts[k] + cuts[k + 1]) / 2 >= edge else cuts[k + 1]  # the rural pieces start here, going east
         assert _piece(plan, cut + 0.2, 180) == "path"
         assert _piece(plan, cut - 0.2, 180) == "footway"
         assert _piece(plan, 170, 180) == "path" and _piece(plan, 30, 180) == "footway"
@@ -1712,3 +1712,22 @@ def test_every_built_regions_paving_is_cut_into_pieces_that_make_it_whole():
         assert c["paved_by_error_m2"] < 1e-6, p.stem
     if unbuilt:
         pytest.skip(f"not built: {', '.join(unbuilt)}")
+
+
+@pytest.mark.parametrize("gap", [5e-5, 2e-5, 4e-5])
+def test_paved_meshes_skirt_all_of_paveds_outline_where_a_pieces_ring_has_two_vertices_a_hair_apart(gap):
+    """A cut landing on one of the outline's own vertices leaves a piece two vertices under 0.1 mm apart on it, either
+    side of a corner: merged, the face between them has no area, and the outline edge it lay along (counted three
+    times) lost its skirt (ridgewood, review rv127)."""
+    r, surface = region(), bumpy_surface()
+    lo, hi = 50.3, 149.7
+    west = box(lo, lo, 100.3, hi)
+    east = shapely.Polygon([(100.3, lo), (hi, lo), (hi, lo + gap), (hi, hi), (100.3, hi)])  # a hair up the corner
+    plan = streets.Streets(carriageway=box(0, 0, 1, 1), paved=box(lo, lo, hi, hi), roads_near=box(0, 0, 1, 1),
+                           paved_by={"footway": west, "paving": east, "path": shapely.Polygon()})
+    (m,) = streets.paved_meshes(plan, r, surface)
+    t = m.triangles[np.abs(m.face_normals[:, 1]) < 0.5]
+    south = np.abs((r.origin_n - t[:, :, 2]) - lo).max(axis=1) < 1e-3
+    xs = t[south][:, :, 0] + r.origin_e
+    covered = shapely.union_all([shapely.box(x.min(), 0, x.max(), 1) for x in xs])
+    assert covered.area == pytest.approx(hi - lo, abs=1e-3)  # the skirt runs the whole south edge

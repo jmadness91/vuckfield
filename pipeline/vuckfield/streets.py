@@ -1414,6 +1414,13 @@ def paved_meshes(streets: Streets, region: Region, surface, kerb_ground=None, ma
                           np.vstack([np.asarray(t.faces) + n[i] for i, (_, t) in enumerate(tops)]), process=False)
     kind = np.concatenate([np.full(len(t.faces), k, dtype=object) for k, t in tops])
     top.merge_vertices(digits_vertex=4)  # the pieces' shared outlines: one vertex, at one height
+    tf = np.asarray(top.faces)
+    # A piece's ring can hold two vertices under 0.1 mm apart on `paved`'s outline (a cut landing on one of its own
+    # vertices): merged, the face between them has no area, and its outline edge, counted three times, lost its
+    # skirt (1.2 m of ridgewood's, review rv127). No such face is drawn: drop it before the outline is read.
+    whole = (tf[:, 0] != tf[:, 1]) & (tf[:, 1] != tf[:, 2]) & (tf[:, 0] != tf[:, 2])
+    if not whole.all():
+        top, kind = trimesh.Trimesh(top.vertices, tf[whole], process=False), kind[whole]
     tv, tf = np.asarray(top.vertices), np.asarray(top.faces)
     rim, face = _rim(top, region)
     top_faces: dict[str, list] = {}
