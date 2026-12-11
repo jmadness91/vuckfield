@@ -7,7 +7,7 @@ pipeline's venv; stdlib only.
         them; --missing: those not built; neither: those whose build is stale by the pipeline's own record of what it
         read (vuckfield.inputs.stale, D108.2: code, packages, env, the region, its neighbours, its data), as
         `python -m vuckfield build changed` decides (#122). build_headless.ps1 then joins the world again.
-    check_plan.py plan [--full] [--engine DIR] [--pace sprint|walk] [REGION ...]  -> unreal/Saved/Vuckfield/plan.json
+    check_plan.py plan [--full] [--afters] [--engine DIR] [--pace sprint|walk] [REGION ...]  -> .../plan.json
         Fingerprint what Unreal would import: per region its manifest (less built_at) and every file the importer
         loads; the world's manifest and surround; the Unreal side (UNREAL_SIDE) and the engine. Against the record
         of passing runs: a region whose fingerprint matches (and whose level exists) is carried over; one that
@@ -21,7 +21,8 @@ pipeline's venv; stdlib only.
         in the world manifest, the surround or world.json changing: every viewpoint and walk. Import folders a
         passing run made are placed from, not imported again. --full, or no record, or a different Unreal side or
         engine, or no full check in the last FULL_EVERY_H hours: every region re-checked, every world viewpoint and
-        walk, nothing reused from earlier runs. And the due camera files' afters (#139): prestart's placements, and
+        walk, nothing reused from earlier runs. With --afters (a tier, whose prestart.json is its own), the due
+        camera files' afters (#139): prestart's placements, and
         each camera prestart could not place (on ground the change adds) placed again on the new build, an after
         with no before.
     check_plan.py plan --quick ...
@@ -497,11 +498,14 @@ def cameras_after() -> dict:
     return out
 
 
-def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint", quick: bool = False) -> int:
+def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint", quick: bool = False,
+         afters: bool = False) -> int:
+    """afters: the run started the editor before the pipeline (a tier: prestart.json is this run's), so it shoots the
+    due camera files' afters; another run would read an older run's prestart."""
     regions = ids or built_regions()
     if quick:
         p = plan_quick(regions, engine, pace)
-        p["cameras"] = cameras_after()
+        p["cameras"] = cameras_after() if afters and p["mode"] != "nothing" else {}
         save(PLAN, p)
         print(f"plan ({p['mode']}{', quick' if p['mode'] == 'nothing' else ''}"
               f"{': everything, ' + p['why_all'] if p['why_all'] else ''}) on {p['commit']}"
@@ -545,7 +549,7 @@ def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint", q
          "world_shots": shots, "world_walks": walks, "world_carry": world_carry,
          # in a changed-only run a region's world-walk legs are walked in the world, not again in its own level
          "skip_walks": [] if why or world is None else [leg for leg in world_legs() if leg[0] in recheck],
-         "cameras": cameras_after()}
+         "cameras": cameras_after() if afters and mode != "nothing" else {}}
     save(PLAN, p)
     print(f"plan ({mode}{': ' + why if why else ''}) on {p['commit']}{' (uncommitted changes)' if p['dirty'] else ''}")
     n_vps, n_walks = len(world["view_prints"]) if world else 0, len(world["walk_prints"]) if world else 0
@@ -803,6 +807,7 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--engine")
     pl.add_argument("--pace", default="sprint", choices=("sprint", "walk"))
     pl.add_argument("--quick", action="store_true")
+    pl.add_argument("--afters", action="store_true")
     ps = sub.add_parser("prestart")
     ps.add_argument("--full", action="store_true")
     ps.add_argument("--quick", action="store_true")
@@ -815,7 +820,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "pipeline":
         return pipeline(a.regions, a.force, a.missing, a.jobs)
     if a.cmd == "plan":
-        return plan(a.regions, a.full, a.engine, a.pace, a.quick)
+        return plan(a.regions, a.full, a.engine, a.pace, a.quick, a.afters)
     if a.cmd == "prestart":
         return prestart(a.full, a.engine, a.quick)
     if a.cmd == "go":

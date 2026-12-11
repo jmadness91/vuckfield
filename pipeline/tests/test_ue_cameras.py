@@ -228,13 +228,13 @@ def test_a_camera_placed_after_the_pipeline_is_an_after_alone_beside_the_pairs(t
     report = load("shots_report")
     out = tmp_path / "Vuckfield"
     early = {"id": "a", "how": "as given"}
-    late = {"id": "edge", "how": "as given: meets the building", "late": True}
+    late = {"id": "edge", "how": "NOT CLEAR anywhere tried, kept as given: the line meets x", "late": True}
     (out / "prestart.json").parent.mkdir(parents=True)
     (out / "prestart.json").write_text(json.dumps({"cameras": {
         "7-x": {"what": "w", "issue": 7, "lane": "town", "befores": "kept", "level_commit": "c1", "cameras": [early]}}}))
     (out / "plan.json").write_text(json.dumps({"cameras": {
         "7-x": {"what": "w", "issue": 7, "lane": "town", "befores": "kept", "level_commit": "c1",
-                "cameras": [early, late], "late": ["edge"], "missing": []}}}))
+                "cameras": [early, late], "late": ["edge"], "missing": ["gone"]}}}))
     (out / "automation.json").write_text(json.dumps({"verdict": "PASS", "cameras": {"after": {
         "7-x": [{"id": "a", "ok": True}, {"id": "edge", "ok": True}]}}}))
     for cid in ("a", "edge"):
@@ -245,6 +245,9 @@ def test_a_camera_placed_after_the_pipeline_is_an_after_alone_beside_the_pairs(t
     captions = (folder / "captions.txt").read_text()
     assert "01_a.jpg: (caption) [50.0 % of pixels changed" in captions
     assert "02_edge.jpg: (caption) [after only: placed after the pipeline" in captions
+    assert "[NOT CLEAR anywhere tried, kept as given: the line meets x]" in captions  # said even when not moved
+    assert "gone: NOT PLACED on the build before the change or after it" in captions
+    assert captions.startswith("7-x: w (issue 7, town); befores kept")
 
 
 def test_the_diff_report_pairs_only_views_that_changed(tmp_path):
