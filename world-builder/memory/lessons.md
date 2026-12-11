@@ -331,6 +331,18 @@ one run); "a D number is not yours until it is on main" (D108.1).
     on `build/street_ground` captures) and a scratch git worktree (`town-s19\wt127`, `wip/town-127`). `mutate.py` ran
     there (19 mutants, 0.7 min) without touching the lane's worktree under test.
   - Do that whenever a gate holds the worktree.
+- 2026-12-11 (town, #127, review rv127 FAIL): measure with every rule on, the way the build runs it.
+  - The design's "pieces sum to `paved` within 1.3e-8 m^2" was measured without the town rule (rule 5), which needs
+    ground.py's cover and so was left out of the quick runs.
+  - With it, two snap-rounded unions overlapped by 1e-4 m^2 in harlands and west-park, and the change's own
+    real-data test failed on the reviewer's build.
+  - The rule left out to save time was the one that broke. Make the quick measure run the whole rule set
+    (`m127.py --town`, 40 s for 11 regions).
+- 2026-12-11 (town, #127): "a function of the way and of place alone" is not enough when each region warps the way.
+  - Pieces counted 10 m from a way's first node move when a far node is warped differently in two regions (0.3 m at
+    two seams).
+  - Pieces of each segment between two nodes depend only on that segment's nodes, which D22 warps alike near a seam.
+  - Test a seam rule with a far node moved, not only with one way both regions read the same.
 
 ## Buildings
 
