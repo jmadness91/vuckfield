@@ -14,7 +14,7 @@
         so `imports: N imported, M reused` is no byte check then).
     ... shots_report.py keep --into DIR [--only world]
         Copy the screenshots into DIR (replacing it): previous (before a run), baseline-full (after a full PASS), with
-        the files plan.json says drew them.
+        plan.json's prints of what drew them when plan.json is the plan of the world level as recorded (kept_drawn).
 
 Both shots are compared at a quarter of their size (box-averaged, DOWNSAMPLE): a pixel counts as changed when a channel
 moves by more than PIXEL_DELTA of 255; a view, when over THRESHOLD_PCT of its pixels do. Calibrated on the first quick
@@ -66,32 +66,56 @@ def load(path: Path):
     return json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else None
 
 
-def drawn_files(out: Path = OUT) -> dict | None:
-    """{region: {file: SHA-1}, "world": {...}} from plan.json's prints: the files the last planned run drew."""
-    p = load(out / "plan.json")
-    if not p or not p.get("regions"):
+def drawn(out: Path = OUT) -> dict | None:
+    """{region or "world": {"fingerprint", "files": {file: SHA-1}}}: what plan.json says its run drew (check_plan's
+    region_print and world_print). None if it lacks prints, or names fewer regions than its world places (a -Regions
+    run's plan: the world level drew the others too, from bytes it does not name)."""
+    p = load(out / "plan.json") or {}
+    if not p.get("regions"):
         return None
-    files = {r: v["files"] for r, v in p["regions"].items()}
+    prints = dict(p["regions"])
     if p.get("world"):
-        files["world"] = p["world"]["files"]
-    return files
+        if not set(p["world"].get("regions", [])) <= set(p["regions"]):
+            return None
+        prints["world"] = p["world"]
+    if any(not isinstance(v.get("files"), dict) for v in prints.values()):
+        return None
+    return {k: {"fingerprint": v.get("fingerprint"), "files": v["files"]} for k, v in prints.items()}
+
+
+def kept_drawn(out: Path = OUT) -> dict | None:
+    """drawn(), only if plan.json is the plan of the world level as recorded (verified.json's "level": its world and
+    regions' fingerprints): keep runs before a quick run's plan is made, and a run since the last passing one may have
+    planned other bytes and stopped, or have voided the level (check_plan.begin). Otherwise the shots kept have no
+    prints, and the next diff says "not known" rather than compare the wrong ones."""
+    now, p, lvl = drawn(out), load(out / "plan.json"), ((load(out / "verified.json") or {}).get("level") or {})
+    if (now is None or "world" not in now or lvl.get("fingerprint") != now["world"]["fingerprint"]
+            or lvl.get("regions") != {r: p["regions"][r]["fingerprint"] for r in p["world"]["regions"]}):
+        return None
+    return now
 
 
 def new_bytes(was: dict | None, now: dict | None, ref: str) -> str:
     """One line (#146): the files whose bytes differ from those the reference shots were drawn with."""
     if not was or not now:
-        return f"new bytes since {ref}: not known (no file prints {'in plan.json' if was else 'kept with ' + ref})"
+        where = "in plan.json" if was else "kept with the reference"
+        return f"new bytes since {ref}: not known (no file prints {where})"
     parts, same = [], 0
     for key in sorted(set(was) | set(now)):
         if key not in now:
             parts.append(f"{key} (gone)")
-        elif key not in was:
+            continue
+        if key not in was:
             parts.append(f"{key} (new)")
-        else:
-            changed = sorted(n for n, h in now[key].items() if was[key].get(n) != h)
-            same += len(now[key]) - len(changed)
-            if changed:
-                parts.append(f"{key}: {', '.join(changed)}")
+            continue
+        old, new = was[key]["files"], now[key]["files"]
+        moved = [n for n, h in new.items() if old.get(n) != h]
+        same += len(new) - len(moved)
+        changed = sorted(moved) + sorted(f"{n} (gone)" for n in old.keys() - new.keys())
+        if not changed and was[key]["fingerprint"] != now[key]["fingerprint"]:
+            changed = ["its manifest only"]  # the importer reads collision and the viewpoints from it
+        if changed:
+            parts.append(f"{key}: {', '.join(changed)}")
     return f"new bytes since {ref}: {'; '.join(parts) or 'none'} ({same} files as then)"
 
 
@@ -152,6 +176,8 @@ def diff_report(reference: Path, sha: str, name: str, only: str | None = None, o
         shutil.rmtree(report)
     report.mkdir(parents=True)
     meta = load(reference / "meta.json") or {}
+    # previous is kept with the world level's verified commit, empty when a run since voided it (check_plan.begin)
+    ref = meta.get("commit") or f"{reference.name} (kept with no commit)"
     rows, missing = [], []
     for new in sorted(shots.rglob("*.png")):
         rel = new.relative_to(shots)
@@ -167,11 +193,11 @@ def diff_report(reference: Path, sha: str, name: str, only: str | None = None, o
     for i, (pct, rel) in enumerate(flagged, 1):
         level, view = rel.parts[0], rel.stem
         compare_shots.pair([str(reference / rel), str(shots / rel)],
-                           [f"{meta.get('commit', reference.name)} ({level})", f"{sha}: {pct:.1f} % changed"], [], None,
+                           [f"{ref} ({level})", f"{sha}: {pct:.1f} % changed"], [], None,
                            False, 1600, str(report / f"{i:02d}_{level}__{view}.jpg"))
     lines = [f"{len(flagged)} of {len(rows)} views changed by more than {THRESHOLD_PCT} % of pixels "
-             f"(a channel moving over {PIXEL_DELTA}/255), {sha} against {meta.get('commit', reference)}:",
-             new_bytes(meta.get("files"), drawn_files(out), meta.get("commit", reference.name))]
+             f"(a channel moving over {PIXEL_DELTA}/255), {sha} against {ref}:",
+             new_bytes(meta.get("drawn"), drawn(out), ref)]
     lines += [f"  {pct:6.2f} %  {rel.as_posix()}" + ("  <- pair" if pct > THRESHOLD_PCT else "") for pct, rel in rows]
     if missing:
         lines.append(f"no reference for: {', '.join(missing)}")
@@ -192,8 +218,8 @@ def keep(into: Path, only: str | None, meta: dict, out: Path = OUT) -> None:
     if src.exists():
         shutil.copytree(src, dest)
     into.mkdir(parents=True, exist_ok=True)
-    files = drawn_files(out)
-    (into / "meta.json").write_text(json.dumps({**meta, **({"files": files} if files else {})}, indent=2) + "\n",
+    prints = kept_drawn(out)
+    (into / "meta.json").write_text(json.dumps({**meta, **({"drawn": prints} if prints else {})}, indent=2) + "\n",
                                     encoding="utf-8")
 
 

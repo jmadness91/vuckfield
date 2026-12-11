@@ -267,51 +267,89 @@ def test_the_diff_report_pairs_only_views_that_changed(tmp_path):
     assert (out / "baseline-full" / "r" / "new.png").exists()
 
 
-def plan_files(out, regions, world=None):
-    """plan.json with each region's file prints (check_plan.region_print's "files") and the world's."""
+def plan_prints(out, regions, world_files, record=True, fingerprints=None):
+    """plan.json with check_plan's prints of regions {id: {file: SHA-1}} and a world placing them all; with record,
+    verified.json's "level" as check_plan.record leaves it after that plan's run. A fingerprint follows its files
+    unless given (a manifest's own change)."""
+    fps = {r: "+".join(f"{n}={h}" for n, h in sorted(f.items())) for r, f in regions.items()} | (fingerprints or {})
+    world = {"fingerprint": "+".join(sorted(world_files.values())), "files": world_files, "regions": sorted(regions)}
     out.mkdir(parents=True, exist_ok=True)
-    (out / "plan.json").write_text(json.dumps({
-        "regions": {r: {"fingerprint": "x", "files": f} for r, f in regions.items()},
-        "world": {"fingerprint": "w", "files": world} if world is not None else None}))
+    (out / "plan.json").write_text(json.dumps({"regions": {r: {"fingerprint": fps[r], "files": f}
+                                                           for r, f in regions.items()}, "world": world}))
+    if record:
+        (out / "verified.json").write_text(json.dumps({"level": {"fingerprint": world["fingerprint"], "regions": fps,
+                                                                 "mode": "full"}}))
 
 
-def test_the_diff_report_says_which_files_bytes_changed_since_the_reference(tmp_path, capsys):
+def lines_of(folder):
+    return (folder / "report.txt").read_text().splitlines()
+
+
+@pytest.mark.parametrize("into, only", [("baseline-full", None), ("previous", "world")])  # a full's keep, a quick's
+def test_the_diff_report_says_which_files_bytes_changed_since_the_reference(tmp_path, capsys, into, only):
     """#146: a full imports every file afresh, so `imports: N imported, M reused` cannot say what changed; keep stores
-    the files that drew the shots it keeps, and the next diff names those whose bytes differ, region by region."""
+    what drew the shots it keeps, and the next diff names the files whose bytes differ, region by region."""
     report = load("shots_report")
     out = tmp_path / "Vuckfield"
     png(out / "screenshots" / "world" / "v.png", 100)
-    plan_files(out, {"a": {"terrain.glb": "t1", "roads.glb": "r1"}, "b": {"terrain.glb": "u1"},
-                     "gone": {"terrain.glb": "g1"}}, world={"surround.glb": "s1"})
-    report.keep(out / "baseline-full", None, {"commit": "c1"}, out=out)
-    kept = json.loads((out / "baseline-full" / "meta.json").read_text())
-    assert kept["commit"] == "c1" and kept["files"]["a"] == {"terrain.glb": "t1", "roads.glb": "r1"}
-    plan_files(out, {"a": {"terrain.glb": "t1", "roads.glb": "r2", "buildings.glb": "b2"}, "b": {"terrain.glb": "u1"},
-                     "c": {"terrain.glb": "c1"}}, world={"surround.glb": "s2"})
-    folder = report.diff_report(out / "baseline-full", "c2", "full-c2", out=out)
-    line = "new bytes since c1: a: buildings.glb, roads.glb; c (new); gone (gone); world: surround.glb (2 files as then)"
-    assert (folder / "report.txt").read_text().splitlines()[1] == line
-    assert line in capsys.readouterr().out
-    report.keep(out / "baseline-full", None, {"commit": "c2"}, out=out)  # the same plan: nothing new since
-    folder = report.diff_report(out / "baseline-full", "c3", "full-c3", out=out)
-    assert (folder / "report.txt").read_text().splitlines()[1] == "new bytes since c2: none (6 files as then)"
+    plan_prints(out, {"a": {"terrain.glb": "t1", "roads.glb": "r1", "water.glb": "w1"}, "b": {"terrain.glb": "u1"},
+                      "gone": {"terrain.glb": "g1"}}, {"surround.glb": "s1"})
+    report.keep(out / into, only, {"commit": "c1"}, out=out)
+    kept = json.loads((out / into / "meta.json").read_text())
+    assert kept["commit"] == "c1" and kept["drawn"]["a"]["files"] == {"terrain.glb": "t1", "roads.glb": "r1",
+                                                                      "water.glb": "w1"}
+    plan_prints(out, {"a": {"terrain.glb": "t1", "roads.glb": "r2", "buildings.glb": "b2"}, "b": {"terrain.glb": "u1"},
+                      "c": {"terrain.glb": "c1"}}, {"surround.glb": "s2"})
+    folder = report.diff_report(out / into, "c2", "x-c2", only, out=out)
+    line = ("new bytes since c1: a: buildings.glb, roads.glb, water.glb (gone); c (new); gone (gone); "
+            "world: surround.glb (2 files as then)")
+    assert lines_of(folder)[1] == line and line in capsys.readouterr().out
+    report.keep(out / into, only, {"commit": "c2"}, out=out)  # the same plan: nothing new since
+    assert lines_of(report.diff_report(out / into, "c3", "x-c3", only, out=out))[1] == (
+        "new bytes since c2: none (6 files as then)")
+    plan_prints(out, {"a": {"terrain.glb": "t1", "roads.glb": "r2", "buildings.glb": "b2"}, "b": {"terrain.glb": "u1"},
+                      "c": {"terrain.glb": "c1"}}, {"surround.glb": "s2"}, fingerprints={"b": "a collision change"})
+    assert lines_of(report.diff_report(out / into, "c4", "x-c4", only, out=out))[1] == (
+        "new bytes since c2: b: its manifest only (6 files as then)")
 
 
-def test_a_reference_kept_without_file_prints_says_the_bytes_are_not_known(tmp_path):
+@pytest.mark.parametrize("case", ["voided", "planned since", "world planned since", "regions run", "no prints",
+                                  "now a regions run", "now without files"])
+def test_shots_kept_without_their_own_prints_say_the_bytes_are_not_known(tmp_path, case):
+    """Review of #146: previous is kept before a quick run plans, so plan.json may not be what drew the shots: a run
+    since voided the level (check_plan.begin), planned other bytes and stopped, or planned only some regions (-Regions);
+    those keeps store no prints. On the diff's side, a -Regions plan cannot speak for the regions it left out, and a
+    plan whose prints lack their files (check_plan renamed them) says so rather than fail the report."""
     report = load("shots_report")
     out = tmp_path / "Vuckfield"
     png(out / "screenshots" / "world" / "v.png", 100)
-    png(out / "previous" / "world" / "v.png", 100)
-    (out / "previous" / "meta.json").write_text(json.dumps({"commit": "c1"}))  # kept before #146
-    plan_files(out, {"a": {"terrain.glb": "t1"}})
-    folder = report.diff_report(out / "previous", "c2", "quick-c2", "world", out=out)
-    assert (folder / "report.txt").read_text().splitlines()[1] == (
-        "new bytes since c1: not known (no file prints kept with c1)")
-    (out / "plan.json").write_text(json.dumps({"cameras": {}}))  # a plan with no prints
-    (out / "previous" / "meta.json").write_text(json.dumps({"commit": "c1", "files": {"a": {"terrain.glb": "t1"}}}))
-    folder = report.diff_report(out / "previous", "c2", "quick-c2", "world", out=out)
-    assert (folder / "report.txt").read_text().splitlines()[1] == (
-        "new bytes since c1: not known (no file prints in plan.json)")
+    both = {"a": {"terrain.glb": "t1"}, "b": {"terrain.glb": "u1"}}
+    plan_prints(out, both, {"surround.glb": "s1"})
+    if case == "voided":
+        (out / "verified.json").write_text(json.dumps({"level": None}))
+    elif case == "planned since":  # the level is still the first plan's
+        plan_prints(out, {"a": {"terrain.glb": "t2"}, "b": {"terrain.glb": "u1"}}, {"surround.glb": "s1"}, record=False)
+    elif case == "world planned since":
+        plan_prints(out, both, {"surround.glb": "s2"}, record=False)
+    elif case == "regions run":
+        p = json.loads((out / "plan.json").read_text())
+        (out / "plan.json").write_text(json.dumps({**p, "regions": {"a": p["regions"]["a"]}}))
+    elif case == "no prints":
+        (out / "plan.json").write_text(json.dumps({"cameras": {}}))
+    commit = "" if case == "voided" else "c1"  # build_headless passes prestart's level_commit: null once voided
+    report.keep(out / "previous", "world", {"commit": commit}, out=out)
+    assert ("drawn" in json.loads((out / "previous" / "meta.json").read_text())) == case.startswith("now")
+    plan_prints(out, both, {"surround.glb": "s1"})  # the quick run's own plan
+    p = json.loads((out / "plan.json").read_text())
+    if case == "now a regions run":
+        (out / "plan.json").write_text(json.dumps({**p, "regions": {"b": p["regions"]["b"]}}))
+    elif case == "now without files":
+        (out / "plan.json").write_text(json.dumps({**p, "world": {k: v for k, v in p["world"].items() if k != "files"}}))
+    lines = lines_of(report.diff_report(out / "previous", "c2", "quick-c2", "world", out=out))
+    label = "previous (kept with no commit)" if case == "voided" else "c1"
+    where = "in plan.json" if case.startswith("now") else "kept with the reference"
+    assert lines[0].endswith(f"c2 against {label}:")
+    assert lines[1] == f"new bytes since {label}: not known (no file prints {where})"
 
 
 @pytest.mark.parametrize("material, found", [("M_tarmac", True), ("M_paving", True), ("M_footway", True),

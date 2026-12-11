@@ -611,6 +611,31 @@ def test_a_full_check_is_due_a_day_after_the_last(cp, tmp_path):
     assert plan(cp, quick=True)["full_due"]
 
 
+def test_the_shots_of_a_passing_run_are_kept_with_the_prints_that_drew_them(cp, tmp_path):
+    """#146's contract with shots_report.keep: after a passing run, full or quick, the record's level matches the run's
+    plan, so the shots kept then (baseline-full after a full, previous before the next quick) carry its regions' and
+    world's prints; a plan made since, or a run begun and not passed, leaves them none."""
+    spec = importlib.util.spec_from_file_location("shots_report", ROOT / "unreal" / "Scripts" / "shots_report.py")
+    sr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sr)
+    world(tmp_path, views=VIEWS, surround=b"surround 1")
+    p = plan(cp)
+    assert run(cp, p) == 0
+    assert sr.kept_drawn(cp.OUT) == {
+        **{r: {"fingerprint": p["regions"][r]["fingerprint"], "files": p["regions"][r]["files"]} for r in ("a", "b")},
+        "world": {"fingerprint": p["world"]["fingerprint"], "files": p["world"]["files"]}}
+    assert set(p["regions"]["a"]["files"]) == {"terrain.glb", "tree_trunk.glb", "trees.json"}
+    assert "surround.glb" in p["world"]["files"]
+    region(tmp_path, "a", b"terrain A2")
+    p = plan(cp, quick=True)
+    assert sr.kept_drawn(cp.OUT) is None  # planned, not run: the world level is still the full run's
+    assert run(cp, p) == 0
+    assert sr.kept_drawn(cp.OUT)["a"]["files"] == p["regions"]["a"]["files"]
+    region(tmp_path, "b", b"terrain B2")
+    assert run(cp, plan(cp, quick=True), verdict="FAIL") == 1
+    assert sr.kept_drawn(cp.OUT) is None  # begin voided the level
+
+
 def camera_file(root, stem, cams=None):
     d = root / "world-builder" / "cameras"
     d.mkdir(parents=True, exist_ok=True)
