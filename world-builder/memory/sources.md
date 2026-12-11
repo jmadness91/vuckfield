@@ -32,8 +32,12 @@ Universal License" (docs.ambientcg.com/license); Poly Haven "Our assets are all 
 | `ambientcg-CorrugatedSteel005` | ambientCG, [CorrugatedSteel005](https://ambientcg.com/view?id=CorrugatedSteel005) (procedural) | Profiled sheet, painted goosewing grey: low slopes of buildings over 200 m^2 (#95) | CC0 1.0 |
 | `ambientcg-Grass004` | ambientCG, [Grass004](https://ambientcg.com/view?id=Grass004) (procedural, Substance: not a photograph; no CC0 photograph of a green lawn in either library, 2026-12-09) (1.4 x 1.4 m) | All open ground, tinted per vertex by OSM land cover (ground batch) | CC0 1.0 |
 | `ambientcg-Asphalt015` | ambientCG, [Asphalt015](https://ambientcg.com/view?id=Asphalt015) (photogrammetry; size unpublished, drawn 2 x 2 m) | Carriageways and platform tops: tarmac, worn per vertex (#127) | CC0 1.0 |
+| `ambientcg-Asphalt031` | ambientCG, [Asphalt031](https://ambientcg.com/view?id=Asphalt031) (photogrammetry; size unpublished, drawn 1 x 1 m) | Footways and footbridge decks: a finer asphalt, worn per vertex (#127 step 2) | CC0 1.0 |
+| `polyhaven-concrete_pavement_02` | Poly Haven, [Concrete Pavement 02](https://polyhaven.com/a/concrete_pavement_02), Charlotte Baglioni (1.8 x 1.8 m, drawn 2.7 m: 450 mm flags) | Concrete flags: shopping streets, footways tagged paved, front steps' treads (#127 step 2) | CC0 1.0 |
+| `polyhaven-gravel_ground_01` | Poly Haven, [Gravel Ground 01](https://polyhaven.com/a/gravel_ground_01), Rob Tuytel (3 x 3 m) | Unsealed paths: tagged unsealed, and untagged paths in the country (#127 step 2) | CC0 1.0 |
 
-Ridge and hip caps (#95) are drawn by `textures._ridge` (half-round tiles, mortar joints and bedding), no set.
+Ridge and hip caps (#95) are drawn by `textures._ridge` (half-round tiles, mortar joints and bedding), no set; so is
+the kerb (#127 step 2) by `textures._kerb` (precast units, joints, arris, a darker foot).
 
 Town surveys that choose regions (D33) read the same OpenStreetMap data (ODbL, same attribution) through the
 Overpass API (`overpass.kumi.systems`; `overpass-api.de` answered 502 on 2026-12-07), or the core API `/map` per box
