@@ -275,8 +275,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     ground_cover = ground.for_region(region, sources.fetch_osm(region, refresh), terrain, dsm_first)
     # No pavement band where a kept floor line's floor leaves no room for one (#85).
     street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks, frontages=frontages,
-                               floor_lines=floor_lines,
-                               town=lambda e, n: ground_cover.raw_shares(e, n)[:, 0] >= streets.TOWN_SHARE)
+                               floor_lines=floor_lines, town=ground_cover.in_town)
     # The world's regions as far as this region's ground reaches past its edge (meshes.REACH_BEYOND_M).
     world_area = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n)
                                     for r in [region, *world.nearby_regions(region, meshes.REACH_BEYOND_M)]])

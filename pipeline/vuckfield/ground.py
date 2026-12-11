@@ -54,6 +54,7 @@ TOWN_TAGS = {"landuse": {"residential", "commercial", "retail", "industrial", "c
              "amenity": {"school", "college", "hospital", "grave_yard", "place_of_worship", "parking",
                          "community_centre", "university", "kindergarten"}}
 BUILT_M = 30.0  # and as far as this from any building (gardens round a house in the country)
+TOWN_SHARE = 0.5  # a point whose lawn has this share or more is in the town (Ground.in_town: its paths sealed, #127)
 CANOPY_SOFT_M, CANOPY_DENSE_M = 3.0, 8.0  # the canopy's share round a point (Gaussian sigma), near and over a copse
 DENSE_FROM, DENSE_TO = 0.6, 0.9  # canopy share over CANOPY_DENSE_M: woodland floor from this to all (an unmapped
                                  # copse's; a mapped wood's litter, #107: a belt of trees 12 m wide reaches 0.54, so
@@ -234,6 +235,12 @@ class Ground:
         S = self.shares
         return ((S[i, j] * (1 - fx) + S[i, j + 1] * fx) * (1 - fy)
                 + (S[i + 1, j] * (1 - fx) + S[i + 1, j + 1] * fx) * fy)
+
+    def in_town(self, e, n) -> np.ndarray:
+        """Whether points are in the town: its lawn's share (raw_shares, softened; a mapped wood, scrub or meadow in
+        it is not) at least TOWN_SHARE. Where an untagged path runs out of it, it is unsealed (streets.paved_by,
+        #127). A method, so a street plan that holds it can be pickled (tools/street_ground.py)."""
+        return self.raw_shares(e, n)[:, 0] >= TOWN_SHARE
 
     def colours(self, e, n) -> np.ndarray:
         """(k, 4) uint8 COLOR_0 at BNG points."""
