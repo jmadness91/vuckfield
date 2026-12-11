@@ -1,0 +1,25 @@
+{
+  "issue": 41,
+  "lane": "buildings",
+  "what": "Nine outlines OSM draws over open ground on one side, left by D44 and D59, trimmed on that side to the building the point cloud sees (D41.2); each camera looks at the moved side from the ground it gave up",
+  "cameras": [
+    {"id": "trim-646", "from": "547385.7,123133.9,10", "look": "547397.9,123118.1,3.0",
+     "note": "budletts 492854646 (Leslie Cars): 412 -> 314 m^2, its north-west side moved in 3.7 m; 492854647 shares its far wall"},
+    {"id": "trim-929", "from": "548671.3,121733.5,10", "look": "548690.8,121729.2,3.0",
+     "note": "hempstead 464603929: 93 -> 60 m^2, its west side moved in 3.5 m (its door with it)"},
+    {"id": "trim-680", "from": "547571.6,120440.9,10", "look": "547559.2,120456.6,3.0",
+     "note": "new-town 454072680: 176 -> 110 m^2, its south-east side moved in 5.5 m (its door with it)"},
+    {"id": "trim-873", "from": "547577.2,122263.0,10", "look": "547573.0,122243.4,3.0",
+     "note": "ringles-cross 460347873 (The Old Cottage): 167 -> 127 m^2, its north end moved in 4.5 m (its door with it)"},
+    {"id": "trim-035", "from": "547285.3,121030.8,10", "look": "547280.9,121011.2,3.0",
+     "note": "town-centre 421838035 (Freeman Forman): 109 -> 77 m^2, its north side moved in 2.5 m; its party walls shortened"},
+    {"id": "trim-399", "from": "547222.1,121482.1,10", "look": "547218.8,121462.4,3.0",
+     "note": "town-centre 424171399 (Monks Walk): 65 -> 40 m^2, its north side moved in 3.0 m"},
+    {"id": "trim-636", "from": "547349.5,121138.6,10", "look": "547349.2,121118.6,3.0",
+     "note": "town-centre 441743636 (Paws N Claws): 84 -> 65 m^2, its north side moved in 1.5 m"},
+    {"id": "trim-005", "from": "546976.1,121127.7,10", "look": "546970.1,121108.6,3.0",
+     "note": "town-centre 462396005 (The Oast House): 180 -> 129 m^2, its north-east side moved in 3.0 m"},
+    {"id": "trim-613", "from": "547306.2,121063.5,10", "look": "547304.7,121043.5,3.0",
+     "note": "town-centre 548750613: 154 -> 92 m^2, its north-east side moved in 3.6 m"}
+  ]
+}

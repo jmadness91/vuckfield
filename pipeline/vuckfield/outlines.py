@@ -748,8 +748,9 @@ def _trim(poly: Polygon, others: list[Polygon], neighbours: list[Polygon], pc: P
     at least half the area that D44 would leave as it is: OPEN ground deeper than EDGE_M under its own evidence, and
     at least NEW_BUILDING_SHARE BUILDING. Once it is, the side moves on while each further step it cuts off is open
     ground too, to the building class's edge (D44's own test leaves up to its evidence, a strip 2.5 m deep along a
-    12 m side). Of the sides that can be, the one cutting off least is moved. `others`: the other outlines near it as
-    drawn now; `neighbours`: OSM's within OFFSET_NEAR_M.
+    12 m side). Open ground that would part what is left in two runs across the outline: two buildings drawn as one,
+    so that side is not moved at all. Of the sides that can be, the one cutting off least is moved. `others`: the
+    other outlines near it as drawn now; `neighbours`: OSM's within OFFSET_NEAR_M.
     No side is moved where an offset explains the open ground: a shift of up to TRIM_SHIFT_M that puts the outline
     right as drawn (D49's test) and leaves it clear of `others`, or that its neighbours want too (D49's vote, among
     those the point cloud sees where drawn or moved by it). A row drawn 5 m off its houses (ringles-cross
@@ -757,9 +758,11 @@ def _trim(poly: Polygon, others: list[Polygon], neighbours: list[Polygon], pc: P
     Nor where what is left stands on a neighbour's roof: the building class under it runs on, through no other
     outline nor the strip cut off, MIN_PART_M2 into an outline it does not touch (town-centre 488343698's strip is
     439592136's roof, seen past that outline across a 1.6 m gap): nothing then says where this building stands.
-    Nor where it opens a slit narrower than twice GAP_M to the buildings round it.
+    (No slit test, as D59's: the open ground that shows an outline wrong lies deeper than EDGE_M, so its trim moves a
+    side about a metre at least, and a neighbour not touching it, TOUCH_M off or more, is left further than twice
+    GAP_M off.)
     Returns (the trimmed outline, oriented, in BNG, or None; what was found: "trimmed", "offset", "no trim",
-    "a neighbour's roof", "a gap at a wall")."""
+    "a neighbour's roof")."""
     th, c = _orientation(poly), poly.centroid
     to_frame = lambda g: affinity.rotate(affinity.translate(g, -c.x, -c.y), -th, origin=(0, 0), use_radians=True)  # noqa: E731
     to_bng = lambda g: affinity.translate(affinity.rotate(g, th, origin=(0, 0), use_radians=True), c.x, c.y)  # noqa: E731
@@ -825,17 +828,20 @@ def _trim(poly: Polygon, others: list[Polygon], neighbours: list[Polygon], pc: P
                     shapely.box(x0 - far, y0 - far, x1 - d, y1 + far),
                     shapely.box(x0 - far, y0 + d, x1 + far, y1 + far),
                     shapely.box(x0 - far, y0 - far, x1 + far, y1 - d))[side]
-            parts = _polygons(shapely.make_valid(poly.intersection(to_bng(half))))  # in BNG: OSM's vertices exact
+            inter = shapely.make_valid(poly.intersection(to_bng(half)))  # in BNG: OSM's vertices exact
+            parts = _polygons(inter)
             if not parts:
                 break
-            kept = max(parts, key=lambda g: g.area)
-            if kept.area < poly.area / MAX_AREA_RATIO or sum(g.area for g in parts) - kept.area > MIN_PART_M2:
-                break
-            lost = shapely.make_valid(poly.difference(kept))
-            if not open_ground(lost):
+            if not open_ground(shapely.make_valid(poly.difference(inter))):
                 break  # the strip is roof, or says nothing: deeper ones too
-            if found is not None and not open_ground(shapely.make_valid(prev.difference(kept))):
+            if found is not None and not open_ground(shapely.make_valid(prev.difference(inter))):
                 break  # past the open ground's edge
+            kept = max(parts, key=lambda g: g.area)
+            if sum(g.area for g in parts) - kept.area > MIN_PART_M2:
+                found = None  # the open ground runs across it: two buildings drawn as one, not one too big
+                break
+            if kept.area < poly.area / MAX_AREA_RATIO:
+                break
             # the side moved: OSM's sides in the strip that run along the cut (a shared wall across it is shortened)
             moved = o.boundary.difference(half)
             along = [seg for g in getattr(moved, "geoms", [moved]) if g.geom_type == "LineString"
@@ -851,10 +857,10 @@ def _trim(poly: Polygon, others: list[Polygon], neighbours: list[Polygon], pc: P
             open_k = float((is_open & inside(k.buffer(-EDGE_M, **MITRE))).sum() * cell)
             if (open_k < max(EVIDENCE_M2, EVIDENCE_SHARE * kept.area)
                     and float(is_building[in_k].mean()) >= NEW_BUILDING_SHARE):
-                found = (float(lost.area), kept)  # right: on while what it cuts off is open ground
+                found = (float(poly.area - kept.area), kept)  # right: on while what it cuts off is open ground
             elif found is not None:
                 break
-            prev = kept
+            prev = inter
         if found is not None and (best is None or found[0] < best[0]):
             best = found
     if best is None:
@@ -865,7 +871,7 @@ def _trim(poly: Polygon, others: list[Polygon], neighbours: list[Polygon], pc: P
     for idx, q in enumerate(others):
         if q.distance(poly) < TOUCH_M or not masks[idx].any():
             continue
-        blocked = in_o & ~in_k  # the strip cut off, and every other outline
+        blocked = np.zeros(A.shape, bool)  # every other outline: a row's class runs on through its party walls
         for jdx, m in enumerate(masks):
             if jdx != idx:
                 blocked |= m
@@ -873,10 +879,6 @@ def _trim(poly: Polygon, others: list[Polygon], neighbours: list[Polygon], pc: P
         ids = np.intersect1d(parts[in_k], parts[masks[idx]])
         if (np.isin(parts, ids[ids > 0]) & masks[idx]).sum() * cell >= MIN_PART_M2:
             return None, "a neighbour's roof"
-    fixed = [q for q in others if q.distance(poly) < 2 * GAP_M]
-    slit = lambda g: g.buffer(GAP_M, **MITRE).buffer(-GAP_M, **MITRE).difference(g).area  # noqa: E731
-    if slit(shapely.union_all([new] + fixed)) > slit(shapely.union_all([poly] + fixed)) + GAP_M2:
-        return None, "a gap at a wall"
     return new, "trimmed"
 
 

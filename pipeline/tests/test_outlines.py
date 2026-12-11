@@ -395,6 +395,29 @@ def test_a_trim_cuts_off_only_open_ground():
                           ) == (None, "no trim")
 
 
+def test_what_a_trim_leaves_is_right_by_itself_one_block_and_at_least_half():
+    """#41: what is left must pass D44's test on its own evidence (10 % of its own area, not of the outline it was):
+    12 m^2 of open ground deep inside it stays wrong. It is one block (a U's foot cut off leaves two arms), and at least
+    half the outline."""
+    house = box(40, 40, 52, 55)
+    hole = box(44, 42, 49, 46)  # ~12 m^2 OPEN (blurred): under the outline's evidence (18), over the trimmed one's
+    pc = _classes(buildings=[box(40, 40, 52, 49).difference(hole)])
+    assert outlines._trim(house, [], [], pc) == (None, "no trim")
+    arm, stub = box(40, 44, 50, 60), box(51, 44, 52, 49)  # a U on open ground at its foot; the short arm 5 m^2
+    u = shapely.union_all([arm, stub, box(40, 40, 52, 44)])
+    north = box(40, 60.4, 50, 70)  # 0.4 m past the long arm: every shift putting the U right runs into it
+    assert outlines._trim(u, [north], [], _classes(buildings=[arm, stub])) == (None, "no trim")
+    assert outlines._trim(box(40, 40, 52, 50), [], [], _classes(buildings=[box(40, 40, 52, 43.5)])) == (None, "no trim")
+    assert outlines._trim(box(40, 40, 52, 50), [], [], _classes(buildings=[box(40, 40, 52, 45)]))[1] == "trimmed"
+
+
+def test_of_two_sides_that_could_be_moved_the_one_cutting_off_least_is():
+    """#41: open ground along the north (2 m) and the west (2 m) of a house; either trim leaves it right by D44's
+    test. The north side cuts off 24 m^2, the west 28: the north side moves."""
+    new, note = outlines._trim(box(40, 40, 52, 54), [], [], _classes(buildings=[box(42, 40, 52, 52)]))
+    assert note == "trimmed" and new.bounds == (40.0, 40.0, 52.0, 52.0)
+
+
 def test_a_trim_is_refused_where_what_is_left_stands_on_a_neighbours_roof():
     """#41 (town-centre 488343698, Ashgrove): the building class under what a trim keeps runs on, across the gap
     between them, from a neighbour's roof seen past that neighbour's outline. Nothing then says where the house
@@ -404,6 +427,12 @@ def test_a_trim_is_refused_where_what_is_left_stands_on_a_neighbours_roof():
     assert outlines._trim(house, [neighbour], [neighbour], pc) == (None, "a neighbour's roof")
     pc = _classes(buildings=[neighbour, box(30, 40, 42, 46)])
     new, note = outlines._trim(house, [neighbour], [neighbour], pc)
+    assert note == "trimmed" and 46.0 <= new.bounds[3] <= 46.5
+    # in a row (town-centre 548750613): the class runs on through the house it shares a wall with, and on into the
+    # next; through another outline, that is no neighbour's roof seen past its outline
+    row, next_door = box(42, 40, 54, 51), box(55, 40, 60, 51)
+    pc = _classes(buildings=[box(30, 40, 42, 46), box(42, 40, 60, 51)])
+    new, note = outlines._trim(house, [row, next_door], [row, next_door], pc)
     assert note == "trimmed" and 46.0 <= new.bounds[3] <= 46.5
 
 
