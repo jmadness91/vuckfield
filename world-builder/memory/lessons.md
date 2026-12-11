@@ -316,6 +316,21 @@ one run); "a D number is not yours until it is on main" (D108.1).
     band-less service road).
   - Measures on captured inputs cannot see meshing: hempstead's paving lost 1.54 m^2 to an earcut re-triangulation
     while its plan polygon was unchanged. Only the built glbs show that (Promoted 1).
+- **2026-12-11 (town, #127): cut a partition with areas whose edges cross the whole, not run along it.**
+  - The first `paved_by` cut its pieces as `paved` ∩ each rule's bodies. A body's edge is also `paved`'s edge, so
+    piece edges ran a hair from `paved`'s own.
+  - Two failures followed. GEOS read a 38 m^2 overlap between two pieces that do not overlap (ridgewood
+    547377/118908). And the pieces' union missed `paved` by 8e-6 m^2 (town-centre), over the 1e-6 promised on #127.
+  - The fix: grow each rule's area 5 cm and cut it on a 1 mm grid. The partition then holds to 3e-8 m^2 with no
+    overlap, and new sub-mm holes when meshed fell from 13 to 4 in nursery-lane.
+  - Also measure a rule agreed in words before building it. "Frontage fills + the bands they touch", from my own
+    terms, was 30 % of town-centre's paving.
+- 2026-12-11 (town, process): a pipeline push queued during the -Full held the turn for about 50 min.
+  - The `--jobs 1` build took 29.5 min, and the full pytest waited for the editor to exit (01:10).
+  - Waiting cost nothing because the next item went into a scratch copy of the package (`town-s19\proto`, measured
+    on `build/street_ground` captures) and a scratch git worktree (`town-s19\wt127`, `wip/town-127`). `mutate.py` ran
+    there (19 mutants, 0.7 min) without touching the lane's worktree under test.
+  - Do that whenever a gate holds the worktree.
 
 ## Buildings
 
