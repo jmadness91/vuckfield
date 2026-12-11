@@ -784,3 +784,11 @@ one run); "a D number is not yours until it is on main" (D108.1).
   read that way, 73a3168 changed roads.glb and buildings.glb in all 11 regions and nothing else (a 30-line script,
   `scratchpad\unreal-s17\new_folders.py`, mind `_asset_name`'s underscores). Second time this question needed a
   workaround (8c759dc's full read build times): a third makes it a line of build_headless.ps1.
+- **2026-12-11 (unreal, #128): drive a generator under test the way its runner does, and test a restore at the real
+  default.** `_stream_diagnostic` promised "never raises"; its test iterated the generator without calling the waits
+  it yielded, but run's tick calls each wait outside the generator, so a wait that raised (a PNG held open) failed the
+  check, and the variable stayed forced until garbage collection. And the restore was tested only from 2 ("neither 0
+  nor 1"), so `if old:` for `if old is not None:` passed, though the engine's default is 0. 14 of 14 mutants were killed
+  under `-k stream`; the reviewer's 9 more over the whole UE test files all survived (FAIL, one review round, ~35 min).
+  Call each yielded wait until done in the test, parametrize a saved-and-restored value over the default, and run a
+  new spec over the module's whole test files (~1 s a mutant).
