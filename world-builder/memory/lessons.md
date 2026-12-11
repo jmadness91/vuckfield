@@ -599,6 +599,18 @@ one run); "a D number is not yours until it is on main" (D108.1).
   My CLI test then passed alone and failed in the full run, which cost a second 12-minute pytest with the turn held.
   Read a path that tests swap from its module when it is used (`region.BUILD_DIR`), and run a new test beside the
   files whose fixtures it shares before the full gate.
+- **2026-12-11 (textures, #106): scope a fix to what is broken, and measure its cost by what shows.** The first rule
+  counted every roof's courses down from its wing's ridge. It lined up the 932 party walls #96 shares, but it also
+  cost every other roof the whole course at its eaves: 85 % of the eave length, which gained nothing (71.7 % -> 10.1 %
+  of eave length on a whole course). My own measure counted houses ("98-100 % -> 0-24 %"), which hid how much; the
+  reviewer measured it by length. The fix that shipped flags the subset where it is made (`Wing.shared`, set in
+  `shared_gable`) and changes only those roofs.
+- 2026-12-11 (textures, #106): captured inputs carry the code that made them. The building_meshes captures predate
+  `Wing.shared`, so every unpickled wing took the default, unshared, and the flagged rule measured identical to main.
+  After a change to what a captured stage receives, capture again before measuring (`textures-s9\scripts\cap106.py`).
+- 2026-12-11 (textures): `render_glb.py --camera` with `--region` is in the first region's level frame; camera files'
+  strings are the world level's. Five renders came out 600 m off, under the ground. Use `--world`, or `--from`/`--look`
+  in BNG.
 
 ## Unreal
 

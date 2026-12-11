@@ -1,0 +1,17 @@
+{
+  "issue": 106,
+  "lane": "textures",
+  "what": "Roof courses on a gable houses share (#96) are counted down from its ridge, so they meet across the party walls (D106.1)",
+  "cameras": [
+    {"id": "towncentre-459236763", "from": "547735.3,120725.8,32.65aod", "look": "547736.5,120719.4,31.45aod",
+     "note": "town-centre 459236762/459236763 (clay): their courses half a course apart at the party wall before"},
+    {"id": "towncentre-522967733", "from": "547580.4,120870.6,30.52aod", "look": "547579.9,120864.1,29.32aod",
+     "note": "town-centre 522967731/522967733 (clay): 0.48 of a course apart before"},
+    {"id": "harlands-452836126", "from": "547919.9,119555.3,52.85aod", "look": "547923.2,119549.7,51.65aod",
+     "note": "harlands 452836118/452836126 (slate): 0.46 of a course apart before"},
+    {"id": "harlands-454072596", "from": "547831.0,120551.0,36.41aod", "look": "547824.6,120549.7,35.21aod",
+     "note": "harlands 454072595/454072596 (clay; on the new-town seam): 0.37 of a course apart before"},
+    {"id": "ringles-484605859", "from": "548129.4,122175.3,41.42aod", "look": "548135.7,122173.9,40.22aod",
+     "note": "ringles-cross 484605847/484605859 (clay): 0.49 of a course apart before"}
+  ]
+}

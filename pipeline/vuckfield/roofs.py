@@ -160,6 +160,7 @@ class Wing:
     shape: str
     eave: float    # metres above Roof.ground
     rise: float
+    shared: bool = False  # #96: on a gable its neighbours share (shared_gable): courses from its ridge (D106.1)
 
     @property
     def ridge(self) -> float:
@@ -713,10 +714,10 @@ def shared_gable(members: list[tuple[Way, Roof, Gable, np.ndarray, np.ndarray, n
                 cx, cy = f.from_ab(at_m, 0.0)
                 frame, shape = Frame(float(cx), float(cy), f.ux, f.uy, half, f.hw), "gabled_x"
             eave = r.top - s_lo * half
-            wing = Wing(frame, shape, eave, r.top - eave)
+            wing = Wing(frame, shape, eave, r.top - eave, shared=True)
             out[way.id] = Roof(roof.shape, ground, eave, r.top - eave, roof.source, (wing,))
             continue
-        pair = ridge_wings(g.frame, g.along, r)
+        pair = tuple(replace(w, shared=True) for w in ridge_wings(g.frame, g.along, r))
         if len(g.wings) == len(roof.wings):  # the whole roof: one gable, drawn as two lean-tos meeting at the ridge
             eave = min(r.eaves)
             out[way.id] = Roof(roof.shape, ground, eave, r.top - eave, roof.source, pair)
@@ -934,14 +935,16 @@ def _triangulate(poly: Polygon) -> tuple[np.ndarray, np.ndarray]:
     return np.asarray(v2, dtype=np.float64), np.asarray(f, dtype=np.int64)
 
 
-def _roof_uv(v3: np.ndarray, f: np.ndarray, eave_z: float | None = None, frame: "Frame | None" = None,
+def _roof_uv(v3: np.ndarray, f: np.ndarray, origin_z: float = 0.0, frame: "Frame | None" = None,
              flat: bool = False) -> np.ndarray:
     """UVs in metres for one planar roof piece: u along the eaves (horizontal), v up the slope, both true surface
-    distances, so tile courses run level whichever way the piece faces. eave_z: the height of its wing's eaves, where v
-    is 0 (#95), so every slope starts with a whole course at its eaves and the courses of a wing's slopes of one pitch
-    meet at their hips; without it, v counts from the line through the origin. A flat piece (`flat`: its plane's, exact;
-    its corners' heights, made one with its neighbours', can tilt it by 1e-5, and v over that sine smeared felt: #95
-    review) takes plan metres, along and across `frame` (its wing's: felt laid along the building) if given."""
+    distances, so tile courses run level whichever way the piece faces. origin_z: the height where v is 0, a course's
+    foot (`_course_origin`): its wing's eaves (#95: every slope starts with a whole course there), or the ridge of a
+    gable its neighbours share (D106.1: one line at one height for every house on it, so their courses meet across
+    the party walls, whatever their depths and eaves; their eaves then end in a part course). A wing's slopes of one
+    pitch meet course for course at their hips either way. A flat piece (`flat`: its plane's, exact; its corners'
+    heights, made one with its neighbours', can tilt it by 1e-5, and v over that sine smeared felt: #95 review) takes
+    plan metres, along and across `frame` (its wing's: felt laid along the building) if given."""
     if not len(f):
         return v3[:, :2].copy()
     n = np.cross(v3[f[:, 1]] - v3[f[:, 0]], v3[f[:, 2]] - v3[f[:, 0]])
@@ -955,10 +958,13 @@ def _roof_uv(v3: np.ndarray, f: np.ndarray, eave_z: float | None = None, frame: 
         return np.column_stack([a, b])
     down = n[:2] / horizontal                    # the normal leans downhill
     eave = np.array([-down[1], down[0]])
-    if eave_z is not None:  # the slope's distance from the eave line: its rise over sin(pitch)
-        return np.column_stack([v3[:, :2] @ eave, (v3[:, 2] - eave_z) / horizontal])
-    stretch = math.sqrt(1 + (horizontal / n[2]) ** 2)  # plan distance -> distance along the slope
-    return np.column_stack([v3[:, :2] @ eave, -(v3[:, :2] @ down) * stretch])
+    return np.column_stack([v3[:, :2] @ eave, (v3[:, 2] - origin_z) / horizontal])  # its rise over sin(pitch)
+
+
+def _course_origin(w: Wing, ground: float) -> float:
+    """Where a wing's courses start (v = 0, _roof_uv): its ridge if its neighbours share it (#96, D106.1), else its
+    eaves (#95)."""
+    return ground + (w.ridge if w.shared else w.eave)
 
 
 FACADE_MIN_M = 1.5  # walls shorter than this (porch returns, offsets) get no windows
@@ -1904,7 +1910,7 @@ def _local_roof(footprint: Polygon, roof: Roof, origin: tuple[float, float]):
     raw = local  # several wings: snapped with them in their own frame (_roof_faces), not on its own here
     local = shapely.set_precision(local, GRID_M)
     if roof.wings:
-        wings = [Wing(w.frame.shifted(-ox, -oy), w.shape, w.eave, w.rise) for w in roof.wings]
+        wings = [replace(w, frame=w.frame.shifted(-ox, -oy)) for w in roof.wings]
     else:
         wings = [Wing(Frame.of(local), roof.shape, roof.eave, roof.rise)]
     return local, wings, _roof_faces(local if len(wings) == 1 else raw, wings, roof.ground)
@@ -2031,7 +2037,8 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
         flat = abs(plane[1]) < 1e-9 and abs(plane[2]) < 1e-9
         low = not flat and math.hypot(plane[1], plane[2]) < LOW_PITCH  # #95: no tiles on it
         groups["roof_flat" if flat else "roof_low" if low else "roof"].append(
-            Part(v3, f, _roof_uv(v3, f, eaves[k], wings[k].frame, math.hypot(plane[1], plane[2]) < 1e-3)))
+            Part(v3, f, _roof_uv(v3, f, _course_origin(wings[k], roof.ground), wings[k].frame,
+                                 math.hypot(plane[1], plane[2]) < 1e-3)))
         floors.append(Part(np.column_stack([v2, np.full(len(v2), base)]), f[:, ::-1] if len(f) else f, v2.copy()))
         for ring in [face.exterior, *face.interiors]:
             pts = np.asarray(ring.coords)

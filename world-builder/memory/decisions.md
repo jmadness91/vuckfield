@@ -3552,3 +3552,51 @@ ridgewood's Sawmill Close (1322256901, 1322256897; `building:levels=2`, among ne
 may be shells too: no scaffold reads on them, and #59 names them. The tops file goes into the shared cache for every
 region with the push (only the new file; budletts' point classes, made for its earlier bbox, stay as they are), and
 into the CI seed before it. UNVERIFIED in Unreal: cameras `world-builder/cameras/59-trefoil-shells.json`.
+## D106.1: A gable houses share counts its courses down from its ridge; every other roof from its eaves, as before
+2026-12-11. #106. Refines D87 (#95). The wings #96 (D91) fits to a gable that a semi's or a terrace's houses share are
+marked `Wing.shared`. That covers each house's one gabled wing widened to centre the shared ridge, and the two lean-tos
+it draws in place of any other shared gable (a free gable, or a gable among a roof's other wings, which stay
+unflagged). `roofs._course_origin` gives such a wing's
+slopes v = 0 at its ridge (`roof.ground + wing.ridge`, negative below it). Every other wing keeps v = 0 at its eaves:
+#95's whole course there. `_roof_uv` takes that height (`origin_z`) in place of the eave. The flag survives
+`building_part_groups`' move to local metres (`dataclasses.replace`).
+Why: a terrace's houses differ in depth, so their wings' eaves stand at different heights on the shared planes. Courses
+counted from each house's eave missed across the party wall by that difference, modulo the gauge (#96's review: within
+a tenth of a course on 48 % of level walls). The shared ridge is one line at one height for every house on it.
+Measured on the 11 regions' building_meshes inputs, captured again with this code (`textures-s9\scripts\cap106.py`:
+the earlier captures predate the flag), against a `git archive` of main:
+- party walls of two touching houses with the same tiles, read every 0.25 m where their roofs meet within 1 cm (the
+  reviewer's `rev106m.py`, its walls as #96 counts them), median within a tenth of a course: in one plane (normals
+  within 0.1 degree, 868 walls) 65.4 % -> 99.5 %, within a quarter 92.5 % -> 100 %, 296 better and none worse; within
+  1 degree (930) 63.4 % -> 97.2 %, the 900 on a shared ridge 64.3 % -> 99.4 %. Three walls got worse, none of them in
+  one plane: two where a house counts from a ridge it shares with its other neighbour, and one shared pair whose
+  planes are 0.2 degrees apart.
+- the 4 one-plane walls left over a tenth: three shared walls whose roofs stand 5 to 7 mm apart at the wall (#96's
+  geometry), and one pair #96 did not share.
+- eave length on a whole course (within 0.05), by the flag (the reviewer's count; 1,641 houses flagged, 45 of them
+  complex roofs with other wings unflagged): unflagged wings, 105,331 m, 74.76 % -> 74.76 %, bit-identical (0 of
+  23,724 such roof pieces' UVs differ); flagged wings, 17,970 m, 53.3 % -> 10.4 %.
+- edges between two wings of one pitch: the 9 sloping ones (hips and valleys, 23 m) are unchanged. At the 1,122
+  level ridges between a gable's two lean-tos, both slopes now end in a whole top course under the cap.
+Rejected:
+- Counting every roof from its wing's ridge (this branch's first version, bfe6a6f). It aligned the shared walls as
+  well, but it cost every roof not on a shared ridge its whole eave course, 85 % of the eave length, for nothing. The
+  reviewer measured eave length on a whole course falling from 71.7 % to 10.1 %.
+- Absolute heights (v = z / sin(pitch)) for every roof: the same cost to unshared roofs. With the exact plane's sine
+  it aligns about as well on shared walls (the reviewer: 99.7 % against 99.5 % in one plane, 96.6 % against 97.0 %
+  within 1 degree).
+- The chain's lowest eave as every shared house's origin: a whole course at one eave per terrace, for a course height
+  #96 would have to work out per chain and carry on each Roof. The ridge is already on every wing; only a flag is
+  new.
+- Each slope's own drawn eave: it fixes the widened wings' mid-course eaves, not the offset across a party wall.
+Consequences:
+- Only houses on a shared gable change: every region's buildings.glb (their roofs' v). Other roofs, the caps and the
+  landmarks are drawn as before.
+- On a shared gable, each slope's eaves now end in a part course, 0 to one gauge (110 mm of clay, 200 mm of slate) up
+  the slope. The top course under the ridge is whole, and the cap covers it (`RIDGE_CAP_M`, 0.16 m of each slope: all
+  of a clay course, most of a slate one). Real roofs set out from a whole course at the eaves instead. Revisit if the
+  owner sees the part course.
+- `textures.py` still says, in two comments, that roof v runs up the slope from the eaves. The fix waits for the lane's
+  next textures.py change: a comment edit changes `textures.CODE_KEY`, which remakes every texture map (#135).
+- UNVERIFIED in Unreal: cameras `world-builder/cameras/106-courses.json`, five party walls that were 0.37 to 0.50 of a
+  course out.

@@ -1,4 +1,5 @@
-"""Roof coverings (#95): courses from each slope's eaves, no tiles on low slopes, ridge and hip caps."""
+"""Roof coverings (#95): courses from each slope's eaves, or a shared gable's ridge (D106.1), no tiles on low slopes,
+ridge and hip caps."""
 import math
 
 import numpy as np
@@ -11,7 +12,7 @@ from vuckfield import meshes, roofs, textures
 from vuckfield.osm import Way
 
 import regions  # tests/regions.py: real-data tests need locally built regions (D17)
-from test_roofs import FOOTPRINTS
+from test_roofs import FOOTPRINTS, ROW_AT, _row_fits, _row_lidar, _row_ways
 from test_wings import CROSS_PLAN, CROSS_ROOF, GROUND, L_PLAN, L_ROOF
 
 FAR = (547_000.0, 121_000.0)  # coordinates the size of a real region's, far from its origin's
@@ -42,6 +43,136 @@ def test_every_slope_starts_a_whole_course_at_its_eaves(shape, deg):
     sin = _slope_sin(top)
     for k, f in enumerate(top.faces):
         assert np.allclose(top.uv[f, 1], (top.verts[f, 2] - 35.0) / sin[k], atol=1e-3)  # (slivers' pitch: grid)
+
+
+@pytest.mark.parametrize("deg", [0, 61, 137])
+def test_a_shared_gables_courses_are_counted_down_from_its_ridge(deg):
+    """D106.1: on a gable its neighbours share (#96: Wing.shared), v is 0 at the ridge and negative below it, its
+    height under the ridge over the sine of its pitch: the true slope length."""
+    poly = _placed(FOOTPRINTS["rectangle"], deg)
+    frame = roofs.Frame.of(poly)
+    roof = roofs.Roof("gabled", 30.0, 5.0, 3.0, "lidar", (roofs.Wing(frame, "gabled", 5.0, 3.0, shared=True),))
+    top = roofs.building_part_groups(poly, roof, 29.5, FAR)["roof"]
+    at_ridge = np.isclose(top.verts[:, 2], 38.0, atol=1e-6)
+    assert at_ridge.sum() >= 2 and np.allclose(top.uv[at_ridge, 1], 0.0, atol=1e-4)
+    assert (top.uv[:, 1] <= 1e-6).all()
+    sin = _slope_sin(top)
+    for k, f in enumerate(top.faces):
+        assert np.allclose(top.uv[f, 1], (top.verts[f, 2] - 38.0) / sin[k], atol=1e-3)
+
+
+def _at(part, pts):
+    """(z, v) of a roof part at plan points (local metres; nan off it), from the triangle each is most inside."""
+    t = part.verts[part.faces]
+    z, v, best = (np.full(len(pts), x) for x in (np.nan, np.nan, -np.inf))
+    tris = shapely.polygons(t[:, :, :2])
+    for p, k in zip(*shapely.STRtree(tris).query(shapely.points(pts), predicate="dwithin", distance=0.005)):
+        a, b, c = t[k, :, :2]
+        m = np.column_stack([b - a, c - a])
+        if abs(np.linalg.det(m)) < 1e-12:
+            continue
+        l1, l2 = np.linalg.solve(m, pts[p] - a)
+        lam = np.array([1 - l1 - l2, l1, l2])
+        if lam.min() > best[p]:
+            best[p], z[p], v[p] = lam.min(), lam @ t[k, :, 2], lam @ part.uv[part.faces[k], 1]
+    return z, v
+
+
+def _party_wall_v(ways, fitted, origin):
+    """For each pair of touching houses: every 0.1 m along their party wall where both roofs stand within 1 mm, both
+    houses' v there."""
+    tops = {w.id: roofs.building_part_groups(w.polygon(), fitted[w.id], GROUND - 0.5, origin)["roof"] for w in ways}
+    out = []
+    for i, a in enumerate(ways):
+        for b in ways[i + 1:]:
+            line = a.polygon().boundary.intersection(b.polygon().buffer(1e-6))  # (outlines a hair apart)
+            if line.length < 1.0:
+                continue
+            pts = np.array([line.interpolate(s).coords[0] for s in np.arange(0.05, line.length, 0.1)]) - origin
+            za, va = _at(tops[a.id], pts)
+            zb, vb = _at(tops[b.id], pts)
+            meet = np.isfinite(za) & np.isfinite(zb) & (np.abs(za - zb) < 1e-3)
+            out.append((a.id, b.id, va[meet], vb[meet]))
+    return out
+
+
+@pytest.mark.parametrize("off,steeper,depths", [(0.0, 1.0, (8.0, 8.0)), (0.1, 1.0, (8.0, 8.0)),
+                                                (0.0, 1.25, (8.0, 8.0)), (0.0, 1.0, (8.0, 9.3))])
+def test_houses_sharing_a_gable_lay_their_courses_on_one_line_at_their_party_walls(off, steeper, depths):
+    """#106: #96 fits a semi's or a terrace's houses to one shared gable, each drawn as one gabled wing widened to centre
+    the ridge or as two lean-tos meeting at it, every wing marked `shared`. Courses counted from each wing's own eave
+    missed at the party wall wherever the eaves stand at different heights on the shared plane (a house deeper than its
+    neighbour, a ridge off its box's middle); from the shared ridge they meet: both houses draw one v along the wall.
+    (The two cases of equal depths and a centred ridge have equal eaves, so they guard the flags only.)"""
+    ways = _row_ways(2, widths=(5.5, 8.4)) if depths[0] == depths[1] else [  # the second house deeper
+        _row_ways(1, depth=depths[0])[0], _row_ways(2, depth=depths[1])[1]]
+    dtm, dsm = _row_lidar(ways, eaves=(5.0, 5.0), ridges=(8.5, 8.5), off=off, steeper=steeper,
+                          depth=min(depths))
+    _, shared, _, _, stats = _row_fits(ways, dtm, dsm)
+    assert stats["houses"] == 2 and stats["refused"] == 0
+    assert all(w.shared for way in ways for w in shared[way.id].wings)
+    walls = _party_wall_v(ways, shared, np.asarray(ROW_AT))
+    assert len(walls) == 1
+    _, _, va, vb = walls[0]
+    assert len(va) > 40
+    assert np.allclose(va, vb, atol=1e-3)  # (a hundredth of a clay course: the pitches agree to about 4e-5)
+
+
+def test_sharing_flags_a_complex_roofs_new_lean_tos_and_not_its_other_wings():
+    """D106.1 through roofs.shared_gable: a semi whose first half is a complex roof (its gable and a lower flat wing at
+    the back) shares the gable with its neighbour. The gable becomes two lean-tos spliced in among the other wings,
+    both flagged `shared` (their courses from the ridge); the flat wing is not (it keeps its own); the neighbour's one
+    widened gable is."""
+    from vuckfield import meshes
+    ways = _row_ways(2)
+    dtm, dsm = _row_lidar(ways, eaves=(5.0, 5.08), ridges=(8.5, 8.6))
+    alone = {w.id: roofs.fit_roof(w, dtm, dsm) for w in ways}
+    a = alone[ways[0].id]
+    assert not a.wings and a.shape in ("gabled", "gabled_x")
+    f = roofs.Frame.of(ways[0].polygon())
+    back = roofs.Wing(roofs.Frame(f.cx, f.cy, f.ux, f.uy, 0.5 * f.hl, 0.5 * f.hw), "flat", 2.0, 0.0)
+    alone[ways[0].id] = roofs.complex_roof([back, roofs.Wing(f, a.shape, a.eave, a.rise)], a.ground, a.source)
+    stats = {}
+    shared = meshes.shared_roofs(ways, alone, dtm, dsm, stats=stats)
+    assert stats["houses"] == 2 and stats["refused"] == 0
+    r = shared[ways[0].id]
+    kinds = [(w.shape, w.shared) for w in r.wings]
+    assert ("flat", False) in kinds and len(kinds) == 3
+    assert sorted(k for k in kinds if k[0] != "flat") in ([("shed", True)] * 2, [("shed_x", True)] * 2), kinds
+    assert all(w.shared for w in shared[ways[1].id].wings) and shared[ways[1].id].wings
+
+
+def test_a_complex_roofs_shared_gable_counts_from_its_ridge_and_its_other_wings_from_their_eaves():
+    """D106.1, a complex roof that #96 gives a shared gable as two lean-tos (`shared`) under a higher wing of its own
+    across their ridge: the lean-tos' courses count down from their ridge (8 m), even on the slope pieces the higher
+    wing cuts off below it, which do not reach the ridge; the higher wing's count up from its own eaves (7 m), not
+    from the roof's highest ridge, the first wing's, or a piece's own top."""
+    ground = 30.0
+    pair = roofs.ridge_wings(roofs.Frame(FAR[0] + 5.0, FAR[1] + 4.0, 1.0, 0.0, 5.0, 4.0), "a",
+                             roofs.Ridge(-4.0, 4.0, 0.0, 8.0, 0.75, 0.75))
+    tower = roofs.Wing(roofs.Frame(FAR[0] + 5.0, FAR[1] + 4.0, 1.0, 0.0, 5.0, 2.0), "gabled", 7.0, 3.0)
+    wings = [tower] + [roofs.Wing(w.frame, w.shape, w.eave, w.rise, shared=True) for w in pair]
+    roof = roofs.complex_roof(wings, ground)
+    assert roof.ridge == pytest.approx(10.0) and roof.wings[0] is tower
+    top = roofs.building_part_groups(shapely.box(FAR[0], FAR[1], FAR[0] + 10.0, FAR[1] + 8.0), roof, ground - 0.5,
+                                     FAR)["roof"]
+    t = top.verts[top.faces]
+    c = t.mean(axis=1)
+    area = 0.5 * np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1)
+    local = [roofs.Wing(w.frame.shifted(-FAR[0], -FAR[1]), w.shape, w.eave, w.rise, w.shared) for w in wings]
+    heights = np.array([roofs._wing_z(w, ground, c[:, 0], c[:, 1]) for w in local])
+    inside = np.array([(np.abs(w.frame.to_ab(c[:, 0], c[:, 1])[0]) <= w.frame.hl + 1e-9)
+                       & (np.abs(w.frame.to_ab(c[:, 0], c[:, 1])[1]) <= w.frame.hw + 1e-9) for w in local])
+    drawn_by = np.argmax(np.where(inside, heights, -np.inf), axis=0)  # the upper envelope
+    origin = np.array([ground + (w.ridge if w.shared else w.eave) for w in local])[drawn_by]
+    sin = _slope_sin(top)
+    cut = 0
+    for k, f in enumerate(top.faces):
+        if area[k] < 0.01:
+            continue
+        assert np.allclose(top.uv[f, 1], (top.verts[f, 2] - origin[k]) / sin[k], atol=1e-3), (k, drawn_by[k])
+        cut += drawn_by[k] > 0 and t[k, :, 2].max() < ground + 8.0 - 0.5  # a lean-to's piece well below its ridge
+    assert cut >= 2 and (drawn_by == 0).sum() >= 2
 
 
 def test_courses_meet_at_a_hip():
