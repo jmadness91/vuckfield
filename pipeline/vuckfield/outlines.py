@@ -756,11 +756,14 @@ def _trim(poly: Polygon, others: list[Polygon], neighbours: list[Polygon], pc: P
     those the point cloud sees where drawn or moved by it). A row drawn 5 m off its houses (ringles-cross
     484248781-785) would be halved, a house drawn 7 m off (town-centre 471248309) cut to its southern half.
     Nor where what is left stands on a neighbour's roof: the building class under it runs on, through no other
-    outline nor the strip cut off, MIN_PART_M2 into an outline it does not touch (town-centre 488343698's strip is
-    439592136's roof, seen past that outline across a 1.6 m gap): nothing then says where this building stands.
-    (No slit test, as D59's: the open ground that shows an outline wrong lies deeper than EDGE_M, so its trim moves a
-    side about a metre at least, and a neighbour not touching it, TOUCH_M off or more, is left further than twice
-    GAP_M off.)
+    outline, MIN_PART_M2 into an outline it does not touch (town-centre 488343698's strip is 439592136's roof, seen
+    past that outline across a 1.6 m gap): nothing then says where this building stands. Nor where a neighbour it
+    touches is drawn over the same open ground in line (its part of the band cut off open ground too): trimmed alone,
+    the row would step (D49).
+    (No slit test, as D59's: a side moved is refused where a neighbour touches it, and a neighbour TOUCH_M off or more
+    is left further than twice GAP_M off, the open ground that shows an outline wrong lying deeper than EDGE_M. A wall
+    shared across the side moved can be cut away whole, leaving the two at a corner: town-centre 548750613 and
+    421838039 stand 0.41 m apart there, a notch 0.4 by 0.35 m, under D59's GAP_M2.)
     Returns (the trimmed outline, oriented, in BNG, or None; what was found: "trimmed", "offset", "no trim",
     "a neighbour's roof")."""
     th, c = _orientation(poly), poly.centroid
@@ -815,6 +818,7 @@ def _trim(poly: Polygon, others: list[Polygon], neighbours: list[Polygon], pc: P
     x0, y0, x1, y1 = o.bounds
     far = 2 * GROW_M
     touching = shapely.union_all([to_frame(q) for q in others if q.distance(poly) < TOUCH_M]).buffer(TOUCH_M)
+    beside = [q for q in others if q.distance(poly) < TOUCH_M]
 
     def open_ground(g):  # at most OK_REMOVED_BUILDING of it BUILDING, at least TRIM_OPEN OPEN
         return ((_share(g, pc, step=FINE_M) or 0.0) <= OK_REMOVED_BUILDING
@@ -841,6 +845,14 @@ def _trim(poly: Polygon, others: list[Polygon], neighbours: list[Polygon], pc: P
                 found = None  # the open ground runs across it: two buildings drawn as one, not one too big
                 break
             if kept.area < poly.area / MAX_AREA_RATIO:
+                break
+            # a neighbour it touches drawn over the same open ground in line (its part of the band cut off is open
+            # ground too): trimmed alone, the row would step (D49; review of D41.2: Paws N Claws, 441743636, 1.5 m
+            # out of line with 676049742, whose strip is as open but under D44's evidence)
+            band = to_bng(half.envelope.symmetric_difference(shapely.box(x0 - far, y0 - far, x1 + far, y1 + far)))
+            if any((p := shapely.make_valid(q.intersection(band))).area >= MIN_PART_M2 and open_ground(p)
+                   for q in beside):
+                found = None
                 break
             # the side moved: OSM's sides in the strip that run along the cut (a shared wall across it is shortened)
             moved = o.boundary.difference(half)

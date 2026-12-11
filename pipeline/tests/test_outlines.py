@@ -386,6 +386,18 @@ def test_a_trim_never_moves_a_shared_wall_but_may_shorten_one():
     assert new.boundary.intersection(neighbour.buffer(1e-6)).length == pytest.approx(new.bounds[3] - 40.0)
 
 
+def test_a_trim_never_steps_a_house_out_of_line_with_its_neighbour():
+    """Review of D41.2 (town-centre 441743636, Paws N Claws): the house it touches is drawn over the same open ground
+    in line with it (under D44's evidence, so left alone): trimmed alone it would stand 1.5 m out of line (D49). Where
+    the neighbour's part of that band is roof, it stands deeper, and the house is trimmed."""
+    house, neighbour = box(40, 40, 52, 55), box(52, 40, 60, 55)
+    pc = _classes(buildings=[box(40, 40, 60, 49)])
+    assert outlines._trim(house, [neighbour], [neighbour], pc) == (None, "no trim")
+    pc = _classes(buildings=[box(40, 40, 52, 49), box(52, 40, 60, 55)])
+    new, note = outlines._trim(house, [neighbour], [neighbour], pc)
+    assert note == "trimmed" and 49.0 <= new.bounds[3] <= 49.5
+
+
 def test_a_trim_cuts_off_only_open_ground():
     """#41: what a trim cuts off is open ground: not roof (at most OK_REMOVED_BUILDING of it BUILDING), and not a
     strip only the canopy answered over (a roof could be under it, as D44 keeps)."""
@@ -736,12 +748,12 @@ def test_a_house_in_a_row_keeps_its_outline_unless_its_trim_is_open_ground():
 
 
 TRIMMED = {"budletts": {492854646}, "hempstead": {464603929}, "new-town": {454072680}, "ringles-cross": {460347873},
-           "town-centre": {421838035, 424171399, 441743636, 462396005, 548750613}}
+           "town-centre": {421838035, 424171399, 462396005, 548750613}}
 
 
 @regions.needs(*EVERY)
 def test_outlines_left_as_drawn_are_trimmed_on_one_side_where_nothing_else_explains_them():
-    """#41 (D41.2): of the 56 outlines D44 and D59 left as OSM draws them, these 9 are trimmed on one side, each to
+    """#41 (D41.2): of the 56 outlines D44 and D59 left as OSM draws them, these 8 are trimmed on one side, each to
     its building class's edge, and nothing is added. A row drawn 5 m off its houses (ringles-cross 484248781-785) and
     a house drawn 7 m off (town-centre 471248309) stay offset; Ashgrove (488343698) stays where OSM draws it: what
     a trim would keep is its neighbour's roof. A new one (a region added, the point classes remade): look at it over
