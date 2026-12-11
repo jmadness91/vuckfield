@@ -1,0 +1,23 @@
+#127 step 2 (D127.3): footway asphalt, 450 mm flags and unsealed paths by town's pieces; precast kerbs with their UVs along the rim
+
+The paving takes its materials from town's tables (D127.2's `Streets.paved_by`):
+- PAVED_MATERIALS: footway (ambientCG Asphalt031 at 1 m, worn per vertex in patches of its own), paving (Poly Haven
+  concrete_pavement_02 drawn at 2.7 m: 450 mm flags), path (Poly Haven gravel_ground_01 at 3 m).
+- SKIRT_MATERIALS: kerb under footway and flags on both sides, path under a path on both sides.
+- The kerb is drawn (textures._kerb): 915 mm precast units, joints, a worn arris and a darker foot.
+- Every street skirt's UVs (textures.kerb_uv in streets._skirt): u metres along its rim chain, v metres down from its
+  top; a closed rim starts where it turns least (textures.rim_starts).
+- Footbridge decks are footway, as their approaches.
+- glb.wrap: a texture axis that never leaves one tile (ONE_TILE) is clamped, so the kerb's top never filters its foot.
+- The three sets go into data/cache/textures with this push (pinned, fetched by tools/fetch_textures.py).
+- Tests reading roads.glb's M_paving as the pavement read every piece's top; town's one-material tests name the table.
+- #127 step 4's markings material (worn white paint) is in, for town's marking triangles; nothing draws it yet.
+
+Review: PASS-WITH-NOTES twice; notes 1, 2, 4 and 8 fixed (named values, restarts tested, clamps, the start at the
+gentlest turn), 3, 5, 7 recorded in D127.3; 44 of 44 mutants killed. Town's review of _skirt and the tests: PASS.
+Gate on aab1252 + this: 11 regions in 8.9 min. The tops by material equal town's pieces (footway 245,478 m^2 with
+345 of footbridge decks, flags 9,061, path 52,914); no skirt triangle of 1,291,810 off its UVs by over 1 mm.
+roads.glb +38.6 MB over the 11 (+33.8 %), buildings.glb +11.8 MB (+4.9 %).
+Cameras: world-builder/cameras/127-paving.json (6). UNVERIFIED in Unreal.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
