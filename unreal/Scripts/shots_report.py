@@ -9,9 +9,12 @@
     ... shots_report.py diff --reference DIR --sha <commit> [--only world] [--name quick-<sha>]
         Every screenshot the run left in Saved/Vuckfield/screenshots/ against the same file under DIR (the last full
         run's: baseline-full; for a quick run the world shots as the run found them: previous): diff % per view,
-        Saved/Vuckfield/reports/<name>/report.txt sorted by it, a pair for each view over THRESHOLD_PCT.
+        Saved/Vuckfield/reports/<name>/report.txt sorted by it, a pair for each view over THRESHOLD_PCT. Its second
+        line says which files' bytes differ from those DIR's shots were drawn with (#146: a full imports every file,
+        so `imports: N imported, M reused` is no byte check then).
     ... shots_report.py keep --into DIR [--only world]
-        Copy the screenshots into DIR (replacing it): previous (before a run), baseline-full (after a full PASS).
+        Copy the screenshots into DIR (replacing it): previous (before a run), baseline-full (after a full PASS), with
+        the files plan.json says drew them.
 
 Both shots are compared at a quarter of their size (box-averaged, DOWNSAMPLE): a pixel counts as changed when a channel
 moves by more than PIXEL_DELTA of 255; a view, when over THRESHOLD_PCT of its pixels do. Calibrated on the first quick
@@ -61,6 +64,35 @@ def diff_pct(a: Path, b: Path) -> float:
 
 def load(path: Path):
     return json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else None
+
+
+def drawn_files(out: Path = OUT) -> dict | None:
+    """{region: {file: SHA-1}, "world": {...}} from plan.json's prints: the files the last planned run drew."""
+    p = load(out / "plan.json")
+    if not p or not p.get("regions"):
+        return None
+    files = {r: v["files"] for r, v in p["regions"].items()}
+    if p.get("world"):
+        files["world"] = p["world"]["files"]
+    return files
+
+
+def new_bytes(was: dict | None, now: dict | None, ref: str) -> str:
+    """One line (#146): the files whose bytes differ from those the reference shots were drawn with."""
+    if not was or not now:
+        return f"new bytes since {ref}: not known (no file prints {'in plan.json' if was else 'kept with ' + ref})"
+    parts, same = [], 0
+    for key in sorted(set(was) | set(now)):
+        if key not in now:
+            parts.append(f"{key} (gone)")
+        elif key not in was:
+            parts.append(f"{key} (new)")
+        else:
+            changed = sorted(n for n, h in now[key].items() if was[key].get(n) != h)
+            same += len(now[key]) - len(changed)
+            if changed:
+                parts.append(f"{key}: {', '.join(changed)}")
+    return f"new bytes since {ref}: {'; '.join(parts) or 'none'} ({same} files as then)"
 
 
 def camera_pairs(sha: str, out: Path = OUT) -> dict:
@@ -138,12 +170,14 @@ def diff_report(reference: Path, sha: str, name: str, only: str | None = None, o
                            [f"{meta.get('commit', reference.name)} ({level})", f"{sha}: {pct:.1f} % changed"], [], None,
                            False, 1600, str(report / f"{i:02d}_{level}__{view}.jpg"))
     lines = [f"{len(flagged)} of {len(rows)} views changed by more than {THRESHOLD_PCT} % of pixels "
-             f"(a channel moving over {PIXEL_DELTA}/255), {sha} against {meta.get('commit', reference)}:"]
+             f"(a channel moving over {PIXEL_DELTA}/255), {sha} against {meta.get('commit', reference)}:",
+             new_bytes(meta.get("files"), drawn_files(out), meta.get("commit", reference.name))]
     lines += [f"  {pct:6.2f} %  {rel.as_posix()}" + ("  <- pair" if pct > THRESHOLD_PCT else "") for pct, rel in rows]
     if missing:
         lines.append(f"no reference for: {', '.join(missing)}")
     (report / "report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(lines[0])
+    print(lines[1])
     for pct, rel in flagged[:12]:
         print(f"  {pct:6.2f} %  {rel.as_posix()}")
     print(f"report: {report}")
@@ -158,7 +192,9 @@ def keep(into: Path, only: str | None, meta: dict, out: Path = OUT) -> None:
     if src.exists():
         shutil.copytree(src, dest)
     into.mkdir(parents=True, exist_ok=True)
-    (into / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    files = drawn_files(out)
+    (into / "meta.json").write_text(json.dumps({**meta, **({"files": files} if files else {})}, indent=2) + "\n",
+                                    encoding="utf-8")
 
 
 def main(argv=None) -> int:

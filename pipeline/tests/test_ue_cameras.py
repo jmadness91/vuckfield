@@ -267,6 +267,53 @@ def test_the_diff_report_pairs_only_views_that_changed(tmp_path):
     assert (out / "baseline-full" / "r" / "new.png").exists()
 
 
+def plan_files(out, regions, world=None):
+    """plan.json with each region's file prints (check_plan.region_print's "files") and the world's."""
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "plan.json").write_text(json.dumps({
+        "regions": {r: {"fingerprint": "x", "files": f} for r, f in regions.items()},
+        "world": {"fingerprint": "w", "files": world} if world is not None else None}))
+
+
+def test_the_diff_report_says_which_files_bytes_changed_since_the_reference(tmp_path, capsys):
+    """#146: a full imports every file afresh, so `imports: N imported, M reused` cannot say what changed; keep stores
+    the files that drew the shots it keeps, and the next diff names those whose bytes differ, region by region."""
+    report = load("shots_report")
+    out = tmp_path / "Vuckfield"
+    png(out / "screenshots" / "world" / "v.png", 100)
+    plan_files(out, {"a": {"terrain.glb": "t1", "roads.glb": "r1"}, "b": {"terrain.glb": "u1"},
+                     "gone": {"terrain.glb": "g1"}}, world={"surround.glb": "s1"})
+    report.keep(out / "baseline-full", None, {"commit": "c1"}, out=out)
+    kept = json.loads((out / "baseline-full" / "meta.json").read_text())
+    assert kept["commit"] == "c1" and kept["files"]["a"] == {"terrain.glb": "t1", "roads.glb": "r1"}
+    plan_files(out, {"a": {"terrain.glb": "t1", "roads.glb": "r2", "buildings.glb": "b2"}, "b": {"terrain.glb": "u1"},
+                     "c": {"terrain.glb": "c1"}}, world={"surround.glb": "s2"})
+    folder = report.diff_report(out / "baseline-full", "c2", "full-c2", out=out)
+    line = "new bytes since c1: a: buildings.glb, roads.glb; c (new); gone (gone); world: surround.glb (2 files as then)"
+    assert (folder / "report.txt").read_text().splitlines()[1] == line
+    assert line in capsys.readouterr().out
+    report.keep(out / "baseline-full", None, {"commit": "c2"}, out=out)  # the same plan: nothing new since
+    folder = report.diff_report(out / "baseline-full", "c3", "full-c3", out=out)
+    assert (folder / "report.txt").read_text().splitlines()[1] == "new bytes since c2: none (6 files as then)"
+
+
+def test_a_reference_kept_without_file_prints_says_the_bytes_are_not_known(tmp_path):
+    report = load("shots_report")
+    out = tmp_path / "Vuckfield"
+    png(out / "screenshots" / "world" / "v.png", 100)
+    png(out / "previous" / "world" / "v.png", 100)
+    (out / "previous" / "meta.json").write_text(json.dumps({"commit": "c1"}))  # kept before #146
+    plan_files(out, {"a": {"terrain.glb": "t1"}})
+    folder = report.diff_report(out / "previous", "c2", "quick-c2", "world", out=out)
+    assert (folder / "report.txt").read_text().splitlines()[1] == (
+        "new bytes since c1: not known (no file prints kept with c1)")
+    (out / "plan.json").write_text(json.dumps({"cameras": {}}))  # a plan with no prints
+    (out / "previous" / "meta.json").write_text(json.dumps({"commit": "c1", "files": {"a": {"terrain.glb": "t1"}}}))
+    folder = report.diff_report(out / "previous", "c2", "quick-c2", "world", out=out)
+    assert (folder / "report.txt").read_text().splitlines()[1] == (
+        "new bytes since c1: not known (no file prints in plan.json)")
+
+
 @pytest.mark.parametrize("material, found", [("M_tarmac", True), ("M_paving", True), ("M_footway", True),
                                              ("M_path", True), ("M_kerb", False), ("M_marking", False),
                                              ("M_grass", False)])
