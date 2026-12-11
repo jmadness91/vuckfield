@@ -746,8 +746,10 @@ def test_each_paved_piece_has_a_material_drawn_at_its_photographs_scale(monkeypa
     assert kerb.shape[1] == 16 * kerb.shape[0]  # 3.66 m by 0.3 m: its joints a few pixels wide
     joints = flags.mean(axis=0) < 0.85 * np.median(flags.mean(axis=0))  # dark columns: the joints across u
     assert (joints & ~np.roll(joints, 1)).sum() == 6  # 450 mm flags, 6 a 2.7 m tile, procedural too
-    top, face = kerb[-max(2, kerb.shape[0] // 40):].mean(), kerb[kerb.shape[0] // 2].mean()
-    assert abs(top - face) > 4  # the arris shaded into the colour (no normal map without the sets)
+    face = np.flipud(kerb.mean(axis=2))[int(0.15 * kerb.shape[0]):int(0.3 * kerb.shape[0])].mean(axis=0)  # 45-90 mm
+    dark = face < 0.8 * np.median(face)
+    # the joints' shade painted into the colour (no normal map without the sets): 0.34 of the face, unshaded 0.61
+    assert face[dark].mean() < 0.45 * face[~dark].mean()
 
 
 def _upright_kerb():
@@ -775,7 +777,7 @@ def test_the_kerb_is_units_with_their_joints_an_arris_and_a_darker_foot():
     assert np.all(np.abs(u[dark] - unit * np.floor(u[dark] / unit) - textures.KERB_JOINT_M / 2)
                   <= textures.KERB_JOINT_M / 2 + du)  # each a joint wide
     tones = [luma[face][:, (np.floor(u / unit) == k) & ~dark].mean() for k in range(n)]
-    assert max(tones) - min(tones) > 8  # each unit its own (+-4.5 %, against +-1 % of speckle)
+    assert max(tones) - min(tones) > 15  # each unit its own: 21.8 levels apart (its speckle alone leaves under 15)
     green = nrm[..., 1] - 0.5  # OpenGL: + is up the image as stored, which is down the kerb
     assert green[d < 0.6 * textures.KERB_ARRIS_M][:, ~dark].mean() < -0.1  # the arris faces up, out of the face
     assert abs(green[face][:, ~dark].mean()) < 0.02
