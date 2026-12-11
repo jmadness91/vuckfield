@@ -176,6 +176,7 @@ def fake_unreal(saved_dir, fail_import=None):
             # as Interchange imports: float16 UVs, a distance field at the project's scale; vertex colours if any
             mesh.build = FakeSettings(use_full_precision_u_vs=False, distance_field_resolution_scale=1.0)
             mesh.colours = True
+            mesh.get_name = lambda key=key: key  # a one-mesh glb is imported under its file's name
             mesh.get_num_triangles = lambda lod, key=key: MANIFEST["files"].get(key, {}).get("triangles", 0)
             imported[t.destination_path] = meshes_at[path] = mesh
             t.objects = (mesh, object())  # plus a non-mesh (material) the importer must ignore
@@ -672,7 +673,8 @@ def test_uvs_left_in_float16_fail_the_map_check(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("glb_colours,mesh_colours,ok", [("all", False, False), ("all", True, True),
-                                                          (None, False, True), ("some", False, False)])
+                                                          (None, False, True), ("some", False, False),
+                                                          ("some", True, True)])
 def test_vertex_colours_the_glb_gives_must_arrive(tmp_path, glb_colours, mesh_colours, ok):
     u = fake_unreal(tmp_path)
     real_import = u.AssetToolsHelpers.get_asset_tools().import_asset_tasks
@@ -687,7 +689,9 @@ def test_vertex_colours_the_glb_gives_must_arrive(tmp_path, glb_colours, mesh_co
     with mock.patch.dict(sys.modules, {"unreal": u}):
         try:
             ue = session(tmp_path, u)
-            ue._glb_has_colours = lambda path: glb_colours
+            # each glTF mesh: (name, primitives coloured, primitives); "some" as roads.glb since D127.1 (#138)
+            ue._glb_mesh_colours = lambda path: {"all": [("Terrain_0", 1, 1)], None: [("Terrain_0", 0, 1)],
+                                                 "some": [("Roads_0", 1, 1), ("Roads_1", 0, 1)]}[glb_colours]
             verdict = ue.build_level("nursery-lane")
         finally:
             sys.path.remove(str(UE_PY))
@@ -704,6 +708,51 @@ def test_the_glb_says_whether_its_primitives_carry_vertex_colours(tmp_path):
         path = _glb(tmp_path / f"{want}.glb", {"asset": {"version": "2.0"}, "meshes": [{"primitives": prims}]})
         assert ue._glb_has_colours(path) == want
     assert ue._glb_has_colours(str(tmp_path / "missing.glb")) is None
+    # #138: mesh by mesh, by the glTF mesh's name (Interchange names each imported mesh after it)
+    path = _glb(tmp_path / "roads.glb", {"asset": {"version": "2.0"}, "meshes": [
+        {"name": "Roads_0", "primitives": [prim("COLOR_0")]}, {"name": "Roads_1", "primitives": [prim()]},
+        {"primitives": [prim("COLOR_0"), prim()]}]})
+    assert ue._glb_mesh_colours(path) == [("Roads_0", 1, 1), ("Roads_1", 0, 1), (None, 1, 2)]
+    assert ue._glb_has_colours(path) == "some" and ue._glb_mesh_colours(str(tmp_path / "missing.glb")) == []
+
+
+TARMAC, PAVING, SPAN = ("Roads_0", 1, 1), ("Roads_1", 0, 1), ("Roads_2", 1, 1)  # one primitive each, as built
+
+
+@pytest.mark.parametrize("rows,meshes,lost", [
+    # roads.glb since D127.1: tarmac coloured, paving not (Unreal reports it without colours); each imported mesh is
+    # named after its glTF mesh. The issue's own case: the carriageway lost beside a bridge span that kept them
+    ([TARMAC, PAVING, SPAN], {"Roads_0": False, "Roads_1": False, "Roads_2": True}, 1),
+    ([TARMAC, PAVING, SPAN], {"Roads_0": True, "Roads_1": False, "Roads_2": True}, 0),
+    ([TARMAC, PAVING, SPAN], {"Roads_0": False, "Roads_1": False, "Roads_2": False}, 2),
+    ([TARMAC, PAVING], {"Roads_0": False, "Roads_1": False}, 1),
+    # the same with paving of two primitives: the count could not tell, the names must
+    ([TARMAC, ("Roads_1", 0, 2), SPAN], {"Roads_0": False, "Roads_1": False, "Roads_2": True}, 1),
+    # a glTF mesh coloured in part is a coloured mesh: its import must have them
+    ([("Roads_0", 1, 2), PAVING], {"Roads_0": False, "Roads_1": False}, 1),
+    # names that do not match (a one-mesh glb imported under its file's name, Interchange merging or splitting): by
+    # count, the meshes lacking colours no more than the plain primitives, and not every mesh
+    ([TARMAC, ("Roads_1", 0, 2)], {"roads": False}, 1),
+    ([TARMAC, ("Roads_1", 0, 2)], {"a": True, "b": False, "c": False}, 0),
+    ([TARMAC, PAVING], {"a": True, "b": False, "c": False}, 1),
+    ([("Roads_0", 1, 2), PAVING], {"a": True, "b": False, "c": False}, 0),  # split per primitive
+    # one coloured mesh imported under another name: not by name (it would go unchecked), by count
+    ([TARMAC, PAVING, SPAN], {"Roads_0": True, "Roads_1": False, "x": False}, 1),
+    ([(None, 1, 1), PAVING], {"Roads_1": False, "x": True}, 0),  # an unnamed glTF mesh: by count
+    ([(None, 1, 1), PAVING], {"Roads_1": False, "x": False}, 1),
+    # every primitive coloured: every mesh must be
+    ([("Terrain_0", 1, 1)], {"terrain": False}, 1),
+    ([("A", 2, 2), ("B", 1, 1)], {"A": True, "B": True}, 0),
+    ([("A", 2, 2), ("B", 1, 1)], {"A": True, "B": False}, 1),
+])
+def test_a_mesh_that_should_be_coloured_and_is_not_is_lost(tmp_path, rows, meshes, lost):
+    """#138: since D127.1 roads.glb colours its tarmac and not its paving; the check passed unless every imported mesh
+    lacked colours, so a lost carriageway beside a coloured bridge span went unseen."""
+    u = fake_unreal(tmp_path)
+    ue = _import_ue(u)
+    ue._glb_mesh_colours = lambda path: rows
+    fakes = [types.SimpleNamespace(get_name=lambda n=n: n, colours=c) for n, c in meshes.items()]
+    assert ue._colours_lost(fakes, "x.glb") == lost
 
 
 def test_the_world_reuses_what_the_region_levels_imported_in_the_same_session(tmp_path):

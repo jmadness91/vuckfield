@@ -216,14 +216,25 @@ def _half_precision_uvs(meshes):
 
 def _colours_lost(meshes, path):
     """How many of the meshes lack the vertex colours (COLOR_0) their glb gives (the textures lane tints ground with
-    them; M_Default multiplies base colour by them): 0 expected. A glb without COLOR_0 has nothing to lose."""
-    has = _glb_has_colours(path)
-    if not has:
+    them; M_Default multiplies base colour by them): 0 expected. A glb without COLOR_0 has nothing to lose; one with
+    them on every primitive, every mesh must have them. One coloured in part (roads.glb since D127.1: the tarmac, not
+    the paving) is checked mesh by mesh (#138): Interchange names each imported mesh after its glTF mesh / node (the
+    pipeline names both `<Prefix>_<i>`, build.py), so each coloured glTF mesh's own import must have them. If the
+    names do not match (a one-mesh glb is imported under its file's name), by count: the meshes lacking colours may
+    not outnumber the glb's primitives without them, nor be all."""
+    rows = _glb_mesh_colours(path)  # the glb read once (west-park's roads.glb is 15 MB)
+    coloured_prims, prims = sum(n for _, n, _ in rows), sum(total for _, _, total in rows)
+    if not coloured_prims:
         return 0
     sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    lacking = sum(1 for m in meshes if not sms.has_vertex_colors(m))
-    # every primitive coloured: every mesh must be; some: Interchange may have split them out, so at least one
-    return lacking if has == "all" else int(lacking == len(meshes))
+    lacking = [m for m in meshes if not sms.has_vertex_colors(m)]
+    if coloured_prims == prims:  # every primitive coloured: every mesh must be
+        return len(lacking)
+    coloured = {name for name, n, total in rows if n}
+    if None not in coloured and coloured <= {m.get_name() for m in meshes}:
+        lost = {m.get_name() for m in lacking}
+        return sum(1 for name in coloured if name in lost)
+    return max(int(len(lacking) == len(meshes) > 0), len(lacking) - sum(total - n for _, n, total in rows))
 
 
 def _save_level(les):
@@ -722,16 +733,26 @@ def _white(doc, data, index):
     return raw == bytes([255]) * len(raw)
 
 
-def _glb_has_colours(path):
-    """"all" if every primitive of the glb has vertex colours (COLOR_0) that are not all white, "some", or None."""
+def _glb_mesh_colours(path):
+    """[(glTF mesh name or None, its primitives with vertex colours (COLOR_0) that are not all white, its primitives)]
+    for each of the glb's meshes; [] if it cannot be read."""
     got = _glb_json(path, binary=True)
     if not got:
-        return None
+        return []
     doc, data = got
-    prims = [p for m in doc.get("meshes", []) for p in m.get("primitives", [])]
-    coloured = sum(1 for p in prims if "COLOR_0" in p.get("attributes", {})
-                   and not _white(doc, data, p["attributes"]["COLOR_0"]))
-    return None if not coloured else "all" if coloured == len(prims) else "some"
+    rows = []
+    for m in doc.get("meshes", []):
+        prims = m.get("primitives", [])
+        rows.append((m.get("name"), sum(1 for p in prims if "COLOR_0" in p.get("attributes", {})
+                                        and not _white(doc, data, p["attributes"]["COLOR_0"])), len(prims)))
+    return rows
+
+
+def _glb_has_colours(path):
+    """"all" if every primitive of the glb has vertex colours (COLOR_0) that are not all white, "some", or None."""
+    rows = _glb_mesh_colours(path)
+    coloured, prims = sum(n for _, n, _ in rows), sum(total for _, _, total in rows)
+    return None if not coloured else "all" if coloured == prims else "some"
 
 
 def _glb_maps(path):
