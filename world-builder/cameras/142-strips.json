@@ -1,0 +1,9 @@
+{
+  "issue": 142,
+  "lane": "town",
+  "what": "#142 (D142.1): each strip of one paved piece along another joins it; all still drawn as paving, so the world should look as before, but for a 4.3 cm gap in the pavement at ringles-cross, closed",
+  "cameras": [
+    {"id": "ringles-cross-path-end", "from": "548347.6,122046.5,1.8", "look": "548349.1,122052.7,0.05", "note": "ringles-cross, a dirt path's round end at a footway: the 4.3 cm x 0.22 m gap in the paving's top there should be gone"},
+    {"id": "town-centre-high-street-flags", "from": "547322.0,121366.0,2.5", "look": "547327.5,121370.3,0.05", "note": "town-centre, High Street: a 1.7 m strip of flags along the sealed pavement is sealed now; drawn as before while every piece is paving"}
+  ]
+}
