@@ -833,3 +833,15 @@ def test_a_kerbs_uvs_run_along_its_top_round_every_rim_surface_mesh_draws():
             assert np.allclose(du[~same], run[~same], atol=1e-4), (du[~same] - run[~same]).max()
         corners = np.unique(f.ravel())
         assert np.allclose(uv[corners, 1], top_y[place[corners]] - v3[corners, 1], atol=1e-6)
+
+
+def test_road_markings_are_worn_white_paint():
+    """#127 step 4's material (the markings' triangles are town's): white, the tarmac showing through a tenth or so of
+    it, at MARKING_TILE_M a repeat, tiling."""
+    a = np.asarray(textures.image("marking"), float)
+    assert meshes._tile("marking") == textures.MARKING_TILE_M and textures.source("marking") == "procedural"
+    luma = a.mean(axis=2)
+    worn = luma < 0.75 * np.mean(textures.MARKING_COLOUR)
+    assert 0.05 < worn.mean() < 0.25
+    assert abs(luma[~worn].mean() - np.mean(textures.MARKING_COLOUR)) < 6
+    assert luma[worn].mean() < 0.75 * luma[~worn].mean()
