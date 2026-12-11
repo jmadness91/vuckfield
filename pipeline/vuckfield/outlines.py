@@ -49,7 +49,7 @@ from shapely.geometry import Polygon
 from shapely.geometry.polygon import orient
 
 from .osm import Way
-from .sources import POINT_CLASSES_FILE
+from .sources import POINT_CLASSES_FILE, POINT_TOPS_FILE
 
 UNKNOWN, OPEN, HIDDEN, BUILDING = 0, 1, 2, 3
 DISC_M = 1.0            # cells are labelled by the returns within this radius (~8 returns at 2.5 / m^2)
@@ -161,6 +161,70 @@ def load(cache_dir: Path, bbox: tuple[float, float, float, float] | None = None)
             raise ValueError(f"{path} covers {pc.bounds}, not the region {bbox}: remake it (python "
                              f"tools/point_classes.py {cache_dir.name}) and refresh the CI seed")
     return pc
+
+
+class PointTops:
+    """#59: per 0.5 m cell, the highest return of a laser pulse that came back more than once (it saw through
+    something there: scaffolding, rails, branches, wires), in m above the DTM; 0 where there is none
+    (tools/point_classes.py, data/cache/<region>/point_tops_2020.tif)."""
+
+    def __init__(self, cm: np.ndarray, west: float, north: float, res: float):
+        self.h = np.asarray(cm, np.float64) / 100.0
+        self.west, self.north, self.res = west, north, res
+
+    @classmethod
+    def from_geotiff(cls, path: Path) -> "PointTops":
+        with rasterio.open(path) as ds:
+            if ds.crs.to_epsg() != 27700:
+                raise ValueError(f"{path}: expected EPSG:27700, got {ds.crs}")
+            return cls(ds.read(1), ds.bounds.left, ds.bounds.top, ds.res[0])
+
+    @property
+    def bounds(self) -> tuple[float, float, float, float]:
+        rows, cols = self.h.shape
+        return self.west, self.north - rows * self.res, self.west + cols * self.res, self.north
+
+    def cells(self, geom) -> tuple[np.ndarray, np.ndarray]:
+        """The centres (BNG) of the cells whose centre lies in `geom`."""
+        x0, y0, x1, y1 = geom.bounds
+        c = np.arange(math.floor((x0 - self.west) / self.res), math.ceil((x1 - self.west) / self.res))
+        r = np.arange(math.floor((self.north - y1) / self.res), math.ceil((self.north - y0) / self.res))
+        e, n = np.meshgrid(self.west + (c + 0.5) * self.res, self.north - (r + 0.5) * self.res)
+        e, n = e.ravel(), n.ravel()
+        inside = shapely.contains_xy(geom, e, n)
+        return e[inside], n[inside]
+
+    def at(self, e, n) -> np.ndarray:
+        """Heights above the DTM at BNG points (the cell each lies in); 0 off the raster."""
+        e, n = np.asarray(e, dtype=np.float64), np.asarray(n, dtype=np.float64)
+        rows, cols = self.h.shape
+        col = np.floor((e - self.west) / self.res).astype(np.int64)
+        row = np.floor((self.north - n) / self.res).astype(np.int64)
+        ok = (col >= 0) & (col < cols) & (row >= 0) & (row < rows)
+        out = np.zeros(e.shape)
+        out[ok] = self.h[row[ok], col[ok]]
+        return out
+
+
+def load_tops(cache_dir: Path, bbox: tuple[float, float, float, float] | None = None) -> PointTops | None:
+    """The region's see-through tops (#59), as `load` the point classes: made by tools/point_classes.py, never
+    downloaded by the build; missing, said on stderr (2020 shells the point cloud sees stay flat) and an error under
+    VUCKFIELD_OFFLINE=1; refused when they do not cover `bbox`."""
+    path = cache_dir / POINT_TOPS_FILE
+    how = (f"make them where laspy[lazrs] is installed (python tools/point_classes.py {cache_dir.name}) and refresh "
+           f"the CI seed (python tools/publish_source_data.py)")
+    if not path.exists():
+        if os.environ.get("VUCKFIELD_OFFLINE") == "1":
+            raise FileNotFoundError(f"{path} is not in the source-data cache and VUCKFIELD_OFFLINE=1: {how}")
+        print(f"WARNING: no point tops for {cache_dir.name} ({path}): a 2020 shell the point cloud sees is drawn "
+              f"flat (#59); {how}", file=sys.stderr)
+        return None
+    tops = PointTops.from_geotiff(path)
+    if bbox is not None:
+        w, s, e, n = tops.bounds
+        if w > bbox[0] + 1e-6 or s > bbox[1] + 1e-6 or e < bbox[2] - 1e-6 or n < bbox[3] - 1e-6:
+            raise ValueError(f"{path} covers {tops.bounds}, not the region {bbox}: {how}")
+    return tops
 
 
 @dataclass(frozen=True)

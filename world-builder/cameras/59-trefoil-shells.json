@@ -1,0 +1,15 @@
+{
+  "issue": 59,
+  "lane": "buildings",
+  "what": "Ridgewood's 2020 shells the point cloud sees, flat decks with scaffold on them, take the default pitched roof: 18, 20, 53 and 55 Trefoil Way and the blocks of flats at 23-33 and 35-51",
+  "cameras": [
+    {"id": "trefoil-53-55", "from": "547214.0,119396.5", "look": "547214.5,119404.0,6.5",
+     "note": "53 and 55 Trefoil Way, flat at 4.5 m before: pitched, at the default 5.2 m eave, as their neighbours"},
+    {"id": "trefoil-18-20", "from": "547256.0,119442.0", "look": "547256.9,119430.4,4.5",
+     "note": "18 and 20 Trefoil Way, flat at 2.8 m before (a first-floor deck): pitched, two storeys"},
+    {"id": "trefoil-23-33", "from": "547193.6,119383.2", "look": "547189.0,119392.0,6.5",
+     "note": "the flats at 23-33 Trefoil Way, flat at 2.9 m before: the apartments' default, 9 m to the eaves, pitched"},
+    {"id": "trefoil-35-51", "from": "547205.4,119442.0", "look": "547188.5,119424.2,4.0",
+     "note": "the flats at 35-51 Trefoil Way, two flat wings at 3.0 and 3.4 m before: the apartments' default, pitched"}
+  ]
+}

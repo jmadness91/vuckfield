@@ -8,7 +8,7 @@ import trimesh
 from shapely import affinity
 from shapely.geometry import Polygon
 
-from vuckfield import roofs
+from vuckfield import outlines, roofs
 from vuckfield.osm import Way
 from vuckfield.terrain import Terrain
 
@@ -252,6 +252,160 @@ def test_a_house_the_point_cloud_does_not_see_flat_at_two_storeys_is_a_shell():
     assert roofs.fit_roof(way, dtm, dsm, seen=False).shape == "flat"
     dtm, dsm = lidar_for(way, "gabled", 5.0, 3.0)
     assert roofs.fit_roof(way, dtm, dsm, seen=False).shape == "gabled"
+
+
+SITE = (547150.0, 119460.0)  # west, north of the synthetic LIDAR below: ridgewood's estate
+
+
+def _estate_way(deg=30.0, tags=None):
+    """A 10 x 7 m outline at ridgewood's estate, turned `deg` about its first corner."""
+    plan = affinity.rotate(Polygon([(547175, 119425), (547185, 119425), (547185, 119432), (547175, 119432)]), deg,
+                           origin=(547175, 119425))
+    return Way(7, tags or {"building": "house"}, list(plan.exterior.coords))
+
+
+def _site(way, eave, rails=None, shape="flat", rise=0.0, size=60.0):
+    """#59: a `shape` roof `eave` m over flat ground round `way`: the DTM and the DSM at 0.25 m, and the point cloud's
+    see-through tops at 0.5 m, `rails(e, n)` giving each cell's top over the DTM (0: none) from its centre."""
+    west, north = SITE
+    k = int(size / 0.25)
+    X, Y = np.meshgrid(west + (np.arange(k) + 0.5) * 0.25, north - (np.arange(k) + 0.5) * 0.25)
+    frame = roofs.Frame.of(way.polygon())
+    a, b = frame.to_ab(X, Y)
+    inside = shapely.contains_xy(way.polygon(), X, Y)
+    dtm = Terrain(np.full((k, k), GROUND), west, north, 0.25)
+    dsm = Terrain(GROUND + np.where(inside, eave + rise * roofs._f(shape, a, b, frame), 0.0), west, north, 0.25)
+    m = int(size / 0.5)
+    E, N = np.meshgrid(west + (np.arange(m) + 0.5) * 0.5, north - (np.arange(m) + 0.5) * 0.5)
+    cm = np.zeros((m, m)) if rails is None else np.round(rails(E, N) * 100)
+    return dtm, dsm, outlines.PointTops(cm.astype(np.uint16), west, north, 0.5)
+
+
+def _along_walls(way, top):
+    """Tops `top` m over the ground in every cell within 0.5 m of the outline's walls (a scaffold round a deck)."""
+    walls = way.polygon().boundary
+    return lambda e, n: np.where(shapely.distance(walls, shapely.points(e, n)) < 0.5, top, 0.0)
+
+
+@pytest.mark.parametrize("deck", [2.8, 4.5])
+def test_a_flat_home_with_scaffold_standing_on_its_deck_is_a_shell(deck):
+    """#59: ridgewood's estate was half built in January 2020. The point cloud sees 18, 20, 53 and 55 Trefoil Way and
+    two blocks of flats, flat at 2.8-4.5 m among pitched houses: decks with guard rails ~1 m over them and a scaffold's
+    next lift, which the laser saw through. Such a home takes the default roof; a flat roof keeps its fit when nothing
+    see-through stands on it, or only what stands lower (a parapet's height) or higher (a tree), and so does any home
+    the mapper tagged flat, any roof fitted pitched and any building that is not a home."""
+    way = _estate_way()
+    dtm, dsm, tops = _site(way, deck, _along_walls(way, deck + 1.0))
+    assert roofs.fit_roof(way, dtm, dsm).shape == "flat"            # without the tops, as before
+    shells = {}
+    assert roofs.fit_roof(way, dtm, dsm, tops=tops, shells=shells) is None and shells == {"scaffolded": 1}
+    for kind in ("apartments", "semidetached_house", "yes"):
+        home = _estate_way(tags={"building": kind})
+        assert roofs.fit_roof(home, dtm, dsm, tops=tops) is None, kind
+    for tags in ({"building": "commercial"}, {"building": "garages"},
+                 {"building": "house", "roof:shape": "flat"}):
+        assert roofs.fit_roof(_estate_way(tags=tags), dtm, dsm, tops=tops).shape == "flat", tags
+    _, _, none = _site(way, deck)
+    assert roofs.fit_roof(way, dtm, dsm, tops=none).shape == "flat"
+    for over in (0.5, 2.3):  # under a rail's height; over the next lift's (a branch)
+        _, _, t = _site(way, deck, _along_walls(way, deck + over))
+        assert roofs.fit_roof(way, dtm, dsm, tops=t).shape == "flat", over
+    for over in (0.7, 2.1):
+        _, _, t = _site(way, deck, _along_walls(way, deck + over))
+        assert roofs.fit_roof(way, dtm, dsm, tops=t) is None, over
+    dtm, dsm, tops = _site(way, deck, _along_walls(way, deck + 1.0), "gabled", 3.0)
+    assert roofs.fit_roof(way, dtm, dsm, tops=tops).shape == "gabled"  # a roof on, the scaffold still up
+
+
+def test_scaffold_must_stand_along_enough_of_the_walls():
+    """#59: at least SCAFFOLD_M2_PER_M of cells per metre of outline. Square to the grid at the real origin: one row of
+    cells along the 10 m south wall is 5.0 m^2 on a 34 m outline (0.147: a flat roof), one cell more past its corner
+    5.25 (0.154: a shell)."""
+    way = _estate_way(deg=0.0)
+    for cells, shell in ((20, False), (21, True)):
+        def rails(e, n, cells=cells):
+            return np.where((np.abs(n - 119424.75) < 0.01) & (e > 547175) & (e < 547175 + 0.5 * cells), 3.8, 0.0)
+        dtm, dsm, tops = _site(way, 2.8, rails)
+        assert (roofs.fit_roof(way, dtm, dsm, tops=tops) is None) == shell, cells
+
+
+def test_scaffold_is_read_where_the_building_stands():
+    """#59: an outline drawn 14 m south of its building (an offset street, D49/D50: fit_roof's `shift`) is read where
+    the building stands, its deck and the scaffold on it alike."""
+    stands = _estate_way()
+    drawn = Way(7, {"building": "house"}, [(x, y - 14.0) for x, y in stands.coords])
+    dtm, dsm, tops = _site(stands, 2.8, _along_walls(stands, 3.8))
+    assert roofs.fit_roof(drawn, dtm, dsm, True, (0.0, 14.0)).shape == "flat"
+    assert roofs.fit_roof(drawn, dtm, dsm, True, (0.0, 14.0), tops) is None
+
+
+def test_a_home_fitted_as_flat_wings_with_scaffold_on_them_is_a_shell():
+    """#59: 35-51 Trefoil Way, a block of flats, fitted as two flat wings (2.96 and 3.44 m): an L of apartments, its
+    arms' decks 2.8 and 4.0 m high, rails 1 m over each; a roof with a pitched wing is no shell."""
+    plan = affinity.rotate(Polygon([(547175, 119425), (547191, 119425), (547191, 119431), (547181, 119431),
+                                    (547181, 119439), (547175, 119439)]), 30.0, origin=(547175, 119425))
+    arm = affinity.rotate(shapely.box(547181, 119425, 547191, 119431), 30.0, origin=(547175, 119425))
+    way = Way(7, {"building": "apartments"}, list(plan.exterior.coords))
+    west, north = SITE
+    X, Y = np.meshgrid(west + (np.arange(240) + 0.5) * 0.25, north - (np.arange(240) + 0.5) * 0.25)
+    deck = np.where(shapely.contains_xy(arm.buffer(-0.01), X, Y), 4.0, 2.8)
+    dsm = Terrain(GROUND + np.where(shapely.contains_xy(plan, X, Y), deck, 0.0), west, north, 0.25)
+    dtm = Terrain(np.full((240, 240), GROUND), west, north, 0.25)
+    roof = roofs.fit_roof(way, dtm, dsm)
+    assert roof.shape == "complex" and sorted(round(w.eave, 1) for w in roof.wings) == [2.8, 4.0]
+    walls = plan.boundary
+    E, N = np.meshgrid(west + (np.arange(120) + 0.5) * 0.5, north - (np.arange(120) + 0.5) * 0.5)
+    top = np.where(shapely.contains_xy(arm.buffer(0.6), E, N), 5.0, 3.8)
+    rails = np.where(shapely.distance(walls, shapely.points(E, N)) < 0.5, top, 0.0)
+    tops = outlines.PointTops(np.round(rails * 100).astype(np.uint16), west, north, 0.5)
+    shells = {}
+    assert roofs.fit_roof(way, dtm, dsm, tops=tops, shells=shells) is None and shells == {"scaffolded": 1}
+
+
+def test_a_shells_deck_is_flat():
+    """#59: DECK_SHARE of the roof's samples within DECK_WITHIN_M of it: a flat roof fitted over something rougher
+    (a pitched roof read as flat wings, town-centre's 25 Woodlands Close: 0.78) is no deck."""
+    way = _estate_way()
+    dtm, dsm, tops = _site(way, 2.8, _along_walls(way, 3.8))
+    pts = roofs.footprint_samples(way, inset=1.0)
+    roof = roofs.Roof("flat", GROUND, 2.8, 0.0, "lidar")
+    for share, deck in ((0.75, False), (0.85, True)):
+        h = np.full(len(pts), 2.8)
+        h[int(len(pts) * share):] += 0.3  # off the deck by more than DECK_WITHIN_M
+        h[:int(len(pts) * share)] += 0.2  # on it, within
+        assert roofs._scaffolded(way, roof, pts, h, dtm, tops, (0.0, 0.0)) == deck, share
+
+
+SCAFFOLDED = {1082551500: "18", 1355410271: "20", 1160659297: "23;25;27;29;31;33",
+              1160659296: "35;37;39;41;43;45;47;49;51", 1160659299: "53", 1082551503: "55"}  # Trefoil Way
+
+
+@regions.needs("ridgewood")
+def test_ridgewoods_shells_with_scaffold_on_their_decks_take_the_default_roof():
+    """#59: the six homes of Trefoil Way the point cloud saw as decks with scaffold on them take the default roof, as
+    D54's shells it did not see. No other building in any region does: every flat roof in eleven regions was measured
+    (the nearest home, a pitched roof read as flat wings, at 0.12 m^2/m and a deck share of 0.78)."""
+    from test_outlines import _need_tops
+    _need_tops("ridgewood")
+    rr = _roof_report()
+    _, dtm, dsm, ways = rr.region_buildings("ridgewood")
+    by_id = {w.id: w for w in ways}
+    for wid, num in SCAFFOLDED.items():
+        w = by_id[wid]
+        assert (w.tags.get("addr:street"), w.tags.get("addr:housenumber")) == ("Trefoil Way", num)
+        args = (w, dtm, dsm, wid not in rr.UNSEEN["ridgewood"], rr.SHIFTS["ridgewood"].get(wid, (0.0, 0.0)))
+        alone = roofs.fit_roof(*args)
+        assert alone is not None and all(x.shape == "flat" for x in (alone.wings or (alone,))), num
+        shells = {}
+        assert roofs.fit_roof(*args, rr.TOPS["ridgewood"], shells) is None and shells == {"scaffolded": 1}, num
+    every = sorted(p.stem for p in (Path(__file__).resolve().parents[2] / "regions").glob("*.json"))
+    built = [rid for rid in every if regions.built(rid)]
+    for rid in built:
+        counts = regions.manifest(rid)["counts"]
+        if "roof_shells" not in counts:
+            pytest.skip(f"{rid} built before #59's roof_shells: python -m vuckfield build changed")
+        assert counts["roof_shells"]["scaffolded"] == (len(SCAFFOLDED) if rid == "ridgewood" else 0), rid
+    assert regions.manifest("ridgewood")["counts"]["roof_shells"]["not_seen"] == 3  # D54's: 59, 61, 24 Red Clover Road
 
 
 FOOTPRINTS = {

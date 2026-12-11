@@ -164,6 +164,10 @@ one run); "a D number is not yours until it is on main" (D108.1).
   `finish_loading_before_screenshot()`, which the engine source (installed with UE, `Engine/Source`) shows finishes
   all asset compilation, distance fields included, and streams all textures. Before naming a missing wait as a cause,
   read what the shot path already calls, down to the engine's source.
+- 2026-12-11 (buildings, #59): a `git archive` copy with data/cache junctioned into it (to build like for like) must
+  lose the junction first (`cmd //c rmdir <copy>\data\cache`) before the copy is deleted: `rm -rf` may follow it into
+  the shared cache. And `world-builder/mutate.py --work DIR` stops with FileExistsError when DIR is left from a run:
+  give each run a new DIR (1 min lost).
 
 ## Town
 
@@ -471,6 +475,16 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-10 (buildings, #131): `np.allclose` at BNG magnitudes passes anything within 5 m: its default `rtol` (1e-5)
   is relative to 547,900. A test "at a real origin" was blind until `rtol=0` (caught before the push). Give
   `rtol=0` and an `atol` in metres wherever coordinates are absolute.
+- **2026-12-11 (buildings, #59): look at the points before choosing what to read from a raster made of them.** A side
+  view of the returns round each flat roof (`buildings-s17\side59.py`, one picture) showed every 2020 shell carrying
+  a scaffold: rails ~1 m over its deck, which the laser saw through. The products the pipeline had lose it: the EA's
+  1 m first-return DSM over 53 and 55 Trefoil Way's decks reads 0.11 m^2/m against a real flat roof's 0.31, and the
+  class counts give 55 4 % unclassified. Binned from the points (the highest multi-return return per cell), the six
+  shells read 0.18-0.45 and no other flat roof in eleven regions over 0.07 on a flat deck.
+- 2026-12-11 (buildings, #59): a tool that remakes a shared cache file for every region can change a region whose file
+  was made from other inputs. Rerun for all eleven, `point_classes.py` gave budletts a raster of another extent (its
+  cached one was made for the bbox before D32.2); its outlines would have moved. Install only the new file, and
+  compare every file a tool rewrites with what is there before it goes into data/cache.
 
 ## Textures
 

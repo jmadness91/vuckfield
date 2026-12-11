@@ -363,6 +363,62 @@ def test_point_classes_bins_points_by_class(tmp_path):
     assert pc.at(0.3, 9.7) == outlines.BUILDING
 
 
+def test_point_tops_keep_the_highest_see_through_return(tmp_path):
+    """#59: per 0.5 m cell, the highest return of a pulse that came back more than once, in cm above the DTM (a
+    scaffold's rails over a deck); a single return (a roof, a parapet) or one under the DTM leaves a cell at 0."""
+    tool = _tool("point_classes")
+    x = np.array([1.1, 1.2, 1.3, 1.4, 5.2, 5.3, 9.9, 10.0, 7.0])
+    y = np.array([8.9, 8.8, 8.7, 8.6, 0.2, 0.3, 5.0, 5.0, 3.0])
+    h = np.array([3.0, 4.054, 2.0, 9.0, -0.3, 1.0, 2.5, 2.5, 0.004])
+    returns = np.array([2, 3, 2, 1, 2, 1, 2, 2, 4])  # 9.0 and 1.0 are single returns; x = 10.0 is past the edge
+    tops = tool.bin_tops(x, y, h, returns, 0, 0, 10, 10)
+    assert tops.shape == (20, 20) and tops.dtype == np.uint16
+    assert tops[2, 2] == 405                       # the highest of three, not the single return over them
+    assert tops[19, 10] == 0                       # under the DTM, and a single return
+    assert tops[10, 19] == 250 and tops[14, 14] == 1  # 4 mm over the DTM is 1 cm, not "none"
+    assert (tops > 0).sum() == 3
+    tool.bin_tops(np.array([1.2, 1.2]), np.array([8.8, 8.8]), np.array([5.0, 1.0]), np.array([2, 2]), 0, 0, 10, 10,
+                  out=tops)                        # a later chunk raises a cell ...
+    tool.bin_tops(np.array([9.9]), np.array([5.0]), np.array([1.0]), np.array([2]), 0, 0, 10, 10, out=tops)
+    assert tops[2, 2] == 500 and tops[10, 19] == 250  # ... and never lowers one
+    out = tmp_path / sources.POINT_TOPS_FILE
+    tool.write_tops(tops, 0.0, 10.0, out)
+    pt = outlines.PointTops.from_geotiff(out)
+    assert pt.bounds == (0.0, 0.0, 10.0, 10.0) and pt.res == 0.5
+    assert pt.at(1.2, 8.8) == pytest.approx(5.0) and pt.at(3.0, 3.0) == 0.0 and pt.at(-1.0, 5.0) == 0.0
+    assert pt.at(9.9, 5.0) == pytest.approx(2.5) and pt.at(5.0, 9.9) == 0.0  # rows north to south, columns east
+    e, n = pt.cells(box(1.0, 1.0, 2.0, 3.0))       # the cells whose centre lies inside
+    assert sorted(set(e.tolist())) == [1.25, 1.75] and sorted(set(n.tolist())) == [1.25, 1.75, 2.25, 2.75]
+    assert len(e) == 8
+    e, n = pt.cells(box(1.1, 1.1, 1.9, 2.9))       # off the grid's lines: the same cells
+    assert len(e) == 8 and sorted(set(e.tolist())) == [1.25, 1.75]
+
+
+def test_missing_or_stale_point_tops_are_said_and_fail_offline(tmp_path, monkeypatch, capsys):
+    """#59: as the point classes (review of D44): a missing raster is said, an error in CI, refused when stale."""
+    monkeypatch.delenv("VUCKFIELD_OFFLINE", raising=False)
+    assert outlines.load_tops(tmp_path / "nowhere") is None
+    assert "WARNING: no point tops for nowhere" in capsys.readouterr().err
+    tool = _tool("point_classes")
+    tops = tool.bin_tops(np.array([10.25]), np.array([10.25]), np.array([3.0]), np.array([2]), 0, 0, 20, 20)
+    tool.write_tops(tops, 0.0, 20.0, tmp_path / sources.POINT_TOPS_FILE)
+    assert outlines.load_tops(tmp_path, (1, 1, 19, 19)).at(10.25, 10.25) == pytest.approx(3.0)
+    with pytest.raises(ValueError, match="point_classes.py"):  # the region grew past its raster: remake it
+        outlines.load_tops(tmp_path, (1, 1, 19, 25))
+    monkeypatch.setenv("VUCKFIELD_OFFLINE", "1")  # CI: the seed must carry them
+    with pytest.raises(FileNotFoundError, match="publish_source_data.py"):
+        outlines.load_tops(tmp_path / "nowhere")
+
+
+def _need_tops(rid):
+    """CI's seed carries the point tops (#59): there a missing raster is a stale seed, not a reason to skip."""
+    if not (Region.load(rid).cache_dir / sources.POINT_TOPS_FILE).exists():
+        msg = f"{rid}: no point tops (python tools/point_classes.py, with laspy[lazrs])"
+        if os.environ.get("VUCKFIELD_OFFLINE") == "1":
+            pytest.fail(msg + "; refresh the CI seed: python tools/publish_source_data.py")
+        pytest.skip(msg)
+
+
 def _need_classes(rid):
     """CI's seed carries the point classes (D44): there a missing raster is a stale seed, not a reason to skip."""
     if not (Region.load(rid).cache_dir / sources.POINT_CLASSES_FILE).exists():

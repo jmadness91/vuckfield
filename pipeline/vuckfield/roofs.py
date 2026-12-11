@@ -27,6 +27,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import shapely
 import trimesh
+from shapely import affinity
 from shapely.geometry import Polygon, box
 from shapely.geometry.polygon import orient
 
@@ -76,6 +77,17 @@ FALLBACK_EAVE_M = 5.0
 MAX_HOUSE_STOREYS = 3      # a house the LIDAR does not see, tagged taller (or over a 5 m roof on them), is drawn at
                            # its kind's default (#59)
 SHELL_EAVE_M = 4.0         # a house the point cloud does not see, flat in the LIDAR this high: walls without a roof
+# #59: a home the point cloud does see, flat, is a shell too when scaffold stands on its deck (_scaffolded): the deck is
+# flat (DECK_SHARE of its LIDAR samples within DECK_WITHIN_M of it), and see-through tops (outlines.PointTops) stand
+# RAIL_M over it in the cells over the outline and SCAFFOLD_REACH_M round it, SCAFFOLD_M2_PER_M of them per metre of
+# outline. Ridgewood's six 2020 shells read 0.18-0.45 m^2/m on decks of 0.86-0.98; no other flat roof in eleven
+# regions passes both (the nearest home: 0.12 at 0.78, a pitched roof fitted as flat wings).
+HOMES = HOUSE_TYPES | {"apartments"}
+DECK_WITHIN_M = 0.25
+DECK_SHARE = 0.8
+RAIL_M = (0.6, 2.2)        # a guard rail stands ~1 m over a scaffold's boards, the next lift ~2 m
+SCAFFOLD_REACH_M = 0.6
+SCAFFOLD_M2_PER_M = 0.15
 
 
 def tagged_shape(tags: dict) -> str | None:
@@ -329,11 +341,13 @@ def _trimmed_rise(f: np.ndarray, h: np.ndarray, eave: float) -> float:
 
 
 def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
-             shift: tuple[float, float] = (0.0, 0.0)) -> Roof | None:
+             shift: tuple[float, float] = (0.0, 0.0), tops=None, shells: dict | None = None) -> Roof | None:
     """Least-squares eave/rise for each shape against LIDAR heights; None if the LIDAR doesn't
     show this building (e.g. built after the survey). `seen`: whether the 2020 point cloud sees a building in the
     outline (outlines.py); a house it does not see that the LIDAR shows flat at two storeys' height is a shell,
-    walls built and no roof yet (#59: three on ridgewood's new estate), so None: the default roof. `shift` (BNG
+    walls built and no roof yet (#59: three on ridgewood's new estate), so None: the default roof. `tops`
+    (outlines.PointTops, or None): a home fitted flat with scaffold standing on its deck is a shell too
+    (_scaffolded). `shells`, if given, counts the shells by kind ("not_seen", "scaffolded"). `shift` (BNG
     east, north): where the outline check found the building, offset with its street (verdict "offset", D49/D50):
     the LIDAR is sampled within LOCAL_SHIFT_M of it, not of the outline (#52); the mesh stays on the outline."""
     got = roof_samples(way, dtm, dsm, shift)
@@ -398,7 +412,10 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
         sections = wings.fit(way, dtm, dsm, frame, (dx, dy),
                              None if ridge is None or flat else (ridge[2], ridge[1][1]))
         if sections:
-            return complex_roof(sections, ground)
+            roof = complex_roof(sections, ground)
+            if _scaffolded(way, roof, pts, h, dtm, tops, (dx, dy)):
+                return _shell(shells, "scaffolded")
+            return roof
     if flat:
         pitched, (rms, eave, rise), ridge = "flat", fits["flat"], None
         spread = float(np.percentile(h, 95) - np.percentile(h, 5))
@@ -415,7 +432,10 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
     if pitched == "flat":
         ridge = None
         if not seen and _is_house(way) and eave >= SHELL_EAVE_M:
-            return None
+            return _shell(shells, "not_seen")
+        if tag_shape != "flat" and _scaffolded(way, Roof("flat", ground, eave, 0.0, source), pts, h, dtm, tops,
+                                               (dx, dy)):
+            return _shell(shells, "scaffolded")
     elif eave < EAVE_RANGE_M[0]:
         # An eave fitted under the floor (a chalet bungalow's, 1.6 m) is raised to it, and the roof refitted with its
         # eave there, so its ridge stays about where the LIDAR has it: keeping the fitted rise lifted the whole roof by
@@ -710,6 +730,39 @@ def shared_gable(members: list[tuple[Way, Roof, Gable, np.ndarray, np.ndarray, n
 def _is_house(way: Way) -> bool:
     kind = way.tags.get("building", "")
     return kind in HOUSE_TYPES or (kind == "yes" and way.polygon().area < SMALL_UNTYPED_M2)
+
+
+def _shell(shells: dict | None, kind: str) -> None:
+    """A 2020 shell takes the default roof (fit_roof returns None); counted by kind in `shells` if given."""
+    if shells is not None:
+        shells[kind] = shells.get(kind, 0) + 1
+    return None
+
+
+def _scaffolded(way: Way, roof: Roof, pts: np.ndarray, h: np.ndarray, dtm: Terrain, tops,
+                at: tuple[float, float]) -> bool:
+    """#59: a home whose roof is fitted flat (or as flat wings) on a deck with scaffold standing on it: walls up and no
+    roof yet in January 2020. Ridgewood's estate was half built: 53 and 55 Trefoil Way stood at 4.5 m, 18 and 20 and
+    two blocks of flats at 2.8-3.0 m, flat among pitched houses, each with guard rails and a scaffold's next lift
+    standing on its deck, which the laser saw through (outlines.PointTops). A flat roof has nothing see-through on it
+    (a parapet or a taller wall beside it returns once), and a tree over it stands higher than a rail.
+    - the deck is flat: DECK_SHARE of the roof's LIDAR samples (`pts`, BNG; `h`, over the ground, read at `at` as
+      roof_samples reads them) within DECK_WITHIN_M of the roof as drawn;
+    - tops stand RAIL_M above the deck in the cells over the outline and SCAFFOLD_REACH_M round it (read at `at`),
+      SCAFFOLD_M2_PER_M of them per metre of outline at least."""
+    if tops is None or way.tags.get("building", "") not in HOMES and not _is_house(way):
+        return False
+    if not all(w.shape == "flat" for w in (roof.wings or (roof,))):
+        return False
+    poly = way.polygon()
+    deck = drawn_z(roof, poly, pts[:, 0], pts[:, 1])[0] - roof.ground
+    if np.mean(np.abs(h - deck) < DECK_WITHIN_M) < DECK_SHARE:
+        return False
+    e, n = tops.cells(affinity.translate(poly, *at).buffer(SCAFFOLD_REACH_M))
+    top = tops.at(e, n)
+    over = top + dtm.sample(e, n) - drawn_z(roof, poly, e - at[0], n - at[1])[0]  # over the deck beneath
+    rail = (top > 0) & (over > RAIL_M[0]) & (over < RAIL_M[1])
+    return float(rail.sum()) * tops.res ** 2 / poly.length >= SCAFFOLD_M2_PER_M
 
 
 def _local_offset(way: Way, dtm: Terrain, dsm: Terrain,
