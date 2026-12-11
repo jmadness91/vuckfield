@@ -764,3 +764,9 @@ one run); "a D number is not yours until it is on main" (D108.1).
   placement" was asserted and never tested. Give a fake two answers that differ when the code must choose between
   them (the new build's cameras 10 m higher). The same review: the quick tier's afters had no test at all, because
   every camera test planned a full; parametrize such tests over the tiers.
+- 2026-12-11 (unreal, 73a3168): a quick whose plan imports everything again (unreal/ changed since the last full) is
+  no byte check in `imports: N imported, M reused` either (139 imported); the import folders are. Each is named by
+  its file's SHA-1 and a quick deletes none, so a folder created during the run holds bytes no earlier run imported:
+  read that way, 73a3168 changed roads.glb and buildings.glb in all 11 regions and nothing else (a 30-line script,
+  `scratchpad\unreal-s17\new_folders.py`, mind `_asset_name`'s underscores). Second time this question needed a
+  workaround (8c759dc's full read build times): a third makes it a line of build_headless.ps1.

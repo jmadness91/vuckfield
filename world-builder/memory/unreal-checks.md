@@ -9,6 +9,29 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-11 03:33-03:52, -Quick on 73a3168 (buildings' #59 fa6d41a..dd94cef D59.1, textures' #106 045b912 D106.1, town's #127 step 2 cb9505d D127.2; #139, #138): AUTOMATION PASS, QUICK-VERIFIED
+- 18.6 min (14.2 on 07b7e03): pipeline 13.1 (11.2; -Jobs 4, all 11 regions rebuilt for code and data, 12.4 min,
+  then world and surround 0.7; town-centre 741 s (640), the critical path; the other ten 28-214 s); befores 0.4
+  (14 cameras of three files) and 9 pre-imports during it; world 3.0 (1.2: town-centre's import, then the level; the
+  plan imported all 11 regions again, the Unreal side having changed since 8c759dc); shots 1.0 (42 world views);
+  afters 0.6 (25 cameras); smoke walk 0.2 (149 of 150 m); quit, record and reports 0.4.
+- PC at launch (03:33): textures' preview build `pv127_build.py` of town-centre, nursery-lane and ringles-cross
+  (from 03:24), likely part of town-centre's 741 s. No Blender, no other editor. No lane held a push turn.
+- `imports: 139 imported, 56 reused` is no byte check here (unreal/ changed: everything imported again). Read by
+  import folder instead (named by the file's SHA-1, created in this run or not): in every region roads.glb (#127 step
+  2) and buildings.glb (#59, #106) were new bytes; every other file (terrain, water, rail, landmarks, trees) as before.
+- Diff `reports\quick-73a3168\` against 07b7e03's world shots: 0 of 42 over 1.0 %, max 0.01 % (ridgewood--aerial).
+  A sparse session again (#128): hempstead--aerial 1.09 % against the full on 8c759dc (dense), as 07b7e03's was.
+- #139, first on a real check: `32-budletts-join/b32-east-edge` was placed after the pipeline (NOT CLEAR as placed:
+  the line meets its own target's facade 2.7 m short) and shot as an after with no before; the file is recorded done.
+  #138: the vertex-colour check 0 in all 11 regions (every manifest file, roads.glb coloured in part).
+- Pairs, all as meant: `59-trefoil-shells-73a3168\` (14.5-29.0 %: 53 and 55 a white semi of two gables, D76's
+  render; 18 and 20 two storeys; the flats at 23-33 and 35-51 three storeys under slate); `106-courses-73a3168\`
+  (10.1-36.4 %: the seam down each party wall gone, courses straight across); `127-paved-by-73a3168\` (0.01-0.09 %,
+  no visible change); `32-budletts-join-73a3168\` (afters only news: 11 east-edge). Nothing failed or was retried.
+- After it, in the same slot: #136's measurement `experiments\settle-136-forge-rise\` (03:52-03:55, 33 shots): see
+  #136.
+
 ## 2026-12-11 01:50-02:04, -Quick on 07b7e03 (town's #101 + #137 bea8291 D101.1): AUTOMATION PASS, QUICK-VERIFIED
 - 14.2 min (9.8 on f060dfb): pipeline 11.2 (7.7; -Jobs 4, all 11 regions rebuilt for #101's code, 10.7 min, then
   world and surround 0.5; region seconds 1788 against 1530 (1.17x); town-centre 640 s (428), the critical path;

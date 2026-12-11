@@ -41,14 +41,15 @@ Run by the unreal lane only, at the coordinator's call, in tiers (D89): 1 the co
 `-Quick` per batch (world level only; QUICK-VERIFIED); 3 `-Full` daily (and whenever `unreal/` changes). Cameras
 for each visual change: `world-builder\cameras\<issue>-<slug>.json`, committed with it; the next check pairs them.
 Every run, with phase times and pair folders: `world-builder/memory/unreal-checks.md`.
-- Last run: 2026-12-11 01:50-02:04, **-Quick on 07b7e03** (town's #101 + #137 bea8291 D101.1): **PASS,
-  QUICK-VERIFIED**, 14.2 min (pipeline 11.2: all 11 regions rebuilt for #101's code). 9 regions' roads imported
-  again (14 glbs, 192 reused). The pavement now goes round the outside of each bend: all 8 pairs read as meant,
-  `pairs\101-bend-wedges-07b7e03\`. Diff: 1 of 42 world views over 1.0 %, hempstead--aerial's far wood (#128).
-- Before it: 2026-12-11 00:24-01:10, **-Full on 8c759dc** (budletts in the world D32.2, #127 step 1, #131, #125,
-  D108.7): **PASS**, 45.4 min; budletts' world walk ringles-cross-to-five-ash-down walked (1368.8 of 1372.9 m).
-- **Main is verified up to 8c759dc** (full) and **quick-verified up to 07b7e03**. Next full due by 00:24 on
-  2026-12-12, or sooner: #139 and #138 change `unreal/`.
+- Last run: 2026-12-11 03:33-03:52, **-Quick on 73a3168** (buildings' #59 D59.1, textures' #106 D106.1, town's
+  #127 step 2 D127.2; the unreal lane's #139 and #138): **PASS, QUICK-VERIFIED**, 18.6 min (pipeline 13.1: all 11
+  regions rebuilt, town-centre 741 s). Every region's roads.glb and buildings.glb were new bytes, nothing else. Pairs
+  as meant: `59-trefoil-shells` (the four shells pitched), `106-courses` (courses meet across the party walls),
+  `127-paved-by` (no visible change, 0.01-0.09 %). Diff: 0 of 42 world views over 1.0 % (max 0.01 %). #139's
+  `b32-east-edge` placed after the pipeline and shot, so `32-budletts-join` is done. #138's colour check: 0 in all 11.
+- Before it: 2026-12-11 01:50-02:04, **-Quick on 07b7e03** (town's #101 + #137): **PASS, QUICK-VERIFIED**, 14.2 min.
+- **Main is verified up to 8c759dc** (full) and **quick-verified up to 73a3168**. Next full due by 00:24 on
+  2026-12-12, or sooner: #139 and #138 change `unreal/` (quick-checked here, the full checks them).
 
 ## Owner asks
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label
