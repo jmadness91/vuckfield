@@ -512,6 +512,16 @@ one run); "a D number is not yours until it is on main" (D108.1).
   was made from other inputs. Rerun for all eleven, `point_classes.py` gave budletts a raster of another extent (its
   cached one was made for the bbox before D32.2); its outlines would have moved. Install only the new file, and
   compare every file a tool rewrites with what is there before it goes into data/cache.
+- 2026-12-11 (buildings, #59 D59.2): a baseline built before a rebase is not the base. The first ridgewood comparison
+  read the worktree's build from before textures' #106 landed: 19 other houses' roofs "changed" (their course UVs).
+  Check a baseline's `inputs.json` code part against the base's (`inputs.parts` of a `git archive` of it,
+  `buildings-s18\codehash.py`) before reading a diff. The unreal lane's build after a check on main is main's: a copy
+  of it was the gate's baseline for all eleven regions, with no baseline build.
+- 2026-12-11 (buildings, #59 D59.2): a region test that skips when its manifest key is missing turns itself off when
+  the key is dropped. The review's mutant took `replaced` out of the manifest, rebuilt, and the test skipped as "built
+  before D59.2". Skip only a build `inputs.stale` calls older than the code (`test_roofs._shell_counts`); a fresh build
+  without the key fails. And look for a measure the pipeline already makes before inventing one: the outline check's
+  "runs on past the window" named exactly Sawmill Close's two houses, in a minute, after two side views of the points.
 
 ## Textures
 
