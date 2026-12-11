@@ -652,6 +652,21 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-11 (textures): `render_glb.py --camera` with `--region` is in the first region's level frame; camera files'
   strings are the world level's. Five renders came out 600 m off, under the ground. Use `--world`, or `--from`/`--look`
   in BNG.
+- **2026-12-11 (textures, #127): build a preview from a `git archive` copy, never from the worktree.** My first
+  preview build (3 regions, 14 min) imported the worktree; town's push landed 9 minutes in, and I could not rebase
+  until it ended, then had to build again because its buildings were the old base's. The second ran from an archive
+  of the commit (`textures-s10\pv127b.py`: `data\cache` a junction to the shared cache, `region.BUILD_DIR` pointed at
+  the worktree's build for the neighbours' alignments, read only, the photo sets from a scratch folder) and left the
+  worktree free to edit and test. A junction in a scratch copy is a trap: `rm -rf` deletes through it; remove it with
+  `cmd /c rmdir` first.
+- 2026-12-11 (textures, #127): a reviewer's suggested fix is a hypothesis too. "Start each closed rim at its sharpest
+  turn: it shrinks the crease" was backwards: a split keeps each quad's own normal, so the shading breaks by the
+  turn at that vertex, and the sharpest turn breaks it most; the gentlest (a vertex where the rim runs straight on,
+  which every outline conformed to the terrain has) breaks it not at all. I coded and tested the suggestion before
+  reasoning it through: one patch and one mutation run for nothing (about 10 min).
+- 2026-12-11 (textures): a Windows path inside `sed` via `$(...)` broke the inner sed (backslashes), its empty output
+  became the replacement, and the outer sed silently erased every `<scratch>` in a brief. Any replacement that holds
+  a Windows path goes through a Write-tool script.
 
 ## Unreal
 
