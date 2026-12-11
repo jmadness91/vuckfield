@@ -169,12 +169,13 @@ def test_region_1_roads_never_below_terrain():
     for f, g in parts:
         v = g.vertices[np.unique(g.faces[g.face_normals[:, 1] > 0.5])]  # the surfaces, not the skirts
         surfaces.append((f, g.visual.material.name, v, v[:, 0] + region.origin_e, -v[:, 2] + region.origin_n))
-    kerbs = cKDTree(np.vstack([np.column_stack([e, n]) for _, mat, _, e, n in surfaces if mat != "M_paving"]))
+    paved = {f"M_{m}" for m in streets.PAVED_MATERIALS.values()}  # the pavement's tops (#127: footway, flags, path)
+    kerbs = cKDTree(np.vstack([np.column_stack([e, n]) for _, mat, _, e, n in surfaces if mat not in paved]))
     for f, mat, v, e, n in surfaces:
         inside = (e > region.min_e) & (e < region.max_e) & (n > region.min_n) & (n < region.max_n)
         gap = v[inside, 1] - surface.sample(e[inside], n[inside])
         low = gap < meshes.LIFT_ROAD_M - 1e-3
-        if mat == "M_paving":  # a pavement beside its kerb may go under a bank the 2 m grid draws in its band (#40),
+        if mat in paved:  # a pavement beside its kerb may go under a bank the 2 m grid draws in its band (#40),
             d_kerb, _ = kerbs.query(np.column_stack([e[inside], n[inside]]))  # graded down within GRADE_MAX_M (D58)
             beside = d_kerb <= streets.KERB_REACH_M + 1.5  # carriageway vertices lie up to a cell's diagonal apart
             low &= ~beside | (gap < -streets.GRADE_MAX_M)  # so its top not by more than that, here

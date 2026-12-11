@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import shapely
 
-from vuckfield import floors
+from vuckfield import floors, streets
 from vuckfield.osm import Way
 from vuckfield.region import Region
 
@@ -422,7 +422,7 @@ def paving_under_along_kept_lines(path):
         o = json.loads((path(rid) / "manifest.json").read_text())["coordinates"]["origin_bng"]
         tops = []
         for g in trimesh.load(path(rid) / "roads.glb", force="scene").geometry.values():
-            if getattr(g.visual.material, "name", "") == "M_paving":
+            if getattr(g.visual.material, "name", "")[2:] in streets.PAVED_MATERIALS.values():  # its tops (#127)
                 t = g.vertices[g.faces[g.face_normals[:, 1] > 0.5]]
                 tops.append(np.stack([t[..., 0] + o["e"], o["n"] - t[..., 2], t[..., 1]], axis=-1))
         t = np.concatenate(tops)

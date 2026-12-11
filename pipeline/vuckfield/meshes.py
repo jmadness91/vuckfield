@@ -45,7 +45,7 @@ COLOURS = {
     "water": (0.03, 0.07, 0.08, 1.0),  # dark: water shows the sky it reflects, not its own colour
 }
 ROUGHNESS = {"water": 0.03}
-ROAD_MATERIAL = {"road": "tarmac", "footway": "paving", "structure": "paving"}
+ROAD_MATERIAL = {"road": "tarmac", "footway": "footway", "structure": "paving"}  # footway: as its approaches (#127)
 DECK_THICKNESS_M = 0.8
 
 # z-up local -> glTF y-up. A proper rotation (det +1), so winding is preserved

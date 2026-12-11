@@ -1142,10 +1142,10 @@ def test_a_footway_beside_a_driveway_keeps_its_own_ground(monkeypatch, side):
     assert np.isinf(streets.kerbside_cap(v, plan.roads_near, level, plan.kerbed_near)).all()
     assert np.isfinite(streets._kerb_cap(v, plan.roads_near, level)).any()  # which the cap alone would have capped
     parts, _ = streets.street_meshes(plan, r, level, [drive, foot], kerb_ground=level)  # as build.py draws it
-    paving = [m for m in parts if "paving" in m.visual.material.name.lower()]
-    assert len(paving) == 1
-    up, _ = _top_and_side(paving[0])
-    pts = paving[0].vertices[paving[0].faces[up]].reshape(-1, 3)
+    tops = {f"M_{m}" for m in streets.PAVED_MATERIALS.values()}  # the pavement's tops (#127)
+    paving = [m for m in parts if m.visual.material.name in tops]
+    assert paving
+    pts = np.concatenate([m.vertices[m.faces[_top_and_side(m)[0]]].reshape(-1, 3) for m in paving])
     e, n = _bng(r, pts)
     assert pts[:, 1] - level.sample(e, n) == pytest.approx(streets.LIFT_PAVED_M, abs=1e-4)
 
@@ -1757,6 +1757,9 @@ def _plan_area(m, sel):
     return float(np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum() / 2)
 
 
+# One material for every piece and skirt (as before #127 step 2 set the textures): one mesh, as `paved` drew whole
+ONE = {k: "paving" for k in streets.SURFACES}
+ONE_SKIRT = {(side, k): "paving" for side in ("kerb", "edge") for k in streets.SURFACES}
 DISTINCT = {"footway": "paving", "paving": "tarmac", "path": "grass"}
 SKIRTS = {("kerb", "footway"): "render", ("kerb", "paving"): "render", ("kerb", "path"): "render",
           ("edge", "footway"): "brick_red", ("edge", "paving"): "brick_buff", ("edge", "path"): "weatherboard"}
@@ -1790,7 +1793,7 @@ def test_paved_meshes_tops_meet_where_two_pieces_do_sharing_their_vertices():
     import trimesh
     r, surface = region(), bumpy_surface()
     plan = _every_kind(_west_town)
-    (one,) = streets.paved_meshes(plan, r, surface)
+    (one,) = streets.paved_meshes(plan, r, surface, materials=ONE, skirts=ONE_SKIRT)
     up = one.face_normals[:, 1] > 0.5
     used = np.unique(one.faces[up])
     assert len(np.unique(np.round(one.vertices[used], 4), axis=0)) == len(used)  # one vertex where pieces meet
@@ -1814,7 +1817,7 @@ def test_paved_meshes_tops_meet_where_two_pieces_do_sharing_their_vertices():
     assert not (inside & ~box_edge).any()                         # every edge between two pieces is shared
 
 
-def test_street_meshes_draw_the_paving_in_one_material_as_one_surface_did():
+def test_street_meshes_draw_the_paving_in_one_material_as_one_surface_did(monkeypatch):
     """With ends that ramp (#89) and the kerb's own ground (D58): what street_meshes draws of `paved` in pieces is
     what surface_mesh drew of it whole."""
     r, surface = region(), bumpy_surface()
@@ -1824,6 +1827,8 @@ def test_street_meshes_draw_the_paving_in_one_material_as_one_surface_did():
     assert not plan.band_ends.is_empty
     kerb_ground = bumpy_surface()
     kerb_ground.Z = kerb_ground.Z - 0.3                           # the street's ground levelled: its kerb caps them
+    monkeypatch.setattr(streets, "PAVED_MATERIALS", ONE)          # in one material, as surface_mesh draws it
+    monkeypatch.setattr(streets, "SKIRT_MATERIALS", ONE_SKIRT)
     new = [m for m in streets.street_meshes(plan, r, surface, ways, kerb_ground=kerb_ground)[0]
            if m.visual.material.name == "M_paving"]
     old = streets.surface_mesh(plan.paved, r, surface, streets.LIFT_PAVED_M, "paving", kerb=plan.roads_near,
@@ -1883,7 +1888,7 @@ def test_paved_meshes_skirt_all_of_paveds_outline_where_a_pieces_ring_has_two_ve
     east = shapely.Polygon([(100.3, lo), (hi, lo), (hi, lo + gap), (hi, hi), (100.3, hi)])  # a hair up the corner
     plan = streets.Streets(carriageway=box(0, 0, 1, 1), paved=box(lo, lo, hi, hi), roads_near=box(0, 0, 1, 1),
                            paved_by={"footway": west, "paving": east, "path": shapely.Polygon()})
-    (m,) = streets.paved_meshes(plan, r, surface)
+    (m,) = streets.paved_meshes(plan, r, surface, materials=ONE, skirts=ONE_SKIRT)
     t = m.triangles[np.abs(m.face_normals[:, 1]) < 0.5]
     south = np.abs((r.origin_n - t[:, :, 2]) - lo).max(axis=1) < 1e-3
     xs = t[south][:, :, 0] + r.origin_e

@@ -3804,3 +3804,66 @@ T-junction whose two open edges' ends lie 42 mm apart at one height: main draws 
 - **No ratio (STRIP_SHARE 1):** rounds off every square corner of one piece in another (5 cm radius).
 - **Growing the moved parts more (5 mm to 2 cm), or only past `paved`, or snapping them to the rules' vertices:**
   none left fewer piece vertices under 2 mm apart (418-449, against 350 on main).
+## D127.3: The paving is drawn by its pieces: footway asphalt, 450 mm concrete flags, an unsealed path; kerbs are drawn precast units, their UVs along the rim
+2026-12-11. #127 step 2, the textures lane's part, on town's `Streets.paved_by` (D127.2: the split and its rules are
+town's). Each piece of the paved surface and each skirt takes a material from town's two tables
+(`streets.PAVED_MATERIALS`, `SKIRT_MATERIALS`):
+- `footway`: a finer photographed asphalt (ambientCG Asphalt031, 3-7 mm chippings drawn at 1 m), flattened, its mean
+  (92, 92, 90) sRGB, a little lighter than the road's (no traffic, finer aggregate); worn per vertex as the tarmac is
+  (`ground.footway_colours`: 1 down to 0.76, FOOTWAY_VARY 0.12) in patches of its own (another seed: a road's repair
+  stops at its kerb). Footbridge decks (`meshes.ROAD_MATERIAL["footway"]`) take it too, as their approaches.
+- `paving`: concrete flags (Poly Haven concrete_pavement_02, 6 x 6 flags a photograph, drawn at 2.7 m: 450 mm flags,
+  BS 7263's; at its own 1.8 m they read as setts), half their colour pulled to the target's hue (the photograph's
+  flags are pink to buff), their tones flattened (left whole, the 36 tones drew a checkerboard every 2.7 m). The front
+  steps' solids (buildings.glb's `paving`: treads, risers and sides) and bridge structure take the same flags.
+- `path`: compacted gravel and earth (Poly Haven gravel_ground_01 at its own 3 m), flattened to about 0.16 m (its dirt
+  patches drew arcs every 3 m from the air), its mean (126, 110, 84). Not worn.
+- Skirts: `kerb` under footway and flags on both sides (a carriageway's kerb, and at the pavement's back an edging of
+  the same precast units); `path` under a path on both sides (earth, while it stands 15 cm proud until #134 lays it
+  flush).
+- The kerb is drawn (`textures._kerb`, in the flags' photographic company as the ridge caps are in their covering's),
+  so its units, joints, arris and foot sit where kerb_uv puts the rim's run and its top: precast units 915 mm long
+  (BS 7263's), 4 a tile each its own tone, an 8 mm joint at each unit's start, the 15 mm arris along the top worn pale,
+  the face to 0.12 m (streets.KERB_M, the kerb's height over the road) and a darker foot where grit and water lie (the
+  gutter D127.1 left to the kerb); normal, roughness and occlusion maps.
+- Every skirt's UVs (`textures.kerb_uv`, in town's `_skirt`, so the carriageway's and landmarks' too): u metres along
+  its rim chain from where the chain starts, v metres down from its top, to KERB_V_M (0.3 m: one tile; a deeper
+  skirt's foot is the tile's last row). A chain starts where the skirt's vertices split (a turn of more than 60
+  degrees, other than one rim edge in and one out) and, on a closed rim with no split, at the vertex where it turns
+  least (`textures.rim_starts`; among equal turns its first by x, then y), so u never wraps round, and the split
+  (each quad there keeps its own normal) breaks the shading by that turn alone: none where the rim runs straight on,
+  as it does wherever the outline crosses a terrain triangle's edge.
+- A texture axis that never leaves one tile (`textures.ONE_TILE`: the kerb's v, the ridge caps' v, the platform
+  edge's u and wall's v) is clamped in the glb (`glb.wrap`, wrapS/wrapT CLAMP_TO_EDGE; Unreal's TilingMethod 1), so a
+  filter or a mip never blends the tile's two ends: repeated, every kerb's top line took its foot's dark at mips 3-4
+  (luma 130-145 against the arris's 157-160, the reviewer's kerbimg.py).
+Why: the paving was one procedural 600 mm slab texture on a 1.8 m tile, and its skirts `(x + y, z)` in metres, the
+same slabs stood on end: every footway in the town was a grid of pale slabs, every path through a wood was kerbed
+flags, and the kerb read as slabs sliced at random lengths. UK residential footways are asphalt with a precast
+concrete kerb; flags are a shopping street's; country paths are earth and gravel.
+Measured (the gate build on aab1252 + this, 11 regions, 8.9 min; `wip-textures-s10/sum127.py`, `uv127.py`): the tops
+by material equal the pieces (paved_m2): footway 245,477.6 m^2 = 245,132.7 + 344.9 of footbridge decks, flags
+9,060.8 (9,060.9), path 52,914.4 (52,914.8). Skirts: kerb 51,946 m^2 along about 195 km, path 13,989 m^2 along 52 km.
+Of 1,291,810 skirt triangles (kerb, path, tarmac) none has u off its top's run or v off its depth by over 1 mm (one
+near-vertical path top in budletts, planar, is not a skirt); u reaches 514 tiles (contract 8192). roads.glb 114.4 ->
+153.0 MB over the 11 (+33.8 %: four 1K materials a region), buildings.glb 240.2 -> 252.0 MB (+4.9 %), against
+73a3168's build. Review PASS-WITH-NOTES twice (44 of 44 mutants killed); town's review PASS.
+Rejected:
+- the skirt's material from its piece (`edge` skirts as the top): a footway's back would be asphalt standing 15 cm on
+  end; a UK footway has a precast edging there, like the kerb;
+- 300 mm flags (the photograph's own scale): read as setts from eye level;
+- one seed for the footway's and the road's wear: a patch of new surface ran over the kerb onto the footway;
+- a closed rim's start at its first vertex by x: the split's shading break fell on whatever turn was there, up to
+  19.6 degrees on a tarmac skirt (review); at its sharpest turn: the largest break on the ring;
+- half a texel of v in from the kerb's top in place of the clamp: it helps the finest mip only.
+Known: planar UVs in each region's local metres put the 3 m path and the 2.7 m flags out of phase at most seams (the
+footway's 1 m and the tarmac's 2 m are in phase at all 20), and a kerb's u starts again at a region's edge (median
+0.84 m off across N 122000): a seam may show a texture step or a short kerb unit. A step's risers take the flags with
+v in metres above the datum, so a flag joint crosses about one riser in three. Every footbridge deck is footway
+asphalt whatever its way's surface, so a gravel path's footbridge turns asphalt at the deck (town's review, #127
+comment 7610919757). Step 3 (the flags laid along the kerb) revisits the flags' UVs.
+Consequences: every region's roads.glb (new materials M_footway, M_path, M_kerb) and buildings.glb (flags on a 2.7 m
+tile; the ridge caps' v clamped) change, and town-centre's rail.glb (the platform's clamps); three sets in
+data/cache/textures (every worktree's regions rebuild). Readers of `M_paving` as the pavement read every piece's top
+(five tests; `unreal/Scripts/pick_cameras.py` is the unreal lane's). UNVERIFIED in Unreal: cameras
+`world-builder/cameras/127-paving.json`.

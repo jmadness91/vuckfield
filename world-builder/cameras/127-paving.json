@@ -1,0 +1,13 @@
+{
+  "issue": 127,
+  "lane": "textures",
+  "what": "The paving by what it is made of: asphalt footways with precast kerbs, 450 mm concrete flags on the High Street, earth and gravel paths in the country (#127 step 2)",
+  "cameras": [
+    {"id": "high-street-flags", "from": "547278.9,121102.1,1.7", "look": "547279.3,121122.1,0.3", "note": "town-centre, the High Street's flags at eye level, the kerb beside them"},
+    {"id": "high-street-air", "from": "547283.0,121065.0,25", "look": "547279.0,121130.0,0", "note": "town-centre, the High Street from 25 m: flags by the shops, asphalt footways off it, kerbs drawing the street's edges"},
+    {"id": "nursery-lane-footway", "from": "547612.5,119612.5,1.7", "look": "547614.9,119632.4,0.3", "note": "nursery-lane, a residential footway at eye level: asphalt worn in patches, the kerb's units and joints"},
+    {"id": "town-centre-footbridge", "from": "547437.6,121012.0,1.7", "look": "547436.9,121032.0,0.3", "note": "town-centre, a footbridge's deck: the footway's asphalt, as its approaches"},
+    {"id": "ringles-path", "from": "547796.1,122745.1,1.7", "look": "547781.1,122758.3,0.3", "note": "ringles-cross, a country path at eye level: earth and gravel, its sides earth (15 cm proud until #134)"},
+    {"id": "ringles-path-air", "from": "547794.0,122746.0,35", "look": "547784.0,122756.0,0", "note": "ringles-cross, the same path from 35 m, looking down: no repeat every 3 m"}
+  ]
+}

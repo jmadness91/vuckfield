@@ -580,21 +580,53 @@ def test_wear_colours_the_tarmac_by_its_bng_and_nothing_else():
     assert "color" not in paving.visual.vertex_attributes
 
 
-def test_the_tarmac_is_its_photograph_at_the_photographs_own_scale_flattened(tmp_path, monkeypatch):
+def test_wear_colours_a_footway_in_patches_of_its_own():
+    """#127 step 2: a footway's asphalt is worn as the tarmac is, by place alone, from its mean down to 1 - 2 x
+    FOOTWAY_VARY, in patches of its own (another seed: a road's repair stops at its kerb); flags, paths and kerbs
+    are not worn."""
+    r = _square("w", 547000, 120000)
+    local = np.array([[-37.0, 41.0, 0.1], [22.0, -63.0, 0.1], [58.0, 17.0, 0.2]])  # z-up, local to r
+    tri = trimesh.Trimesh(local, [[0, 1, 2]], process=False)
+    parts = {n: meshes._finish(tri.copy(), n, uv_m=local[:, :2]) for n in ("footway", "paving", "path", "tarmac")}
+    parts["kerb"] = meshes._finish(tri.copy(), "kerb", uv_m=np.zeros((3, 2)))
+    ground.wear(list(parts.values()), r)
+    e, n = local[:, 0] + r.origin_e, local[:, 1] + r.origin_n
+    assert (np.asarray(parts["footway"].visual.vertex_attributes["color"]) == ground.footway_colours(e, n)).all()
+    assert (np.asarray(parts["tarmac"].visual.vertex_attributes["color"]) == ground.tarmac_colours(e, n)).all()
+    for name in ("paving", "path", "kerb"):
+        assert "color" not in parts[name].visual.vertex_attributes, name
+    rng = np.random.default_rng(9)
+    e, n = rng.uniform(546000, 549000, 20000), rng.uniform(119000, 122500, 20000)
+    c = ground.footway_colours(e, n)
+    assert c.dtype == np.uint8 and (c[:, 3] == 255).all() and (c[:, 0] == c[:, 1]).all() and (c[:, 1] == c[:, 2]).all()
+    lo = 255 * (1 - 2 * textures.FOOTWAY_VARY)
+    assert c[:, 0].min() >= np.floor(lo) and c[:, 0].max() == 255
+    assert np.percentile(c[:, 0], 95) - np.percentile(c[:, 0], 5) > 0.6 * (255 - lo)
+    assert abs(np.median(c[:, 0]) - 255 * (1 - textures.FOOTWAY_VARY)) < 255 * textures.FOOTWAY_VARY / 3
+    road = ground.tarmac_colours(e, n)[:, 0].astype(float)
+    assert abs(np.corrcoef(c[:, 0].astype(float), road)[0, 1]) < 0.3  # its own patches
+
+
+@pytest.mark.parametrize("name", ["tarmac", "footway", "paving", "path"])
+def test_the_tarmac_is_its_photograph_at_the_photographs_own_scale_flattened(name, tmp_path, monkeypatch):
     """The tarmac drawn from its set (as photos.KINDS has it, on a synthetic photograph): stripes 0.25 m apart across
     and 0.4 m apart up the photograph are as far apart on the road (the tile, its UVs and the set's size agree), a
-    blotch wider than the flattening is gone and the stripes are not, and the mean is TARMAC_MEAN."""
+    blotch wider than the flattening is gone and the stripes are not, and the mean is TARMAC_MEAN. And so are the
+    paved surfaces (#127 step 2), each at its own mean; the kerb is drawn in the flags' company."""
     import dataclasses
     import hashlib
 
     from PIL import Image
     from scipy.ndimage import gaussian_filter
-    kind = photos.KINDS["tarmac"]
-    assert meshes._tile("tarmac") == textures.FLAT["tarmac"] == kind.size_m[0] == kind.size_m[1]
+    kind = photos.KINDS[name]
+    assert meshes._tile(name) == textures.FLAT[name] == kind.size_m[0] == kind.size_m[1]
+    assert kind.flatten_m > 0 and kind.colour is not None
     h = w = 256
+    tile = textures.FLAT[name]
     px_m = w / kind.size_m[0]
+    n_across, n_up = round(tile / 0.25), round(tile / 0.4)  # whole stripes a tile: the photograph tiles
     y, x = np.mgrid[0:h, 0:w]
-    stripes = (1 + 0.3 * np.sin(2 * np.pi * x / (0.25 * px_m))) * (1 + 0.2 * np.sin(2 * np.pi * y / (0.4 * px_m)))
+    stripes = (1 + 0.3 * np.sin(2 * np.pi * x * n_across / w)) * (1 + 0.2 * np.sin(2 * np.pi * y * n_up / h))
     blotch = 1 - 0.5 * np.exp(-((x - 128) ** 2 + (y - 128) ** 2) / (2 * (0.4 * px_m) ** 2))
     grey = 110 * stripes * blotch
     maps = {"color": np.stack([grey] * 3, -1), "normal": np.zeros((h, w, 3)) + [128, 128, 255],
@@ -609,31 +641,34 @@ def test_the_tarmac_is_its_photograph_at_the_photographs_own_scale_flattened(tmp
                         tuple((r, f"{r}.png", pins[r]) for r in photos.ROLES))
     monkeypatch.setattr(photos, "TEXTURES_DIR", tmp_path)
     monkeypatch.setattr(photos, "SETS", {s.id: s})
-    monkeypatch.setattr(photos, "KINDS", {"tarmac": dataclasses.replace(kind, set_id=s.id),
+    monkeypatch.setattr(photos, "KINDS", {name: dataclasses.replace(kind, set_id=s.id),
                                           "raw": dataclasses.replace(kind, set_id=s.id, flatten_m=0.0)})
     monkeypatch.delenv("VUCKFIELD_PHOTOS", raising=False)
     textures.clear_caches()
     try:
-        assert textures.is_photo("tarmac") and textures.source("tarmac") == "test:asphalt"
-        base, normal, orm = textures.maps("tarmac")
+        assert textures.is_photo(name) and textures.source(name) == "test:asphalt"
+        base, normal, orm = textures.maps(name)
         assert normal is not None and orm is not None
         a = np.asarray(base, np.float64) / 255
-        tile = textures.FLAT["tarmac"]
         raw = photos.wall_tile("raw", tile, tile, a.shape[1], a.shape[0])[0].mean(axis=2)  # the same, not flattened
+        if name == "paving":  # the kerb keeps the flags' company
+            assert textures.source("kerb") == "drawn" and textures.maps("kerb")[1] is not None
     finally:
         textures.clear_caches()
     luma = a.mean(axis=2)
     across = np.abs(np.fft.rfft(luma - luma.mean(), axis=1)).mean(axis=0)
     up = np.abs(np.fft.rfft(luma - luma.mean(), axis=0)).mean(axis=1)
-    assert int(np.argmax(across[1:])) + 1 == round(tile / 0.25)  # stripes per tile, across...
-    assert int(np.argmax(up[1:])) + 1 == round(tile / 0.4)       # ...and up
+    assert int(np.argmax(across[1:])) + 1 == n_across  # stripes per tile, across...
+    assert int(np.argmax(up[1:])) + 1 == n_up          # ...and up
     raw_across = np.abs(np.fft.rfft(raw - raw.mean(), axis=1)).mean(axis=0)
-    k = round(tile / 0.25)
+    k = n_across
     assert across[k] / luma.mean() > 0.8 * raw_across[k] / raw.mean()  # the flattening keeps detail of 0.25 m
     per_m = a.shape[0] / tile
     wide = gaussian_filter(luma, 0.25 * per_m, mode="wrap")  # what is left wider than half a metre
     assert wide.std() / luma.mean() < 0.03  # the blotch (0.5 deep) is gone
-    assert np.allclose(_lin(a.reshape(-1, 3) * 255).mean(axis=0), _lin(photos.TARMAC_MEAN), rtol=0.02)
+    assert np.allclose(_lin(a.reshape(-1, 3) * 255).mean(axis=0), _lin(kind.colour), rtol=0.02)
+    assert kind.colour == {"tarmac": photos.TARMAC_MEAN, "footway": photos.FOOTWAY_MEAN, "paving": photos.PAVING_MEAN,
+                           "path": photos.PATH_MEAN}[name]
 
 
 def test_the_procedural_tarmac_has_the_photographs_mean(monkeypatch):

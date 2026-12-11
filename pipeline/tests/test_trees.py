@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import shapely
 
-from vuckfield import meshes, trees
+from vuckfield import meshes, streets, trees
 from vuckfield.osm import Way
 from vuckfield.region import Region
 from vuckfield.terrain import Terrain
@@ -244,7 +244,8 @@ def test_no_trunk_stands_on_a_street_surface_or_under_a_roof(region_id):
         tris = np.concatenate(tris) if tris else np.empty((0, 3, 2))
         return STRtree(polygons(np.concatenate([tris, tris[:, :1]], axis=1)))
     landmarks = [x["file"] for x in m["landmarks"]]
-    streets_ = plan({"M_tarmac", "M_paving", "M_landmark"}, [m["files"]["roads"]["file"]], 0.5)
+    streets_ = plan({"M_tarmac", "M_landmark", *(f"M_{p}" for p in streets.PAVED_MATERIALS.values())},
+                    [m["files"]["roads"]["file"]], 0.5)
     roads_ = plan({"M_landmark"}, [f for f in landmarks if "road" in f or "street" in f], 0.5)
     roofs = plan(None, [m["files"]["buildings"]["file"]] + landmarks, 0.2)
     rows = json.loads((regions.path(region_id) / "trees.json").read_text())["trees"]
