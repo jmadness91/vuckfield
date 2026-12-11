@@ -11,7 +11,8 @@
         run's: baseline-full; for a quick run the world shots as the run found them: previous): diff % per view,
         Saved/Vuckfield/reports/<name>/report.txt sorted by it, a pair for each view over THRESHOLD_PCT. Its second
         line says which files' bytes differ from those DIR's shots were drawn with (#146: a full imports every file,
-        so `imports: N imported, M reused` is no byte check then).
+        so `imports: N imported, M reused` is no byte check then). It speaks for the world level as a whole: a view
+        carried over (D57) was shot earlier, on older bytes in regions it does not see.
     ... shots_report.py keep --into DIR [--only world]
         Copy the screenshots into DIR (replacing it): previous (before a run), baseline-full (after a full PASS), with
         plan.json's prints of what drew them when plan.json is the plan of the world level as recorded (kept_drawn).
@@ -90,7 +91,7 @@ def kept_drawn(out: Path = OUT) -> dict | None:
     prints, and the next diff says "not known" rather than compare the wrong ones."""
     now, p, lvl = drawn(out), load(out / "plan.json"), ((load(out / "verified.json") or {}).get("level") or {})
     if (now is None or "world" not in now or lvl.get("fingerprint") != now["world"]["fingerprint"]
-            or lvl.get("regions") != {r: p["regions"][r]["fingerprint"] for r in p["world"]["regions"]}):
+            or lvl.get("regions") != {r: p["regions"][r]["fingerprint"] for r in p["world"].get("regions", [])}):
         return None
     return now
 

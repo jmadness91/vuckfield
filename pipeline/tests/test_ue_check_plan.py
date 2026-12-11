@@ -631,8 +631,9 @@ def test_the_shots_of_a_passing_run_are_kept_with_the_prints_that_drew_them(cp, 
     assert sr.kept_drawn(cp.OUT) is None  # planned, not run: the world level is still the full run's
     assert run(cp, p) == 0
     assert sr.kept_drawn(cp.OUT)["a"]["files"] == p["regions"]["a"]["files"]
-    region(tmp_path, "b", b"terrain B2")
-    assert run(cp, plan(cp, quick=True), verdict="FAIL") == 1
+    p = plan(cp, full=True)  # the same bytes as the level: only begin can void what the kept shots would carry
+    assert sr.kept_drawn(cp.OUT) is not None
+    assert run(cp, p, verdict="FAIL") == 1
     assert sr.kept_drawn(cp.OUT) is None  # begin voided the level
 
 

@@ -292,16 +292,15 @@ def test_the_diff_report_says_which_files_bytes_changed_since_the_reference(tmp_
     report = load("shots_report")
     out = tmp_path / "Vuckfield"
     png(out / "screenshots" / "world" / "v.png", 100)
-    plan_prints(out, {"a": {"terrain.glb": "t1", "roads.glb": "r1", "water.glb": "w1"}, "b": {"terrain.glb": "u1"},
-                      "gone": {"terrain.glb": "g1"}}, {"surround.glb": "s1"})
+    was_a = {"terrain.glb": "t1", "roads.glb": "r1", "water.glb": "w1", "rail.glb": "l1"}
+    plan_prints(out, {"a": was_a, "b": {"terrain.glb": "u1"}, "gone": {"terrain.glb": "g1"}}, {"surround.glb": "s1"})
     report.keep(out / into, only, {"commit": "c1"}, out=out)
     kept = json.loads((out / into / "meta.json").read_text())
-    assert kept["commit"] == "c1" and kept["drawn"]["a"]["files"] == {"terrain.glb": "t1", "roads.glb": "r1",
-                                                                      "water.glb": "w1"}
+    assert kept["commit"] == "c1" and kept["drawn"]["a"]["files"] == was_a
     plan_prints(out, {"a": {"terrain.glb": "t1", "roads.glb": "r2", "buildings.glb": "b2"}, "b": {"terrain.glb": "u1"},
                       "c": {"terrain.glb": "c1"}}, {"surround.glb": "s2"})
     folder = report.diff_report(out / into, "c2", "x-c2", only, out=out)
-    line = ("new bytes since c1: a: buildings.glb, roads.glb, water.glb (gone); c (new); gone (gone); "
+    line = ("new bytes since c1: a: buildings.glb, roads.glb, rail.glb (gone), water.glb (gone); c (new); gone (gone); "
             "world: surround.glb (2 files as then)")
     assert lines_of(folder)[1] == line and line in capsys.readouterr().out
     report.keep(out / into, only, {"commit": "c2"}, out=out)  # the same plan: nothing new since
@@ -315,7 +314,7 @@ def test_the_diff_report_says_which_files_bytes_changed_since_the_reference(tmp_
 
 @pytest.mark.parametrize("case", ["voided", "planned since", "world planned since", "regions run", "no prints",
                                   "now a regions run", "now without files"])
-def test_shots_kept_without_their_own_prints_say_the_bytes_are_not_known(tmp_path, case):
+def test_shots_kept_without_their_own_prints_say_the_bytes_are_not_known(tmp_path, monkeypatch, case):
     """Review of #146: previous is kept before a quick run plans, so plan.json may not be what drew the shots: a run
     since voided the level (check_plan.begin), planned other bytes and stopped, or planned only some regions (-Regions);
     those keeps store no prints. On the diff's side, a -Regions plan cannot speak for the regions it left out, and a
@@ -345,10 +344,13 @@ def test_shots_kept_without_their_own_prints_say_the_bytes_are_not_known(tmp_pat
         (out / "plan.json").write_text(json.dumps({**p, "regions": {"b": p["regions"]["b"]}}))
     elif case == "now without files":
         (out / "plan.json").write_text(json.dumps({**p, "world": {k: v for k, v in p["world"].items() if k != "files"}}))
+    png(out / "screenshots" / "world" / "v.png", 100, ((0, 56, 0, 96), 250))  # the view changed: a pair is drawn
+    labels = []
+    monkeypatch.setattr(report.compare_shots, "pair", lambda shots, captions, *a: labels.append(captions))
     lines = lines_of(report.diff_report(out / "previous", "c2", "quick-c2", "world", out=out))
     label = "previous (kept with no commit)" if case == "voided" else "c1"
     where = "in plan.json" if case.startswith("now") else "kept with the reference"
-    assert lines[0].endswith(f"c2 against {label}:")
+    assert lines[0].endswith(f"c2 against {label}:") and labels == [[f"{label} (world)", "c2: 100.0 % changed"]]
     assert lines[1] == f"new bytes since {label}: not known (no file prints {where})"
 
 
