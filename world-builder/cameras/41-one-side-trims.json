@@ -19,7 +19,7 @@
      "note": "town-centre 441743636 (Paws N Claws): 84 -> 65 m^2, its north side moved in 1.5 m"},
     {"id": "trim-005", "from": "546976.1,121127.7,10", "look": "546970.1,121108.6,3.0",
      "note": "town-centre 462396005 (The Oast House): 180 -> 129 m^2, its north-east side moved in 3.0 m"},
-    {"id": "trim-613", "from": "547306.2,121063.5,10", "look": "547304.7,121043.5,3.0",
+    {"id": "trim-613", "from": "547318.0,121056.0,16", "look": "547304.7,121043.5,2.0",
      "note": "town-centre 548750613: 154 -> 92 m^2, its north-east side moved in 3.6 m"}
   ]
 }

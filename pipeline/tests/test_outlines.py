@@ -355,6 +355,8 @@ def test_a_trim_is_refused_where_an_offset_explains_the_open_ground():
     pc = _classes(buildings=[building])
     off, deep = box(40, 45, 52, 57), box(40, 40, 52, 57)
     assert outlines._trim(off, [], [], pc) == (None, "offset")
+    # drawn 5.75 m off: a shift of D49's 3 m leaves it wrong, one of 5.5 m puts it right (a trim of 5.5 m would too)
+    assert outlines._trim(box(40, 45.75, 52, 57.75), [], [], pc) == (None, "offset")
     new, note = outlines._trim(deep, [], [], pc)
     assert note == "trimmed" and new.difference(building).area <= 0.5 * 12 and building.difference(new).area < 1e-6
     # a row: every shift putting the house right runs into the shed drawn south of it, which the point cloud does
@@ -393,6 +395,9 @@ def test_a_trim_cuts_off_only_open_ground():
                           ) == (None, "no trim")
     assert outlines._trim(house, [], [], _classes(buildings=[box(40, 40, 52, 49), box(40, 54, 52, 55)])
                           ) == (None, "no trim")
+    # a wing a third of the strip's width: the strip is 2/3 open ground, but a third of it is roof
+    assert outlines._trim(house, [], [], _classes(buildings=[box(40, 40, 52, 49), box(40, 49, 44, 55)])
+                          ) == (None, "no trim")
 
 
 def test_what_a_trim_leaves_is_right_by_itself_one_block_and_at_least_half():
@@ -400,7 +405,7 @@ def test_what_a_trim_leaves_is_right_by_itself_one_block_and_at_least_half():
     12 m^2 of open ground deep inside it stays wrong. It is one block (a U's foot cut off leaves two arms), and at least
     half the outline."""
     house = box(40, 40, 52, 55)
-    hole = box(44, 42, 49, 46)  # ~12 m^2 OPEN (blurred): under the outline's evidence (18), over the trimmed one's
+    hole = box(44, 42, 48, 45.5)  # ~14 m^2 OPEN: under the outline's evidence (18), over the trimmed one's
     pc = _classes(buildings=[box(40, 40, 52, 49).difference(hole)])
     assert outlines._trim(house, [], [], pc) == (None, "no trim")
     arm, stub = box(40, 44, 50, 60), box(51, 44, 52, 49)  # a U on open ground at its foot; the short arm 5 m^2
@@ -430,8 +435,8 @@ def test_a_trim_is_refused_where_what_is_left_stands_on_a_neighbours_roof():
     assert note == "trimmed" and 46.0 <= new.bounds[3] <= 46.5
     # in a row (town-centre 548750613): the class runs on through the house it shares a wall with, and on into the
     # next; through another outline, that is no neighbour's roof seen past its outline
-    row, next_door = box(42, 40, 54, 51), box(55, 40, 60, 51)
-    pc = _classes(buildings=[box(30, 40, 42, 46), box(42, 40, 60, 51)])
+    row, next_door = box(42, 40, 48, 51), box(49, 40, 54, 51)
+    pc = _classes(buildings=[box(30, 40, 42, 46), box(42, 40, 54, 51)])
     new, note = outlines._trim(house, [row, next_door], [row, next_door], pc)
     assert note == "trimmed" and 46.0 <= new.bounds[3] <= 46.5
 
