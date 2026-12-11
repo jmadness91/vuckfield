@@ -93,6 +93,10 @@ KERB_V_M = 0.3
 KERB_FACE_M = 0.12   # the face shown above the road: streets.KERB_M
 KERB_COLOUR = (156, 153, 146)
 DRAWN = {"kerb": "paving"}  # a drawn material -> the photographic kind it keeps company with (as RIDGES)
+# Road markings (#127 step 4; their triangles are the town lane's): white thermoplastic, worn, MARKING_TILE_M a repeat,
+# UVs planar in local metres like the tarmac under them (worn paint shows no direction at a few metres).
+MARKING_TILE_M = 1.0
+MARKING_COLOUR = (214, 214, 206)
 
 
 def ridge_of(covering: str) -> str | None:
@@ -112,6 +116,7 @@ SPECS = {
     "paving": Spec(PAVING_TILE_M, 0.85),
     "path": Spec(PATH_TILE_M, 0.95),
     "kerb": Spec((KERB_UNITS * KERB_UNIT_M, KERB_V_M), 0.85),
+    "marking": Spec(MARKING_TILE_M, 0.6),
     # Plain walls (gables, walls without windows): one bay by one storey, the tile the facades are painted on.
     **{w: Spec((BAY_M, STOREY_M), WALL_ROUGHNESS[w]) for w in WALLS},
     **{r: Spec(t, ROOF_ROUGHNESS[r]) for r, t in ROOF_TILE.items()},
@@ -341,6 +346,10 @@ def _make(name: str) -> np.ndarray:
     if name == "path":
         return _mean_to(_colour(photos.PATH_MEAN, _fbm(27, octaves=(8, 32, 128), gains=(0.3, 0.3, 0.4)), 0.4),
                         photos.PATH_MEAN)
+    if name == "marking":  # worn white paint: the tarmac's grey through it in specks and scuffs
+        worn = (_fbm(41, octaves=(16, 64, 128), gains=(0.4, 0.3, 0.3)) > 0.72)[..., None]
+        paint = _colour(MARKING_COLOUR, _fbm(43, octaves=(32, 128), gains=(0.5, 0.5)), 0.1)
+        return np.where(worn, 0.5 * paint + 0.5 * np.array(photos.TARMAC_MEAN, float), paint)
     if name == "kerb":  # no normal map here: the arris and the joints are shaded into the colour
         return np.clip(_kerb(4 * SIZE, SIZE // 4, shaded=True)[0], 0, 255)
     if name in WALLS:  # one bay by one storey: the tile the facades are painted on
