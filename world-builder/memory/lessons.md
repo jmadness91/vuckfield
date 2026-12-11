@@ -696,3 +696,18 @@ one run); "a D number is not yours until it is on main" (D108.1).
   green in two (a cold session, 0e3a9b7's quick), on the same bytes: 1.06 %, past the 0.95 % measured as the
   maximum. When a view flags on identical bytes, crop the same box from three or four earlier sessions' shots
   (`baseline-full`, `previous`, `experiments`) before calling it either a change or noise.
+- 2026-12-11 (unreal, 8c759dc): on a -Full, `imports: N imported, M reused` is not a byte check. A full imports
+  every region afresh (139 imported on bytes f060dfb's quick had already drawn). For "nothing drawn changed" on a
+  full, read the build's file times against the last run's end (no glb in `build/regions` newer than it) or the
+  import folders' SHA-1 names (the surround's a79bf3270d was 0e3a9b7's).
+- 2026-12-11 (unreal, #128): the far wood's two states are a whole-session state, not one wood. The 32-budletts-join
+  afters of the sparse sessions (f060dfb, 07b7e03) differ from the dense ones' (0e3a9b7, 8c759dc) by 0.14-0.63 %
+  in every view, while sessions of one state agree within 0.11 %. A cold load right after the sparse quick came up
+  dense, and in it forcing texture streaming (FullyLoadUsedTextures, PoolSize 3000) or switching eye adaptation off
+  (two ways) changed nothing (<= 0.06 %). A variant can only show a cause in a session that has the symptom: test
+  inside the session that goes sparse (the check's own), not in a fresh one.
+- 2026-12-11 (unreal, #139): a review that finds the tests pass whatever placement the code takes is right to
+  ask for it: `fake_placing` put every camera at the same spot on both builds, so "a camera keeps prestart's
+  placement" was asserted and never tested. Give a fake two answers that differ when the code must choose between
+  them (the new build's cameras 10 m higher). The same review: the quick tier's afters had no test at all, because
+  every camera test planned a full; parametrize such tests over the tiers.

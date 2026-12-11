@@ -9,6 +9,23 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-11 01:50-02:04, -Quick on 07b7e03 (town's #101 + #137 bea8291 D101.1): AUTOMATION PASS, QUICK-VERIFIED
+- 14.2 min (9.8 on f060dfb): pipeline 11.2 (7.7; -Jobs 4, all 11 regions rebuilt for #101's code, 10.7 min, then
+  world and surround 0.5; region seconds 1788 against 1530 (1.17x); town-centre 640 s (428), the critical path;
+  befores 0.2 (101-bend-wedges' 8) and 10 pre-imports during it); world 1.2 (town-centre's import, then the level);
+  shots 1.0 (42 world views); afters 0.5 (18 cameras); smoke walk 0.1 (149 of 150 m).
+- PC at launch (01:50): town's full pytest (from 01:41, gone by 02:01) and textures' capture scripts; buildings
+  waited in pushq.py, idle. No Blender. Both ran through part of the pipeline step: likely its 1.17x.
+- 14 glbs imported, 192 reused: #101 changed the roads of 9 regions (forge-rise and new-barn-lane none).
+- Diff `reports\quick-07b7e03\` against the full's shots: 1 of 42 world views over 1.0 %: hempstead--aerial 1.09 %,
+  the far wood sparse again (#128: dense in the full); next new-town--aerial 0.96 %.
+- Pairs: `101-bend-wedges-07b7e03\`, all 8 as meant: each changed only at its bend (0.2-0.8 % of the frame, under
+  the flag), the paving carried round the outside where grass or a notch between block ends showed (03 Castle Rise,
+  01 Mallard Drive, 06 Markland Way, 02 from 14 m up). `32-budletts-join-07b7e03\` shot again (#139), afters within
+  0.14-0.62 % of the full's. Nothing failed or was retried.
+- After it, in the same slot: #128's experiment `experiments\stream-128\` (02:04-02:09, 30 shots): see #128 and the
+  lessons (Unreal, 2026-12-11).
+
 ## 2026-12-11 00:24-01:10, -Full on 8c759dc (budletts in the world f35d3fc D32.2, #127 step 1 ba8671f D127.1, #131 1421cc6 + 47aef67 D131.1, #125 D125.1, D108.7; docs since f060dfb): AUTOMATION PASS
 - 45.4 min (55.4 on b1741ff): pipeline 0.6 (14.8; every region "as built" by D108.7's records, so nothing rebuilt;
   the world joined again and the surround rebuilt to the same bytes: its import folder a79bf3270d is 0e3a9b7's);

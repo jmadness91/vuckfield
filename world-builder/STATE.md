@@ -41,14 +41,14 @@ Run by the unreal lane only, at the coordinator's call, in tiers (D89): 1 the co
 `-Quick` per batch (world level only; QUICK-VERIFIED); 3 `-Full` daily (and whenever `unreal/` changes). Cameras
 for each visual change: `world-builder\cameras\<issue>-<slug>.json`, committed with it; the next check pairs them.
 Every run, with phase times and pair folders: `world-builder/memory/unreal-checks.md`.
-- Last run: 2026-12-11 00:24-01:10, **-Full on 8c759dc** (the bytes f060dfb's quick drew: budletts in the world
-  D32.2, #127 step 1 D127.1, #131 D131.1, #125, D108.7; only docs since): **PASS**, 45.4 min (pipeline 0.6: nothing
-  rebuilt). 11 region levels and the world, 144 views, 58 walks at 5x, none retried, among them budletts' world walk
-  ringles-cross-to-five-ash-down (1368.8 of 1372.9 m). Diff against b1741ff: 34 of 140 views over 1.0 %, all #127's
-  tarmac or budletts' own level (D32.2), but 3 render-state views on unchanged bytes. `b32-east-edge` is still
-  unshot (#139). Baseline now 8c759dc.
-- **Main is verified up to 8c759dc** (full). Next full due by 00:24 on 2026-12-12, or sooner: #139 and #138 change
-  `unreal/`.
+- Last run: 2026-12-11 01:50-02:04, **-Quick on 07b7e03** (town's #101 + #137 bea8291 D101.1): **PASS,
+  QUICK-VERIFIED**, 14.2 min (pipeline 11.2: all 11 regions rebuilt for #101's code). 9 regions' roads imported
+  again (14 glbs, 192 reused). The pavement now goes round the outside of each bend: all 8 pairs read as meant,
+  `pairs\101-bend-wedges-07b7e03\`. Diff: 1 of 42 world views over 1.0 %, hempstead--aerial's far wood (#128).
+- Before it: 2026-12-11 00:24-01:10, **-Full on 8c759dc** (budletts in the world D32.2, #127 step 1, #131, #125,
+  D108.7): **PASS**, 45.4 min; budletts' world walk ringles-cross-to-five-ash-down walked (1368.8 of 1372.9 m).
+- **Main is verified up to 8c759dc** (full) and **quick-verified up to 07b7e03**. Next full due by 00:24 on
+  2026-12-12, or sooner: #139 and #138 change `unreal/`.
 
 ## Owner asks
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label
