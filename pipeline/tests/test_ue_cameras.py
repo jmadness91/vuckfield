@@ -265,3 +265,32 @@ def test_the_diff_report_pairs_only_views_that_changed(tmp_path):
     report.keep(out / "baseline-full", None, {"commit": "c2"}, out=out)
     assert json.loads((out / "baseline-full" / "meta.json").read_text()) == {"commit": "c2"}
     assert (out / "baseline-full" / "r" / "new.png").exists()
+
+
+@pytest.mark.parametrize("material, found", [("M_tarmac", True), ("M_paving", True), ("M_footway", True),
+                                             ("M_path", True), ("M_kerb", False), ("M_marking", False),
+                                             ("M_grass", False)])
+def test_a_ground_spot_is_aimed_along_the_walkable_surfaces_of_its_roads(tmp_path, material, found):
+    """pick_cameras' bng: spot takes its axis from roads.glb's carriageway and paved tops round it: #127 step 2 names
+    the footway's asphalt and the unsealed paths apart from the flags (M_paving); a kerb is a skirt and a marking paint
+    on the tarmac, not tops of their own."""
+    pick = load("pick_cameras")
+    d = tmp_path / "r"
+    d.mkdir()
+    g = [(x, y, 30.0) for y in (-100, 100) for x in (-100, 100)]
+    glb(d / "terrain.glb", [("M_grass", g, [[0, 1, 2], [1, 3, 2]])])
+    # a strip 24 m long and 2 m wide through the spot, north-east to south-west (a mirror image runs north-west), in
+    # 2 m quads
+    ax = np.array([1.0, 1.0]) / math.sqrt(2)
+    across = np.array([-ax[1], ax[0]])
+    strip = [(*(t * ax + s * across), 30.1) for t in np.arange(-12, 13, 2) for s in (-1, 1)]
+    quads = [[[2 * i, 2 * i + 2, 2 * i + 1], [2 * i + 1, 2 * i + 2, 2 * i + 3]] for i in range(len(strip) // 2 - 1)]
+    glb(d / "roads.glb", [(material, strip, [t for q in quads for t in q])])
+    cams = pick.spot_cams([(str(d), 547500.0, 120750.0)], "s", 547500.0, 120750.0)
+    assert [c.split("=")[0] for c in cams] == (["s-along", "s-side"] if found else [])
+    if found:  # the along camera looks along the strip (within the picker's 15 degrees), the side across it
+        for cam, along in zip(cams, (True, False)):
+            x, y = (float(v) for v in cam.split("=")[1].split(",")[:2])
+            de, dn = x / 100 - 100.0, -y / 100  # metres from the spot, east and north
+            on, off = de * ax[0] + dn * ax[1], de * across[0] + dn * across[1]
+            assert (abs(off) <= math.tan(math.radians(16)) * abs(on)) == along, cam

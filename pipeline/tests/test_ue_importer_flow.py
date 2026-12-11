@@ -1037,9 +1037,14 @@ def test_a_streamed_run_shoots_befores_first_preimports_then_waits_for_go(tmp_pa
                 out_["walks"] = [{"id": w["id"], "ok": True} for w in m["walks"]]
                 yield lambda: True
 
+            def stream_diagnostic(vps, summary):
+                events.append(("stream-128", [v["id"] for v in vps]))
+                yield lambda: True
+
             automation._preimport, automation._shoot_cameras = preimport, shoot_cameras
             automation._quiet = lambda: events.append(("quiet",))
             automation._shoot, automation._walk_level = shoot, walk_level
+            automation._stream_diagnostic = stream_diagnostic
             automation.run(screenshots=True, walks=True, stream=prestart)
 
             def pipeline(i):  # the pipeline finishes a, then b; then the plan is made and go.json written
@@ -1065,6 +1070,9 @@ def test_a_streamed_run_shoots_befores_first_preimports_then_waits_for_go(tmp_pa
     files = ["7-x", "8-y", "9-z"] if mode == "quick" else ["6-w", "7-x", "8-y", "9-z"]
     after = events.index(("after", "/Game/Vuckfield/Maps/L_uckfield", files))  # every file's afters
     assert after > events.index(("shoot", "world", ["v1"]))
+    # #128's diagnostic: on the world level as its shots and afters left it, before anything is walked
+    stream = events.index(("stream-128", ["v1"]))
+    assert after < stream < min(i for i, e in enumerate(events) if e[0] == "walk")
     if mode == "full":
         assert [c["id"] for c in summary["cameras"]["after"]["8-y"]] == ["c1", "edge"]
     walks = [e for e in events if e[0] == "walk"]
@@ -1204,3 +1212,152 @@ def test_all_white_vertex_colours_are_not_colours_unreal_keeps(tmp_path):
 
     assert ue._glb_has_colours(glb_colours("white.glb", [255] * 8)) is None
     assert ue._glb_has_colours(glb_colours("tinted.glb", [255, 200, 255, 255, 255, 255, 255, 255])) == "all"
+
+
+# --- #128: the streaming diagnostic after the world shots ------------------------------------------------------------
+
+# (case, the exception its failure reports): a shot that raises (two kinds), a shot's wait that raises (two kinds: run's
+# tick calls waits outside the generator, where it would fail the run; Unreal's own errors are plain Exceptions, not
+# OSErrors), the stats after the variable was set, setting it back, and a shot failing before setting back fails too
+# (the first failure is the one reported)
+STREAM_FAILS = [(None, None), ("again", "RuntimeError"), ("fully-loaded", "KeyError"),
+                ("wait:again", "RuntimeError"), ("wait:fully-loaded", "PermissionError"), ("dump", "AttributeError"),
+                ("restore", "could not set"), ("again+restore", "RuntimeError")]
+
+
+@pytest.mark.parametrize("was", [0, 2])  # 0: the engine's default; 2: neither 0 nor 1, so a fixed reset would show
+@pytest.mark.parametrize("fail, reported", STREAM_FAILS)
+def test_the_stream_diagnostic_shoots_its_view_again_then_fully_loaded_and_sets_the_variable_back(
+        tmp_path, fail, reported, was):
+    """Shot as it stands, then with every used texture loaded in full, the pool's state logged around each; whatever
+    fails, nothing escapes (not even from a wait, driven as run's tick drives it), the failure is reported, and the
+    variable is as it was by the time the diagnostic ends."""
+    u = fake_unreal(tmp_path)
+    cvars, commands, taken = {}, [], []
+
+    def execute(world, cmd):
+        commands.append(cmd)
+        if cmd == "DumpTextureStreamingStats" and fail == "dump" and len(commands) > 2:
+            raise AttributeError("no streaming manager")
+        name, _, value = cmd.partition(" ")
+        if value and int(value) == was and fail and fail.endswith("restore"):
+            raise RuntimeError("could not set")
+        if value:
+            cvars[name] = int(value)
+
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            automation = load_automation(u)
+            cvar = automation.STREAM_CVAR
+            cvars[cvar] = was
+            u.SystemLibrary.execute_console_command = execute
+            u.SystemLibrary.get_console_variable_int_value = lambda name: cvars[name]
+
+            def take(ues, location_cm, rotation, path, found, settle=None):
+                name = Path(path).stem.split("--")[-1]
+                taken.append((name, location_cm, rotation, settle, cvars[cvar], Path(path).parent.name))
+                if fail in (name, f"{name}+restore"):
+                    raise {"again": RuntimeError, "fully-loaded": KeyError}[name]("no screenshot")
+                if fail == f"wait:{name}":
+                    def held(kind={"again": RuntimeError, "fully-loaded": PermissionError}[name]):
+                        raise kind("the screenshot task or its PNG failed")
+                    yield held
+                found["file"] = path
+                yield lambda: True
+
+            automation._take = take
+            view = {"id": automation.STREAM_VIEW, "location_cm": [1, 2, 3],
+                    "rotation_deg": {"pitch": -30, "yaw": 90, "roll": 0}}
+            summary = {}
+            steps = automation._stream_diagnostic([{"id": "v1"}, view], summary)
+            for wait in steps:  # as run's tick does: each wait called until it is done
+                if not any(wait() for _ in range(100)):
+                    pytest.fail("a wait never done")
+        finally:
+            sys.path.remove(str(UE_PY))
+    out = summary["stream_128"]
+    assert commands[-1] == f"{cvar} {was}"  # set back last, whatever happened, before the diagnostic ended
+    assert out["view"] == automation.STREAM_VIEW and out["cvar_was"] == was
+    forced = fail not in ("again", "wait:again", "again+restore")
+    assert out["cvar_forced"] == (1 if forced else None)
+    if fail and fail.endswith("restore"):
+        assert out["cvar_after"] is None and cvars[cvar] == (1 if forced else was)
+    else:
+        assert out["cvar_after"] == was and cvars[cvar] == was
+    expect = [("again", [1, 2, 3], (-30, 90, 0), None, was, "stream-128"),  # the world's own settle (_take's default)
+              ("fully-loaded", [1, 2, 3], (-30, 90, 0), None, 1, "stream-128")]
+    if fail is None:
+        assert out["error"] is None
+        assert taken == expect
+        assert sorted(out["shots"]) == ["again", "fully-loaded"] and all(out["shots"].values())
+        # the pool's state before each shot's move and as each shot saw it
+        dump = "DumpTextureStreamingStats"
+        assert commands == [dump, dump, f"{cvar} 1", dump, dump, f"{cvar} {was}"]
+        return
+    assert out["error"] and reported in out["error"]
+    assert any(level == "warning" and "STREAM-128" in m for level, m in u.logs)
+    if fail in ("again", "wait:again", "again+restore"):
+        assert taken == expect[:1] and out["shots"] == {}
+    elif fail in ("fully-loaded", "wait:fully-loaded"):
+        assert taken == expect and list(out["shots"]) == ["again"]
+    elif fail == "dump":  # the stats after the variable was set: never shot fully loaded, and still set back
+        assert taken == expect[:1] and list(out["shots"]) == ["again"]
+    else:  # restore: both shots taken, only setting back failed
+        assert taken == expect and sorted(out["shots"]) == ["again", "fully-loaded"]
+
+
+def test_the_stream_diagnostic_comes_after_the_world_shots_and_before_any_walk_with_no_cameras_due(tmp_path):
+    """A full run with no camera file due and a region walk: the diagnostic still runs, on the world level its shots
+    left, before the region's walk and the world's."""
+    u, _ = streamed_env(tmp_path)
+    events = []
+    world = {"world": "uckfield", "viewpoints": [{"id": "v1"}], "walks": [{"id": "w"}]}
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            automation = load_automation(u)
+            automation._after = lambda seconds: (lambda: True)
+            automation.build_level = lambda region: "PASS"
+            automation.build_world = lambda: "PASS"
+            automation._world_manifest = lambda: world
+            automation._load_manifest = lambda region: {"walks": [{"id": "rw"}], "viewpoints": [{"id": "rv"}]}
+
+            def shoot(level, name, vps, out_, fresh=True, keep=frozenset(), settle=None):
+                events.append(("shoot", name))
+                out_["screenshots"] = []
+                yield lambda: True
+
+            def walk_level(level, region, m, out_, pace="sprint", fast=None):
+                events.append(("walk", region))
+                out_["walks"] = []
+                yield lambda: True
+
+            def stream_diagnostic(vps, summary):
+                events.append(("stream-128", [v["id"] for v in vps]))
+                yield lambda: True
+
+            def no_cameras(*a):
+                pytest.fail("no camera file is due")
+
+            automation._shoot, automation._walk_level = shoot, walk_level
+            automation._stream_diagnostic, automation._shoot_cameras = stream_diagnostic, no_cameras
+            for wait in automation._steps(["b"], True, True, {"regions": {}}, mode="full"):
+                assert wait()
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert events == [("shoot", "b"), ("shoot", "world"), ("stream-128", ["v1"]), ("walk", "b"), ("walk", "world")]
+
+
+def test_the_stream_diagnostic_does_nothing_where_its_view_is_not_shot(tmp_path):
+    u = fake_unreal(tmp_path)
+    u.SystemLibrary.execute_console_command = lambda world, cmd: pytest.fail(f"ran {cmd}")
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            automation = load_automation(u)
+            summary = {}
+            assert list(automation._stream_diagnostic([{"id": "v1"}], summary)) == []
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert summary == {}

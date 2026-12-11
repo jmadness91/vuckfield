@@ -9,7 +9,7 @@
                     building) asks for one camera as near that side as is clear instead. The footprint comes from
                     the cached map.osm files, moved by its region's OSM alignment (manifest `osm_alignment`) as
                     the build moves it; a redrawn outline (D44) is not followed.
-  bng:<E>,<N>       a spot on the ground: an 'along' camera low (2.5-6 m) on the local paving/tarmac axis and a
+  bng:<E>,<N>       a spot on the ground: an 'along' camera low (2.5-6 m) on the local roads' axis and a
                     'side' camera across it, higher (session 5's road picker).
 A camera is clear when its sight line to the target (and, for a roof, to most of the footprint's corners) stays 0.7 m
 over the terrain, roads, rails, landmarks and building tops (a 1 m grid of the max height per cell, from every region
@@ -36,6 +36,9 @@ import trimesh
 W = 90.0  # half window round a target, m
 CLEAR_M = 0.7
 CROWN_FROM = 0.1  # of a tree's height: under pipeline trees.py's CONIFER_BASE (0.12) and CROWN_BASE (0.24)
+# roads.glb's walkable tops a bng: spot is aimed along: the carriageway, and streets' paved surfaces (#127 step 2 splits
+# the paving into footway asphalt, flags and unsealed paths; the kerb is their skirt, the markings paint on tarmac)
+GROUND_MATERIALS = ("M_tarmac", "M_paving", "M_footway", "M_path")
 
 
 def regions(repo):
@@ -252,14 +255,14 @@ def spot_cams(regs, cid, e, n):
     pts = []
     for d, oe, on in regs:
         for g in geoms(d, "roads"):
-            if getattr(getattr(g.visual, "material", None), "name", "") not in ("M_paving", "M_tarmac"):
+            if getattr(getattr(g.visual, "material", None), "name", "") not in GROUND_MATERIALS:
                 continue
             c = g.triangles_center
             ce, cn = c[:, 0] + oe, on - c[:, 2]
             sel = np.hypot(ce - e, cn - n) < 10
             pts += list(zip(ce[sel], cn[sel]))
     if not pts:
-        print(f"# {cid}: no paving or tarmac within 10 m of E{e} N{n}")
+        print(f"# {cid}: no road, footway, paving or path within 10 m of E{e} N{n}")
         return []
     p = np.array(pts) - np.mean(pts, axis=0)
     de, dn = np.linalg.eigh(p.T @ p)[1][:, -1]

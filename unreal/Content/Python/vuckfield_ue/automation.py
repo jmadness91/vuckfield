@@ -40,10 +40,12 @@ TIMEOUT_S = 110 * 60  # the editor now starts before the pipeline (#103): ~10 mi
 # should a run render slower: the move's 0.5 s saw 40-42 frames (~80 a second), so it runs on its floor (~0.6 s).
 SETTLE_AFTER_MOVE = (0.5, 50)
 SETTLE_AFTER_LOAD = (0.5, 50)
-# The region levels keep the old 2 + 4 s (D121.2): D121.1's revert trigger fired on town-centre's level (passes-121-
-# town-centre: its two river views differed from a 2 + 4 s pass by 0.13 % and 0.11 %, though 2 + 4 s itself differs
-# by 0.11-0.14 % there between sessions). The world level and the cameras' befores and afters keep 0.5 + 0.5 s.
-REGION_SETTLE = ((2.0, 0), (4.0, 0))  # (after the move, after the loads), each (seconds, frames)
+# The region levels kept the old 2 + 4 s (D121.2) until each view's own noise was measured; now they take the world's
+# (D136.1): a cold 0.5 + 0.5 s pass against two 2 + 4 s passes in one session, every view in a check's order, came within
+# each view's own noise (by one pixel at most) on town-centre (max 0.022 % against 0.036 %, noise-128-town-centre) and
+# on wooded forge-rise (max 0.005 % against 0.008 %, settle-136-forge-rise; one view's mean luma 0.8 brighter, under
+# 24/255 everywhere): 22 of the 102 region views.
+REGION_SETTLE = (SETTLE_AFTER_MOVE, SETTLE_AFTER_LOAD)  # (after the move, after the loads), each (seconds, frames)
 SHOT_TIMEOUT_S = 60.0
 SHOT_FILE_TIMEOUT_S = 10.0   # after the task reports done, how long the PNG may take to be written (#121)
 MTIME_SLACK_S = 0.5          # a file's modified time may read this much before the clock that asked for it (#121)
@@ -56,6 +58,13 @@ WALK_SPAWN_LIFT_CM = 120.0   # teleport the capsule centre this far above the ro
 WALKER_CLASS = "BP_Walker_C"
 GO_WAIT_S = 2.0              # how often the editor looks for go.json while it pre-imports (#103)
 QUIET_LEVEL = f"{CONTENT_ROOT}/Maps/L_empty"  # where the editor waits for the pipeline: nothing loaded, nothing drawn
+# #128: on the same bytes, some sessions draw the world's far wood sparse (its floor showing), others dense: a state of
+# the whole session, which variants tried in a fresh session (dense) could not reach. So a check, after its world
+# shots and afters, shoots this view again as it stands and then with every used texture forced to load in full,
+# logging the texture streaming pool's state before and after each (DumpTextureStreamingStats). If forcing turns a
+# sparse session dense, streaming is the cause. A diagnostic: it never fails a run, and the variable is set back.
+STREAM_VIEW = "hempstead--aerial"
+STREAM_CVAR = "r.Streaming.FullyLoadUsedTextures"
 
 
 def _out_dir():
@@ -162,6 +171,8 @@ def _steps(regions, screenshots, walks, summary, pace="sprint", in_world=frozens
                               fresh=len(vps) == len(world["viewpoints"]), keep={v["id"] for v in world["viewpoints"]})
         if world and cameras:
             yield from _shoot_cameras(world_level_path(world["world"]), cameras, "after", summary)
+        if vps:
+            yield from _stream_diagnostic(vps, summary)
     if walks:
         fast = FAST_DILATION if mode == "full" else None
         for region in regions:
@@ -220,6 +231,68 @@ def _shoot_cameras(level_path, cameras, which, summary):
             yield from _take(ues, cam["location_cm"], (cam["pitch"], cam["yaw"], 0.0), path, found)
             shots.append({"id": cam["id"], "file": found.get("file"), "ok": found.get("file") is not None})
             unreal.log(f"VUCKFIELD CAMERA {which} {stem}/{cam['id']}: {found.get('file') or 'MISSING'}")
+
+
+def _guarded(steps):
+    """The waits of the generator `steps`, each wrapped so it cannot raise: run's tick calls a wait outside the
+    generator that yielded it, where an exception would fail the run. A wait that raises reads as done; its exception
+    is raised here at the next resume, inside the caller's generator, where the caller's `except` meets it."""
+    failed = []
+    for wait in steps:
+        def safe(wait=wait):
+            try:
+                return wait()
+            except Exception as exc:  # noqa: BLE001 - re-raised below, in the generator
+                failed.append(exc)
+                return True
+        yield safe
+        if failed:
+            raise failed[0]
+
+
+def _stream_diagnostic(viewpoints, summary):
+    """#128 (STREAM_VIEW): on the world level as the shots and afters left it, shoot STREAM_VIEW again ("again"),
+    then with STREAM_CVAR at 1 ("fully-loaded"), to Saved/Vuckfield/diagnostics/stream-128/<view>--<name>.png, the
+    streaming pool's state logged before and after each; set STREAM_CVAR back. summary["stream_128"]: {"view",
+    "cvar_was", "cvar_forced" and "cvar_after" (the variable read back once set, and once set back), "shots": {name:
+    file or None}, "error"}. Never raises, nor do its waits (_guarded): a failure is its "error" and a warning."""
+    vp = next((v for v in viewpoints if v["id"] == STREAM_VIEW), None)
+    if vp is None:
+        return
+    out = summary["stream_128"] = {"view": vp["id"], "cvar_was": None, "cvar_forced": None, "cvar_after": None,
+                                   "shots": {}, "error": None}
+    lib = unreal.SystemLibrary
+    world, old = None, None
+    try:
+        ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+        world = ues.get_editor_world()
+        old = out["cvar_was"] = lib.get_console_variable_int_value(STREAM_CVAR)
+        shot_dir = os.path.join(_out_dir(), "diagnostics", "stream-128")
+        os.makedirs(shot_dir, exist_ok=True)
+        r = vp["rotation_deg"]
+        for name, value in (("again", None), ("fully-loaded", 1)):
+            if value is not None:
+                lib.execute_console_command(world, f"{STREAM_CVAR} {value}")
+                out["cvar_forced"] = lib.get_console_variable_int_value(STREAM_CVAR)  # did it take?
+            lib.execute_console_command(world, "DumpTextureStreamingStats")  # to the log, before the move
+            unreal.log(f"VUCKFIELD STREAM-128 {name}: {STREAM_CVAR} = {lib.get_console_variable_int_value(STREAM_CVAR)}")
+            got = {}
+            yield from _guarded(_take(ues, vp["location_cm"], (r["pitch"], r["yaw"], r["roll"]),
+                                      os.path.join(shot_dir, f"{vp['id']}--{name}.png"), got))
+            out["shots"][name] = got.get("file")
+            lib.execute_console_command(world, "DumpTextureStreamingStats")  # as the shot saw it
+            unreal.log(f"VUCKFIELD STREAM-128 {name}: {got.get('file') or 'MISSING'}")
+    except Exception as exc:  # noqa: BLE001 - a diagnostic never fails the check
+        out["error"] = f"{type(exc).__name__}: {exc}"
+        unreal.log_warning(f"VUCKFIELD STREAM-128: {out['error']}")
+    finally:
+        if old is not None:
+            try:
+                lib.execute_console_command(world, f"{STREAM_CVAR} {old}")
+                out["cvar_after"] = lib.get_console_variable_int_value(STREAM_CVAR)
+            except Exception as exc:  # noqa: BLE001
+                out["error"] = out["error"] or f"could not set {STREAM_CVAR} back to {old}: {exc}"
+                unreal.log_warning(f"VUCKFIELD STREAM-128: could not set {STREAM_CVAR} back to {old}: {exc}")
 
 
 def _take(ues, location_cm, rotation, path, found, settle=None):

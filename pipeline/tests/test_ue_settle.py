@@ -147,8 +147,9 @@ def test_a_shot_settles_after_the_move_and_after_the_loads_then_waits_for_its_wh
     assert found["file"] == str(path) and path.read_bytes() == whole
 
 
-def test_region_levels_keep_the_old_settle_and_the_world_the_new(ue, tmp_path, monkeypatch):
-    """D121.2: region-level shots settle 2 + 4 s (REGION_SETTLE); the world's and the cameras' take _take's default."""
+def test_region_levels_shoot_at_their_own_settle_and_the_world_at_the_default(ue, tmp_path, monkeypatch):
+    """Region-level shots settle as REGION_SETTLE says (D121.2, D136.1); the world's and the cameras' take _take's
+    default."""
     automation, _, u = ue
     les = u.get_editor_subsystem("LevelEditorSubsystem")
     les.editor_set_viewport_realtime = lambda on: None
@@ -193,12 +194,13 @@ def test_a_shot_takes_the_settle_it_is_given(ue, tmp_path, monkeypatch):
     assert events == ["move", "frame", "frame", "load", "frame", "shot"] and found["file"]
 
 
-def test_the_settles_are_the_measured_ones():
-    """D121.1: 0.5 s after the move and after the loads, at least 50 frames each (settle-121, passes-121); D121.2: the
-    region levels 2 + 4 s, as before #121."""
+def test_the_settles_are_the_measured_ones(ue):
+    """D121.1: 0.5 s after the move and after the loads, at least 50 frames each (settle-121, passes-121); D136.1: the
+    region levels the same, once measured within each view's own noise on town-centre and forge-rise."""
+    automation, _, _ = ue
     text = (UE_PY / "vuckfield_ue" / "automation.py").read_text(encoding="utf-8")
     assert "SETTLE_AFTER_MOVE = (0.5, 50)" in text and "SETTLE_AFTER_LOAD = (0.5, 50)" in text
-    assert "REGION_SETTLE = ((2.0, 0), (4.0, 0))" in text
+    assert automation.REGION_SETTLE == ((0.5, 50), (0.5, 50))
 
 
 # --- the sweep (experiment.py) -------------------------------------------------------------------------------------

@@ -194,6 +194,14 @@ if ($s.cameras) {
     }
   }
 }
+if ($s.stream_128) {  # #128's diagnostic (automation._stream_diagnostic): read against the run's own world shot
+  $d = $s.stream_128
+  foreach ($n in "again", "fully-loaded") {
+    Write-Host ("stream-128 {0} {1}: {2}" -f $d.view, $n, $(if ($d.shots.$n) { $d.shots.$n } else { "NOT SHOT" }))
+  }
+  Write-Host ("stream-128 r.Streaming.FullyLoadUsedTextures: was {0}, forced {1}, set back {2}" -f $d.cvar_was, $d.cvar_forced, $d.cvar_after)
+  if ($d.error) { Write-Host ("stream-128: {0} (a diagnostic: the run goes on)" -f $d.error) }
+}
 if ($s.preimported) { Write-Host ("pre-imported while the pipeline built: {0}" -f ($s.preimported -join ", ")) }
 # The world's PASS does not need the surround (#17): say whether it is there, so a check never claims it silently.
 $rw = Join-Path $vf "report_world.json"

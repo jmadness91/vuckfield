@@ -121,3 +121,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D106.1** 2026-12-11: A gable houses share counts its courses down from its ridge; every other roof from its eaves, as before
 - **D127.2** 2026-12-11: The paved surface is cut by what it is made of in `plan` (Streets.paved_by), and drawn one top per piece with skirts on its outline only
 - **D59.2** 2026-12-11: A home whose outline stands in a larger building the point cloud saw takes the default roof, as built since
+- **D136.1** 2026-12-11: The region levels take the world's 0.5 + 0.5 s settle, measured within each view's own noise

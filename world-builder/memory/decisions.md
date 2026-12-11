@@ -3707,3 +3707,32 @@ Measured (eleven regions; every outline check and every `fit_roof` call captured
   checked): ridgewood as above; every other region's files byte for byte, its manifest differing only by
   `roof_shells.replaced: 0`.
 - UNVERIFIED in Unreal: cameras `world-builder/cameras/59-sawmill-close.json`.
+## D136.1: The region levels take the world's 0.5 + 0.5 s settle, measured within each view's own noise
+2026-12-11. #136. Amends D121.2 as its Consequences asked (own noise first, then the cold pass against it, per view).
+- `automation.REGION_SETTLE = (SETTLE_AFTER_MOVE, SETTLE_AFTER_LOAD)`: every region level's viewpoints settle 0.5 s
+  after the move and 0.5 s after the loads, at least 50 frames each, as the world level and the cameras have since
+  D121.1. Every shot still waits for its whole PNG. `REGION_SETTLE` stays its own name, so a revert is one line.
+- Measured, each level a cold 0.5 + 0.5 s pass, then two 2 + 4 s passes, in one session, every viewpoint once a pass
+  in manifest order (as a check meets them); the checks' own metric (quarter size, a channel over 24/255):
+  - town-centre (b1741ff, `experiments\noise-128-town-centre`): own noise (2 + 4 against 2 + 4) median 0.004 %, max
+    0.036 % (river-uck); cold against the nearer 2 + 4 shot median 0.002 %, max 0.022 % (river-uck); mean luma within
+    0.03. The river views D121.2 stopped on now read inside their own noise (likely because their banks are
+    grass since #107; not measured).
+  - forge-rise, the wooded level (the 8c759dc full's, `experiments\settle-136-forge-rise`, 2026-12-11 03:52): own
+    noise median 0.000 %, max 0.008 %; cold median 0.000 %, max 0.005 % (seam-north-bridge-farm-road); mean luma
+    within 0.01 but forge-close's cold shot, 0.80 brighter (147.16 against 146.35 and 146.36), its exposure still
+    settling from forge-rise's darker view, with no pixel past 24/255.
+Why: no view's cold shot is further from its 2 + 4 s shots than they are from each other by more than one pixel at
+quarter size (town-centre's holy-cross: 0.0008 % against its own 0.0000 %), on the river level and the wooded one,
+far inside D121.1's 0.1 %. Coverage: 22 of the 102 region views, 2 of 11 levels; the others (hempstead's 14,
+nursery-lane's among them) are not measured. Saves about 102 region shots x ~5.4 s: ~9 of a full's 12.6 shot minutes.
+Rejected: keeping 2 + 4 s (it buys nothing these measurements can see); 0.5 + 1 s for exposure (forge-close's 0.8
+luma is under settle_report's LUMA_DELTA 1.0 and invisible to the diff, and a check shoots its views in the same order
+every run, so its exposure meets the same cut each time).
+Consequences: the first -Full at the new settle cannot isolate D136.1. It diffs every region view against
+baseline-full, shot at 2 + 4 s in another session (8c759dc's), and carries every change drawn since; between
+sessions on the same bytes region views already differ by median 0.29 %, max 0.60 % (town-centre against the
+b1741ff full, #128); world-level camera views by 0.14-0.63 % between sparse and dense sessions (32-budletts-join's
+afters, #128); and region views up to 1.22 % in 8c759dc's full (manor-primary-school; ridgewood-stream 1.02 %).
+D136.1's evidence is the two experiments above, not that diff; a region view flagged then is read against its own pair and those numbers before blaming D136.1, and a one-off mean
+luma step of up to ~0.8 on a view like forge-close is expected. After it the baselines are 0.5 + 0.5 s too.
