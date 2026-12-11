@@ -862,3 +862,8 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-11 (unreal, 18ef948): a full's "levels + world" took 17.8 min against 10.2 though 7 of 11 regions were
   imported during the pipeline; the levels still came 1.0-3.6 min apart after it. An overlap that should have saved
   time is not shown to have: split the phase per step (import, place, check, save) before counting on it.
+- 2026-12-11 (unreal, #146): a fact stored beside a run's output must come from that run, or be checked against its
+  record. `keep` stored plan.json's file prints with the shots it kept, but `previous` is kept before the quick run
+  plans, so plan.json could be a later run's that stopped: a false "none" (review FAIL, ~21 min). The fix compares
+  plan.json with verified.json's level before storing. The same review found the quick tier's path untested, as
+  #139's did: the second time "parametrize over the tiers" was missed; a candidate for the reviewer's checklist.
