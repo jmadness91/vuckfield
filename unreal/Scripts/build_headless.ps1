@@ -131,6 +131,7 @@ try {
   # What Unreal must re-check (D47): everything, unless -Changed or -Quick.
   $qargs = @("plan", "--engine", $Engine, "--pace", $WalkPace) + $Regions
   if ($tier -eq "quick") { $qargs += "--quick" } elseif ($tier -ne "changed") { $qargs += "--full" }
+  if ($stream) { $qargs += "--afters" }  # prestart.json is this run's: the cameras' afters (#139)
   & $py $planner @qargs
   if ($LASTEXITCODE -ne 0) { Stop-Run "check_plan.py plan failed" 1 }
   $plan = Get-Content (Join-Path $vf "plan.json") -Raw | ConvertFrom-Json

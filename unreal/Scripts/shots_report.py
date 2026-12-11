@@ -85,6 +85,8 @@ def camera_pairs(sha: str, out: Path = OUT) -> dict:
             after = out / "cameras" / stem / "after" / f"{cam['id']}.png"
             before = out / "cameras" / stem / "before" / f"{cam['id']}.png"
             how = cam.get("how", "")
+            # how it was placed, when that is news: moved, or nowhere clear (#139: a late camera's NOT CLEAR too)
+            placed = f" [{how}]" if cam.get("moved") or "NOT CLEAR" in how else ""
             note = cam.get("note") or "(caption)"
             if not after.exists():
                 lines.append(f"{name}: NOT SHOT after. {note}")
@@ -94,13 +96,15 @@ def camera_pairs(sha: str, out: Path = OUT) -> dict:
                 compare_shots.pair([str(before), str(after)], [before_label, f"after ({sha})"], [], None, False, 1600,
                                    str(folder / name))
                 verdict = "no visible change" if pct <= THRESHOLD_PCT else f"{pct:.1f} % of pixels changed"
-                lines.append(f"{name}: {note} [{verdict}; diff {pct:.2f} %]" + (f" [{how}]" if cam.get("moved") else ""))
+                lines.append(f"{name}: {note} [{verdict}; diff {pct:.2f} %]{placed}")
             else:
                 compare_shots.pair([str(after)], [f"after ({sha}); no before"], [], None, False, 1600,
                                    str(folder / name))
                 why = ("placed after the pipeline: the build before it had no ground there" if cam.get("late")
                        else "no before was shot")
-                lines.append(f"{name}: {note} [after only: {why}]" + (f" [{how}]" if cam.get("moved") else ""))
+                lines.append(f"{name}: {note} [after only: {why}]{placed}")
+        for cid in f.get("missing", []):  # #139: placed on neither build; the file stays due
+            lines.append(f"{cid}: NOT PLACED on the build before the change or after it: not shot")
         (folder / "captions.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         made[stem] = str(folder)
     return made
