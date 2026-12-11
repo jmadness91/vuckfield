@@ -1405,3 +1405,220 @@ def test_both_sides_of_a_seam_shape_its_ground_alike():
         heights.append(Z[:, column])
     assert np.abs(heights[0] - heights[1]).max() < 1e-9
     assert np.abs(heights[0] - _Hillside(0.3).sample(200, west.min_n - 40 + 2 * np.arange(len(heights[0])))).max() > 0.3
+# --- #127 step 2: the paved surface by what it is made of ---------------------------------------------------------
+
+STREET = road(1, [(-50, 100), (250, 100)])
+HALF = meshes.road_width(STREET) / 2
+BACK = 100 + HALF + streets.PAVEMENT_M          # the north pavement's back edge
+
+
+def foot(i, coords, **tags):
+    return Way(i, {"highway": "footway", **tags}, [tuple(map(float, c)) for c in coords])
+
+
+def _shop(i, x0, x1, gap=1.0, depth=10.0):
+    return Way(i, {"building": "retail"}, [(x0, BACK + gap), (x1, BACK + gap), (x1, BACK + gap + depth),
+                                           (x0, BACK + gap + depth), (x0, BACK + gap)])
+
+
+def _piece(plan, e, n):
+    hits = [k for k, g in plan.paved_by.items() if g.contains(Point(e, n))]
+    assert len(hits) <= 1, hits
+    return hits[0] if hits else None
+
+
+def _every_kind(town=None):
+    """A street with a shop, a flagged footway, a gravel path and an untagged path off it, and one in the country."""
+    shop = _shop(5, 40, 60)
+    ways = [STREET,
+            foot(2, [(120, 30), (120, 100)], surface="paving_stones"),   # crosses the south pavement
+            foot(3, [(150, 100), (150, 160)], surface="gravel"),         # from the road north, across the pavement
+            Way(4, {"highway": "path"}, [(20, 180), (180, 180)]),       # untagged, east-west
+            foot(6, [(80, 104), (80, 140)], surface="asphalt"),
+            foot(8, [(64, BACK + 2), (64, BACK + 40)])]                # untagged, up the shop's side
+    back = _shop(9, 170, 190, gap=streets.SHOP_GAP_M - 0.5)            # set back almost as far as the gap is paved
+    return streets.plan(ways, [shop, back], [], region(), frontages=[shop, back], town=town)
+
+
+@pytest.mark.parametrize("town", [None, lambda e, n: np.asarray(e) < 100])
+def test_paved_by_is_a_partition_of_paved(town):
+    plan = _every_kind(town)
+    by = plan.paved_by
+    assert set(by) == set(streets.SURFACES)
+    for i, a in enumerate(streets.SURFACES):
+        for b in streets.SURFACES[i + 1:]:
+            assert by[a].intersection(by[b]).area < 1e-9, (a, b)
+    union = shapely.union_all(list(by.values()))
+    assert union.symmetric_difference(plan.paved).area < 1e-6
+    assert all(by[k].area > 1.0 for k in ("footway", "paving", "path"))
+
+
+def test_a_footways_tagged_surface_decides_its_piece_and_wins_over_the_band():
+    plan = _every_kind()
+    assert _piece(plan, 120, 60) == "paving"                    # paving_stones
+    assert _piece(plan, 120, 100 - HALF - 1.0) == "paving"     # where it crosses the band: the mapped surface
+    assert _piece(plan, 150, 140) == "path"                    # gravel
+    assert _piece(plan, 80, 120) == "footway"                  # asphalt
+    assert _piece(plan, 100, 180) == "footway"                 # untagged, no land cover given: the town's
+
+
+def test_an_unsealed_path_stops_at_the_pavements_back_edge():
+    plan = _every_kind()
+    assert _piece(plan, 150, 100 + HALF + 1.0) == "footway"    # the pavement carries on across its mouth
+    assert _piece(plan, 150, BACK + 0.2) == "path"
+
+
+def test_the_pavement_in_front_of_shops_is_flags_ending_square_past_the_last_one():
+    plan = _every_kind()
+    for x in (40, 50, 60):
+        assert _piece(plan, x, 100 + HALF + 1.0) == "paving"
+    assert _piece(plan, 50, BACK + 0.5) == "paving"            # the frontage gap paved up to it
+    r = streets.SHOP_REACH_M
+    for y in (100 + HALF + 0.2, 100 + HALF + 1.0, BACK - 0.2):  # a straight cut across the band, r past the wall
+        assert _piece(plan, 60 + r - 0.1, y) == "paving"
+        assert _piece(plan, 60 + r + 0.1, y) == "footway"
+    assert _piece(plan, 50, 100 - HALF - 1.0) == "footway"      # across the road, out of reach
+    for y in (100 + HALF + 0.2, BACK - 0.2):                     # a shop set back: its whole pavement still
+        assert _piece(plan, 180, y) == "paving"
+    assert _piece(plan, 64, BACK + 5) == "paving"               # an untagged footway beside a shop
+    assert _piece(plan, 64, BACK + 35) == "footway"             # and past its reach
+
+
+def test_an_untagged_path_is_unsealed_in_the_country_in_pieces_from_its_first_node():
+    step = streets.RURAL_STEP_M
+    for first, last in (((20, 180), (180, 180)), ((180, 180), (25, 180))):
+        path = Way(4, {"highway": "path"}, [first, last])
+        plan = streets.plan([path], [], [], region(), town=lambda e, n: np.asarray(e) < 100)
+        x0 = first[0]
+        # the piece holding e = 100: its middle decides; the cut is a multiple of `step` from the first node
+        k = np.floor(abs(100 - x0) / step)
+        lo, hi = sorted((x0 + np.sign(100 - x0) * k * step, x0 + np.sign(100 - x0) * (k + 1) * step))
+        cut = lo if (lo + hi) / 2 >= 100 else hi                  # the rural pieces start here, going east
+        assert _piece(plan, cut + 0.2, 180) == "path"
+        assert _piece(plan, cut - 0.2, 180) == "footway"
+        assert _piece(plan, 170, 180) == "path" and _piece(plan, 30, 180) == "footway"
+        half = meshes.road_width(path) / 2
+        assert _piece(plan, 180 + 0.6 * half, 180) == "path"      # its end's round cap, first node or last
+    sidewalk = foot(7, [(120, 30), (180, 30)], footway="sidewalk")
+    assert _piece(streets.plan([sidewalk], [], [], region(), town=lambda e, n: np.zeros(len(e), bool)),
+                  150, 30) == "footway"                         # a sidewalk is sealed wherever it runs
+
+
+def test_neighbours_cut_an_untagged_path_into_the_pieces_one_region_across_both_would():
+    """D22: what each region of a seam draws of a path's pieces is what one region over both would draw there, though
+    each sees the way only as far as its reach."""
+    a = region()
+    b = Region(id="u", name="u", min_e=200, min_n=0, max_e=400, max_n=200, origin_e=300, origin_n=100,
+               mesh_spacing_m=2.0)
+    both = Region(id="v", name="v", min_e=0, min_n=0, max_e=400, max_n=200, origin_e=200, origin_n=100,
+                  mesh_spacing_m=2.0)
+    path = Way(4, {"highway": "path"}, [(37.0, 120.0), (363.0, 150.0)])
+    town = lambda e, n: (np.floor(np.asarray(e) / 13.0) % 2) == 0  # noqa: E731
+    whole = streets.plan([path], [], [], both, town=town).paved_by["path"]
+    for r in (a, b):
+        mine = streets.plan([path], [], [], r, town=town).paved_by["path"]
+        assert mine.area > 50
+        assert mine.symmetric_difference(whole.intersection(box(r.min_e, r.min_n, r.max_e, r.max_n))).area < 1e-6
+
+
+def _paved_mesh(plan, r, surface, materials):
+    return {m.visual.material.name[2:]: m for m in streets.paved_meshes(plan, r, surface, materials=materials)}
+
+
+def _plan_area(m, sel):
+    """The faces' area seen from above (glTF y-up: x and z)."""
+    t = m.triangles[sel][:, :, [0, 2]]
+    a, b = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+    return float(np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum() / 2)
+
+
+DISTINCT = {"footway": "paving", "paving": "tarmac", "path": "grass", "kerb": "render", "edge": "brick_red"}
+
+
+def test_paved_meshes_draw_each_piece_on_its_own_with_skirts_only_on_paveds_outline():
+    r, surface = region(), bumpy_surface()
+    plan = _every_kind(lambda e, n: np.asarray(e) < 100)
+    ms = _paved_mesh(plan, r, surface, DISTINCT)
+    for k in ("footway", "paving", "path"):
+        m = ms[DISTINCT[k]]
+        up = m.face_normals[:, 1] > 0.5
+        assert _plan_area(m, up) == pytest.approx(plan.paved_by[k].area, abs=1e-3), k
+    paved = shapely.union_all(list(plan.paved_by.values()))
+    for k in ("kerb", "edge"):
+        m = ms[DISTINCT[k]]
+        side = np.abs(m.face_normals[:, 1]) < 0.5
+        assert side.all()
+        c = m.triangles_center
+        e, n = c[:, 0] + r.origin_e, r.origin_n - c[:, 2]
+        d = shapely.distance(paved.boundary, shapely.points(e, n))
+        assert d.max() < 1e-3, k                                 # no skirt where two pieces meet
+        on_road = shapely.distance(plan.roads_near.boundary, shapely.points(e, n)) < 1e-3
+        assert on_road.all() if k == "kerb" else not on_road.any(), k
+
+
+def test_paved_meshes_tops_meet_where_two_pieces_do_without_a_crack():
+    import trimesh
+    r, surface = region(), bumpy_surface()
+    plan = _every_kind(lambda e, n: np.asarray(e) < 100)
+    ms = _paved_mesh(plan, r, surface, DISTINCT)
+    tops = []
+    for k in ("footway", "paving", "path"):
+        m = ms[DISTINCT[k]]
+        tops.append(trimesh.Trimesh(m.vertices, m.faces[m.face_normals[:, 1] > 0.5], process=False))
+    top = trimesh.util.concatenate(tops)
+    top.merge_vertices(digits_vertex=4)                          # one vertex where xyz agree within 0.1 mm
+    e = np.sort(np.asarray(top.edges), axis=1)
+    u, c = np.unique(e, axis=0, return_counts=True)
+    rim = u[c == 1]
+    v = np.asarray(top.vertices)
+    mid = (v[rim[:, 0]] + v[rim[:, 1]]) / 2
+    E, N = mid[:, 0] + r.origin_e, r.origin_n - mid[:, 2]
+    paved = shapely.union_all(list(plan.paved_by.values()))
+    inside = shapely.distance(paved.boundary, shapely.points(E, N)) > 1e-4
+    box_edge = (np.minimum(np.abs(E - r.min_e), np.abs(E - r.max_e)) < 1e-6) | (
+        np.minimum(np.abs(N - r.min_n), np.abs(N - r.max_n)) < 1e-6)
+    assert not (inside & ~box_edge).any()                         # every edge between two pieces is shared
+
+
+def test_paved_meshes_in_one_material_draw_what_one_surface_did():
+    r, surface = region(), bumpy_surface()
+    plan = _every_kind(lambda e, n: np.asarray(e) < 100)
+    (new,) = streets.paved_meshes(plan, r, surface)
+    old = streets.surface_mesh(plan.paved, r, surface, streets.LIFT_PAVED_M, "paving", kerb=plan.roads_near,
+                               ends=plan.band_ends, kerbs=plan.kerbed_near)
+    assert new.visual.material.name == old.visual.material.name == "M_paving"
+    up = lambda m: m.face_normals[:, 1] > 0.5  # noqa: E731
+    assert _plan_area(new, up(new)) == pytest.approx(_plan_area(old, up(old)), abs=1e-2)
+    assert new.area_faces[~up(new)].sum() == pytest.approx(old.area_faces[~up(old)].sum(), abs=1e-3)
+    assert new.bounds == pytest.approx(old.bounds, abs=1e-6)
+
+
+def test_paved_meshes_draw_no_skirt_where_two_pieces_meet_vertex_to_edge():
+    """Two pieces whose shared edge one has an extra vertex on (as GEOS can leave one, #127) leave that edge in
+    neither top's outline: no skirt is drawn along it, only on `paved`'s own."""
+    r, surface = region(), bumpy_surface()
+    west = shapely.Polygon([(50, 50), (100, 50), (100 + 1e-6, 101.3), (100, 150), (50, 150)])  # a hair over
+    east = box(100, 50, 150, 150)
+    plan = streets.Streets(carriageway=box(0, 0, 1, 1), paved=box(50, 50, 150, 150), roads_near=box(0, 0, 1, 1),
+                           paved_by={"footway": west, "paving": east, "path": shapely.Polygon()})
+    for m in streets.paved_meshes(plan, r, surface, materials=DISTINCT):
+        side = np.abs(m.face_normals[:, 1]) < 0.5
+        c = m.triangles_center[side]
+        e = c[:, 0] + r.origin_e
+        assert (np.abs(e - 100) > 0.5).all(), m.visual.material.name
+
+
+def test_every_built_regions_paving_is_cut_into_pieces_that_make_it_whole():
+    """#127: each build records Streets.paved_by's areas and how far its pieces are from a partition of `paved`."""
+    import regions
+    from vuckfield.region import REGIONS_DIR
+    unbuilt = []
+    for p in sorted(REGIONS_DIR.glob("*.json")):
+        if not regions.built(p.stem):
+            unbuilt.append(p.stem)
+            continue
+        c = regions.manifest(p.stem)["counts"]
+        assert set(c["paved_m2"]) == set(streets.SURFACES), p.stem
+        assert c["paved_by_error_m2"] < 1e-6, p.stem
+    if unbuilt:
+        pytest.skip(f"not built: {', '.join(unbuilt)}")

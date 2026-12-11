@@ -270,9 +270,13 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     every_building = [w for w in ways if "building" in w.tags and w.closed]  # owned or not: pavements stop at all
     shop_like = _buildings_containing(every_building, shop_points)  # every building, so neighbours agree (D22)
     frontages = [w for w in every_building if meshes.has_windows(w) and meshes.is_shop(w, shop_like)]
+    # The ground's colour (ground batch): land cover from the raw OSM (both sides of a seam read the same) and noise.
+    # Read here, before the streets: a path out of the town is unsealed (#127, streets.paved_by).
+    ground_cover = ground.for_region(region, sources.fetch_osm(region, refresh), terrain, dsm_first)
     # No pavement band where a kept floor line's floor leaves no room for one (#85).
     street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks, frontages=frontages,
-                               floor_lines=floor_lines)
+                               floor_lines=floor_lines,
+                               town=lambda e, n: ground_cover.raw_shares(e, n)[:, 0] >= streets.TOWN_SHARE)
     # The world's regions as far as this region's ground reaches past its edge (meshes.REACH_BEYOND_M).
     world_area = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n)
                                     for r in [region, *world.nearby_regions(region, meshes.REACH_BEYOND_M)]])
@@ -298,8 +302,6 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     # Ground past the world's edge under this region's buildings that hang over it (#20); at a seam the neighbour's.
     footprints = {w.id: shapely.make_valid(w.polygon()) for w in buildings}
     apron = meshes.apron_cells(beyond.grid, list(footprints.values()), world_area, limit=beyond.extent())
-    # The ground's colour (ground batch): land cover from the raw OSM (both sides of a seam read the same) and noise.
-    ground_cover = ground.for_region(region, sources.fetch_osm(region, refresh), terrain, dsm_first)
     files["terrain"] = _export([meshes.terrain_mesh(region, surface, (beyond.grid, apron), ground_cover)],
                                out / "terrain.glb", "Terrain")
     pieces, profiles, flats = water.build(region, ways, surface, beyond, seams=world.seams(region))
@@ -408,6 +410,10 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             # no room for even a doorstep (on a party wall, at a carriageway's edge)
             **{k: door_stats.get(k, 0) for k in ("front_doors_over_ground", "front_steps", "front_steps_short",
                                                   "front_steps_none", "front_steps_trimmed", "front_steps_touching")},
+            # #127: the pavements and paths drawn by what they are made of (streets.paved_by), and how far their
+            # pieces together are from the whole (float noise, under 1e-6 m^2)
+            "paved_m2": {k: round(g.area, 1) for k, g in street_plan.paved_by.items()},
+            "paved_by_error_m2": float(f"{streets.partition_error(street_plan):.3g}"),
             "wall_materials": dict(sorted(Counter(wall_choices[w.id] for w in buildings
                                                   if w.id not in claimed).items())),  # D76
             # every touching pair of pitched-roof houses, and those with two walls (whether wall_groups joined them)
