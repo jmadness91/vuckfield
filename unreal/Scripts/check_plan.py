@@ -21,7 +21,9 @@ pipeline's venv; stdlib only.
         in the world manifest, the surround or world.json changing: every viewpoint and walk. Import folders a
         passing run made are placed from, not imported again. --full, or no record, or a different Unreal side or
         engine, or no full check in the last FULL_EVERY_H hours: every region re-checked, every world viewpoint and
-        walk, nothing reused from earlier runs.
+        walk, nothing reused from earlier runs. And the due camera files' afters (#139): prestart's placements, and
+        each camera prestart could not place (on ground the change adds) placed again on the new build, an after
+        with no before.
     check_plan.py plan --quick ...
         The quick tier (#103): the world level only. A region is imported again if it differs from what the world
         level was last built with; the world is rebuilt; its viewpoints near those regions are shot (D57's
@@ -36,7 +38,7 @@ pipeline's venv; stdlib only.
     check_plan.py begin           before the editor starts: the record forgets what this run will rebuild, so a
                                   run that then fails (or is killed, or skips walks) leaves it unverified
     check_plan.py record          -> unreal/Saved/Vuckfield/verified.json, after a complete run that PASSed;
-                                  camera files whose afters were shot -> cameras_done.json
+                                  camera files with an after of every camera -> cameras_done.json
 """
 from __future__ import annotations
 
@@ -449,10 +451,57 @@ def plan_quick(regions: list[str], engine: str | None, pace: str) -> dict:
             "smoke_walk": walks[0]["id"] if walks else None, "skip_walks": []}
 
 
+def cameras_after() -> dict:
+    """The afters of the due camera files (#139): {stem: {issue, lane, what, sha1, befores, level_commit, "cameras":
+    [placed, in the file's order], "late": [ids], "missing": [ids]}}. Prestart placed the cameras on build/ as it
+    stood before the pipeline; a camera on ground the change adds could not be placed there, so it has no before. It
+    is placed again here, on the build the pipeline made, and shot as an after ("late"); one still not placed is
+    "missing", and its file is not done. A camera prestart placed keeps that placement: its after must match its
+    before."""
+    pre = load(PRESTART) or {}
+    files = pre.get("cameras") or {}
+    errors = {s for s in (pre.get("errors") or {}) if s != "*"} - set(files)
+    out, again = {}, []
+    for stem in sorted(set(files) | errors):
+        path = REGISTRY / f"{stem}.json"
+        try:
+            ids = [c["id"] for c in json.loads(path.read_text(encoding="utf-8"))["cameras"]]
+        except (OSError, ValueError, KeyError, TypeError):  # gone or unreadable: prestart said why
+            continue
+        f = files.get(stem)
+        if f is not None and f["sha1"] != sha1(path):  # changed since prestart: not the file whose befores were shot
+            continue
+        have = {c["id"] for c in f["cameras"]} if f else set()
+        out[stem] = {"sha1": sha1(path), "ids": ids,
+                     **({k: f.get(k) for k in ("issue", "lane", "what", "befores", "level_commit")} if f
+                        else {"befores": "none", "level_commit": None}), "placed": f["cameras"] if f else []}
+        if set(ids) - have:
+            again.append(path)
+    placed = {}
+    if again:
+        cm = _cameras_module()
+        try:
+            placed = cm.prepare(again, BUILD, cm.origin(REPO))
+        except Exception as exc:  # noqa: BLE001 - nothing placed again: those cameras stay missing
+            print(f"  cameras not placed again after the pipeline: {type(exc).__name__}: {exc}")
+    for stem, f in out.items():
+        before = {c["id"]: c for c in f.pop("placed")}
+        now = {c["id"]: c for c in (placed.get(stem) or {}).get("cameras", [])}
+        for k in ("issue", "lane", "what"):
+            if f.get(k) is None and placed.get(stem):
+                f[k] = placed[stem].get(k)
+        ids = f.pop("ids")
+        f["late"] = [i for i in ids if i not in before and i in now]
+        f["missing"] = [i for i in ids if i not in before and i not in now]
+        f["cameras"] = [before.get(i) or {**now[i], "late": True} for i in ids if i in before or i in now]
+    return out
+
+
 def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint", quick: bool = False) -> int:
     regions = ids or built_regions()
     if quick:
         p = plan_quick(regions, engine, pace)
+        p["cameras"] = cameras_after()
         save(PLAN, p)
         print(f"plan ({p['mode']}{', quick' if p['mode'] == 'nothing' else ''}"
               f"{': everything, ' + p['why_all'] if p['why_all'] else ''}) on {p['commit']}"
@@ -461,6 +510,7 @@ def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint", q
               f"{len(p['world']['view_prints']) if p['world'] else 0} viewpoints, smoke walk {p['smoke_walk']}")
         if p["full_due"]:
             print(f"  A FULL CHECK IS DUE: none recorded in the last {FULL_EVERY_H} h")
+        print_cameras(p["cameras"])
         return 0
     side, eng = unreal_print(), engine_version(engine)
     prints = {rid: region_print(rid) for rid in regions}
@@ -494,7 +544,8 @@ def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint", q
          "world_rebuilt": world_changed, "reuse": reuse, "pace": pace, "world_boxes": boxes,
          "world_shots": shots, "world_walks": walks, "world_carry": world_carry,
          # in a changed-only run a region's world-walk legs are walked in the world, not again in its own level
-         "skip_walks": [] if why or world is None else [leg for leg in world_legs() if leg[0] in recheck]}
+         "skip_walks": [] if why or world is None else [leg for leg in world_legs() if leg[0] in recheck],
+         "cameras": cameras_after()}
     save(PLAN, p)
     print(f"plan ({mode}{': ' + why if why else ''}) on {p['commit']}{' (uncommitted changes)' if p['dirty'] else ''}")
     n_vps, n_walks = len(world["view_prints"]) if world else 0, len(world["walk_prints"]) if world else 0
@@ -509,7 +560,17 @@ def plan(ids: list[str], full: bool, engine: str | None, pace: str = "sprint", q
         print(f"  carried over: world viewpoints {', '.join(world_carry['shots'])}")
     if p["skip_walks"]:
         print(f"  walked in the world only: {', '.join('/'.join(leg) for leg in p['skip_walks'])}")
+    print_cameras(p["cameras"])
     return 0
+
+
+def print_cameras(files: dict) -> None:
+    for stem, f in files.items():
+        for cam in f["cameras"]:
+            if cam.get("late"):
+                print(f"  {stem}/{cam['id']}: placed after the pipeline, an after only (no before): {cam['how']}")
+        if f["missing"]:
+            print(f"  {stem}: not placed on the new build either: {', '.join(f['missing'])} (the file stays due)")
 
 
 # --- begin, record -------------------------------------------------------------------------------------------------
@@ -602,7 +663,7 @@ def record() -> int:
                        "finished": a.get("finished"), "recheck": p["recheck"], "carry": p["carry"],
                        "world_walks": p.get("world_walks", []), "world_shots": p.get("world_shots", [])}
     save(RECORD, rec)
-    done = record_cameras(a, commit, date)
+    done = record_cameras(a, commit, date, p)
     print(f"recorded ({p['mode']}{'-verified' if quick else ''}) on {commit}: "
           + (f"imported again {', '.join(p['recheck']) or 'no region'}" if quick
              else f"re-checked {', '.join(p['recheck']) or 'no region'}")
@@ -611,15 +672,16 @@ def record() -> int:
     return 0
 
 
-def record_cameras(a: dict, commit: str, date: str) -> list[str]:
-    """Camera files whose afters this passing run shot, every one: done in their present form (cameras_done.json)."""
-    pre = load(PRESTART) or {}
+def record_cameras(a: dict, commit: str, date: str, p: dict) -> list[str]:
+    """Camera files whose every camera this passing run shot an after of: done in their present form
+    (cameras_done.json). The plan's afters (#139) count the cameras placed only after the pipeline; a plan made
+    before them names none, and its files are shot again."""
     shot = (a.get("cameras") or {}).get("after", {})
     done = load(CAMERAS_DONE) or {}
     out = []
-    for stem, f in (pre.get("cameras") or {}).items():
+    for stem, f in (p.get("cameras") or {}).items():
         got = shot.get(stem, [])
-        if (f.get("cameras") and not f.get("incomplete") and len(got) == len(f["cameras"])
+        if (f.get("cameras") and not f["missing"] and {s["id"] for s in got} == {c["id"] for c in f["cameras"]}
                 and all(s["ok"] for s in got)):
             done[stem] = {"sha1": f["sha1"], "commit": commit, "date": date, "befores": f.get("befores")}
             out.append(stem)
@@ -691,7 +753,7 @@ def prestart(full: bool, engine: str | None, quick: bool = False) -> int:
         if not f or f.get("error") and not f.get("cameras"):
             errors[stem] = (f or {}).get("error") or errors.get("*", "not placed")
             continue
-        if f.get("error"):  # some cameras could not be placed: the rest are shot, but the file is never done
+        if f.get("error"):  # some could not be placed on the old build: the plan places them again (#139)
             errors[stem] = f["error"]
         cams[stem] = {**{k: f[k] for k in ("issue", "lane", "what")}, "sha1": sha, "cameras": f["cameras"],
                       "incomplete": bool(f.get("error")),

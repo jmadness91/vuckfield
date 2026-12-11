@@ -186,6 +186,7 @@ foreach ($c in @($plan.carry.PSObject.Properties)) {
 }
 if ($s.cameras) {
   foreach ($which in "before", "after") {
+    if (-not $s.cameras.$which) { continue }  # none shot (befores kept): no phantom line for a missing key
     foreach ($f in @($s.cameras.$which.PSObject.Properties)) {
       $ok = @($f.Value | Where-Object { $_.ok }).Count
       Write-Host ("cameras {0} {1}: {2} of {3} shot" -f $f.Name, $which, $ok, @($f.Value).Count)
