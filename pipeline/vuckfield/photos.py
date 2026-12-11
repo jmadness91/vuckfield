@@ -119,6 +119,22 @@ SETS: dict[str, PhotoSet] = {s.id: s for s in (
                         "normal": "99d987030c63b39c72c0742f6daf9b950faa5f0e78da97ae97ee005d18ce38f4",
                         "roughness": "04ec3c23cac1fb79e1fa3782441b88ec727cb20879e19b7ebc060a761870dfa7"},
          ao=False),
+    # Footways (#127 step 2). A finer asphalt, light grey, photographed (ambientCG publishes no size: at 1 m its
+    # chippings are 3-7 mm, a footway's 6 mm macadam).
+    _acg("Asphalt031", {"color": "ec3f0f9e82f851ef93611d1215aefa77b486b87e04d1fc3897a1eadb6305dcfa",
+                        "normal": "26f2295ef43517b66475f5ec525578ae1bf73a541b78671a1e912168bd13a144",
+                        "roughness": "7514d94c7dbadf8d81f9b795f536adedaabb6fd0e25d5a24f9e03d77e2424078",
+                        "ao": "a042e21745e71699ee695b211a798ba5a46436e9d813b5f2e6c70775305799ec"}),
+    # Concrete flags, 6 x 6 of them, each its own tone (Poly Haven: 1.8 x 1.8 m, so 300 mm flags as photographed).
+    _ph("concrete_pavement_02", {"color": "a634f169ef1bb928585340f7feac69375b2bbbdfc0448e316dbaebe03bd5bf89",
+                                 "normal": "5bd05a222f82cceb6001847dcdf3b75b623ddb38b9cd00acbf4663299553c366",
+                                 "roughness": "788dcdd015bafdf8759b83294628dc6cce464a5d38bc98e8f4458373941f8bc7",
+                                 "ao": "b7e90bb77056bb4ffbe1b082b49862068d6a062f607e24585ed249d3ca92e598"}),
+    # Compacted gravel and earth with dirt in patches: an unsealed path (3 x 3 m).
+    _ph("gravel_ground_01", {"color": "b626c16301208b67eba976ad71860d98fd6fe82ae1c87d9d27692e70c1089cd2",
+                             "normal": "571eb16b158eb8581ab5348579a26f42c3c711536941f347074795e79afe6329",
+                             "roughness": "18d0214f0b5b916d2439a24eef32ac82574f3fc34d1bef02fc92abfbf3d69fce",
+                             "ao": "3b105ca28c6d8bc7821bd61eb1535dac1b98f1deb18e119370b83bee7f871c37"}),
 )}
 
 
@@ -197,6 +213,12 @@ GRASS_MEAN = (148, 118, 66)
 # The tarmac texture's mean (sRGB, #127): an aged UK asphalt's grey, the lightest its wear (ground.tarmac_colours, which
 # can only darken) leaves a road.
 TARMAC_MEAN = (84, 84, 83)
+# The paved surfaces' means (sRGB, #127 step 2): a footway's asphalt, weathered a little lighter than the road's (no
+# traffic, finer aggregate), the lightest its wear leaves it (ground.footway_colours); concrete flags; an unsealed
+# path's earth and gravel.
+FOOTWAY_MEAN = (92, 92, 90)
+PAVING_MEAN = (150, 146, 138)
+PATH_MEAN = (126, 110, 84)
 
 KINDS = {
     # Bricks a warm red-orange like Uckfield's stock brick, the photograph's wide lime joints a little darker (its
@@ -237,6 +259,17 @@ KINDS = {
     # Roads (#127): the carriageway's tarmac at the set's own 2 m, flattened as the grass is (its wear, in its vertex
     # colours, carries everything larger), its mean TARMAC_MEAN.
     "tarmac": Kind("ambientcg-Asphalt015", None, None, (2.0, 2.0), TARMAC_MEAN, 0.9, False, flatten_m=0.15),
+    # Paved surfaces (#127 step 2), each at its tile (textures.FLAT). The footway's finer asphalt at 1 m, flattened
+    # as the tarmac is (its wear is its vertex colours'). The path's gravel at its set's own 3 m, flattened to about
+    # 0.16 m: its dirt patches drew arcs repeating every 3 m from the air (still, a little, at 0.25 m). Concrete flags
+    # drawn at 2.7 m, so each of the photograph's 6 x 6 is a 450 mm flag (BS 7263's; 300 mm read as setts), half of
+    # their colour the target's hue (the photograph's flags are pink to buff), and their tones flattened (not their
+    # joints: those are narrower than 0.3 m): left whole, the 36 tones drew a checkerboard repeating every 2.7 m.
+    "footway": Kind("ambientcg-Asphalt031", None, None, (1.0, 1.0), FOOTWAY_MEAN, 0.9, False, flatten_m=0.1),
+    "paving": Kind("polyhaven-concrete_pavement_02", None, None, (2.7, 2.7), PAVING_MEAN, 0.85, False, ao=0.6,
+                   paint=0.5, flatten_m=0.15),
+    "path": Kind("polyhaven-gravel_ground_01", None, None, (3.0, 3.0), PATH_MEAN, 0.95, False, ao=0.5,
+                 flatten_m=0.08),
 }
 FADE_M = 0.12  # crossfade at the seam of a kind without joints
 
