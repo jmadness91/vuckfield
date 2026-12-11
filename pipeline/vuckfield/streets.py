@@ -24,7 +24,7 @@ from scipy import ndimage
 from shapely.geometry import Point, box
 from shapely.ops import substring
 
-from . import bridges, meshes
+from . import bridges, meshes, textures
 from .osm import Way
 from .region import Region
 
@@ -313,10 +313,13 @@ LABEL_GROW_M = 0.05             # each rule's area reaches this far past what it
 LABEL_GRID_M = 1e-3             # ...is cut on this grid, so no two of its vertices lie closer (slivers when meshed)
 SLIVER_M = 0.1                  # a piece's part narrower than this (2 x area / outline) joins the piece beside it
 RIM_M = 1e-4                    # a top's edge this close to `paved`'s outline is on it: it has a skirt
-# The materials (the textures lane's to set, #127 step 2): each piece's top; and its skirts, by where they stand (a
-# `kerb` on a carriageway's edge, an `edge` elsewhere: a pavement's back, a path's sides) and the piece they hang from
-PAVED_MATERIALS = {"footway": "paving", "paving": "paving", "path": "paving"}
-SKIRT_MATERIALS = {(side, piece): "paving" for side in ("kerb", "edge") for piece in SURFACES}
+# The materials (#127 step 2, the textures lane's): each piece's top (a footway's asphalt, flags, an unsealed path's
+# earth and gravel); and its skirts, by where they stand (a `kerb` on a carriageway's edge, an `edge` elsewhere: a
+# pavement's back, a path's sides) and the piece they hang from. A footway's or flags' skirt is a precast kerb on
+# either side (at a pavement's back, an edging of the same units); a path's is its own earth, both sides (#134).
+PAVED_MATERIALS = {"footway": "footway", "paving": "paving", "path": "path"}
+SKIRT_MATERIALS = {(side, piece): "path" if piece == "path" else "kerb" for side in ("kerb", "edge")
+                   for piece in SURFACES}
 
 
 def surface_of(way: Way) -> str | None:
@@ -1317,9 +1320,11 @@ def _rim(top: trimesh.Trimesh, region: Region) -> tuple[np.ndarray, np.ndarray]:
     return rim[~on_edge], row[~on_edge] // 3
 
 
-def _skirt(tv: np.ndarray, rim: np.ndarray, region: Region, surface) -> tuple[np.ndarray, np.ndarray]:
-    """(vertices, faces) of the skirt from the rim's edges down into the ground; faces j and j + len(rim) are rim edge
-    j's quad."""
+def _skirt(tv: np.ndarray, rim: np.ndarray, region: Region, surface
+           ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(vertices, faces, uv in metres) of the skirt from the rim's edges down into the ground; faces j and
+    j + len(rim) are rim edge j's quad. uv: metres along the rim's top from where its chain starts, and down from
+    the top (textures.kerb_uv: a kerb's units and joints run along it, #127)."""
     # One top and one bottom vertex per rim vertex, shared by the skirt quads either side of it, so a kerb
     # shades smoothly round a bend; but where the rim turns more than SKIRT_CREASE_DEG, or other than two rim
     # edges meet, each quad keeps its own: at a hairpin (a spike in the outline) two quads face opposite ways,
@@ -1332,6 +1337,7 @@ def _skirt(tv: np.ndarray, rim: np.ndarray, region: Region, surface) -> tuple[np
     d_in, d_out = np.zeros((len(tv), 2)), np.zeros((len(tv), 2))
     d_in[rim[:, 1]], d_out[rim[:, 0]] = d, d
     sharp = (deg != 2) | ((d_in * d_out).sum(axis=1) < np.cos(np.radians(SKIRT_CREASE_DEG)))
+    sharp |= textures.rim_starts(rim, tv, sharp)  # a closed rim's kerb starts somewhere (textures.kerb_uv)
     edge = np.repeat(np.arange(len(rim)), 2)
     key = np.column_stack([ends, np.where(sharp[ends], edge, -1)])
     _, first, local = np.unique(key, axis=0, return_index=True, return_inverse=True)
@@ -1346,11 +1352,7 @@ def _skirt(tv: np.ndarray, rim: np.ndarray, region: Region, surface) -> tuple[np
     ia, ib = local[:, 0], local[:, 1]
     # Outward is to the right of a -> b, away from the surface.
     sf = np.concatenate([np.column_stack([ia, k + ia, k + ib]), np.column_stack([ia, k + ib, ib])])
-    return np.concatenate([upper, lower]), sf
-
-
-def _skirt_uv(sv: np.ndarray) -> np.ndarray:
-    return np.column_stack([sv[:, 0] + sv[:, 1], sv[:, 2]])  # metres along (roughly) and up
+    return np.concatenate([upper, lower]), sf, textures.kerb_uv(local, upper, lower)
 
 
 def _drawn(parts: list[tuple[np.ndarray, np.ndarray, np.ndarray]], material: str) -> trimesh.Trimesh | None:
@@ -1389,8 +1391,8 @@ def surface_mesh(geom, region: Region, surface, lift: float, material: str, kerb
     parts = [(tv, tf, tv[:, :2])]
     rim, _ = _rim(top, region)
     if len(rim):
-        sv, sf = _skirt(tv, rim, region, surface)
-        parts.append((sv, sf, _skirt_uv(sv)))
+        sv, sf, suv = _skirt(tv, rim, region, surface)
+        parts.append((sv, sf, suv))
     return _drawn(parts, material)
 
 
@@ -1432,9 +1434,9 @@ def paved_meshes(streets: Streets, region: Region, surface, kerb_ground=None, ma
         on = shapely.dwithin(_polygonal(streets.paved).boundary, mid, RIM_M)
         rim, face = rim[on], face[on]
     skirt_faces: dict[str, list] = {}
-    sv = None
+    sv = suv = None
     if len(rim):
-        sv, sf = _skirt(tv, rim, region, surface)
+        sv, sf, suv = _skirt(tv, rim, region, surface)
         mid = shapely.points((tv[rim[:, 0], :2] + tv[rim[:, 1], :2]) / 2 + [region.origin_e, region.origin_n])
         roads = _polygonal(streets.roads_near)
         kerb = shapely.dwithin(roads.boundary, mid, RIM_M) if not roads.is_empty else np.zeros(len(rim), bool)
@@ -1449,7 +1451,7 @@ def paved_meshes(streets: Streets, region: Region, surface, kerb_ground=None, ma
         if mat in top_faces:
             parts.append((tv, np.vstack(top_faces[mat]), tv[:, :2]))
         if mat in skirt_faces:
-            parts.append((sv, np.vstack(skirt_faces[mat]), _skirt_uv(sv)))
+            parts.append((sv, np.vstack(skirt_faces[mat]), suv))
         if (m := _drawn(_compact(parts), mat)) is not None:
             out.append(m)
     return out

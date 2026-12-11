@@ -818,7 +818,7 @@ def _paving_under_the_ground(region):
     scene = trimesh.load(regions.path(region.id) / "roads.glb", force="scene")
     tops = []
     for g in scene.geometry.values():
-        if getattr(g.visual.material, "name", "") != "M_paving":
+        if getattr(g.visual.material, "name", "")[2:] not in streets.PAVED_MATERIALS.values():  # its tops (#127)
             continue
         up = g.face_normals[:, 1] > 0.5  # glTF y-up: the surface, not its skirts
         t = g.vertices[g.faces[up]]
