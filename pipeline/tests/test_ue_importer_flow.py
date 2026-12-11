@@ -954,6 +954,10 @@ def test_a_streamed_run_shoots_befores_first_preimports_then_waits_for_go(tmp_pa
             "commit": "c2", "recheck": ["b"],
             "carry": {}, "reuse": {}, "skip_walks": [], "world_shots": ["v1"],
             "world_walks": [] if mode == "quick" else ["w"], "smoke_walk": "w"}
+    if mode == "full":  # #139: the plan's afters, with a camera placed only on the new build (a plan without: prestart's)
+        late = [{"id": "edge", "location_cm": [4, 5, 6], "pitch": 0, "yaw": 0, "late": True}]
+        plan["cameras"] = {**prestart["cameras"], "6-w": {"befores": "none", "cameras": late},
+                           "8-y": {"befores": "kept", "cameras": cams + late}}
     with mock.patch.dict(sys.modules, {"unreal": u}):
         sys.path.insert(0, str(UE_PY))
         try:
@@ -1009,8 +1013,11 @@ def test_a_streamed_run_shoots_befores_first_preimports_then_waits_for_go(tmp_pa
     assert events[1:4] == [("quiet",), ("preimport", "a"), ("preimport", "b")]  # off the world level to wait
     built = [e[1] for e in events if e[0] == "build"]
     assert built == (["world"] if mode == "quick" else ["b", "world"])  # a quick run builds no region level
-    after = events.index(("after", "/Game/Vuckfield/Maps/L_uckfield", ["7-x", "8-y", "9-z"]))  # every file's afters
+    files = ["7-x", "8-y", "9-z"] if mode == "quick" else ["6-w", "7-x", "8-y", "9-z"]
+    after = events.index(("after", "/Game/Vuckfield/Maps/L_uckfield", files))  # every file's afters
     assert after > events.index(("shoot", "world", ["v1"]))
+    if mode == "full":
+        assert [c["id"] for c in summary["cameras"]["after"]["8-y"]] == ["c1", "edge"]
     walks = [e for e in events if e[0] == "walk"]
     if mode == "quick":
         assert walks == [("walk", "world", [("w", 150.0)], None)]  # the smoke walk: 150 m, at the test's own pace

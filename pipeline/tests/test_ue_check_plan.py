@@ -715,25 +715,94 @@ def test_a_streamed_run_started_before_its_plan_is_recorded_and_another_plans_ru
     assert "a" not in recorded(cp)["regions"]
 
 
-def test_a_camera_file_with_a_camera_that_could_not_be_placed_is_never_done(cp, tmp_path, monkeypatch):
+def ground_only_after(cp, monkeypatch, ids):
+    """cameras.py's placing, where the cameras `ids` look at ground only the new build draws (the pipeline step writes
+    build/new-ground): not placed on the build before it. Returns the calls' camera files."""
     fake_placing(cp, monkeypatch)
-    real = cp._cameras_module()
+    real, calls = cp._cameras_module(), []
 
     class Partly:
         origin = staticmethod(real.origin)
 
         @staticmethod
         def prepare(paths, build, o):
+            calls.append(sorted(p.stem for p in paths))
             out = real.prepare(paths, build, o)
-            for f in out.values():
-                f["error"] = "y: no drawn ground under E1 N2 in build/"
+            if not (build / "new-ground").exists():
+                for f in out.values():
+                    lost = [c["id"] for c in f["cameras"] if c["id"] in ids]
+                    f["cameras"] = [c for c in f["cameras"] if c["id"] not in ids]
+                    f["error"] = "; ".join(f"{i}: no drawn ground under the target E1 N2 in build/" for i in lost) or None
             return out
     monkeypatch.setattr(cp, "_cameras_module", lambda: Partly)
-    camera_file(tmp_path, "7-x")
+    return calls
+
+
+def plan_afters(p, ok=True, but=()):
+    """automation's "cameras": an after of every camera the plan names (#139), except those in `but`."""
+    return {"after": {s: [{"id": c["id"], "ok": ok} for c in f["cameras"] if c["id"] not in but]
+                      for s, f in p["cameras"].items()}}
+
+
+def test_a_camera_that_could_not_be_placed_on_either_build_keeps_its_file_due(cp, tmp_path, monkeypatch):
+    ground_only_after(cp, monkeypatch, {"y"})
+    camera_file(tmp_path, "7-x", [{"id": "x", "camera": "100,200,5000,-10,45"}, {"id": "y", "camera": "1,2,3,4,5"}])
     pre = prestart(cp)
     assert pre["cameras"]["7-x"]["incomplete"] and "no drawn ground" in pre["errors"]["7-x"]
-    run(cp, plan(cp), cameras=after_shots(pre))
+    p = plan(cp)  # the pipeline added no ground there
+    assert [c["id"] for c in p["cameras"]["7-x"]["cameras"]] == ["x"] and p["cameras"]["7-x"]["missing"] == ["y"]
+    assert run(cp, p, cameras=plan_afters(p)) == 0
     assert not cp.CAMERAS_DONE.exists() and list(prestart(cp)["cameras"]) == ["7-x"]  # due until fixed
+
+
+def test_a_camera_on_ground_the_change_adds_is_placed_after_the_pipeline_and_shot_as_an_after(cp, tmp_path,
+                                                                                              monkeypatch):
+    """#139: prestart places the due cameras on build/ before the pipeline rebuilds it; a camera looking at ground the
+    change adds was dropped there, had no before and no after, and kept its file due for ever."""
+    run(cp, plan(cp))  # a passing run: the world level is as verified, so befores are shot
+    calls = ground_only_after(cp, monkeypatch, {"edge", "z"})
+    camera_file(tmp_path, "7-x", [{"id": "x", "camera": "100,200,5000,-10,45"},
+                                  {"id": "edge", "camera": "1,2,3,4,5"}, {"id": "w", "camera": "5,6,7,8,9"}])
+    camera_file(tmp_path, "8-z", [{"id": "z", "camera": "1,2,3,4,5"}])  # every camera on the new ground
+    camera_file(tmp_path, "9-y")  # placed whole by prestart: not placed again
+    pre = prestart(cp)
+    assert [c["id"] for c in pre["cameras"]["7-x"]["cameras"]] == ["x", "w"] and "8-z" not in pre["cameras"]
+    assert pre["cameras"]["7-x"]["befores"] == "shoot" and set(pre["errors"]) == {"7-x", "8-z"}
+    for c in ("x", "w"):
+        (cp.CAMERAS / "7-x" / "before" / f"{c}.png").write_bytes(b"png")  # the editor shoots the befores
+    (tmp_path / "build" / "new-ground").write_text("the pipeline step")
+    region(tmp_path, "a", b"terrain A2")
+    p = plan(cp)
+    assert calls[-1] == ["7-x", "8-z"]  # only the files missing a camera are placed again
+    x = p["cameras"]["7-x"]
+    assert [c["id"] for c in x["cameras"]] == ["x", "edge", "w"]  # the file's order
+    assert x["late"] == ["edge"] and x["missing"] == [] and x["befores"] == "shoot" and x["sha1"] == pre["cameras"][
+        "7-x"]["sha1"]
+    assert [c.get("late", False) for c in x["cameras"]] == [False, True, False]
+    assert x["cameras"][0] == pre["cameras"]["7-x"]["cameras"][0]  # a camera with a before keeps where it was shot
+    z = p["cameras"]["8-z"]
+    assert z["late"] == ["z"] and z["befores"] == "none" and z["issue"] == 1 and z["what"] == "w"
+    assert p["cameras"]["9-y"]["late"] == [] and p["cameras"]["9-y"]["missing"] == []
+    assert run(cp, p, cameras=plan_afters(p, but={"edge"})) == 0  # the editor did not shoot the late one
+    assert set(json.loads(cp.CAMERAS_DONE.read_text())) == {"8-z", "9-y"}
+    pre = prestart(cp)  # the next check: 7-x's befores are kept (the level they were shot on is gone)...
+    assert pre["cameras"]["7-x"]["befores"] == "kept" and [c["id"] for c in pre["cameras"]["7-x"]["cameras"]] == [
+        "x", "w"]
+    region(tmp_path, "a", b"terrain A3")
+    p = plan(cp)  # ...and its late camera is placed again after the pipeline, as the b32-east-edge case
+    assert calls[-1] == ["7-x"] and p["cameras"]["7-x"]["late"] == ["edge"]
+    assert run(cp, p, cameras=plan_afters(p)) == 0
+    assert set(json.loads(cp.CAMERAS_DONE.read_text())) == {"7-x", "8-z", "9-y"}  # every camera has an after
+    assert prestart(cp)["cameras"] == {}
+
+
+def test_a_camera_file_changed_after_prestart_is_left_to_the_next_check(cp, tmp_path, monkeypatch):
+    """Its afters would be of one form of the file and its befores of another; done as neither."""
+    fake_placing(cp, monkeypatch)
+    camera_file(tmp_path, "7-x")
+    prestart(cp)
+    camera_file(tmp_path, "7-x", [{"id": "x", "camera": "1,2,3,4,5"}, {"id": "y", "camera": "1,2,3,4,5"}])
+    assert plan(cp)["cameras"] == {}
 
 
 def test_go_is_written_whole(cp):

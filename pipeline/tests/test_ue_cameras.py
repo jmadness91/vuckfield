@@ -222,6 +222,31 @@ def test_camera_pairs_with_a_diff_and_a_caption_stub(tmp_path):
     assert "after only" in (Path(made["8-y"]) / "captions.txt").read_text()
 
 
+def test_a_camera_placed_after_the_pipeline_is_an_after_alone_beside_the_pairs(tmp_path):
+    """#139: the plan's afters add a camera prestart could not place (on ground the change adds); it has no before,
+    even if a before of that id lies about from an earlier form of the file."""
+    report = load("shots_report")
+    out = tmp_path / "Vuckfield"
+    early = {"id": "a", "how": "as given"}
+    late = {"id": "edge", "how": "as given: meets the building", "late": True}
+    (out / "prestart.json").parent.mkdir(parents=True)
+    (out / "prestart.json").write_text(json.dumps({"cameras": {
+        "7-x": {"what": "w", "issue": 7, "lane": "town", "befores": "kept", "level_commit": "c1", "cameras": [early]}}}))
+    (out / "plan.json").write_text(json.dumps({"cameras": {
+        "7-x": {"what": "w", "issue": 7, "lane": "town", "befores": "kept", "level_commit": "c1",
+                "cameras": [early, late], "late": ["edge"], "missing": []}}}))
+    (out / "automation.json").write_text(json.dumps({"verdict": "PASS", "cameras": {"after": {
+        "7-x": [{"id": "a", "ok": True}, {"id": "edge", "ok": True}]}}}))
+    for cid in ("a", "edge"):
+        png(out / "cameras" / "7-x" / "before" / f"{cid}.png", 100)
+        png(out / "cameras" / "7-x" / "after" / f"{cid}.png", 100, ((0, 56, 0, 48), 200))
+    folder = Path(report.camera_pairs("c2", out)["7-x"])
+    assert sorted(p.name for p in folder.iterdir()) == ["01_a.jpg", "02_edge.jpg", "captions.txt"]
+    captions = (folder / "captions.txt").read_text()
+    assert "01_a.jpg: (caption) [50.0 % of pixels changed" in captions
+    assert "02_edge.jpg: (caption) [after only: placed after the pipeline" in captions
+
+
 def test_the_diff_report_pairs_only_views_that_changed(tmp_path):
     report = load("shots_report")
     out = tmp_path / "Vuckfield"

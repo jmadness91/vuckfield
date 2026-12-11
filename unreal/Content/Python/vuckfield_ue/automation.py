@@ -470,8 +470,8 @@ def _quiet():
 def _streamed(prestart, summary, ctx, screenshots, walks, pace, parent=None):
     """#103: started before the pipeline. Shoot the due camera files' befores on the world level as it stands (as
     last verified: nothing is imported yet), pre-import each region the pipeline has finished, and wait for go.json;
-    then run as plan.json says, with the cameras' afters. parent: the script's process id; if it dies before go.json,
-    nobody will write it: the run is called off."""
+    then run as plan.json says, with the cameras' afters (the plan's, #139). parent: the script's process id; if it
+    dies before go.json, nobody will write it: the run is called off."""
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     yield lambda: not registry.is_loading_assets()
     REUSE.update(prestart.get("reuse") or {})
@@ -500,8 +500,10 @@ def _streamed(prestart, summary, ctx, screenshots, walks, pace, parent=None):
         return
     with open(os.path.join(_out_dir(), "plan.json"), encoding="utf-8") as f:
         plan = json.load(f)
+    # the afters: the plan's (#139: with the cameras placed only on the new build), else prestart's placements
+    afters = plan["cameras"] if "cameras" in plan else files
     yield from _planned(plan, summary, ctx, screenshots, walks, pace,
-                        {s: f["cameras"] for s, f in files.items() if f.get("cameras")})
+                        {s: f["cameras"] for s, f in afters.items() if f.get("cameras")})
 
 
 def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None, stream=None, parent=None):

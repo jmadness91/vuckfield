@@ -1,10 +1,11 @@
 """After an Unreal check (#103): the committed cameras' before/after pairs, and a screenshot-diff report.
 
     pipeline\\.venv\\Scripts\\python.exe -I unreal\\Scripts\\shots_report.py cameras --sha <commit>
-        For every camera file the run shot (Saved/Vuckfield/prestart.json, automation.json): its pairs in
-        Saved/Vuckfield/pairs/<file stem>-<sha>/NN_<id>.jpg (before above, after below, as compare_shots.py stacks
-        them), each with its pixel-diff %, and a stub captions.txt (the file's notes, the diff, how the camera was
-        placed). A camera with no before (the world level was not as last verified) is paired with nothing.
+        For every camera file the run shot (Saved/Vuckfield/plan.json's afters, prestart.json, automation.json): its
+        pairs in Saved/Vuckfield/pairs/<file stem>-<sha>/NN_<id>.jpg (before above, after below, as compare_shots.py
+        stacks them), each with its pixel-diff %, and a stub captions.txt (the file's notes, the diff, how the camera
+        was placed). A camera with no before (the world level was not as last verified, or the camera was placed only
+        on the new build, #139) is paired with nothing.
     ... shots_report.py diff --reference DIR --sha <commit> [--only world] [--name quick-<sha>]
         Every screenshot the run left in Saved/Vuckfield/screenshots/ against the same file under DIR (the last full
         run's: baseline-full; for a quick run the world shots as the run found them: previous): diff % per view,
@@ -65,9 +66,11 @@ def load(path: Path):
 def camera_pairs(sha: str, out: Path = OUT) -> dict:
     """{stem: pairs folder} for every camera file the run shot afters of."""
     pre, auto = load(out / "prestart.json") or {}, load(out / "automation.json") or {}
+    plan = load(out / "plan.json") or {}
     shot = (auto.get("cameras") or {}).get("after", {})
     made = {}
-    for stem, f in (pre.get("cameras") or {}).items():
+    # the plan's afters (#139: with the cameras placed only after the pipeline), else prestart's placements
+    for stem, f in (plan["cameras"] if "cameras" in plan else pre.get("cameras") or {}).items():
         if stem not in shot:
             continue
         folder = out / "pairs" / f"{stem}-{sha}"
@@ -86,7 +89,7 @@ def camera_pairs(sha: str, out: Path = OUT) -> dict:
             if not after.exists():
                 lines.append(f"{name}: NOT SHOT after. {note}")
                 continue
-            if f.get("befores") in ("shoot", "kept") and before.exists():
+            if f.get("befores") in ("shoot", "kept") and not cam.get("late") and before.exists():
                 pct = diff_pct(before, after)
                 compare_shots.pair([str(before), str(after)], [before_label, f"after ({sha})"], [], None, False, 1600,
                                    str(folder / name))
@@ -95,7 +98,9 @@ def camera_pairs(sha: str, out: Path = OUT) -> dict:
             else:
                 compare_shots.pair([str(after)], [f"after ({sha}); no before"], [], None, False, 1600,
                                    str(folder / name))
-                lines.append(f"{name}: {note} [after only: no before was shot]" + (f" [{how}]" if cam.get("moved") else ""))
+                why = ("placed after the pipeline: the build before it had no ground there" if cam.get("late")
+                       else "no before was shot")
+                lines.append(f"{name}: {note} [after only: {why}]" + (f" [{how}]" if cam.get("moved") else ""))
         (folder / "captions.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         made[stem] = str(folder)
     return made
