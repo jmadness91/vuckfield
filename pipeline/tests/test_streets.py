@@ -1467,11 +1467,149 @@ def test_partition_error_counts_what_the_pieces_miss_and_what_two_share():
     assert streets.partition_error(whole) == pytest.approx(10.0)
 
 
-def test_a_piece_too_thin_to_see_joins_the_piece_beside_it():
-    wide, thin = box(0, 0, 10, 10), box(10, 0, 10.05, 10)                  # a 5 cm strip of path beside the paving
-    out = streets._absorb_slivers({"paving": wide, "path": thin, "footway": box(20, 0, 30, 10)})
-    assert out["path"].is_empty and out["paving"].area == pytest.approx(100.5) and out["footway"].area == 100
-    assert streets._absorb_slivers({"paving": wide, "path": box(10, 0, 10.2, 10)})["path"].area > 1  # 20 cm stays
+def _flags(i, body):
+    """A footway tagged with flags (paving_stones), as `plan` hands it to paved_by: (way, body, width)."""
+    return (foot(i, [(0, 0), (1, 0)], surface="paving_stones"), body, 1.0)
+
+
+def _whole(paved, by):
+    """paved_by's pieces are a partition of `paved`."""
+    union = shapely.union_all(list(by.values()))
+    assert union.symmetric_difference(paved).area < 1e-6
+    for i, a in enumerate(streets.SURFACES):
+        for b in streets.SURFACES[i + 1:]:
+            assert by[a].intersection(by[b]).area < 1e-9, (a, b)
+
+
+@pytest.mark.parametrize("edge, joins", [(10.05, True), (10.2, False)])
+def test_a_piece_too_thin_to_see_joins_the_piece_beside_it(edge, joins):
+    """A whole part of the sealed band 5 cm wide, between flags (a tagged footway's body, LABEL_GROW_M on) and the
+    paved edge, is flags; 20 cm stays."""
+    paved = box(0, 0, edge, 10)
+    by = streets.paved_by(paved, [_flags(2, box(0, 0, 9.95, 10))], [paved])
+    _whole(paved, by)
+    assert by["footway"].is_empty == joins
+    assert by["paving"].area == pytest.approx(paved.area if joins else 100.0, abs=1e-6)
+
+
+def _piece_at(by):
+    return lambda e, n: next((k for k, g in by.items() if g.contains(Point(e, n))), None)
+
+
+def test_a_small_island_of_one_piece_joins_the_one_round_it():
+    """A whole part of 2 x area / outline under SLIVER_M joins the piece round it though a disc SLIVER_M across fits in
+    it: a 15 cm island of gravel (a 5 cm square, LABEL_GROW_M on) in sealed paving."""
+    paved = box(0, 0, 10, 2)
+    by = streets.paved_by(paved, [(foot(2, [(0, 0), (1, 0)], surface="gravel"), box(5, 1, 5.05, 1.05), 1.0)], [])
+    _whole(paved, by)
+    assert by["path"].is_empty and by["footway"].area == pytest.approx(20.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("surface, shop, body, fin", [("paving_stones", False, "paving", "footway"),
+                                                      ("asphalt", True, "footway", "paving")])
+@pytest.mark.parametrize("top, joins", [(1.9104, True), (1.8004, False)])
+def test_a_strip_of_a_larger_piece_along_another_joins_it(surface, shop, body, fin, top, joins):
+    """#142: a fin 4 cm wide, 20 m along a tagged footway's body (LABEL_GROW_M on) that ends 4 cm short of the band's
+    back edge, and part of the band past it, joins the body's piece; 15 cm stays. Flags in sealed (the band) or sealed
+    in flags (a shop's reach over the band). _absorb_slivers moved only whole parts."""
+    band = box(0, 0, 30, 2.0004)                                 # its back edge off the grid, as `paved`'s outline is
+    shops = [box(5, 3, 25, 8)] if shop else []                   # whose reach covers the band
+    way = (foot(2, [(0, 0), (1, 0)], surface=surface), box(0, 0, 20, top), 1.0)
+    by = streets.paved_by(band, [way], [band], shops=shops)
+    _whole(band, by)
+    piece = _piece_at(by)
+    assert piece(10, 1.995) == (body if joins else fin)
+    assert piece(10, 1.0) == body and piece(25, 1.995) == fin and piece(25, 1.0) == fin
+    if joins:                                                    # all of it, though its edge is off the grid
+        assert by[fin].intersection(box(0, 1.9, 19, 3)).area < 1e-6
+
+
+@pytest.mark.parametrize("surface, piece_", [("paving_stones", "paving"), ("gravel", "path")])
+def test_a_tapering_tip_of_a_piece_along_another_joins_it(surface, piece_):
+    """#142: where a tagged footway's edge meets the paved edge at 1.4 deg the sealed tip narrower than SLIVER_M joins
+    it; past it, the strip widening to 0.5 m stays."""
+    paved = box(0, 0, 20, 2)
+    body = shapely.Polygon([(0, 0), (20, 0), (20, 1.45), (0, 1.95)])  # its edge 2.0 -> 1.5 m, LABEL_GROW_M on
+    by = streets.paved_by(paved, [(foot(2, [(0, 0), (1, 0)], surface=surface), body, 1.0)], [])
+    _whole(paved, by)
+    piece = _piece_at(by)
+    assert piece(1.0, 1.995) == piece_                           # 2.5 cm wide here
+    assert piece(10.0, 1.95) == "footway" and piece(19.0, 1.8) == "footway"
+    tip = streets.SLIVER_M / (0.5 / 20)                          # where the strip is SLIVER_M wide: 4 m in
+    assert by[piece_].intersection(box(0, 1.7, 20, 2)).difference(body.buffer(streets.LABEL_GROW_M)).area \
+        == pytest.approx(0.5 * tip * streets.SLIVER_M, rel=0.25)
+
+
+def test_a_short_tapering_tip_joins_it_all():
+    """#142: a tip widening at 17 deg to SLIVER_M in 0.33 m (ringles-cross 548349/122052: a footway's tip round a
+    path's end, between its grown body and the paved edge) joins the piece it runs along, all of it: an opening by a
+    mitred square put most of it back (its mitre reaches 5 x SLIVER_M / 2 past the eroded tip)."""
+    paved = box(0, 0, 20, 2)
+    body = shapely.Polygon([(0, 0), (20, 0), (20, 1.65), (1, 1.65), (0, 1.95)])  # its edge 2.0 -> 1.7 m in 1 m
+    by = streets.paved_by(paved, [(foot(2, [(0, 0), (1, 0)], surface="gravel"), body, 1.0)], [])
+    _whole(paved, by)
+    piece = _piece_at(by)
+    assert piece(0.05, 1.99) == "path" and piece(0.2, 1.975) == "path"  # 1.5 and 6 cm wide
+    assert piece(10.0, 1.85) == "footway"                        # the 30 cm strip past it stays
+
+
+def test_how_far_a_strip_runs_along_a_body_counts_only_where_they_touch():
+    strip = box(0, 0, 10, 0.04)
+    along = streets._along(strip, {"under": box(0, -1, 4, 0), "near": box(0, 0.09, 10, 1), "end": box(10, 0, 11, 1)})
+    assert along["under"] == pytest.approx(4.0, abs=0.01) and along["end"] == pytest.approx(0.04, abs=0.006)
+    assert along["near"] == 0.0                                  # 5 cm off: not along it
+
+
+def test_a_strip_given_away_can_leave_a_strip_the_next_pass_gives_away():
+    """Flags' body, then a fin of the sealed band 8 cm wide, then a gravel path 3 cm wide along it. The first pass gives
+    the fin to the flags and the path (a whole part, along the band's body past the flags) to the band: what was path
+    beside the flags is now a fin of the band along them, which only the next pass sees (STRIP_PASSES)."""
+    band, gravel = box(0, 0, 30, 2), box(0, 0, 30, 2.08)
+    paved = shapely.union_all([band, gravel])
+    ways = [_flags(2, box(0, 0, 20, 1.92)), (foot(3, [(0, 0), (1, 0)], surface="gravel"), gravel, 1.0)]
+    by = streets.paved_by(paved, ways, [band])
+    _whole(paved, by)
+    piece = _piece_at(by)
+    assert by["path"].is_empty
+    assert piece(10, 2.07) == "paving" and piece(10, 2.0) == "paving" and piece(25, 2.07) == "footway"
+    assert by["footway"].intersection(box(0, 1.9, 19, 3)).area < 1e-6
+
+
+def test_a_square_corner_of_one_piece_in_another_stays_square():
+    """The flags a shop's reach makes (mitred) end square in a wide paved area: no corner of theirs, poking into the
+    sealed piece, is rounded off and given to it (STRIP_SHARE)."""
+    paved = box(0, 0, 60, 30)
+    shop = box(25, 20 + streets.SHOP_REACH_M, 35, 26 + streets.SHOP_REACH_M)
+    by = streets.paved_by(paved, [], [paved], shops=[shop])
+    _whole(paved, by)
+    reach = shop.buffer(streets.SHOP_REACH_M, join_style="mitre", mitre_limit=streets.SHOP_MITRE)
+    assert reach.bounds[1] > 10                                  # its two lower corners lie inside the paved area
+    assert by["paving"].area == pytest.approx(reach.intersection(paved).area, abs=1e-6)
+    assert by["paving"].contains(Point(reach.bounds[0] + 0.02, reach.bounds[1] + 0.02))
+
+
+def test_neighbours_give_a_strip_at_their_seam_to_the_piece_one_region_across_both_would():
+    """#142 (D22): flags (a tagged footway across the north pavement) whose edge crosses the seam at 7 deg leave, in
+    each region alone, a sliver of one piece between it and the seam: each region cuts and tidies its pieces
+    PIECES_REACH_M past its edge, then clips them, so both draw at the seam what one region over both would."""
+    a = region()
+    b = Region(id="u", name="u", min_e=200, min_n=0, max_e=400, max_n=200, origin_e=300, origin_n=100,
+               mesh_spacing_m=2.0)
+    both = Region(id="v", name="v", min_e=0, min_n=0, max_e=400, max_n=200, origin_e=200, origin_n=100,
+                  mesh_spacing_m=2.0)
+    street = road(1, [(-50, 100), (450, 100)])
+    s, half = 0.12, 2.0 + streets.LABEL_GROW_M                 # its slant (dx/dy); its body's half width, grown
+    mid = 100 + HALF + streets.PAVEMENT_M / 2                   # the band's middle: its west edge crosses E 200 here
+    d = np.array([s, 1.0]) / math.hypot(s, 1.0)
+    p = np.array([200.0, mid]) + half * np.array([1.0, -s]) / math.hypot(s, 1.0)
+    flags = foot(2, [p - 30 * d, p + 30 * d], surface="paving_stones", width="4")
+    whole = streets.plan([street, flags], [], [], both)
+    assert _piece(whole, 199.97, mid - 0.5) == "paving" and _piece(whole, 200.03, mid + 0.5) == "footway"
+    for r in (a, b):
+        mine = streets.plan([street, flags], [], [], r).paved_by
+        for k in streets.SURFACES:
+            there = whole.paved_by[k].intersection(box(r.min_e, r.min_n, r.max_e, r.max_n))
+            assert mine[k].symmetric_difference(there).area < 1e-6, (r.id, k)
 
 
 @pytest.mark.parametrize("surface, piece", [*[(s, "paving") for s in ("paving_stones", "paved", "sett", "concrete",
