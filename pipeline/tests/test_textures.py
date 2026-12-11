@@ -825,8 +825,8 @@ def test_rim_starts_marks_one_vertex_on_each_closed_rim_with_no_split():
     xy2 = np.vstack([a, d])
     assert not textures.rim_starts(np.vstack([ea, ed]), xy2).any()
     assert not textures.rim_starts(np.empty((0, 2), int), xy2).any()
-    # A ring that runs straight on at one vertex starts there (no shading break), wherever x puts it.
-    e = np.array([[0.0, 0], [2, 0], [4, 0], [6, 1], [4, 2], [0, 2], [-0.3, 1]])  # straight on at (2, 0)
+    # A ring that runs straight on at one vertex starts there (no shading break), not at a 2 degree bend first by x.
+    e = np.array([[0.0, 0], [2, 0], [4, 0], [6, 1], [4, 2], [0, 2], [-0.0175, 1]])  # straight on at (2, 0)
     ee = np.column_stack([np.arange(7), (np.arange(7) + 1) % 7])
     assert np.nonzero(textures.rim_starts(ee, e))[0].tolist() == [1]
 
