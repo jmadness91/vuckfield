@@ -6,57 +6,51 @@ seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, street
 sources, rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `gh issue list --label lane:town`.
 
 ## Now
-- **#127 step 2, town's part, is on main as cb9505d (D127.2).** `Streets.paved_by` and `paved_meshes`. Nothing drawn
-  changes until the textures lane sets `PAVED_MATERIALS` / `SKIRT_MATERIALS`. UNVERIFIED in Unreal: the next -Quick
-  should show no change.
-  - The textures lane agreed a, b and c (#127). Their materials step is on `wip/textures-127b`.
-- **#101 (+#137) is on main as bea8291 (D101.1)**, waiting for the -Quick of `101-bend-wedges.json`.
+- **#142 is on main as aab1252 (D142.1).** It is UNVERIFIED in Unreal. Its cameras are `142-strips.json`: both views
+  should look as before, because every piece is still drawn in `paving`.
+- **The textures lane's #127 step 2 materials** (`wip/textures-127c`) were reviewed from the town side: PASS, with one
+  note on #127 (footbridge decks drawn in asphalt whatever their surface). They push next, after #142.
+- #127 step 2's own part (cb9505d) is QUICK-VERIFIED on 73a3168: nothing new drawn.
 
-## Done this session (19, 2026-12-11)
-- **bea8291: #101 + #137 (D101.1).**
-  - Rebased onto 8c759dc and built with `--jobs 1` during the -Full (29.5 min).
-  - Against 8c759dc's build the numbers held: 65 fills; paving +15.57 harlands, +12.97 town-centre, +12.83
-    nursery-lane, +10.40 west-park, -1.54 hempstead; 8 terrain vertices; 1 tree.
-  - Full pytest: 1,593 passed. #101 and #137 closed.
-- **cb9505d: #127 step 2 (D127.2).**
-  - Designed, prototyped and measured on the captures; posted on #127, twice.
-  - Review rv127: FAIL, FAIL, then PASS-WITH-NOTES. The fixes:
-    - the pieces made disjoint (harlands and west-park overlapped by 1e-4 m^2);
-    - slivers absorbed;
-    - per-segment rural pieces (warped seam ways);
-    - the shop mitre limited (it reached 28 m);
-    - skirts keyed by piece;
-    - `Ground.in_town`, so the captures can still pickle the plan;
-    - zero-area faces dropped (1.2 m of ridgewood's skirt).
-  - Mutants: 38 of 38.
-  - Full pytest on 045b912 + #127: 1,676 passed; check.py OK.
-  - About 50 m of pavement-edge skirt that main had lost is now drawn (hempstead 20 m, budletts
-    9.5 m). Cameras: `127-paved-by.json`, UNVERIFIED.
-- **#140 opened (p3):** the world's outer edge stands up to 3 m over the surround (#17's 25 m ring vertices).
-- **#143 opened (p3):** the same zero-area-face guard for the tarmac and landmarks (`_top`).
-- **#142 opened (p3):** `paved_by`'s thin strips (86, 46.6 m), and a 4.3 cm gap at ringles-cross. These must be fixed
-  before the textures lane gives the pieces their own materials.
-- Scripts are in the scratchpad `...\e2f3177e-...\scratchpad\town-s19\`:
-  - `m127.py --town`: the partition on the captures, 40 s;
-  - `mesh127b.py`, `crack127.py`;
-  - `mut127b.py`: the 38 mutants;
-  - `rv127\`: the review, including `rv_cmp.py`, base against candidate skirts;
-  - `lip.py`: #140;
-  - `base127\`: the bea8291 build.
-  - Delete the scratch worktree `wt127` with `git worktree remove` (its branch `wip/town-127` can go once cb9505d is
-    verified).
+## Done this session (20, 2026-12-11)
+- **aab1252: #142 (D142.1).** `paved_by` gives each piece's strips to the piece whose body they run along.
+  - A strip is what an opening by a 10 cm disc takes. It moves if it runs along the other body 1.5 x as far as along
+    its own.
+  - Strips are moved in the rules' areas on the 1 mm grid, and the pieces are cut again.
+  - The pieces are cut 10 m past the region's edge, then clipped.
+  - Strips (rv127's measure): 86 / 46.6 m -> 5 / 1.42 m (corner tips). 90 places, 1.67 m^2 changed piece.
+  - Partition error at most 1.9e-8 m^2. Seams match. Tarmac and skirts identical. Sub-mm slits 778 -> 825 (#145).
+  - Review rv142: PASS-WITH-NOTES, notes fixed.
+    - There was no 4.3 cm gap in main: rv127's crack measure had read a T-junction.
+    - D127.2's fallback for a sliver beside no body is restored.
+  - Mutants: 21 of 21 killed. Gate: build changed (11 regions), full pytest 1,719 passed (7 skipped), check.py OK.
+- **#144 opened (p3):** at budletts' Buxted Road bridge (548253/123576) the ground stands up to 8 cm over the deck's
+  first 0.8 m. The unreal lane's pair `127-paved-by-73a3168\04_budletts-buxted-road.jpg` shows grass through the
+  carriageway. It predates #127.
+- **#145 opened (p3):** `_top`'s `sliver_free` drops thin earcut triangles that are part of the polygon, leaving
+  sub-mm slits: hundreds a region, from rv142.
+- **Budletts' point classes: no remake needed.**
+  - `outlines.load` and `load_tops` read each raster by its own transform, and both rasters cover the bbox.
+  - The draft cut (to 548404/123966) and the tool's (548414/123964) lie on one 0.5 m lattice, so a remake gives the
+    same cells inside the region. No issue opened.
+  - Budletts' `dtm_1m.tif` is also the draft's: it reaches 54 m past the east edge, not 64. Nothing has needed more.
+- **b32-east-edge** (`pairs\32-budletts-join-73a3168\11_b32-east-edge.jpg`): the house past budletts' east edge
+  stands on the region's ground. The faint line across the field behind it may be #140's outer-edge lip.
+- Scripts are in the scratchpad `...\e2f3177e-...\scratchpad\town-s20\`:
+  - on the captures: `m142.py`, `cap142b.py` + `r142.py` (paved_by alone in 15 s), `strips142.py`, `seam142.py`,
+    `diff142.py`, `passes142.py`, `neardup.py`;
+  - on builds: `cmp142.py` (rv127's rv_cmp), `crackdiff.py`, `newedges.py`, `holes142.py`, `zat.py`;
+  - for #144: `overroad.py`, `glbspot.py`.
+  - The review's own scripts are in `scratchpad\rv142\`. `wip/town-142` and `wip/town-127` can go once aab1252 is
+    verified.
 
 ## Next
 1. **#97, the Framfield Road terrace** (hempstead 547903/120761): a retaining edge, or no pavement where the ground
    beside it climbs over 1 m.
-2. **#142**, before the textures lane's materials; **#143**; **#43** (town-centre's 7 m offset, six houses); **#134** (paths
-   flush, on `paved_by["path"]`); then the next region (#32).
-
-3. **Budletts' point classes** (from buildings' #59, coordinator 03:20): its cached classes were cut for the
-   bbox before D32.2 (2060 x 2936 cells; the tool now makes 2056 x 2956). Read fa6d41a..dd94cef (sources.py,
-   `tools/point_classes.py`, `tools/publish_source_data.py`). Open an issue if they should be remade; remaking
-   them moves budletts' outlines.
-4. Review textures' #127 push. It changes `_skirt` (both callers) for the kerb UVs.
+2. **#143 and #145 together:** both are `_top`'s sliver guards; #145 suggests a constrained Delaunay triangulation.
+   Each changes every surface's mesh, so each is its own push. Then **#144**, the Buxted Road deck end.
+3. **#43** (town-centre's 7 m offset, six houses); **#134** (paths flush, on `paved_by["path"]`); then the next region
+   (#32).
 
 ## Blocked / waiting on user
 - Owner asks: #132 (Budletts: the A272 shelf, the sawmill shed's door, the D32.2 bbox), #115 (Eastbourne Road S's

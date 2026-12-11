@@ -343,6 +343,29 @@ one run); "a D number is not yours until it is on main" (D108.1).
     two seams).
   - Pieces of each segment between two nodes depend only on that segment's nodes, which D22 warps alike near a seam.
   - Test a seam rule with a far node moved, not only with one way both regions read the same.
+- **2026-12-11 (town, #142): move parts between the pieces of a partition in what the pieces are cut from, not in the
+  pieces.**
+  - The first prototype gave each strip to its neighbour by union and difference of the pieces. Float noise along the
+    shared edges left the moved strip a separate polygon of its new piece. It was then a strip again and went back:
+    new-town's 2.33 m wedge changed piece in every pass.
+  - Adding each strip, grown 2 mm and cut on the 1 mm grid, to the rules' areas and cutting the pieces again kept the
+    partition to 1.9e-8 m^2, with no overlap. One pass then moved everything.
+  - Decide against the other pieces' bodies (what an opening keeps), not the pieces: a strip beside another piece's
+    strip is not "along" that piece.
+- 2026-12-11 (town, #142): an opening by a mitred square puts a tapering tip back, because its mitre reaches 5 x r past
+  the eroded tip. A disc does not.
+  - The first tip test used a 1.4 deg taper 4 m long, which both openings remove, and the mitre mutant survived it.
+  - A 17 deg tip 0.33 m long killed it.
+  - Test a shape rule at the scale where its variants differ, not only where the real case was first seen.
+- **2026-12-11 (town, #142, review rv142): a crack measure that reads the distance between open edges' ends calls a
+  T-junction a gap.**
+  - rv127's "4.3 cm gap" at ringles-cross was two collinear open edges at one height, 42 mm apart at their ends.
+    Main drew no gap there.
+  - The record, the camera file and the issue all said the change closed it, until rv142 sampled the plan's cover on
+    a 2 mm grid.
+  - Pair any 3D-gap measure with a coverage check (is `paved` covered by the top's faces there?) before naming a defect.
+  - Read what makes a "new crack" before counting it: here it was `sliver_free` dropping thin earcut triangles where a
+    new vertex lies nearly in line with an outline edge (main has them by the thousand: #145).
 
 ## Buildings
 
