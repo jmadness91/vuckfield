@@ -74,8 +74,25 @@ DRY, DRY_MAX, GROUND_VARY = (112, 112, 62), 0.25, 0.10
 # 2 x TARMAC_VARY darker than the texture's mean.
 TARMAC_TILE_M = 2.0
 TARMAC_VARY = 0.2
-# Surfaces drawn at their photograph's own scale and flattened (photos.Kind.flatten_m): metres a repeat.
-FLAT = {"grass": GRASS_TILE_M, "tarmac": TARMAC_TILE_M}
+# Paved surfaces (#127 step 2), by the piece of streets' paving they cover: a footway's asphalt (worn as the tarmac
+# is, by FOOTWAY_VARY: ground.footway_colours), concrete flags (450 mm, 6 x 6 a tile), an unsealed path. Their UVs
+# are planar in local metres, as the tarmac's.
+FOOTWAY_TILE_M, PAVING_TILE_M, PATH_TILE_M = 1.0, 2.7, 3.0
+FOOTWAY_VARY = 0.12
+PAVED = ("footway", "paving", "path")
+# Surfaces drawn as one photograph a tile, at the scale photos.KINDS gives it (flattened where its Kind says): metres a
+# repeat.
+FLAT = {"grass": GRASS_TILE_M, "tarmac": TARMAC_TILE_M, "footway": FOOTWAY_TILE_M, "paving": PAVING_TILE_M,
+        "path": PATH_TILE_M}
+# The kerb (#127 step 2): the skirt round the outside of a footway's or flags' top, drawn as precast concrete kerb
+# units KERB_UNIT_M long (KERB_UNITS a tile, each its own tone), their joints, the rounded arris along the top and a
+# darker foot where grit and water lie (the gutter D127.1 left to the kerb), KERB_FACE_M down. UVs: u metres along
+# the rim, v metres down from the top (kerb_uv), up to KERB_V_M (one tile: it never wraps down).
+KERB_UNIT_M, KERB_UNITS = 0.915, 4
+KERB_V_M = 0.3
+KERB_FACE_M = 0.12   # the face shown above the road: streets.KERB_M
+KERB_COLOUR = (156, 153, 146)
+DRAWN = {"kerb": "paving"}  # a drawn material -> the photographic kind it keeps company with (as RIDGES)
 
 
 def ridge_of(covering: str) -> str | None:
@@ -91,7 +108,10 @@ def ground_wall(wall: str) -> str:
 SPECS = {
     "grass": Spec(GRASS_TILE_M, 0.92),
     "tarmac": Spec(TARMAC_TILE_M, 0.9),
-    "paving": Spec(1.8, 0.85),
+    "footway": Spec(FOOTWAY_TILE_M, 0.9),
+    "paving": Spec(PAVING_TILE_M, 0.85),
+    "path": Spec(PATH_TILE_M, 0.95),
+    "kerb": Spec((KERB_UNITS * KERB_UNIT_M, KERB_V_M), 0.85),
     # Plain walls (gables, walls without windows): one bay by one storey, the tile the facades are painted on.
     **{w: Spec((BAY_M, STOREY_M), WALL_ROUGHNESS[w]) for w in WALLS},
     **{r: Spec(t, ROOF_ROUGHNESS[r]) for r, t in ROOF_TILE.items()},
@@ -120,7 +140,7 @@ MIRROR_V = frozenset(f"facade_{w}" for w in UPPER)  # glTF wrapT MIRRORED_REPEAT
 ALPHA = {"leaves", "needles"}  # cut-out (glTF alphaMode MASK) and double-sided
 # Textures whose UVs never leave one tile along an axis, so they need not wrap along it: "u" (across the coping
 # strip, 0 at the track edge) or "v" (down a platform wall, 0 at its top).
-ONE_TILE = {"platform_edge": "u", "platform_wall": "v", **{r: "v" for r in RIDGES}}
+ONE_TILE = {"platform_edge": "u", "platform_wall": "v", **{r: "v" for r in RIDGES}, "kerb": "v"}
 WINDOW = {"x": (0.9, 2.1), "y": (0.9, 2.25)}  # metres within a bay, from the floor
 FASCIAS = [(32, 72, 52), (28, 42, 78), (98, 28, 38), (36, 36, 40)]  # green, navy, burgundy, black
 DOORS = [(236, 236, 230), (30, 34, 40), (40, 52, 84), (122, 32, 36)]  # white uPVC, black, navy, red
@@ -159,6 +179,11 @@ def _fbm(seed: int, octaves=(4, 8, 16, 32), gains=(0.5, 0.25, 0.15, 0.1)) -> np.
 def _colour(base, variation: np.ndarray, amount: float) -> np.ndarray:
     base = np.asarray(base, dtype=float)[None, None, :]
     return np.clip(base * (1 - amount / 2 + amount * variation[..., None]), 0, 255)
+
+
+def _mean_to(a: np.ndarray, mean) -> np.ndarray:
+    """a (an RGB image, 0..255) scaled so its mean is `mean`."""
+    return np.clip(a * (np.asarray(mean, float) / a.reshape(-1, 3).mean(axis=0)), 0, 255)
 
 
 def _courses(rows: int, cols: int, mortar_px: int, base, mortar, seed: int, stagger=True) -> np.ndarray:
@@ -308,8 +333,16 @@ def _make(name: str) -> np.ndarray:
         return a * (np.array(photos.GRASS_MEAN, float) / a.reshape(-1, 3).mean(axis=0))
     if name == "tarmac":  # its photograph's mean, so its wear (vertex colours) draws the same without the set
         return _colour(photos.TARMAC_MEAN, _fbm(21, octaves=(8, 64, 128), gains=(0.3, 0.4, 0.3)), 0.35)
-    if name == "paving":   # 600 mm slabs, 3 x 3 per tile
-        return _courses(3, 3, 3, (150, 146, 138), (110, 106, 100), 31, stagger=False)
+    if name == "footway":  # as the tarmac: its photograph's mean, so its wear draws the same without the set
+        return _mean_to(_colour(photos.FOOTWAY_MEAN, _fbm(23, octaves=(16, 64, 128), gains=(0.3, 0.4, 0.3)), 0.3),
+                        photos.FOOTWAY_MEAN)
+    if name == "paving":   # 450 mm flags, 6 x 6 per tile
+        return _courses(6, 6, 2, photos.PAVING_MEAN, (110, 106, 100), 31, stagger=False)
+    if name == "path":
+        return _mean_to(_colour(photos.PATH_MEAN, _fbm(27, octaves=(8, 32, 128), gains=(0.3, 0.3, 0.4)), 0.4),
+                        photos.PATH_MEAN)
+    if name == "kerb":  # no normal map here: the arris and the joints are shaded into the colour
+        return np.clip(_kerb(4 * SIZE, SIZE // 4, shaded=True)[0], 0, 255)
     if name in WALLS:  # one bay by one storey: the tile the facades are painted on
         return np.flipud(_wall_base(name))
     if name == "roof_clay":   # 20 courses of 110 mm x 13 tiles of 170 mm per 2.2 m (ROOF_TILE)
@@ -441,6 +474,130 @@ def _ridge(name: str, px_u: int, px_v: int, shaded: bool = False) -> list[np.nda
     return [base, (n + 1) / 2, rough, occ, np.zeros_like(rough)]
 
 
+def _speckle(rows: int, cols: int, seed: int, sigma_px: tuple[float, float]) -> np.ndarray:
+    """(rows, cols) noise of mean 0 and sd 1: white noise blurred by sigma_px (across the columns, down the rows),
+    wrapping across the columns (a tile that repeats along u), not down the rows (one tile down)."""
+    from scipy.ndimage import gaussian_filter
+    n = gaussian_filter(np.random.default_rng(seed).standard_normal((rows, cols)),
+                        (sigma_px[1], sigma_px[0]), mode=("nearest", "wrap"))
+    return (n - n.mean()) / (n.std() + 1e-12)
+
+
+KERB_JOINT_M = 0.008  # the gap between two kerb units, at the start of each
+KERB_ARRIS_M = 0.015  # the radius of the rounded edge along a kerb's top
+KERB_PX = (2 * PHOTO_PX, PHOTO_PX // 8)  # 3.66 m along by 0.3 m down: about 1.8 mm by 2.3 mm a pixel
+
+
+def _kerb(px_u: int, px_v: int, shaded: bool = False) -> list[np.ndarray]:
+    """[base 0..255 RGB, normal (encoded 0..1, OpenGL), roughness, occlusion, metallic] of the kerb's texture (#127),
+    row 0 at the top of the image: KERB_UNITS precast concrete units along u, each KERB_UNIT_M with its joint at its
+    start (so the tile's seam is a joint), each its own tone; v metres down the face from the kerb's top (the image's
+    bottom row, v = 0) to KERB_V_M (its top row): the rounded arris, the face, a darker foot from KERB_FACE_M less a few
+    cm (grit and wet where the road meets it), darker still below (in the road's shadow, or the ground's). The arris
+    and the joints are in the normal map; `shaded` paints them into the colour as well (the procedural texture)."""
+    length = KERB_UNITS * KERB_UNIT_M
+    u = (np.arange(px_u) + 0.5) / px_u * length
+    d = (px_v - np.arange(px_v) - 0.5) / px_v * KERB_V_M  # metres down from the top; row 0 is the deepest
+    U, D = np.meshgrid(u, d)
+    k = np.floor(U / KERB_UNIT_M).astype(int) % KERB_UNITS
+    at = U - k * KERB_UNIT_M  # metres into its unit
+    joint = at < KERB_JOINT_M
+    du, dd = length / px_u, KERB_V_M / px_v
+    tone = np.array([1.0, 0.95, 1.04, 0.97])[k] * (1 + 0.04 * _speckle(px_v, px_u, 5, (0.15 / du, 0.05 / dd)))
+    grain = 1 + 0.06 * _speckle(px_v, px_u, 19, (0.002 / du, 0.002 / dd)) \
+        + 0.04 * _speckle(px_v, px_u, 23, (0.006 / du, 0.006 / dd))
+    r = KERB_ARRIS_M
+    foot = np.clip((D - (KERB_FACE_M - 0.04)) / 0.04, 0, 1)  # 0 on the face, 1 at the road's level and below
+    dirt = 1 - 0.2 * foot ** 1.5 - 0.1 * np.clip((D - KERB_FACE_M) / 0.05, 0, 1) + 0.06 * (D < r)  # the arris worn pale
+    base = np.array(KERB_COLOUR, float) * (tone * grain * dirt)[..., None]
+    base = np.where(joint[..., None], np.array([92, 90, 86], float) * grain[..., None], base)
+    # Height over the face, metres: the joint's gap, the arris falling away round its radius, a fine pitting.
+    h = np.where(D < r, -(r - np.sqrt(np.clip(r * r - (r - D) ** 2, 0, None))), 0.0)
+    h = h - np.where(joint, 0.004, 0.0) + 0.0003 * _speckle(px_v, px_u, 29, (0.003 / du, 0.003 / dd))
+    gx = (np.roll(h, -1, axis=1) - np.roll(h, 1, axis=1)) / (2 * du)  # wraps along u: the tile repeats
+    hr = np.concatenate([h[:1], h, h[-1:]])  # rows: no wrap (one tile down)
+    g_row = (hr[2:] - hr[:-2]) / (2 * dd)  # rows run down the image, towards the kerb's top
+    n = np.stack([-gx, np.clip(g_row, -4, 4), np.ones_like(gx)], axis=-1)
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    rough = np.where(joint, 0.95, SPECS["kerb"].roughness) - 0.05 * foot
+    occ = np.where(joint, 0.6, 1.0) * (1 - 0.1 * foot)
+    if shaded:
+        sun = np.array([0.0, -0.5, 0.87])  # from above the kerb (image down, towards its top), in front
+        base = base * (0.6 + 0.4 * np.clip(n @ sun, 0, 1) / sun[2])[..., None] * occ[..., None]
+    return [base, (n + 1) / 2, rough, occ, np.zeros_like(rough)]
+
+
+def rim_starts(rim: np.ndarray, xy: np.ndarray, split: np.ndarray | None = None) -> np.ndarray:
+    """(len(xy),) bool: where a kerb's u (kerb_uv) starts again, besides `split` (the rim vertices whose skirt quads
+    keep their own vertices: streets.surface_mesh's sharp ones; and every vertex with other than one rim edge in and
+    one out): one vertex on each closed rim that has none of those, its first by x then y, so u can run round it from
+    there. Elsewhere a chain of rim edges already starts at an end or a split. rim: (k, 2) directed rim edges, as
+    indices into xy (the surface's vertices; x, y first)."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    rim = np.asarray(rim, np.int64).reshape(-1, 2)
+    xy = np.asarray(xy, float)
+    n_vertices = len(xy)
+    out = np.zeros(n_vertices, bool)
+    if not len(rim):
+        return out
+    deg_in = np.bincount(rim[:, 1], minlength=n_vertices)
+    deg_out = np.bincount(rim[:, 0], minlength=n_vertices)
+    on = (deg_in + deg_out) > 0
+    broken = on & ((deg_in != 1) | (deg_out != 1))
+    if split is not None:
+        broken |= on & np.asarray(split, bool)
+    _, label = connected_components(coo_matrix((np.ones(len(rim)), (rim[:, 0], rim[:, 1])),
+                                               shape=(n_vertices, n_vertices)), directed=False)
+    open_ = np.zeros(label.max() + 1, bool)
+    open_[label[broken]] = True
+    ring = on & ~open_[label]
+    idx = np.nonzero(ring)[0]
+    if not len(idx):
+        return out
+    order = np.lexsort((idx, xy[idx, 1], xy[idx, 0]))  # by x, then y, then index (the last key sorts first)
+    first = np.unique(label[idx[order]], return_index=True)[1]
+    out[idx[order][first]] = True
+    return out
+
+
+def kerb_uv(rim: np.ndarray, upper: np.ndarray, lower: np.ndarray) -> np.ndarray:
+    """(2k, 2) uv in metres for a skirt's vertices, `upper` (k, 3) then `lower` (k, 3) as streets.surface_mesh stacks
+    them (local, z up; lower[i] under upper[i]): u metres along the kerb's top from the start of its chain of rim
+    edges, v metres down from the top (to KERB_V_M at most: a deeper skirt's foot is the tile's last row stretched).
+    rim: (m, 2) each rim edge's (a, b) as indices into `upper`, directed, a chain running a -> b; a vertex shared by
+    two edges is the end of one and the start of the next. A chain starts where no edge ends; a closed one must be
+    split (rim_starts) first, or u could not run round it."""
+    rim = np.asarray(rim, np.int64).reshape(-1, 2)
+    upper, lower = np.asarray(upper, float), np.asarray(lower, float)
+    k = len(upper)
+    u = np.full(k, np.nan)
+    if len(rim):
+        if np.bincount(rim[:, 0], minlength=k).max() > 1 or np.bincount(rim[:, 1], minlength=k).max() > 1:
+            raise ValueError("a skirt vertex starts or ends two rim edges: split it first")
+        loop = rim[:, 0] == rim[:, 1]  # an edge of a face whose two corners merged: its quad is a sliver, dropped
+        nxt = np.full(k, -1)
+        nxt[rim[~loop, 0]] = np.nonzero(~loop)[0]  # the edge leaving each vertex
+        length = np.linalg.norm(upper[rim[:, 1]] - upper[rim[:, 0]], axis=1)
+        ends = np.zeros(k, bool)
+        ends[rim[~loop, 1]] = True
+        done = loop.copy()
+        for start in np.nonzero(~loop & ~ends[rim[:, 0]])[0]:  # edges no edge leads into: each chain's first
+            s, e = 0.0, start
+            while e >= 0 and not done[e]:
+                done[e] = True
+                u[rim[e, 0]] = s
+                s += length[e]
+                u[rim[e, 1]] = s
+                e = nxt[rim[e, 1]]
+        if not done.all():
+            raise ValueError(f"{int((~done).sum())} rim edges lie on closed rims with no start: split them "
+                             "(rim_starts) first")
+    u = np.where(np.isnan(u), 0.0, u)
+    v = np.minimum(np.maximum(upper[:, 2] - lower[:, 2], 0.0), KERB_V_M * (1 - 1e-3))
+    return np.concatenate([np.column_stack([u, np.zeros(k)]), np.column_stack([u, v])])
+
+
 def _leaves() -> np.ndarray:
     """A spray of broad leaves on twigs, RGBA: dense in the middle, ragged at the edges so a card's outline
     never shows. Darker and more saturated than the grass, so canopy reads against lawns in sun."""
@@ -515,6 +672,8 @@ def _wall_kinds(name: str) -> tuple[str, ...]:
         return (name,)
     if name in RIDGES:  # drawn, in its covering's photographic company: with it, or procedural with it
         return (RIDGES[name],)
+    if name in DRAWN:  # the kerb: drawn, photographic with the flags beside it
+        return (DRAWN[name],)
     if name in WALLS:
         return (name,)
     if name.startswith("facade_") and name[len("facade_"):] in WALLS:
@@ -576,7 +735,7 @@ def source(name: str) -> str:
     photographic), or "procedural"."""
     if not is_photo(name):
         return "procedural"
-    if name in RIDGES:
+    if name in RIDGES or name in DRAWN:
         return "drawn"
     return "+".join(dict.fromkeys(photos.SETS[photos.KINDS[k].set_id].label() for k in _wall_kinds(name)))
 
@@ -636,9 +795,11 @@ RIDGE_PX = (PHOTO_PX, PHOTO_PX // 8)  # 1.8 m along by 0.16 m across: about 1.8 
 
 
 def _photo_arrays(name: str) -> list[np.ndarray]:
-    if name in FLAT:  # the ground's grass and the roads' tarmac: the set's own scale, flattened (photos.Kind.flatten_m)
+    if name in FLAT:  # grass, tarmac, the paved surfaces: one photograph a tile (flattened as photos.Kind.flatten_m says)
         base, nrm, rough, occ = photos.wall_tile(name, FLAT[name], FLAT[name], PHOTO_PX, PHOTO_PX)
         return [base * 255, nrm, rough, occ, np.zeros_like(rough)]
+    if name == "kerb":
+        return _kerb(*KERB_PX)
     if name in ROOF_TILE:  # a roof's covering (#95): its tile, ROOF_TILE metres, from its photograph
         base, nrm, rough, occ = photos.wall_tile(name, *ROOF_TILE[name], PHOTO_PX, PHOTO_PX)
         return [base * 255, nrm, rough, occ, np.zeros_like(rough)]

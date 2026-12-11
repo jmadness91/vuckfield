@@ -65,7 +65,7 @@ OCTAVES = ((7.0, 0.2), (22.0, 0.35), (80.0, 0.45))
 DRY_OCTAVES = ((30.0, 0.5), (110.0, 0.5))
 FIELD_OCTAVES = ((260.0, 0.6), (700.0, 0.4))
 WEAR_OCTAVES = ((4.0, 0.25), (15.0, 0.4), (60.0, 0.35))  # the tarmac's wear (#127, tarmac_colours)
-SEEDS = {"bright": 11, "dry": 23, "field": 37, "wear": 41}
+SEEDS = {"bright": 11, "dry": 23, "field": 37, "wear": 41, "footway": 43}
 EDGE_FADE_M = 30.0  # the world's outer edge: blended into the countryside over this far in
 EDGE_WL = 50.0      # with no noise shorter than this (two of surround.RINGS[0]'s 25 m cells; a test holds them alike)
 
@@ -267,19 +267,33 @@ def tarmac_colours(e, n) -> np.ndarray:
     """(k, 4) uint8 COLOR_0 of tarmac at BNG points (#127): its wear, in patches from a few metres to a street's length
     (WEAR_OCTAVES), from 1 (the texture's mean, photos.TARMAC_MEAN: dusty, aged) down to 1 - 2 x textures.TARMAC_VARY
     (newer, darker surface); a function of place alone, so a seam's two sides match."""
+    return _worn(e, n, textures.TARMAC_VARY, SEEDS["wear"])
+
+
+def footway_colours(e, n) -> np.ndarray:
+    """(k, 4) uint8 COLOR_0 of a footway's asphalt at BNG points (#127 step 2): worn as the tarmac is, in patches of
+    its own (another seed: a road's patch stops at its kerb), from 1 down to 1 - 2 x textures.FOOTWAY_VARY."""
+    return _worn(e, n, textures.FOOTWAY_VARY, SEEDS["footway"])
+
+
+def _worn(e, n, vary: float, seed: int) -> np.ndarray:
     e, n = np.asarray(e, np.float64).ravel(), np.asarray(n, np.float64).ravel()
-    w = np.clip(2.5 * fbm(e, n, WEAR_OCTAVES, SEEDS["wear"]), -1, 1)
-    c = 1 - textures.TARMAC_VARY * (1 - w)
+    w = np.clip(2.5 * fbm(e, n, WEAR_OCTAVES, seed), -1, 1)
+    c = 1 - vary * (1 - w)
     return np.column_stack([np.repeat(np.round(c * 255).astype(np.uint8)[:, None], 3, axis=1),
                             np.full(len(c), 255, np.uint8)])
 
 
+WORN = {"M_tarmac": tarmac_colours, "M_footway": footway_colours}  # material -> its wear (`wear`)
+
+
 def wear(parts: list, region) -> None:
-    """Give every tarmac mesh of `parts` (glTF y-up, local to `region`) its wear's vertex colours (tarmac_colours)."""
+    """Give every tarmac and footway mesh of `parts` (glTF y-up, local to `region`) its wear's vertex colours (WORN)."""
     for m in parts:
-        if getattr(getattr(m.visual, "material", None), "name", "") == "M_tarmac" and len(m.vertices):
+        worn = WORN.get(getattr(getattr(m.visual, "material", None), "name", ""))
+        if worn is not None and len(m.vertices):
             v = np.asarray(m.vertices)
-            m.visual.vertex_attributes["color"] = tarmac_colours(v[:, 0] + region.origin_e, region.origin_n - v[:, 2])
+            m.visual.vertex_attributes["color"] = worn(v[:, 0] + region.origin_e, region.origin_n - v[:, 2])
 
 
 def wanted(tags: dict) -> bool:

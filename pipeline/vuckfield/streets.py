@@ -24,7 +24,7 @@ from scipy import ndimage
 from shapely.geometry import Point, box
 from shapely.ops import substring
 
-from . import bridges, meshes
+from . import bridges, meshes, textures
 from .osm import Way
 from .region import Region
 
@@ -1071,6 +1071,7 @@ def surface_mesh(geom, region: Region, surface, lift: float, material: str, kerb
         d_in, d_out = np.zeros((len(tv), 2)), np.zeros((len(tv), 2))
         d_in[rim[:, 1]], d_out[rim[:, 0]] = d, d
         sharp = (deg != 2) | ((d_in * d_out).sum(axis=1) < np.cos(np.radians(SKIRT_CREASE_DEG)))
+        sharp |= textures.rim_starts(rim, tv, sharp)  # a closed rim's kerb starts somewhere (textures.kerb_uv)
         edge = np.repeat(np.arange(len(rim)), 2)
         key = np.column_stack([ends, np.where(sharp[ends], edge, -1)])
         _, first, local = np.unique(key, axis=0, return_index=True, return_inverse=True)
@@ -1087,7 +1088,7 @@ def surface_mesh(geom, region: Region, surface, lift: float, material: str, kerb
         sf = np.concatenate([np.column_stack([ia, k + ia, k + ib]), np.column_stack([ia, k + ib, ib])])
         sv = np.concatenate([upper, lower])
         parts.append(trimesh.Trimesh(sv, sf, process=False))
-        uvs.append(np.column_stack([sv[:, 0] + sv[:, 1], sv[:, 2]]))  # metres along (roughly) and up
+        uvs.append(textures.kerb_uv(local, upper, lower))  # metres along the rim, and down from its top
     mesh = trimesh.util.concatenate(parts)
     # Slivers from cutting the outline on the terrain grid: Unreal drops them on import, which would read as
     # lost detail (verify.MAX_TRIANGLE_LOSS), and nobody can see a triangle under a millimetre wide.
