@@ -549,6 +549,26 @@ one run); "a D number is not yours until it is on main" (D108.1).
   rebase of two commits, the second editing the first's new decision, left two `## D59.2` headings and lost a blank
   line; check.py caught it. Run `python world-builder/check.py` after every rebase, before the gate, or fold an edit of
   an unpushed entry into the commit that adds it.
+- **2026-12-11 (buildings, #41): a rule that moves a side until a test passes stops at the test's tolerance, not at
+  the thing measured.** The first one-side trim took the least cut that passed D44's test, which allows open ground up
+  to its evidence: a strip up to 2.5 m deep along a 12 m side stayed on the outline. Its synthetic tests passed with
+  loose bounds ("in by 4.5-6 m"); bound tightly to the building's edge, they failed at once. Once the test passes,
+  carry on while the measured thing (open ground) carries on, and bound a test's result by the thing, not the rule.
+- 2026-12-11 (buildings, #41): a run-on measure that may pass through other outlines reads a row as one roof.
+  Ashgrove's kept strip ran on into its neighbour's roof (117 m^2), but so did 548750613's (71 m^2), through a row of
+  shops' party walls. Blocking every other outline left Ashgrove alone (its gap 70 % BUILDING, 548750613's 22 %).
+- 2026-12-11 (buildings, #41): a guard no case reaches is a mutant that survives, and a fixture too easy for an earlier
+  test reaches nothing. Every synthetic case built for D59's slit guard was explained first by a 0.5 m shift (the guard
+  was dropped); four of my 20 mutants survived because each fixture was caught by another rule first (a roof strip
+  also failed the OPEN share; a neighbour lay outside the window). Probe each fixture alone against the rule it is for.
+- **2026-12-11 (buildings, #41, review FAIL): a per-outline correction steps its row even when only one outline is
+  "wrong".** The trim moved Paws N Claws' street side 1.5 m in; the bungalow it touches is drawn over the same open
+  strip (100 % OPEN) but under D44's evidence, so it stayed: D49's jagged row again. Before moving a side, look at the
+  touching neighbours' part of the same band. And a right footprint can cost a roof: The Oast House's kiln was fitted
+  only from a box OSM's oversized outline offered; on the trimmed rectangle no wing hypothesis lands on it. Render
+  every changed building: the totals (7 of 8 roofs better) said nothing of either.
+- 2026-12-11 (buildings, #41): build HEAD before asking for a review. The worktree's build was an earlier commit's
+  (identical outlines, another code hash), so the reviewer ran a 13-minute pytest in a scratch copy to test it.
 
 ## Textures
 
