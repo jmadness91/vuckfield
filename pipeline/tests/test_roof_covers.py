@@ -667,7 +667,8 @@ def test_a_tiny_segment_is_mitred_over():
     plain = roofs._mitred(c[[0, 1, 3]], nrm[[0, 2]], d[:2])
     assert np.allclose(plain[1], o[1], atol=1e-3) and np.array_equal(o[0], plain[0]) and np.array_equal(o[3], plain[2])
     o = roofs._mitred(c[1:], nrm[1:], d[1:])  # a line that starts with one: both its ends d off the long one
-    assert np.allclose(o[0] - c[1], o[1] - c[2], atol=1e-12) and abs(float((o[0] - c[1]) @ nrm[2])) == pytest.approx(0.1)
+    assert np.allclose(o[0] - c[1], o[1] - c[2], atol=1e-12)
+    assert abs(float((o[0] - c[1]) @ nrm[2])) == pytest.approx(0.1)
 
 
 def test_caps_close_where_four_hips_meet_with_a_millimetre_hip_between_them():

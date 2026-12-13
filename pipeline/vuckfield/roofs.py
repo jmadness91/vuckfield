@@ -1012,7 +1012,7 @@ LOW_PITCH = math.tan(math.radians(12))  # #95: a slope under this is no place fo
 CAP_RISE_M, CAP_FOOT_M = 0.09, 0.025
 CAP_MIN_TURN_DEG = 20.0  # the slopes' normals at least this far apart (pieces nearly in one plane are no crease)
 CAP_MIN_LINE_M = 0.3     # a crease line shorter than this gets no cap
-CAP_SIDE_M = 0.03        # #100: a crease is judged on the roof this far out on each side (a hair-thin slope is not seen)
+CAP_SIDE_M = 0.03        # #100: a crease is judged on the roof this far out on each side (a hair-thin slope unseen)
 CAP_STEP_M = 0.1         # ... every this far along it
 CAP_TINY_M = 0.005       # #100: a crease segment shorter than this (a millimetre hip where four meet) is mitred over
 
@@ -1154,10 +1154,12 @@ def _caps(faces: list[tuple[Polygon, np.ndarray]], ks: list[int]) -> Part:
     """Ridge and hip caps (#95), their own part: no vertex of the roof or the walls moves, and none is added.
     Over each crease line (_creases; a ridge running into a hip is one line), each slope gets a band RIDGE_CAP_M down
     the slope on its side, mitred where the line turns and clipped to the slope, CAP_RISE_M over the roof at the crease
-    and CAP_FOOT_M at its foot; the two slopes' bands meet at the crease. Every edge of a band that is neither on the
-    crease nor shared with another piece of it is closed down to the roof (its ends at a gable or a hip's foot, its
-    foot). UVs in metres: u along the crease (measured from the origin along it, so both slopes agree), v across from
-    the crease; the closing faces show the cap's foot (its mortar bedding)."""
+    and CAP_FOOT_M at its foot; the two slopes' bands meet at the crease, and a crease is capped on both sides or
+    neither (#100). Every edge of a band that is neither on the crease nor shared with another piece of it is closed
+    down to the roof (its ends at a gable or a hip's foot, its foot); one shared with a lower piece of another line's
+    band is closed down onto that (#100: where lines meet). UVs in metres: u along the crease (measured from the origin
+    along it, so both slopes agree), v across from the crease; the closing faces show the cap's foot (its mortar
+    bedding)."""
     from . import textures
     if not faces:
         return Part(np.empty((0, 3)), np.empty((0, 3), int), np.empty((0, 2)))
