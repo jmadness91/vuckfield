@@ -65,30 +65,43 @@ QUIET_LEVEL = f"{CONTENT_ROOT}/Maps/L_empty"  # where the editor waits for the p
 # sparse session dense, streaming is the cause. A diagnostic: it never fails a run, and the variable is set back.
 STREAM_VIEW = "hempstead--aerial"
 STREAM_CVAR = "r.Streaming.FullyLoadUsedTextures"
-# D128.1: the two states are two screen percentages of the editor viewport the shots are taken through. On one
-# session's hempstead--aerial (experiments\screenpct-128, 2026-12-13; Laplacian energy, the soft and sharp sessions
-# 4.66 and 7.19), the default drew 4.56, realtime mode 1 (by display resolution) 4.56, manual 50 % 4.07, manual
-# 100 % 7.99, realtime mode 2 (by DPI) 7.99; r.ScreenPercentage (the game's) changed nothing. Every run pins manual
-# 100 % in both viewport modes before anything is shot, and records what each was (automation.json, the run log).
+# D128.1: the two states are two screen percentages of the editor viewport the shots are taken through. The
+# viewport reads the RealTime mode when it is realtime (mode 1, by display: 72.9 % at 1920x1080) and the NonRealTime
+# mode when not (mode 2, by DPI: 100 %). On one session's hempstead--aerial (experiments\screenpct-128, 2026-12-13;
+# Laplacian energy, the soft and sharp sessions 4.66 and 7.19), the default drew 4.56, realtime mode 1 4.56, manual
+# 50 % (66.7 % in effect: r.Editor.Viewport.MinRenderingResolution 720 clamps it) 4.07, manual 100 % 7.99, realtime
+# mode 2 7.99; r.ScreenPercentage (the game's) changed nothing. Every run pins manual 100 % in both modes before
+# anything is shot, and records what each was (automation.json, the run log). Play-in-editor's walks read the
+# realtime mode too (r.Editor.Viewport.OverridePIEScreenPercentage 1), so they now draw at 100 % as well.
 SCREEN_PERCENTAGE = (("r.Editor.Viewport.ScreenPercentageMode.RealTime", 0),
                      ("r.Editor.Viewport.ScreenPercentageMode.NonRealTime", 0),
                      ("r.Editor.Viewport.ScreenPercentage", 100))
 
 
 def pin_screen_percentage():
-    """Set SCREEN_PERCENTAGE: {name: [was, now]}, or {"error": ...} (the shots then come in the session's own state,
-    which the run log says: a check is not failed for it)."""
+    """Set SCREEN_PERCENTAGE: {name: [was, now]}, with "error" naming any variable that did not take it, or only
+    {"error": ...} when the pin raised. The shots then come in the session's own state, which the run log says: a
+    check is not failed for it. Each variable is first set to its value + 1 and read back: an unknown name reads 0,
+    so a renamed mode variable (whose value is 0) would otherwise look pinned."""
     lib = unreal.SystemLibrary
     try:
         world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
-        out = {}
+        out, missed = {}, []
         for name, value in SCREEN_PERCENTAGE:
             was = lib.get_console_variable_float_value(name)
+            lib.execute_console_command(world, f"{name} {value + 1}")
+            probed = lib.get_console_variable_float_value(name)
             lib.execute_console_command(world, f"{name} {value}")
             out[name] = [was, lib.get_console_variable_float_value(name)]
-        return out
+            if probed != value + 1 or out[name][1] != value:
+                missed.append(name)
+        if missed:
+            out["error"] = "not pinned: " + ", ".join(missed)
     except Exception as exc:  # noqa: BLE001 - never stop a run (or leave the editor up) for the shots' setting
-        return {"error": f"{type(exc).__name__}: {exc}"}
+        out = {"error": f"{type(exc).__name__}: {exc}"}
+    # Logged now, not only in automation.json at the end: a run the timeout kills still says what it shot at
+    (unreal.log_warning if "error" in out else unreal.log)(f"VUCKFIELD SCREEN_PERCENTAGE {json.dumps(out)}")
+    return out
 
 
 def _out_dir():

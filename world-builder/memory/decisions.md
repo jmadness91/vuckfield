@@ -4315,26 +4315,41 @@ and the next full or changed run that re-checks the region. The empty `<key>/` f
 ## D128.1: Every check and experiment pins the editor viewport's screen percentage to manual 100 % before any shot
 2026-12-13. #128. `automation.run` (and `experiment.run`) sets `r.Editor.Viewport.ScreenPercentageMode.RealTime` and
 `.NonRealTime` to 0 (manual) and `r.Editor.Viewport.ScreenPercentage` to 100 before anything is built or shot. It
-records each variable's value before and after in automation.json, and the run log prints them. A failed pin is
-recorded and the run goes on.
+records each variable's value before and after in automation.json, and the run log prints them. Each variable is
+first set to its value + 1 and read back: an unknown name reads 0, so a renamed mode variable would otherwise look
+pinned. A variable that does not take both is named in the record's `error`, logged when pinned, and the run goes on.
+A full whose pin failed keeps baseline-full as it was.
 Why: sessions came up in one of two sharpnesses, every view 1.55x apart on identical bytes. In one session
 (`experiments\screenpct-128`, 14:48), hempstead--aerial's Laplacian energy was:
 
-| variant | energy | state |
-|---|---|---|
-| default | 4.56 | soft |
-| realtime mode 1 | 4.56 | soft |
-| manual 50 % | 4.07 | softer |
-| manual 100 % | 7.99 | sharp |
-| realtime mode 2 | 7.99 | sharp |
-| `r.ScreenPercentage=100` | 4.55 | unchanged |
-| default again | 4.55 | soft |
+| variant | effective % | energy | state |
+|---|---|---|---|
+| default | 72.9 | 4.56 | soft |
+| realtime mode 1 | 72.9 | 4.56 | soft |
+| manual 50 % | 66.7 | 4.07 | softer |
+| manual 100 % | 100 | 7.99 | sharp |
+| realtime mode 2 | 100 | 7.99 | sharp |
+| `r.ScreenPercentage=100` | 72.9 | 4.55 | unchanged |
+| default again | 72.9 | 4.55 | soft |
 
-The soft and sharp references were 4.66 and 7.19. The shots go through the editor viewport, whose percentage the
-session chose. That is what three sessions chased as textures, streaming and eye adaptation.
-Rejected: setting the variables in DefaultEngine.ini (it would change the owner's editor too). Mode 2 (by DPI) drew
-the same as manual 100 % here, but it still depends on the display.
-Consequences: the first run with the pin differs from its baseline in nearly every view (sharper than both earlier
-states: 7.99 against 7.19), so that run's diff is the pin, not a change. Expect it, and let that full's shots become
-the baseline. UNVERIFIED over a whole check until then. Why some sessions came up sharp on their own (the viewport's
-realtime state, the display) stays unknown: the run log's "was" values will say.
+Effective percentages come from the engine source (the reviewer, 2026-12-13):
+- Mode 1 at 1920x1080 is 72.9 % (`BaseEngine.ini [Rendering.AutoScreenPercentage]`).
+- Manual 50 % is clamped to 66.7 % by `r.Editor.Viewport.MinRenderingResolution` 720.
+
+The soft and sharp references were 4.66 and 7.19. The shots go through the editor viewport. It reads the RealTime
+mode variable when the viewport is realtime (default 1, by display: 72.9 %). When it is not realtime, it reads the
+NonRealTime one (default 2, by DPI: 100 %). That is what three sessions chased as textures, streaming and eye adaptation.
+Rejected:
+- Setting the variables in DefaultEngine.ini: it would change the owner's editor too.
+- Mode 2 (by DPI): it drew the same as manual 100 % here, but it still depends on the display.
+Consequences:
+- The first run with the pin differs from its baseline in nearly every view. It is sharper than both earlier
+  states (7.99 against 7.19), so that run's diff is the pin, not a change. Expect it, and let that full's shots become
+  the baseline. Land the pin in a batch with no other visual change: one would be lost in that diff.
+- UNVERIFIED over a whole check until then.
+- The "was" values will most likely read [1, 2, 100] every session. Which variable a session's shots read (the
+  viewport's realtime flag) is not readable from Python, so very likely the soft sessions shot through a realtime
+  viewport.
+- Play-in-editor reads the pinned realtime mode too (`r.Editor.Viewport.OverridePIEScreenPercentage` 1,
+  `r.ScreenPercentage` 0). So the walks now draw at 100 % instead of 72.9 %, about 1.9x the pixels. Compare the
+  first pinned full's walks (`real_s`, verdicts) with 9223d56's.

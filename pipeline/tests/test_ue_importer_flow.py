@@ -905,9 +905,7 @@ def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_wor
     summary = json.loads((tmp_path / "Vuckfield" / "automation.json").read_text())
     assert summary["error"] is None and summary["verdict"] == "PASS", summary
     assert deferred is True  # #149: a check's earlier import folders are check_plan.py prune's, after the run
-    assert ran[:4] == ["r.Editor.Viewport.ScreenPercentageMode.RealTime 0",
-                       "r.Editor.Viewport.ScreenPercentageMode.NonRealTime 0", "r.Editor.Viewport.ScreenPercentage 100",
-                       "build b"]  # D128.1: pinned before anything is built or shot
+    assert ran[:7] == PIN_COMMANDS + ["build b"]  # D128.1: pinned before anything is built or shot
     assert summary["screen_percentage"] == {"r.Editor.Viewport.ScreenPercentageMode.RealTime": [1.0, 0.0],
                                             "r.Editor.Viewport.ScreenPercentageMode.NonRealTime": [2.0, 0.0],
                                             "r.Editor.Viewport.ScreenPercentage": [66.0, 100.0]}
@@ -1173,6 +1171,113 @@ def test_a_run_called_off_before_its_plan_fails_after_its_befores(tmp_path):
             sys.path.remove(str(UE_PY))
     summary = json.loads((out / "automation.json").read_text())
     assert summary["verdict"] == "FAIL" and "pipeline failed" in summary["error"]
+
+
+# --- D128.1: the viewport's screen percentage, pinned before anything is shot ----------------------------------------
+
+SP_CVARS = {"r.Editor.Viewport.ScreenPercentageMode.RealTime": 1.0,
+            "r.Editor.Viewport.ScreenPercentageMode.NonRealTime": 2.0, "r.Editor.Viewport.ScreenPercentage": 100.0}
+# Each variable is probed at its value + 1 and read back, then set to its value
+PIN_COMMANDS = ["r.Editor.Viewport.ScreenPercentageMode.RealTime 1", "r.Editor.Viewport.ScreenPercentageMode.RealTime 0",
+                "r.Editor.Viewport.ScreenPercentageMode.NonRealTime 1",
+                "r.Editor.Viewport.ScreenPercentageMode.NonRealTime 0",
+                "r.Editor.Viewport.ScreenPercentage 101", "r.Editor.Viewport.ScreenPercentage 100"]
+
+
+def fake_cvars(u, ran, refuse=(), start=None, floor=None):
+    """Console variables on the fake editor. Commands go into `ran`; a name in `refuse` keeps its value; a name in
+    `floor` is clamped up to it; a name the editor does not have reads 0, as unreal.SystemLibrary's does."""
+    cvars = dict(SP_CVARS if start is None else start)
+
+    def execute(world, cmd):
+        name, value = cmd.split(" ")
+        ran.append(cmd)
+        if name in cvars and name not in refuse:
+            cvars[name] = max(float(value), (floor or {}).get(name, float("-inf")))
+
+    u.SystemLibrary.execute_console_command = execute
+    u.SystemLibrary.get_console_variable_float_value = lambda name: cvars.get(name, 0.0)
+
+
+def pin_with(u):
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            return load_automation(u).pin_screen_percentage()
+        finally:
+            sys.path.remove(str(UE_PY))
+
+
+def test_the_pin_sets_both_modes_to_manual_100_and_logs_what_they_were(tmp_path):
+    u, ran = fake_unreal(tmp_path), []
+    fake_cvars(u, ran)
+    out = pin_with(u)
+    assert ran == PIN_COMMANDS
+    assert out == {"r.Editor.Viewport.ScreenPercentageMode.RealTime": [1.0, 0.0],
+                   "r.Editor.Viewport.ScreenPercentageMode.NonRealTime": [2.0, 0.0],
+                   "r.Editor.Viewport.ScreenPercentage": [100.0, 100.0]}
+    # logged when pinned, not only in automation.json at the end: a run the timeout kills still says
+    assert ("info", f"VUCKFIELD SCREEN_PERCENTAGE {json.dumps(out)}") in u.logs
+
+
+@pytest.mark.parametrize("name, refuse, start, floor", [
+    ("r.Editor.Viewport.ScreenPercentage", ("r.Editor.Viewport.ScreenPercentage",), None, None),  # 100: the probe
+    ("r.Editor.Viewport.ScreenPercentageMode.NonRealTime", ("r.Editor.Viewport.ScreenPercentageMode.NonRealTime",),
+     {**SP_CVARS, "r.Editor.Viewport.ScreenPercentageMode.NonRealTime": 0.0}, None),  # already manual, but refusing
+    ("r.Editor.Viewport.ScreenPercentageMode.RealTime", (),  # renamed in an engine upgrade: reads 0, the value pinned
+     {k: v for k, v in SP_CVARS.items() if k != "r.Editor.Viewport.ScreenPercentageMode.RealTime"}, None),
+    ("r.Editor.Viewport.ScreenPercentageMode.RealTime", (), None,  # takes the probe, but clamps manual away: read back
+     {"r.Editor.Viewport.ScreenPercentageMode.RealTime": 1.0}),
+])
+def test_a_variable_that_does_not_take_the_pin_is_named_and_the_run_goes_on(tmp_path, name, refuse, start, floor):
+    u, ran = fake_unreal(tmp_path), []
+    fake_cvars(u, ran, refuse, start, floor)
+    out = pin_with(u)
+    assert ran == PIN_COMMANDS  # the others are still pinned
+    assert out["error"] == f"not pinned: {name}"
+    assert ("warning", f"VUCKFIELD SCREEN_PERCENTAGE {json.dumps(out)}") in u.logs
+
+
+def test_a_pin_that_raises_is_recorded_not_raised(tmp_path):
+    u = fake_unreal(tmp_path)
+    u.SystemLibrary.get_console_variable_float_value = lambda name: 1.0
+
+    def execute(world, cmd):
+        raise RuntimeError("no console")
+
+    u.SystemLibrary.execute_console_command = execute
+    assert pin_with(u) == {"error": "RuntimeError: no console"}
+
+
+def test_a_streamed_run_pins_before_its_befores(tmp_path):
+    """Every tier (-Quick, -Full, -Changed) runs streamed: the pin comes before prestart's befores (reviewer, #128)."""
+    u, callbacks = streamed_env(tmp_path)
+    out = tmp_path / "Vuckfield"
+    ran = []
+    fake_cvars(u, ran)
+    cams = [{"id": "c1", "location_cm": [1, 2, 3], "pitch": -5, "yaw": 10}]
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            automation = load_automation(u)
+            automation._after = lambda seconds: (lambda: True)
+            automation._quiet = lambda: ran.append("quiet")
+
+            def shoot_cameras(level, cameras, which, summary):
+                ran.append(f"{which} {sorted(cameras)}")
+                yield lambda: True
+
+            automation._shoot_cameras = shoot_cameras
+            automation.run(screenshots=True, walks=True,
+                           stream={"cameras": {"7-x": {"befores": "shoot", "cameras": cams}}, "world_level": "uckfield"})
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "go.json").write_text(json.dumps({"abort": "test"}))
+            drive(u, callbacks, automation)
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert ran[:7] == PIN_COMMANDS + ["before ['7-x']"]
+    summary = json.loads((out / "automation.json").read_text())
+    assert summary["screen_percentage"]["r.Editor.Viewport.ScreenPercentageMode.RealTime"] == [1.0, 0.0]
 
 
 def test_the_smoke_walk_is_the_first_stretch_of_a_walk(tmp_path):

@@ -247,7 +247,10 @@ if ($s.world -and $plan.world_carry) {
 if ($plan.mode -eq "full" -and $tier -eq "full") {  # -Regions or -Changed going full shoot only part of the world
   $base = Join-Path $vf "baseline-full"
   & $py $reporter diff --reference $base --sha $plan.commit --name "full-$($plan.commit)"
-  if ($LASTEXITCODE -eq 0) {
+  if ($LASTEXITCODE -eq 0 -and $s.screen_percentage.error) {
+    # D128.1: shots in the session's own screen percentage are no baseline for the pinned runs after
+    Write-Host "WARNING: baseline-full kept as it was: the screen percentage was not pinned ($($s.screen_percentage.error))"
+  } elseif ($LASTEXITCODE -eq 0) {
     & $py $reporter keep --into $base --commit $plan.commit
     if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: baseline-full not replaced (shots_report.py keep failed)" }
   } else { Write-Host "WARNING: no diff report (shots_report.py diff failed); baseline-full kept as it was" }
