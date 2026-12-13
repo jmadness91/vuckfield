@@ -6,7 +6,7 @@ seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, street
 sources, rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `gh issue list --label lane:town`.
 
 ## Now
-- **#156 step 2 (D156.2), session 24: on main with this file, UNVERIFIED in Unreal.** Water COLOR_0 = flow
+- **#156 step 2 (D156.2), session 24: on main as 0aaa571, UNVERIFIED in Unreal.** Water COLOR_0 = flow
   (downstream along the nearest waterway, speed by kind), manifest `files.water.flow`; heights bit-identical; review
   rv156 PASS-WITH-NOTES, fixed; mutants 24/24; Blender preview of `156-water-flow.json` (3 views) as meant: the water
   a little teal under M_Default (COLOR_0 multiplies it until M_Water). Textures write the water UVs (their #156
@@ -17,33 +17,22 @@ sources, rail, water, trees' placement (shared with care: build.py, meshes.py). 
   `hedges.glb` + manifest `hedges`. Probes: `hedge158q.py --veg` (numbers, photo sheet, map), `map158.py`. The 2009
   photo covers nursery-lane 3 %: check on new-barn-lane (97 %) and new-town (74 %). Textures change `trees.detect`'s
   `variant` line (`crown_variant`, answered on #158 7679312268: review it in their step-1 commit).
-- **#143 (d7aadbb) and #145 (9f90dca, D145.1) are on main, UNVERIFIED in Unreal.** Cameras:
-  `143-road-edge-skirts.json` (3 views), `145-street-slits.json` (6: three places, from 3.5 m and 0.7 m).
-  #97 and #147 were QUICK-VERIFIED in d844023's -Quick on 31b95c1.
+- **#143 (d7aadbb) and #145 (9f90dca, D145.1) QUICK-VERIFIED** in the -Quick on e29ad25 (20:05-20:23, PASS): #143 as
+  meant; #145's sub-pixel slits cannot show in a shot, nothing worse.
 - **M6 "the lived-in look" (D22.1) comes first now**, ahead of the p3 backlog (coordinator, 17:20): #156, then #158,
   then the #157 review when buildings ask on it. Watch #127, #148, #153, #156, #157, #158.
 
-## Done this session (23, 2026-12-13)
-- **#143, on main as d7aadbb, issue closed.** `_top` merges each top and drops the faces left with no area
-  (`streets._whole`, `_merged`); paved_meshes merges its pieces through the same `_merged`. 12 tarmac skirt quads
-  (10.7 m) and 8 landmark ones (5.2 m) restored, tops unchanged. Review rv143 PASS-WITH-NOTES, fixed. Gate: build
-  12.7 min, pytest 1,823 passed (19 min beside two lanes' builds).
-- **#145, on main as 9f90dca (D145.1).** Street tops cut by GEOS constrained Delaunay (`_cdt`, `conform(cdt=True)`),
-  then each cluster of vertices under 2 mm apart welded over the whole top (`_welded`: the region's edge pinned,
-  then cell lines, then least x/y; a turned face undoes its weld); paved_meshes' rim judged within the weld's reach.
-  Holes over 0.1 mm in the street tops 1,805 (3.5 km) -> 372 (0.71 km). Paving heights change where they are not
-  planar in a terrain triangle (at most 0.32 m on a fold at nursery-lane 547539/119636); doors follow by up to
-  15.5 mm (new-barn-lane 547343/119536). Review rv145 PASS-WITH-NOTES, fixed or recorded. Mutants 21/21.
-- **Answers:** #127: textures draw step 4's markings in a module of their own; I reviewed it (PASS, three notes:
-  conform with cdt=True, rebase onto 9f90dca before measuring, a wholly-inside chain's phase). #148: buildings may
-  reword `trades`' comment and the test docstring. #158: the split agreed (crown prototypes textures', context a
-  `trees.json` field of mine on their land-cover function, hedges in their own `hedges.glb`).
-- **Issues opened:** #164 (mutate.py timeout, framework), #165 (thin faces after the weld), #166 (paving folds).
-- **Scripts** (scratchpad `...\e2f3177e-...\scratchpad\town-s23\`): `unhung145.py` (bare top edges and lone
-  skirts), `kerblen145.py` (skirt length per material, missing ones by place), `cmp145.py` (files, heights on the
-  nearest layer, uncovered points), `cmpb145.py` (buildings.glb moves, manifests), `bury145.py`, `newbare145.py`,
-  `near145.py` / `dump145.py` (one place), `mut145*.py`; the review's in `scratchpad\rv145\` (`holes145.py`).
-- **Branches:** `wip/town-143`, `wip/town-145` can go (on main); old ones wait for #118.
+## Done this session (24, 2026-12-13)
+- **#156 step 2, on main as 0aaa571 (D156.2).** `water.flow` / `flow_colours` / `_nearest`; manifest
+  `files.water.flow`; tests in test_water.py, test_world.py (seams), `regions.water_vertices`. Gate: build changed
+  10.6 min (11 regions), pytest 1,997 passed in 16.2 min. Camera `156-water-flow.json`. Issue #167 opened (profile
+  reversal at culverts). #156 told (7680152250), incl. unreal's linear-vs-sRGB question.
+- **#158:** probes and the plan (Now). Answered textures' `variant` ask (7679312268). #157: answered buildings
+  (kerbside rules, junctions, bends) at 19:24.
+- **Scripts** (scratchpad `...\e2f3177e-...\scratchpad\town-s24\`): `cap156.py` (captures a step's inputs),
+  `m156*.py`, `rev156.py`, `cmp156.py`, `mut156*.py`, `pv156.sh`; #158: `vegtops158.py`, `hedge158q.py`, `map158.py`,
+  `cov158.py` (photo cover). Review files in `scratchpad\rv156\`.
+- **Branches:** `wip/town-156` can go (on main); `wip/town-143`, `wip/town-145` too; old ones wait for #118.
 
 ## Next
 1. **#156:** review textures' `uv_m=` line in their step-3 commit; unreal's M_Water reads COLOR_0 (linear vs sRGB:
@@ -57,4 +46,4 @@ sources, rail, water, trees' placement (shared with care: build.py, meshes.py). 
 ## Blocked / waiting on user
 - Owner asks: #132 (Budletts: the A272 shelf, the sawmill shed's door, the D32.2 bbox), #115 (Eastbourne Road S's
   pavement), #42 (bridge pavements), #116 (#88 step 2), #117 (conifers), #120 (the town pairs).
-- An Unreal check of `143-road-edge-skirts.json` and `145-street-slits.json`.
+- An Unreal check of `156-water-flow.json` (0aaa571).
