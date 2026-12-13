@@ -1,6 +1,6 @@
 # Lane: unreal
 
-Last updated: 2026-12-13 (session 19: the -Full on 9223d56 PASS; #146 closed; #149 opened; #128's states are sharpnesses)
+Last updated: 2026-12-13 (session 19: the -Full on 9223d56 PASS; #146 closed; #149 drafted on wip; #128 states are sharpnesses)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
@@ -43,6 +43,10 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   deletes, 25-33 s a buildings folder; the legacy referencer gathering switched on); 0 on 9223d56.
 - #128: the two states are two sharpnesses (every view 1.55x, 42 of 42 world views, same bytes); the soft state thins
   the far wood's alpha-tested crowns. Suspect: the editor viewport's screen percentage (comment on #128).
+- #149 drafted on `origin/wip/unreal-149` (6ed9de0, f5f9436, 8fe5eec on 7fb95df; D149.1). A check's run leaves
+  earlier import folders, and `check_plan.py prune` deletes them on disk after `record` (0.03 s per buildings folder,
+  0.6 s for all 2,317 files). It never deletes a folder any `.umap` under Content names. Reviewed twice
+  (PASS-WITH-NOTES, notes fixed); 32 of 33 mutants killed. Not on main: it rides the next full (an unreal/ change).
 
 ## Done earlier (sessions 4-18; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68)
 - Session 18: the -Full on 18ef948 PASS; #128's textures ruled out; #136, #138, #139 closed; #146 written.
@@ -57,8 +61,9 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
    r.Editor.Viewport.ScreenPercentage=100`, the same at 50, `...RealTime=1`, `...RealTime=2`, `base`; read each shot's
    sharpness. If manual 100 makes a soft session sharp (or 50 a sharp one soft), pin it before the first shot in the
    checks and print the effective values beside the shots: an unreal/ change, so the run after it is a full.
-2. #149: measure deleting a passing full's earlier import folders on disk after the editor exits (seconds) against the
-   editor's 25-33 s a folder; then the change (in build_headless.ps1, UNREAL_SIDE: the run after it is a full).
+2. #149 to main with the next full: rebase `wip/unreal-149` and re-run the UE tests and check.py. Push it with (or
+   before) #128's pin, then launch. Verify on the first full whose bytes changed: the run log's `pruned N earlier
+   import folders` line, and no `Failed to load '/Game/Vuckfield/Regions/...` at the next editor start.
 3. Then the walks (21.9 min: 18 world walks 8.9 + 40 region walks 11.5), #54, #62.
 
 ## Blocked / waiting on user
