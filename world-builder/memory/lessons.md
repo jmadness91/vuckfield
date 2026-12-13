@@ -453,6 +453,12 @@ one run); "a D number is not yours until it is on main" (D108.1).
   GraphQL `userContentEdits`). Edit a comment by its id: `gh api -X PATCH repos/<o>/<r>/issues/comments/<id> -F
   body=@file`. Also: I stacked three waiters on one build (Monitor twice, a background `until`) and had to stop two;
   the build's own background task notifies.
+- 2026-12-13 (town, #158): look at a detector's pieces on the photo before tuning it, and reach for the point cloud's
+  own classes early. The first-return band (0.8-3.5 m) looked like hedges in numbers. On the 2009 photo its
+  "strips" were gaps in woods, and 8 of 24 pieces in new-town stood on drives and car parks. Re-binning the cached
+  2020 LAZ by class took 5-9 s a region (`town-s24\vegtops158.py`) and cut crown halos from 3.20 to 1.34 ha in
+  nursery-lane. The 2009 photo covers nursery-lane 3 %, town-centre 7 % and harlands 0 %, so check precision where
+  it does cover: new-barn-lane (97 %) and new-town (74 %).
 
 ## Buildings
 

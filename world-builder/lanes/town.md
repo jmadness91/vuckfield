@@ -6,6 +6,17 @@ seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, street
 sources, rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `gh issue list --label lane:town`.
 
 ## Now
+- **#156 step 2 (D156.2), session 24: on main with this file, UNVERIFIED in Unreal.** Water COLOR_0 = flow
+  (downstream along the nearest waterway, speed by kind), manifest `files.water.flow`; heights bit-identical; review
+  rv156 PASS-WITH-NOTES, fixed; mutants 24/24; Blender preview of `156-water-flow.json` (3 views) as meant: the water
+  a little teal under M_Default (COLOR_0 multiplies it until M_Water). Textures write the water UVs (their #156
+  step 3, the one `uv_m=` line: review it there); #167 opened (10 reversed pieces).
+- **#158 (hedges), session 24: probed, nothing drawn.** Plan on #158 (comment 7679581435): volumes, not strips, from
+  the 2020 cloud's vegetation classes re-binned (`town-s24\vegtops158.py`, 5-9 s a region) into a new cache input
+  `veg_tops_2020.tif` (tools/point_classes.py; CI seed); pieces 0.8-3.5 m, crown halos out, kept clear as trees are;
+  `hedges.glb` + manifest `hedges`. Probes: `hedge158q.py --veg` (numbers, photo sheet, map), `map158.py`. The 2009
+  photo covers nursery-lane 3 %: check on new-barn-lane (97 %) and new-town (74 %). Textures change `trees.detect`'s
+  `variant` line (`crown_variant`, answered on #158 7679312268: review it in their step-1 commit).
 - **#143 (d7aadbb) and #145 (9f90dca, D145.1) are on main, UNVERIFIED in Unreal.** Cameras:
   `143-road-edge-skirts.json` (3 views), `145-street-slits.json` (6: three places, from 3.5 m and 0.7 m).
   #97 and #147 were QUICK-VERIFIED in d844023's -Quick on 31b95c1.
@@ -35,12 +46,10 @@ sources, rail, water, trees' placement (shared with care: build.py, meshes.py). 
 - **Branches:** `wip/town-143`, `wip/town-145` can go (on main); old ones wait for #118.
 
 ## Next
-1. **#156:** the flowing River Uck: `water.py` writes each vertex's flow direction (along its line, downhill) and
-   speed (from the fitted level's fall) into COLOR_0 of the water meshes; keeps D43/D51. Textures give the normal
-   map, unreal the material (its SLW spike first); the data step is testable on the glbs. Report:
-   `world-builder/memory/research/2026-12-13-foliage-water-cars.md`.
-2. **#158 (town's part):** hedges and shrubs as card meshes from OSM `barrier=hedge` plus LIDAR strips
-   (nursery-lane first); textures do the leaves. Agree the split on #158 first.
+1. **#156:** review textures' `uv_m=` line in their step-3 commit; unreal's M_Water reads COLOR_0 (linear vs sRGB:
+   ask on #156 if its decode is off).
+2. **#158 (town's part):** `veg_tops_2020.tif` in point_classes.py (+ CI seed), then `hedges.py` on nursery-lane
+   (plan on #158), a seam test, camera file; then the tree-context field on textures' `ground.Ground.cover_at`.
 3. **#157:** review buildings' kerbside rule (cars.json, Highway Code 243) when they ask there.
 4. Then #144 (Buxted Road deck end), #150 (tell textures on #127 first), #43, #134, #32.
 - p3 follow-ups of #145: #165 (thin faces still drop after the weld), #166 (paving folds of 1.5-2 m in a cell).
