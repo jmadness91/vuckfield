@@ -3,48 +3,48 @@
 Last updated: 2026-12-13
 Folder `c:\source\vuckfield-buildings`, branch `lane/buildings`. Owns building geometry: `pipeline/vuckfield/`
 roofs, wings, outlines, facades, doors (placement; textures are the textures lane's, D70) and front steps (`steps.py`,
-D80, D83), and the building parts of meshes (shared with care: build.py, meshes.py). Queue: `gh issue list --label
-lane:buildings`.
+D80, D83), and the building parts of meshes (shared with care: build.py, meshes.py); parked cars' placement (#157,
+from the coordinator, 2026-12-13). Queue: `gh issue list --label lane:buildings`.
 
 ## Now
-- #41 is on main as **44e9bc0** (D41.2 one-side trims, D41.3 towers inside the footprint), **UNVERIFIED**: its camera
-  file `41-one-side-trims.json` (8 cameras) rides the next Unreal check (the coordinator's -Quick, ~16:30). Close #41
-  after it pairs. D59.2 is VERIFIED (the -Full on 18ef948; #59 commented). Next: #148.
+- #148 is on main as **d48cd65** (D148.1), **UNVERIFIED**: its camera file `148-trade-shopfronts.json` (10
+  cameras) rides the next Unreal check (the coordinator's -Quick, ~20:05). Close #148 after it pairs.
+- #41 (44e9bc0) was QUICK-VERIFIED on 31b95c1: closed.
+- Next: **#157 parked cars** (the coordinator put it ahead of #153, #30, #152). The plan is on #157 (18:22 comment),
+  with questions to town (kerbside rules, what car parks stand on) and unreal. **Unreal answered** (19:07): rows of
+  numbers read by name (`{"fields": [...], "cars": [[...]]}`), the `trees.export` frame, `yaw_deg` = (bearing - 90)
+  mod 360 (a test: a kerb car's nose along its street), a top-level manifest `cars` entry (`file`, `bytes`, `count`,
+  `bodies` with sizes, `palette` in `srgb` 0-1, `where`), never under `files`; `pitch_deg`/`roll_deg` later. Unreal
+  builds the stand-ins after the first slice lands. Town's answer: read #157 first.
 
-## Done this session (twentieth buildings session, 2026-12-13)
-- **#41 pushed** (44e9bc0, one commit; gate: every region rebuilt on 621f7a8, 1816 passed, 7 skipped).
-  - The Oast House (town-centre 462396005): given the kiln's box, the cost takes it (0.618 of the single roof, ACCEPT
-    0.7); the search never offered it (`_sliver`: the kiln 1.6-2.0 m from both long walls). D41.3: after the ordinary
-    choice, where 6+ samples stand TOWER_RISE_M (1.5 m) over the chosen roof's top, towers inside the footprint
-    (`wings._tower_boxes`) are searched; a set replaces the choice only if it costs less, hides nothing and, refined,
-    keeps a tower that high. All 11 regions: 11 of 6,659 offered, only The Oast House changes (v2, gated on the single
-    roof's top: 124 offered, 14 changed, ledges up). The kiln: a hip, its top 10.8 m up (Blender pair trim-005).
-  - The review's test gaps R1, R7, R8, R9, R19 (6 of 6 mutants killed); the re-review's notes: the gate's tests (spies
-    on what is offered: a rough gable, a block above the single roof, an L; T10-T12, the rim mid-side T5/T6), a refined
-    set without its tower refused; 7 of 7 killed. D41.2's numbers from the built glbs; cameras re-aimed (646, 035, 399).
-  - Re-review PASS-WITH-NOTES: only the 8 trims change in the built glbs (5 neighbours' walls, Freeman Forman's yard
-    paving +31.8 m^2, Monks Walk footway +6.0, 14 terrain triangles, 4 trees); Monks Walk's gable becomes flat (LIDAR
-    flat at 5.5-6.4 m); Holy Cross untouched. #152 opened for the trim's 8 surviving mutants (p3).
-- Lessons (lessons.md, Buildings): s19's five on #41, and: a trim turns features into slivers (fit the known shape
-  first, D48); gate a new hypothesis on the choice that stands, with a margin; a direction test's candidates;
-  synthetic features on the cut grid both ways; a gate no test reaches (spy on what it offers).
+## Done this session (twenty-first buildings session, 2026-12-13)
+- **#148 pushed** (d48cd65; gate: 11 regions rebuilt on 0446547, 1968 passed, 7 skipped). `meshes.is_shop` reads
+  `osm.SHOP_AMENITIES` on the building way (town's constant, D147.1): 34 businesses draw a shopfront (Greggs,
+  Domino's, Nationwide, The Grill...), the frontage fills follow (town-centre paving +396 m^2). A shop that draws no
+  shopfront takes its front door where it has no band (one storey) or a wall facing a street; one with a band and no
+  wall facing a street keeps its blank band (#154, 11 Bell Lane units). 21 shops get a door back. `counts.shopfronts`
+  counts shopfronts drawn. Review FAIL (v2 left Amira's Kitchen, Fuller & Scott, Thorne with neither), fixed (v4).
+  Blender preview of the 10 cameras looked right (`buildings-s21\preview148\`).
+- **#153** measured and parked on `wip/buildings-153` (0cff76a, on 4c33417): storeys counted over the door's sill on
+  the ground alone; town-centre 13 buildings gain a row, 0 lose; the paving-lift flips fall 24 -> 3. Comment on #153.
+  Port it onto main (roofs/meshes changed since: `shop_band_fits`), run `buildings-s21\mut153.py`, review, push.
+- #154 opened (shops set back from the street: a blank band, no door; 11 units).
+- Lessons (lessons.md, Buildings): a fallback redraws its whole class; captures are slow on a loaded PC; one
+  waiter includes a foreground one; a predicate imitating the drawing (#148 review FAIL); an edited unpushed
+  decision doubles on rebase.
 
 ## Next
-1. #148: `meshes.is_shop` misses 36 town-centre businesses tagged by amenity on the building way (Greggs, Domino's,
-   Nationwide, The Grill at 188...): reuse `osm.SHOP_AMENITIES` (town's f923385, D147.1) on building ways. `frontages`
-   follow `is_shop`, so the pavement fills move too: tell town on #148 before pushing. A visual change: cameras on
-   the shopfronts gained, preview, review.
-2. #153 (p3, from town's #97 d16f957): the town-centre house at 547896/120762 counts a storey more on 0.15 m of
-   front ground (7 doors moved 0.14-0.18 m lower, one lost its step); a storey count must not flip on that little.
-   Questions to town on #153.
-3. #30; #152 (p3): fixtures for the trim's surviving mutants (S5 needs a decision first).
+1. #157 parked cars: `cars.py`, `cars.json` per region; first slice Nursery Lane's drives and kerb and Highlands Car
+   Park (416461234). Scripts: `buildings-s21\parks157.py` (car parks and driveways per region).
+2. #153 (p3): port `wip/buildings-153`, mutation spec `buildings-s21\mut153.py`, review.
+3. #30; #152 (p3); #154 (owner or lane decision on set-back shops).
 
-Helpers in the session's scratchpad `buildings-s20\` (may be gone): `tower_scan.py` (towers on/off per building, all
-regions; `tower_scan.pkl` v3, `tower_scan_v1.pkl` v2), `scan_cmp.py`, `tower_plan.py`, `kiln41.py` / `kiln41b.py`
-(explicit kiln boxes), `render41.py` (the camera file's cameras in Blender, `--build` and `--pair`), `mut_gaps41.py`,
-`mut_gate41.py`; `bmain\` (main 9223d56's build, code cb6137df84e178c5, with `world\`). The reviewer's
-`reviewer-buildings-41-s20\`: `rv_diff.py` (two builds compared glb by glb, triangle by triangle), `rv_rms.py`,
-`mut_tower.py`. The worktree's `build/` is 44e9bc0's (on 621f7a8).
+Helpers in the session's scratchpad `buildings-s21\` (may be gone): `cap_bm.py` (capture `building_meshes`' arguments;
+`cap_tc.pkl` town-centre, pre-#143), `scan153.py` / `cmp153.py` / `floors153.py` (storeys per building on a capture,
+`--code`, `--lift`), `diff148.py` / `show_diff.py` (two builds, glb by glb), `who148.py` (changed triangles given to
+outlines), `noshop.py`, `one148.py` (one building in two builds), `campos.py` (a camera on a shopfront or door),
+`redo1481.py` (rewrite an unpushed decision after a rebase); `bmain\` (main 31b95c1's build). The reviewer's
+`rv148\`: `probe.py` (every `building_part_groups` call on a capture), `make_fix.py`, `mut_rv.py`.
 
 Lane venv: `pipeline\.venv\Scripts\python -I`. Blender befores: `--build <dir>` with `<dir>\regions\<id>\` and, for
 `--world` (world-level camera strings), `<dir>\world\`.
