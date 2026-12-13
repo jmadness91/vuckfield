@@ -883,8 +883,9 @@ one run); "a D number is not yours until it is on main" (D108.1).
   within 5 mm to their mean moved bands off their slopes, and one-sided caps rose from 13.7 to 73.7 m. Mitring over
   the millimetre segment kept every point and closed the notches. Also: dedupe measured segments on plan coordinates,
   not 3D. Two halves 0.5 mm apart in height were counted twice.
-- 2026-12-13 (textures, session 12): I slipped on the rule again: one heredoc for code and two `python -c` edits. Same
-  as session 11; the Write and Edit tools have no exceptions.
+- 2026-12-13 (textures, session 12): I slipped on the rule again: one heredoc for code, two `python -c` edits and one
+  `sed -i` on a test file (it then needed a Read before the next Edit). Same as session 11; the Write and Edit tools
+  have no exceptions.
 - 2026-12-13 (textures, session 12): where the time went, in minutes.
   - 11 regions' `building_meshes` captures: 22 (town-centre 12 of them, under the -Quick).
   - The #100 reviewer: 36. The #127 step 4 reviewer: 32, its 11-region build included. Both ran in the background,

@@ -31,8 +31,9 @@ committed with the change (D89); check them with `unreal\Scripts\cameras.py chec
 
 ## Done this session (12)
 - #127 step 4: dimensions pinned against TSRGD 2016 / TSM ch. 3, 5 (#127, 16:33; sources.md row); `markings.py` +
-  `tests/test_markings.py` (31 tests; my spec `textures-s12\spec127s4.py` 27/27 killed); #163 opened (roundabout
-  entries, roads over 40 mph, decks, warning lines, zebras).
+  `tests/test_markings.py` (78 tests; the reviewer's spec_rv2 30/36, my spec127s4 27/27, spec127reach 5/5); give-way
+  reach made exact (the old +1 m fell short at 17.5-18 deg; nothing drawn changed, 9 regions equal); reviewer
+  PASS-WITH-NOTES at 4457fac; #163 opened (roundabout entries, roads over 40 mph, decks, warning lines, zebras).
 - #100: `_creases` judged on the roof 3 cm out every 10 cm, both sides or neither, millimetre segments mitred over,
   step faces where bands meet. On 11 regions' captures: one-sided 13.73 -> 0 m, breaks (at 3 cm) 24.87 -> 0.12 m,
   open edges 75.4 -> 29.5 m, apex notches closed; ~38 m less crease capped (slivers under 3 cm). Parked (above).
