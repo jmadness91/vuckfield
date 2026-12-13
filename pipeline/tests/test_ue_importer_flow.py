@@ -238,8 +238,9 @@ def fake_unreal(saved_dir, fail_import=None):
     return u
 
 
-def run(tmp_path, unreal_module=None, build_dir=None, **kw):
-    """build_dir: a build/regions stand-in holding nursery-lane's glbs (default: the repo's build/)."""
+def run(tmp_path, unreal_module=None, build_dir=None, setup=None, **kw):
+    """build_dir: a build/regions stand-in holding nursery-lane's glbs (default: the repo's build/). setup(ue): a
+    last change to the freshly imported vuckfield_ue before it builds."""
     u = unreal_module or fake_unreal(tmp_path, **kw)
     with mock.patch.dict(sys.modules, {"unreal": u}):
         sys.path.insert(0, str(UE_PY))
@@ -256,6 +257,8 @@ def run(tmp_path, unreal_module=None, build_dir=None, **kw):
                 ue._glb_maps = lambda path: {}
             n = MANIFEST.get("trees", {}).get("count", 0)  # instancing needs the real editor (verified in UE)
             ue._place_trees = lambda trees, *a: {"expected": n, "trunk": n, "crown_0": n}
+            if setup:
+                setup(ue)
             verdict = ue.build_level("nursery-lane")
         finally:
             sys.path.remove(str(UE_PY))
@@ -305,6 +308,115 @@ def test_lost_texture_fails_the_build(tmp_path):
     verdict, report, _ = run(tmp_path, unreal_module=u)
     assert verdict == "FAIL"
     assert any(c["name"].startswith("materials imported") and not c["ok"] for c in report["checks"])
+
+
+FLOW = {"attribute": "COLOR_0", "speed_scale_mps": 1.0}  # town's manifest entry (D156.2)
+
+
+def _with_water(monkeypatch, flow=FLOW):
+    """The fixture plus a water file (the roads' glb and bounds stand in), flowing when flow is given."""
+    entry = dict(MANIFEST["files"]["roads"])  # collision as the roads' (the fake has no CollisionEnabled)
+    if flow:
+        entry["flow"] = flow
+    monkeypatch.setitem(MANIFEST["files"], "water", entry)
+
+
+@pytest.mark.parametrize("result, ok", [({"slots": 2, "on_water": 2}, True), ({"slots": 2, "on_water": 1}, False),
+                                        ({"slots": 0, "on_water": 0}, False)])
+def test_flowing_water_is_drawn_with_m_water_and_checked(tmp_path, monkeypatch, result, ok):
+    _with_water(monkeypatch)
+    calls = []
+
+    def setup(ue):
+        ue.water.use_water = lambda meshes, flow: calls.append(([m.key for m in meshes], flow)) or result
+
+    verdict, report, _ = run(tmp_path, setup=setup)
+    assert calls == [(["water"], FLOW)]  # the water file's meshes, with its manifest flow; no other file
+    assert report["water"] == {"water": result}
+    (check,) = [c for c in report["checks"] if c["name"].startswith("flowing water drawn with M_Water")]
+    assert check["ok"] is ok and (verdict == "PASS") is ok
+
+
+def test_water_without_a_flow_is_left_on_its_glb_material(tmp_path, monkeypatch):
+    _with_water(monkeypatch, flow=None)
+    calls = []
+    verdict, report, _ = run(tmp_path, setup=lambda ue: setattr(ue.water, "use_water", lambda *a: calls.append(a)))
+    assert verdict == "PASS" and calls == [] and report["water"] == {}
+    (check,) = [c for c in report["checks"] if c["name"].startswith("flowing water drawn with M_Water")]
+    assert check["ok"] and check["detail"] == "0 files"
+
+
+def test_a_flowing_file_the_importer_did_not_report_fails(tmp_path, monkeypatch):
+    _with_water(monkeypatch)
+    verdict, report, _ = run(tmp_path, setup=lambda ue: setattr(ue.water, "use_water", lambda *a: None))
+    assert verdict == "FAIL"
+    (check,) = [c for c in report["checks"] if c["name"].startswith("flowing water drawn with M_Water")]
+    assert not check["ok"] and "water" in check["detail"]
+
+
+class _MI:
+    def __init__(self, path, parent=None):
+        self.path, self.parent, self.scalars = path, parent, {}
+
+    def get_path_name(self):
+        return self.path
+
+    def get_editor_property(self, name):
+        return {"parent": self.parent}[name]
+
+
+def _water_unreal(tmp_path):
+    u = fake_unreal(tmp_path)
+    u.MaterialInstanceConstant = _MI
+    u.updated = []
+
+    def parent(mi, master):
+        mi.parent = master
+
+    u.MaterialEditingLibrary.set_material_instance_parent = parent
+    u.MaterialEditingLibrary.set_material_instance_scalar_parameter_value = lambda mi, p, v: mi.scalars.update({p: v})
+    u.MaterialEditingLibrary.update_material_instance = lambda mi: u.updated.append(mi)
+    return u
+
+
+def _water_module(u):
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+                del sys.modules[m]
+            return importlib.import_module("vuckfield_ue.water")
+        finally:
+            sys.path.remove(str(UE_PY))
+
+
+def _slots(*mis):
+    mesh = types.SimpleNamespace(static_materials=[types.SimpleNamespace(get_editor_property=lambda n, mi=mi: mi)
+                                                   for mi in mis])
+    mesh.get_editor_property = lambda name, mesh=mesh: getattr(mesh, name)
+    return mesh
+
+
+def test_use_water_reparents_each_imported_instance_onto_m_water_once(tmp_path):
+    u = _water_unreal(tmp_path)
+    w = _water_module(u)
+    master = types.SimpleNamespace(get_path_name=lambda: w.PATH + ".M_Water")
+    shared, own = _MI("/Game/Vuckfield/Regions/x/water/h/M_water"), _MI("/Game/Vuckfield/Regions/x/water/h/M_pond")
+    gltf = types.SimpleNamespace(get_path_name=lambda: "/InterchangeAssets/gltf/M_Default")
+    plain = types.SimpleNamespace(get_path_name=lambda: "/Engine/EngineMaterials/WorldGridMaterial")
+    shared.parent = own.parent = gltf
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        got = w.use_water([_slots(shared, own), _slots(shared, plain)], dict(FLOW, speed_scale_mps=1.5), master=master)
+    assert got == {"slots": 4, "on_water": 3}  # the plain material is no instance: left alone, counted off it
+    assert shared.parent is master and own.parent is master
+    assert shared.scalars == own.scalars == {w.SPEED_SCALE: 1.5}
+    assert u.updated == [shared, own] and u.saved == [shared, own]  # each instance once, however many slots
+    with pytest.raises(RuntimeError, match="COLOR_0"):
+        w.use_water([_slots(own)], {"attribute": "TEXCOORD_1"}, master=master)
+    stuck = _MI("/Game/Vuckfield/Regions/x/water/h/M_stuck", parent=gltf)
+    u.MaterialEditingLibrary.set_material_instance_parent = lambda mi, m: None  # a re-parent that did not take
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        assert w.use_water([_slots(stuck)], FLOW, master=master) == {"slots": 1, "on_water": 0}
 
 
 def _glb(path, doc):

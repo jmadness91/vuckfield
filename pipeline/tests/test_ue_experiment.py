@@ -148,6 +148,58 @@ def test_generation_that_never_starts_or_never_settles_times_out(experiment):
         assert rec["pcg_timed_out"] and now[0] == 5.0
 
 
+def test_m_water_is_murky_and_its_coefficients_sum_to_its_extinction(experiment):
+    w = experiment.water
+    s, a = w.coefficients()
+    assert [x + y for x, y in zip(s, a)] == pytest.approx([e / 100 for e in w.EXTINCTION_PER_M])
+    assert min(w.EXTINCTION_PER_M) >= 20.0  # the owner's murky river: the 0.15 m bed hidden (D156.1)
+    assert w.EXTINCTION_PER_M[2] > w.EXTINCTION_PER_M[0]  # blue absorbed fastest: brown-green
+    assert all(x > 0 for x in s + a) and all(x < y for x, y in zip(s, a))  # a dark river: absorption leads
+    assert s == pytest.approx([x * e / 100 for x, e in zip(w.ALBEDO, w.EXTINCTION_PER_M)])
+
+
+@pytest.mark.parametrize("colour, flow", [
+    ((0.5, 0.5, 0.0), (0.0, 0.0)),  # still water: the wind only
+    ((0.0, 0.5, 0.4), (-0.4, 0.0)),  # a river flowing west at 0.4 m/s (town's D156.2)
+    ((0.5, 1.0, 0.3), (0.0, 0.3)),  # a stream flowing south
+    ((1.0, 0.5, 0.15), (0.15, 0.0)),  # a ditch flowing east
+])
+def test_the_flow_decodes_town_s_colour_east_and_south_in_metres_a_second(experiment, colour, flow):
+    w = experiment.water
+    assert w.flow_m_s(colour, speed_scale=1.0, wind=(0.0, 0.0)) == pytest.approx(flow)
+    windy = w.flow_m_s(colour)
+    assert windy == pytest.approx((flow[0] + w.WIND_M_S[0], flow[1] + w.WIND_M_S[1]))
+    assert w.flow_m_s(colour, speed_scale=2.0, wind=(0.0, 0.0)) == pytest.approx((2 * flow[0], 2 * flow[1]))
+
+
+def test_still_water_drifts_slower_than_any_flowing_water(experiment):
+    w = experiment.water
+    drift = sum(v * v for v in w.flow_m_s((0.5, 0.5, 0.0))) ** 0.5
+    assert 0 < drift < 0.1 < 0.15  # moving, yet slower than a ditch's 0.15 m/s
+    assert w.DEFAULTS[w.SPEED_SCALE] == 1.0
+    # the parameter Interchange fills from a glTF normalTexture: textures' map in water.glb then drops straight in
+    assert w.NORMAL == sys.modules["vuckfield_ue"].GLTF_MAPS["normalTexture"]
+
+
+@pytest.mark.parametrize("blue, colour", [(0.4, (0.0, 1.0, 0.0)), (0.665, (1.0, 0.0, 0.0)), (0.0, (0.0, 0.0, 1.0)),
+                                          (0.15, (0.0, 0.0, 1.0)), (0.3, (0.0, 1.0, 0.0))])
+def test_the_probe_tells_a_river_read_as_written_from_one_read_as_srgb(experiment, blue, colour):
+    # a river's 0.4 m/s: 0.4 as written, 0.665 if the material read the sRGB-encoded byte; a pond's 0 stays 0
+    assert experiment.probe_colour(blue) == colour
+
+
+@pytest.mark.parametrize("good", ["glb:town-centre/water", "glb:west-park/terrain", "glb:town-centre/landmark_0"])
+def test_a_glb_variant_names_a_region_and_a_file(experiment, good):
+    assert experiment.parse_variant(good) == [("glb", good[4:])]
+
+
+@pytest.mark.parametrize("bad", ["glb:", "glb:town-centre", "glb:/water", "glb:town-centre/", "glb:Town/water",
+                                 "glb:town-centre/water/x", "glb:town-centre/water=1"])
+def test_a_typo_in_a_glb_variant_is_refused(experiment, bad):
+    with pytest.raises(ValueError):
+        experiment.parse_variant(bad)
+
+
 def test_water_coefficients_split_the_extinction_by_the_albedo_per_cm(experiment):
     scattering, absorption = experiment.water_coefficients((3.0, 3.0, 3.5), albedo=(0.2, 0.1, 0.0))
     assert scattering == pytest.approx([0.006, 0.003, 0.0])

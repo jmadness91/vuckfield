@@ -143,3 +143,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D156.2** 2026-12-13: Water carries its flow in COLOR_0: downstream along its waterway's line, at a speed set by the waterway's kind
 - **D149.1** 2026-12-13: A check's run leaves earlier import folders; check_plan.py prune deletes them on disk after the record
 - **D128.1** 2026-12-13: Every check and experiment pins the editor viewport's screen percentage to manual 100 % before any shot
+- **D156.3** 2026-12-13: M_Water is built by the importer and drawn by re-parenting the water glb's own material instance onto it; its ripples flow along COLOR_0

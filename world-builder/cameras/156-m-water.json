@@ -1,0 +1,19 @@
+{
+  "issue": 156,
+  "lane": "unreal",
+  "what": "#156 step 4 (D156.3): M_Water, the water's own material: murky Single Layer Water (extinction 20/m, the owner's choice), its ripples flowing along each vertex's COLOR_0 (D156.2); the normal map is the engine's water_n until water.glb carries textures' map. The Uck by the High Street bridge, as town's 156-water-flow cameras see it: before, the glTF material's blue mirror; after, a dark brown-green river with flowing ripples",
+  "cameras": [
+    {
+      "id": "m-water-bridge-side",
+      "from": "547238,120893,1.7",
+      "look": "547262,120905,0.3",
+      "note": "town-centre's bridge-side viewpoint: the Uck by the High Street bridge, flowing west towards the camera"
+    },
+    {
+      "id": "m-water-under-the-bridge",
+      "from": "547276,120911.5,1.7",
+      "look": "547177,120885.5,0.3",
+      "note": "under the High Street bridge's deck, along the Uck downstream (west-south-west): the ripples closest to the eye"
+    }
+  ]
+}

@@ -23,6 +23,8 @@ A variant is ops joined by '+', each undone before the next variant:
                          mat:/water/StaticMeshes/=slw, mat:/water/StaticMeshes/=/Engine/EngineMaterials/WorldGridMaterial
   plane:<x>,<y>,<z>,<size m>=<material>
                          a flat square of that size (/Engine/BasicShapes/Plane) centred at x, y, z (cm), in <material>
+  glb:<region>/<key>     that file of the region's current build, imported afresh (never saved), drawn in place of
+                         the level's meshes of it, e.g. glb:town-centre/water (#156: a flow built after the level)
   pcg:<text>=<preset>    #159's prototype: a PCG graph (PCG_PRESETS, built in memory) generated at runtime around the
                          editor camera on the owners of those components, e.g. pcg:/terrain/StaticMeshes/=grass; the
                          shot waits until the instances stop changing (summary: seconds, frames, instances)
@@ -42,7 +44,7 @@ import traceback
 
 import unreal
 
-from . import _load_manifest, _world_manifest, world_level_path
+from . import _asset_name, _load_manifest, _regions_build_dir, _world_manifest, water, world_level_path
 from .automation import (SHOT_RES, SHOT_TIMEOUT_S, _after, _level, _out_dir, _written, pin_screen_percentage)
 
 SETTLE_S = 8.0  # Lumen re-converges over a few seconds after lighting or visibility changes
@@ -64,7 +66,8 @@ def parse_variant(text):
         if kind == "base" and not arg:
             continue
         target, eq, value = arg.partition("=")
-        if (kind not in ("hide", "noshadow", "nodf", "df", "cvar", "prop", "mat", "plane", "pcg") or not arg
+        if (kind not in ("hide", "noshadow", "nodf", "df", "cvar", "prop", "mat", "plane", "pcg", "glb") or not arg
+                or (kind == "glb" and not re.fullmatch(r"[a-z0-9-]+/[a-z0-9_]+", arg))
                 or (kind in ("cvar", "prop") and not eq)
                 or (kind == "prop" and not re.fullmatch(r"[A-Za-z0-9_]+\.[a-z_]+", target))
                 or (kind in ("mat", "plane") and not re.fullmatch(_MATERIAL, value))  # also wants the "="
@@ -112,7 +115,13 @@ MATERIALS = {
     "opaque": ("opaque", "lit", {"ripples": True}),
     # #159: a stand-in tuft card (a flat green both sides) until textures' or a Fab pack's tuft mesh exists
     "grass_card": ("opaque", "lit", {"colour": (0.05, 0.11, 0.02), "roughness": 0.8, "two_sided": True}),
+    # #156 step 4: the importer's own M_Water (vuckfield_ue.water), built here under MATERIAL_ROOT, never saved
+    "m_water": ("opaque", "water", {"module": True, "extinction": water.EXTINCTION_PER_M}),
+    # #156: how the material reads COLOR_0's blue, unlit: red above PROBE_CUTS[0], green above [1], blue below. A
+    # river's 0.4 m/s is green if read as written, red if read as sRGB-encoded (0.665); still water's 0 is blue
+    "vcolor_probe": ("opaque", "unlit", {"probe": True}),
 }
+PROBE_CUTS = (0.53, 0.2)
 
 
 def _new_material(name):
@@ -224,11 +233,41 @@ def _constant(mat, value, x, y):
     return _node(mat, unreal.MaterialExpressionConstant, x, y, r=float(value))
 
 
+def probe_colour(blue, cuts=PROBE_CUTS):
+    """What vcolor_probe draws for a vertex colour's blue as the material reads it."""
+    return (1.0, 0.0, 0.0) if blue > cuts[0] else (0.0, 1.0, 0.0) if blue > cuts[1] else (0.0, 0.0, 1.0)
+
+
+def _probe(mat, name):
+    """vcolor_probe: unlit, emissive probe_colour(VertexColor.b) (two If nodes)."""
+    m, mel = unreal, unreal.MaterialEditingLibrary
+    mat.set_editor_property("blend_mode", m.BlendMode.BLEND_OPAQUE)
+    vc = _node(mat, m.MaterialExpressionVertexColor, -1200, 0)
+    low = _node(mat, m.MaterialExpressionIf, -600, 200)
+    high = _node(mat, m.MaterialExpressionIf, -300, 0)
+    for node, cut, above, below in ((low, PROBE_CUTS[1], (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+                                    (high, PROBE_CUTS[0], (1.0, 0.0, 0.0), None)):
+        _link(vc, "B", node, "A")
+        _link(_node(mat, m.MaterialExpressionConstant, -900, 300, r=cut), "", node, "B")
+        # the If's pins go by their short names (UE 5.8 MaterialGraphNode.cpp GetShortenPinName), not the properties'
+        _link(_constant(mat, above, -900, 400), "", node, "A > B")
+        _link(low if below is None else _constant(mat, below, -900, 500), "", node, "A < B")
+    _out(high, "", "MP_EMISSIVE_COLOR")
+    mat.set_editor_property("shading_model", m.MaterialShadingModel.MSM_UNLIT)
+    return {"name": name, "path": mat.get_path_name(), "blend": "opaque", "shading": "unlit", "cuts": list(PROBE_CUTS),
+            "compile_errors": [str(e) for e in mel.recompile_material(mat)]}
+
+
 def build_material(name):
     """MATERIALS[name], built in memory (never saved), compiled; returns (material, what it is, for the summary)."""
     blend, shading, settings = MATERIALS[name]
     m, mel = unreal, unreal.MaterialEditingLibrary
+    if settings.get("module"):
+        mat, info = water.build(f"{MATERIAL_ROOT}/M_{name}", save=False)
+        return mat, {"name": name, "blend": blend, "shading": shading, "compile_errors": [], **info}
     mat = _new_material(name)
+    if settings.get("probe"):
+        return mat, _probe(mat, name)
     info = {"name": name, "path": mat.get_path_name(), "blend": blend, "shading": shading}
     mat.set_editor_property("blend_mode", m.BlendMode.BLEND_TRANSLUCENT if blend == "translucent" else
                             m.BlendMode.BLEND_OPAQUE)
@@ -242,10 +281,10 @@ def build_material(name):
         scattering, absorption = water_coefficients(settings["extinction"])
         _out(_constant(mat, (0.0, 0.0, 0.0), -300, 0), "", "MP_BASE_COLOR")
         _out(_constant(mat, 0.0, -300, 300), "", "MP_OPACITY")  # no top layer (foam): the water is all visible
-        water = _node(mat, m.MaterialExpressionSingleLayerWaterMaterialOutput, 300, 600)
-        _link(_constant(mat, tuple(scattering), 0, 500), "", water, "ScatteringCoefficients")
-        _link(_constant(mat, tuple(absorption), 0, 650), "", water, "AbsorptionCoefficients")
-        _link(_constant(mat, 0.1, 0, 800), "", water, "PhaseG")
+        slw = _node(mat, m.MaterialExpressionSingleLayerWaterMaterialOutput, 300, 600)
+        _link(_constant(mat, tuple(scattering), 0, 500), "", slw, "ScatteringCoefficients")
+        _link(_constant(mat, tuple(absorption), 0, 650), "", slw, "AbsorptionCoefficients")
+        _link(_constant(mat, 0.1, 0, 800), "", slw, "PhaseG")
         info.update(scattering_per_cm=scattering, absorption_per_cm=absorption)
     else:
         _out(_constant(mat, settings.get("colour", MURKY_COLOUR), -300, 0), "", "MP_BASE_COLOR")
@@ -437,6 +476,32 @@ def _mat(arg):
     return lambda: [c.set_material(i, m) for c, slots in zip(comps, old) for i, m in enumerate(slots)]
 
 
+def _glb(arg):
+    """glb:<region>/<file key>: that file of the region's current build, imported afresh under MATERIAL_ROOT (never
+    saved), drawn by the level's components of that region's file in place of their meshes, matched by mesh name
+    (#156: water.glb's COLOR_0 flow, built after the level was). Undo puts the level's own meshes back."""
+    region, key = arg.split("/")
+    info = _load_manifest(region)["files"].get(key)
+    if info is None:
+        raise RuntimeError(f"{region}'s manifest has no file {key!r}")
+    task = unreal.AssetImportTask()
+    for k, v in {"filename": os.path.join(_regions_build_dir(), region, info["file"]), "automated": True,
+                 "destination_path": f"{MATERIAL_ROOT}/glb/{_asset_name(region)}/{key}", "replace_existing": True,
+                 "save": False}.items():
+        task.set_editor_property(k, v)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    new = {o.get_name(): o for o in task.get_objects() if isinstance(o, unreal.StaticMesh)}
+    comps = [c for c in _components(f"/Regions/{_asset_name(region)}/{key}/")]
+    old = [c.get_editor_property("static_mesh") for c in comps]
+    missing = sorted({m.get_name() for m in old} - set(new))
+    if missing:
+        raise RuntimeError(f"glb:{arg}: the new import has no mesh {missing[:3]} (has {sorted(new)[:3]})")
+    for c, m in zip(comps, old):
+        c.set_static_mesh(new[m.get_name()])
+    unreal.log(f"VUCKFIELD EXPERIMENT glb: {len(comps)} components of {region}'s {key} on {len(new)} new meshes")
+    return lambda: [c.set_static_mesh(m) for c, m in zip(comps, old)]
+
+
 def _plane(arg):
     where, _, name = arg.partition("=")
     x, y, z, size_m = (float(v) for v in where.split(","))
@@ -586,6 +651,8 @@ def _apply(kind, arg):
         return _mat(arg)
     if kind == "plane":
         return _plane(arg)
+    if kind == "glb":
+        return _glb(arg)
     if kind == "pcg":
         return _pcg(arg)
     if kind == "cvar":

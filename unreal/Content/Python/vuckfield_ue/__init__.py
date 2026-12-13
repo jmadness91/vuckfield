@@ -15,7 +15,7 @@ import traceback
 
 import unreal
 
-from . import player, verify
+from . import player, verify, water
 
 MANIFEST_VERSION = 2
 CONTENT_ROOT = "/Game/Vuckfield"
@@ -395,7 +395,7 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
     its BNG delta from the world origin in the joined world). Returns what the verifier needs."""
     location = unreal.Vector(*offset)
     spawned, imported, materials, triangles, distance_fields = {}, {}, {}, {}, {}
-    uvs, colours = {}, {}
+    uvs, colours, waters = {}, {}, {}
     wide = verify.wide_files(manifest)
     for key, info in manifest["files"].items():
         if task:
@@ -410,7 +410,9 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
         triangles[key] = report.step(f"{prefix}count {key} triangles", lambda: sum(m.get_num_triangles(0) for m in meshes))
         uvs[key] = report.step(f"{prefix}{key} UV precision", lambda: _half_precision_uvs(meshes))
         colours[key] = report.step(f"{prefix}{key} vertex colours", lambda: _colours_lost(meshes, path))
-        folder = prefix + ("Landmarks" if key.startswith("landmark_") else key.capitalize())
+        if info.get("flow"):  # water flowing along its vertex colours (D156.2): drawn with M_Water (D156.3)
+            waters[key] = report.step(f"{prefix}{key} on M_Water", lambda: water.use_water(meshes, info["flow"]))
+        folder =prefix + ("Landmarks" if key.startswith("landmark_") else key.capitalize())
         placed = report.step(f"{prefix}place {key}", lambda: [
             _spawn(actors, m, f"{prefix}{key}_{i}", folder, location=location) for i, m in enumerate(meshes)])
         if placed and not info.get("collision", True):  # e.g. water: walk on the river bed, not the surface
@@ -425,7 +427,7 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
     if manifest.get("trees"):
         trees = report.step(f"{prefix}trees", lambda: _place_trees(manifest["trees"], src, content, actors, offset, prefix))
     return {"spawned": spawned, "imported": imported, "materials": materials, "triangles": triangles, "trees": trees,
-            "distance_fields": distance_fields, "half_uvs": uvs, "colours_lost": colours}
+            "distance_fields": distance_fields, "half_uvs": uvs, "colours_lost": colours, "water": waters}
 
 
 def _no_distance_field_lighting(placed):
@@ -450,10 +452,11 @@ def _verify_region(manifest, placed, ground, offset, data):
         data["trees"] = placed["trees"]
     data["distance_fields"] = placed["distance_fields"]
     data["half_uvs"], data["colours_lost"] = placed["half_uvs"], placed["colours_lost"]
+    data["water"] = placed["water"]
     return verify.evaluate(manifest, measured, {k: m for k, m in placed["materials"].items() if m is not None}, ground,
                            {k: n for k, n in placed["triangles"].items() if n is not None}, placed["trees"],
                            {k: n for k, n in placed["distance_fields"].items() if n is not None},
-                           half_uvs=placed["half_uvs"], colours_lost=placed["colours_lost"])
+                           half_uvs=placed["half_uvs"], colours_lost=placed["colours_lost"], water=placed["water"])
 
 
 def _world_manifest():
