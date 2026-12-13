@@ -4102,3 +4102,83 @@ or recorded below.
 - **UNVERIFIED in Unreal.** Cameras: `world-builder/cameras/97-framfield-terrace.json`.
   - The Blender pairs are in `previews\97\after\pairs\`.
   - The grass bank runs from the road's edge up to the houses, and the band ramps down at both ends.
+## D127.4: The flags are laid along their street: the drawn triangles cut where the nearest kerb changes, u along a chain of ways, v out from the kerb, whole flags at the 25 m grid
+2026-12-13. #127 step 3, the textures lane's part, in town's `paved_meshes` (town reviews `streets.py`). The
+`paving` piece's top (flags.LAID) takes its UVs from the street it lies along (`pipeline/vuckfield/flags.py`):
+- **Guides** (`Streets.guides`, built in `plan` beside `centrelines`, off decks, reaching REACH_M past the edge):
+  every carriageway's line (`road`) and every footway's (`foot`), each with half its width.
+- **Chains** (`flags.chains`): guides of one (half width, kind) run on into each other where their ends meet (to
+  1 mm): at each such point the pair that turns least joins, if under SPLIT_DEG (45 deg), then the next (a
+  T-junction's through street, both of a crossroads'); then a chain is split where it turns by more than 45 deg (a
+  corner), and a closed one also half way round.
+- **Which chain** (`flags.lay`): each top vertex's score against a chain is its distance from the chain less the
+  chain's half width (from its kerb), plus how far it lies past a chain's end that is its nearest point (so a side
+  street starting on the main street's centreline does not take the far pavement). The drawn triangles are cut on
+  every edge whose ends score least against different chains, where the two scores are equal (linear along the
+  edge); every face on a cut edge is cut, laid or not (no T-junction). No cut makes a triangle that
+  `streets.sliver_free` would drop (an edge under MIN_EDGE_M or thinner than MIN_WIDTH_M, judged in plan, which a
+  drawn triangle can only exceed): where one would, its face's edges stay whole and the face takes the chain at its
+  centroid. A cut vertex lies on its edge, so the surface does not move and loses no triangle. Each laid face takes
+  the chain at its centroid and gets vertices of its own (one part per chain). A corner's cut runs from where the
+  two kerbs meet: a mitre.
+- **The frame** (`flags.uv`): u is metres along the chain: each segment owns the quad its vertices' mitre normals
+  sweep, inverted exactly (so u is continuous round a bend; the end segments run on past the chain's ends; a point
+  in two quads takes the nearer). v beside a carriageway is |d| less half its width: 0 at the kerb, so the first
+  course is whole there; on a footway v is d, its courses alike either side of its middle.
+- **Phase at seams**: u is a whole number of 450 mm flags where a chain crosses a line of the 25 m grid (region edges
+  lie on it, D32.2), less crossings within 5 m of another (the grid's corners); between two, the flags are stretched
+  to the nearest whole number (at most 4.5 %). Both regions hold a seam's way alike (D22), so they lay its flags alike.
+- **Every other top `paved_meshes` draws** (footway asphalt, path gravel) takes planar UVs in world phase: local
+  metres plus the origin's remainder of the material's tile (`streets._planar_uv`). Landmark surfaces
+  (`surface_mesh`) keep their local metres.
+Why: step 2 laid the flags on the BNG grid, so on every street not running north-south or east-west their joints
+crossed the kerb at an angle (#127, 127-paving pair 01), and the 2.7 m flags and 3 m gravel were out of phase at
+most seams (D127.3, Known).
+Measured: on every region's built files. The change's gate build (da8ab01 on 7fb95df, #147 in; 11 regions in
+10.0 min) was compared with town's build of main 7fb95df.
+- **What changes.** roads.glb in 9 regions (forge-rise's and new-barn-lane's are the same bytes). terrain.glb differs
+  by one JPEG of each worktree's texture cache (T_grass_N, 64 pixels by at most 9 levels, #135), not by this change.
+  Nothing else changes.
+- **The surface is main's.** No top vertex is lost. The 918 new ones lie on main's edges (to 4.7e-5 m in plan,
+  5.6e-6 m in height). Heights at common vertices are equal, and every region's outline and plan area are the same.
+  Town-centre's paving goes from 13,149 to 14,504 faces; its roads.glb grows 78 kB (+0.3 %).
+- **Distortion.** Of the 10,858 m^2 of flags, 80.3 % is under 2 % (the stretch to whole flags) and 92.9 % under 5 %.
+  43 m^2 (0.4 %) is over 20 %, and 22 faces (0.28 m^2) fold.
+- **Seams.** Common top vertices in phase: path 84 of 84 (main 24), paving 16 of 16 (main 0), footway 517 of 517 (as
+  main).
+- **The first course at the kerb** is whole on 2,379 of 2,706 m (87.9 %): town-centre 89.2 %, west-park 91.7 %,
+  new-town 70.0 %, nursery-lane 84.8 %, budletts 100 %, ringles-cross 86.4 %. Harlands has 0.9 %: its 11 m are laid
+  along a footway.
+- **Cost on town-centre:** `plan` +0.3 to 1.2 s, `paved_meshes` +0.5 to 1.5 s.
+- **Mutants:** 50 of 56, 5 of 5 and 4 of 4 killed. Two survivors are equivalent; one is in a guard no point reaches.
+- **Reviews.** The reviewer: PASS-WITH-NOTES, both notes fixed. Town (`streets.py`, the seams): PASS.
+- **No `footway=crossing` way** is in any region's download (town's question about flags at a dropped kerb).
+Rejected:
+- polygon cells, one per guide (a Voronoi of the guides' samples, `cells` in the first plan on #127): GEOS's ordered
+  Voronoi gave overlapping cells on axis-aligned collinear samples, and its coverage union failed ("incorrectly
+  noded"); cutting the drawn triangles needs no polygon and cannot move the surface;
+- the nearest chain by distance alone: a side street starting on the main street's centreline tied with it across the
+  far pavement (a garbled seam down the west High Street pavement);
+- each way its own chain: every junction cut the flags across the pavement, and two ways of one street met in a joint
+  jump;
+- v on a footway from its right-hand edge: its courses depended on which way the way was drawn;
+- anchors rounded to a micrometre before deduplicating: 1.4e-6 of a flag between two regions at a seam.
+Known:
+- chains of other widths (or kinds) that run on into each other keep their own u, so where a way's width changes
+  (and where a ring is split) the joints jump across the pavement: 14 such joints within 6 m of the paving in
+  town-centre (before #147);
+- the first course is whole only where the kerb lies at half the chain's width from its line (87.9 % of the kerb).
+  Junction fillets and widenings take a part course, and paving laid along a footway is centred on its line;
+- the seam phase is whole flags, not whole tiles: at a seam the joints meet, but the photograph's 6 x 6 flags may
+  be shifted by whole flags (before #147, 5 of new-town | town-centre's 10 common vertices were 0.9 m apart modulo 2.7 m; the
+  flags' tones are flattened);
+- laid parts have vertices of their own, so the drawn normals crease where two chains meet. There are 1,002 such
+  places in the 5 regions measured: median 0.02 deg, 34 over 5 deg, the most 23.1 deg (town-centre
+  547200.5,121152.5);
+- the UV bends only at a mesh vertex, so a face across a footway's kink is stretched (43 m^2 over 20 %);
+- the frame's fallback (a point in no quad) was never met in 3.6 M random points round 1,000 chains, nor at any of
+  13,439 drawn paving vertices: it is a guard;
+- steps' risers still take v in metres above the datum (D127.3); a footbridge deck is footway asphalt (#151).
+Consequences: roads.glb changes in 9 regions (the paving's UVs and its cut faces; footway and path UVs move by under
+a tile); `Streets` gains `guides` (town's dataclass: a new reader of `plan`'s roads). UNVERIFIED in Unreal:
+cameras `world-builder/cameras/127-flags.json`.

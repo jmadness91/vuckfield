@@ -1,4 +1,6 @@
 import copy
+import dataclasses
+import inspect
 import math
 
 import numpy as np
@@ -6,7 +8,7 @@ import pytest
 import shapely
 from shapely.geometry import Point, box
 
-from vuckfield import meshes, streets
+from vuckfield import bridges, flags, meshes, streets
 from vuckfield.osm import Way
 from vuckfield.region import Region
 from vuckfield.terrain import Terrain
@@ -1981,7 +1983,8 @@ def test_paved_meshes_tops_meet_where_two_pieces_do_sharing_their_vertices():
     import trimesh
     r, surface = region(), bumpy_surface()
     plan = _every_kind(_west_town)
-    (one,) = streets.paved_meshes(plan, r, surface, materials=ONE, skirts=ONE_SKIRT)
+    # Laid along no guide (#127 step 3 gives a laid face vertices of its own where it meets a face laid along another)
+    (one,) = streets.paved_meshes(dataclasses.replace(plan, guides=[]), r, surface, materials=ONE, skirts=ONE_SKIRT)
     up = one.face_normals[:, 1] > 0.5
     used = np.unique(one.faces[up])
     assert len(np.unique(np.round(one.vertices[used], 4), axis=0)) == len(used)  # one vertex where pieces meet
@@ -2082,3 +2085,225 @@ def test_paved_meshes_skirt_all_of_paveds_outline_where_a_pieces_ring_has_two_ve
     xs = t[south][:, :, 0] + r.origin_e
     covered = shapely.union_all([shapely.box(x.min(), 0, x.max(), 1) for x in xs])
     assert covered.area == pytest.approx(hi - lo, abs=1e-3)  # the skirt runs the whole south edge
+
+
+# --- #127 step 3: the flags laid along the street -------------------------------------------------------------------
+
+class _Bumps:
+    """Ground that is nowhere flat, the same function of place in every region."""
+
+    def sample(self, e, n):
+        return 10 + 2 * np.sin(np.asarray(e, float) / 7) + 1.5 * np.cos(np.asarray(n, float) / 5)
+
+
+def _along(a, t, n, s, d):
+    return tuple(np.asarray(a) + s * t + d * n)
+
+
+def _diagonal(a=(-50.0, 40.0), b=(250.0, 160.0), shops=((60.0, 120.0),), path=None):
+    """A street at an angle to the grid, shops along its north side (s from its start, so its pavement there is flags),
+    and a gravel path if given: (road, its unit t and n, its half width, ways, shops)."""
+    a, b = np.asarray(a), np.asarray(b)
+    t = (b - a) / np.linalg.norm(b - a)
+    n = np.array([-t[1], t[0]])
+    street = road(1, [tuple(a), tuple(b)])
+    half = meshes.road_width(street) / 2
+    back = half + streets.PAVEMENT_M + 1.0
+    out = []
+    for i, (s0, s1) in enumerate(shops):
+        out.append(Way(50 + i, {"building": "retail"}, [_along(a, t, n, s0, back), _along(a, t, n, s1, back),
+                                                         _along(a, t, n, s1, back + 12), _along(a, t, n, s0, back + 12),
+                                                         _along(a, t, n, s0, back)]))
+    ways = [street] + ([foot(7, path, surface="gravel")] if path else [])
+    return street, t, n, half, ways, out
+
+
+def _local_xy(m):
+    v = np.asarray(m.vertices)
+    return np.column_stack([v[:, 0], -v[:, 2]])  # glTF y-up back to x east, y north (local)
+
+
+def _tops(m):
+    return np.asarray(m.faces)[m.face_normals[:, 1] > 0.5]
+
+
+def test_paved_meshes_lay_the_flags_along_their_street_and_draw_the_same_surface():
+    r = region()
+    street, t, n, half, ways, shops = _diagonal()
+    plan = streets.plan(ways, shops, [], r, frontages=shops)
+    assert plan.paved_by["paving"].area > 100 and plan.guides
+    ms = {m.visual.material.name: m for m in streets.paved_meshes(plan, r, bumpy_surface())}
+    m = ms["M_paving"]
+    xy, uv, f = _local_xy(m), m.visual.uv * meshes._tile("paving"), _tops(m)
+    a, b, c = f[:, 0], f[:, 1], f[:, 2]
+    X = np.stack([xy[b] - xy[a], xy[c] - xy[a]], axis=2)
+    keep = np.abs(np.linalg.det(X)) > 1e-4
+    J = np.stack([uv[b] - uv[a], uv[c] - uv[a]], axis=2)[keep] @ np.linalg.inv(X[keep])
+    assert np.abs(np.abs(J[:, 1] @ n) - 1).max() < 1e-6 and np.abs(J[:, 1] @ t).max() < 1e-6  # v out from the kerb
+    assert np.abs(J[:, 0] @ n).max() < 1e-6                                                     # u along the street
+    stretch = np.abs(J[:, 0] @ t)
+    assert np.abs(stretch - 1).max() <= flags.FLAG_M / 2 / flags.ANCHOR_GAP_M + 1e-6
+    # v is 0 on the kerb: the first course is whole against it
+    e, nn = xy[:, 0] + r.origin_e, xy[:, 1] + r.origin_n
+    kerb = shapely.distance(plan.roads_near.boundary, shapely.points(e, nn)) < 1e-6
+    used = np.unique(f)
+    assert kerb[used].sum() > 20 and np.abs(uv[used][kerb[used], 1]).max() < 1e-6
+    # the same surface as drawn along no guide: its plan area, and every vertex both draw at one height
+    plain = {m.visual.material.name: m for m in
+             streets.paved_meshes(dataclasses.replace(plan, guides=[]), r, bumpy_surface())}["M_paving"]
+    every = np.ones(len(m.faces), bool)
+    assert _plan_area(m, every) == pytest.approx(_plan_area(plain, np.ones(len(plain.faces), bool)), abs=1e-6)
+    assert m.area == pytest.approx(plain.area, abs=1e-6)
+    pv = {tuple(np.round(p[[0, 2]], 4)): p[1] for p in plain.vertices[np.unique(_tops(plain))]}
+    common = [(pv[k], p[1]) for p in m.vertices[used] if (k := tuple(np.round(p[[0, 2]], 4))) in pv]
+    assert len(common) > 50 and max(abs(x - y) for x, y in common) < 1e-9
+
+
+def test_plan_gives_each_carriageway_and_footway_as_a_guide_with_half_its_width():
+    r = region()
+    lane, path = road(1, [(-50, 100.0), (250, 100.0)]), foot(2, [(150.0, 110.0), (150.0, 160.0)], surface="paving_stones")
+    deck = bridges.Deck(9, frozenset({2}), shapely.LineString(path.coords), 20.0, 30.0, 12.0, 12.0, 1.5)  # a footbridge
+    plan = streets.plan([lane, path], [], [deck], r)
+    got = sorted((kind, half) for _, half, kind in plan.guides)
+    assert got == [("foot", meshes.road_width(path) / 2), ("road", meshes.road_width(lane) / 2)]
+    for line, _, kind in plan.guides:
+        way = shapely.LineString((lane if kind == "road" else path).coords)
+        assert shapely.distance(shapely.points(shapely.get_coordinates(line)), way).max() < 1e-9
+        assert line.length == pytest.approx(260.0 if kind == "road" else 40.0)  # to REACH_M past the edge; off the deck
+    foot_line = next(g for g, _, kind in plan.guides if kind == "foot")
+    assert foot_line.intersection(deck.footprint()).length < 1e-9
+
+
+def _corner(shift=0.0):
+    """A T-junction at an angle to the grid: a side street from a vertex of the main one, a shop on the corner (the
+    pavements along both its fronts are flags), all moved `shift` m across the corner's mitre. (plan, the kerbs'
+    corner, the main street's t and n) in BNG."""
+    ang = np.radians(20)
+    t, n = np.array([np.cos(ang), np.sin(ang)]), np.array([-np.sin(ang), np.cos(ang)])
+    a = np.array([-50.0, 40.0]) + shift * (t - n) / np.sqrt(2)
+    p = a + 150 * t
+    main, side = road(1, [tuple(a), tuple(p), tuple(a + 300 * t)]), road(2, [tuple(p), tuple(p + 100 * n)])
+    ha, hb = meshes.road_width(main) / 2, meshes.road_width(side) / 2
+    base = p + (hb + streets.PAVEMENT_M + 1) * t + (ha + streets.PAVEMENT_M + 1) * n
+    shop = Way(50, {"building": "retail"}, [tuple(base), tuple(base + 15 * t), tuple(base + 15 * t + 15 * n),
+                                             tuple(base + 15 * n), tuple(base)])
+    return streets.plan([main, side], [shop], [], region(), frontages=[shop]), p + hb * t + ha * n, t, n
+
+
+def test_paved_meshes_cut_the_flags_on_the_mitre_where_two_streets_meet_on_the_surface_drawn():
+    r = region()
+    plan, corner, t, n = _corner()
+    ms = {m.visual.material.name: m for m in streets.paved_meshes(plan, r, bumpy_surface())}
+    m = ms["M_paving"]
+    plain = {m.visual.material.name: m for m in
+             streets.paved_meshes(dataclasses.replace(plan, guides=[]), r, bumpy_surface())}["M_paving"]
+    f, pf = _tops(m), _tops(plain)
+    # the cut's vertices are new, each on an edge of the triangles drawn along no guide (so on their surface)
+    known = {tuple(np.round(q[[0, 2]], 5)) for q in plain.vertices[np.unique(pf)]}
+    new = m.vertices[[i for i in np.unique(f) if tuple(np.round(m.vertices[i, [0, 2]], 5)) not in known]]
+    assert len(new) >= 4 and len(f) > len(pf)
+    e = np.unique(np.sort(pf[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1), axis=0)
+    a, d = plain.vertices[e[:, 0]], plain.vertices[e[:, 1]] - plain.vertices[e[:, 0]]
+    for q in new:
+        k = np.clip(np.einsum("ij,ij->i", q - a, d) / np.einsum("ij,ij->i", d, d), 0, 1)
+        assert np.linalg.norm(a + k[:, None] * d - q, axis=1).min() < 1e-9
+    assert _plan_area(m, np.ones(len(m.faces), bool)) == pytest.approx(
+        _plan_area(plain, np.ones(len(plain.faces), bool)), abs=1e-6)
+    # in the corner, each face's courses run along the street whose kerb is nearer: the mitre from the kerbs' corner
+    xy, uv = _local_xy(m), m.visual.uv * meshes._tile("paving")
+    q = xy[f].mean(axis=1) + [r.origin_e, r.origin_n] - corner
+    x, y = q @ t, q @ n                                   # from the corner: along the main street, out from its kerb
+    J = np.stack([uv[f[:, 1]] - uv[f[:, 0]], uv[f[:, 2]] - uv[f[:, 0]]], axis=2) @ np.linalg.inv(
+        np.stack([xy[f[:, 1]] - xy[f[:, 0]], xy[f[:, 2]] - xy[f[:, 0]]], axis=2))
+    near = (x > 0) & (y > 0) & (np.hypot(x, y) < 8)
+    main = near & (y < x)
+    side = near & (y > x)
+    assert main.sum() > 10 and side.sum() > 10
+    assert np.abs(np.abs(J[main, 1] @ n) - 1).max() < 1e-6     # v out from the main street's kerb
+    assert np.abs(np.abs(J[side, 1] @ t) - 1).max() < 1e-6     # v out from the side street's
+
+
+def _outline_m(m):
+    """The length of a mesh's top's outline, its faces joined where their vertices lie together (to 0.1 mm)."""
+    f = _tops(m)
+    key = np.unique(np.round(np.asarray(m.vertices)[:, [0, 2]], 4), axis=0, return_inverse=True)[1].ravel()
+    e = np.sort(key[f][:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    e, count = np.unique(e, axis=0, return_counts=True)
+    first = np.zeros(key.max() + 1, np.int64)
+    first[key] = np.arange(len(key))
+    v = np.asarray(m.vertices)[first]
+    return float(np.linalg.norm(v[e[count == 1, 0]] - v[e[count == 1, 1]], axis=1).sum())
+
+
+def test_paved_meshes_cut_no_triangle_the_drawn_top_would_drop_as_a_sliver():
+    """The scene moved so the corner's mitre passes a top vertex 1.5 mm off: a cut there with no limit but 1 mm would
+    leave triangles sliver_free drops (a slit to the ground). The top keeps the plain draw's area and outline."""
+    r = region()
+    plan, corner, t, n = _corner(shift=-0.068055)
+    plain = {m.visual.material.name: m for m in
+             streets.paved_meshes(dataclasses.replace(plan, guides=[]), r, bumpy_surface())}["M_paving"]
+    f = _tops(plain)
+    xy = _local_xy(plain) + [r.origin_e, r.origin_n]
+    off, along = (xy - corner) @ ((t - n) / np.sqrt(2)), (xy - corner) @ ((t + n) / np.sqrt(2))
+    assert ((np.abs(off) > 1e-3) & (np.abs(off) < 2e-3) & (along > 0)).any()  # the case is there
+    cuts, out, _, _ = flags.lay(xy, f, np.ones(len(f), bool), flags.chains(plan.guides))  # 1 mm, no width limit
+    every = np.vstack([xy, xy[cuts[:, 0].astype(int)] + cuts[:, 2:3] * (xy[cuts[:, 1].astype(int)]
+                                                                         - xy[cuts[:, 0].astype(int)])])
+    tri = every[out]
+    p, q = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    assert not streets.sliver_free(tri, np.abs(p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]) / 2).all()
+    m = {m.visual.material.name: m for m in streets.paved_meshes(plan, r, bumpy_surface())}["M_paving"]
+    assert len(_tops(m)) > len(f)                                                      # cut, but...
+    assert _plan_area(m, np.ones(len(m.faces), bool)) == pytest.approx(
+        _plan_area(plain, np.ones(len(plain.faces), bool)), abs=1e-9)                 # ...no triangle lost
+    assert _outline_m(m) == pytest.approx(_outline_m(plain), abs=1e-6)
+
+
+def test_paved_meshes_lay_the_flags_under_the_limits_sliver_free_drops_by(monkeypatch):
+    """lay leaves no triangle that sliver_free drops only when it judges by the same limits, both of them (the scene
+    above has a vertex where either limit alone is enough): paved_meshes passes sliver_free's own."""
+    real, seen = flags.lay, []
+
+    def spy(*args, **kw):
+        bound = inspect.signature(real).bind(*args, **kw)
+        bound.apply_defaults()
+        seen.append((bound.arguments["min_edge"], bound.arguments["min_width"]))
+        return real(*args, **kw)
+
+    monkeypatch.setattr(flags, "lay", spy)
+    plan, _, _, _ = _corner()
+    streets.paved_meshes(plan, region(), bumpy_surface())
+    assert seen and set(seen) == {(streets.MIN_EDGE_M, streets.MIN_WIDTH_M)}
+
+
+def _bumpy_region(r):
+    return meshes.TerrainSurface(r, _Bumps())
+
+
+def test_neighbours_lay_a_seams_flags_and_planar_textures_in_phase():
+    """Two regions draw the faces either side of their seam: on it, the flags' joints and every planar texture's
+    tiles meet in phase (the gravel's 3 m tile; the regions' origins 200 m apart, not a whole number of tiles)."""
+    a = region()
+    b = Region(id="u", name="u", min_e=200, min_n=0, max_e=400, max_n=200, origin_e=300, origin_n=100,
+               mesh_spacing_m=2.0)
+    _, _, _, _, ways, shops = _diagonal(a=(60.0, 40.0), b=(340.0, 150.0), shops=((100.0, 200.0),),
+                                         path=[(20.0, 180.0), (380.0, 186.0)])
+    seen = []
+    for r in (a, b):
+        plan = streets.plan(ways, shops, [], r, frontages=shops)
+        ms = {m.visual.material.name: m for m in streets.paved_meshes(plan, r, _bumpy_region(r))}
+        on = {}
+        for name in ("M_paving", "M_path"):
+            m = ms[name]
+            xy, used = _local_xy(m), np.unique(_tops(m))
+            e = xy[used, 0] + r.origin_e
+            at = used[np.abs(e - 200.0) < 1e-6]
+            tile = meshes._tile(name[2:])
+            on[name] = {(round(float(xy[i, 1] + r.origin_n), 4), round(float(m.vertices[i, 1]), 4)):
+                        m.visual.uv[i] * tile for i in at}
+        seen.append(on)
+    for name, period in (("M_paving", flags.FLAG_M), ("M_path", meshes._tile("path"))):
+        common = set(seen[0][name]) & set(seen[1][name])
+        assert len(common) >= 2, name
+        d = np.array([seen[0][name][k] - seen[1][name][k] for k in common]) / period
+        assert np.abs(d - np.round(d)).max() < 1e-6, name

@@ -1,9 +1,9 @@
 # Lane: textures
 
-Last updated: 2026-12-11 (session 10)
+Last updated: 2026-12-13 (session 11)
 Folder `c:\source\vuckfield-textures`, branch `lane/textures`. Owns surface textures (D70):
-`pipeline/vuckfield/textures.py`, `photos.py` (the CC0 sets, pinned), `ground.py` (the ground's vertex colours) and
-`tools/fetch_textures.py`, which surface gets which texture (walls by building kind, roofs' coverings, ground, roads,
+`pipeline/vuckfield/textures.py`, `photos.py` (the CC0 sets, pinned), `ground.py` (the ground's vertex colours),
+`flags.py` (the flags laid along the street, D127.4) and `tools/fetch_textures.py`, which surface gets which texture (walls by building kind, roofs' coverings, ground, roads,
 paving), the PBR maps in the glb materials (`glb.name_images`) and UVs (scale, and `textures.compact_uv` in
 `build._export`; shared with care: meshes.py, glb.py, build.py, surround.py, roofs._wall_bands, roofs._roof_uv,
 roofs._course_origin). Roof caps (`roofs.ridge_caps`, `_creases`, `_caps`) are this lane's code on buildings' roofs:
@@ -12,28 +12,31 @@ coordinator). Queue: `gh issue list --label lane:textures`. Unreal cameras: `wor
 committed with the change (D89); check them with `unreal\Scripts\cameras.py check <file>`.
 
 ## Now
-- #127 step 2 (D127.3) on main as dffcd9a, UNVERIFIED in Unreal (the pause's -Full shoots `127-paving.json`, 6 views):
-  footway asphalt (ambientCG Asphalt031, worn), 450 mm flags (concrete_pavement_02 at 2.7 m), unsealed path
-  (gravel_ground_01) by town's pieces; precast kerbs drawn (`_kerb`) on footways and flags both sides, earth under
-  paths; every street skirt's UVs along its rim (`kerb_uv` in town's `_skirt`; a closed rim starts at its gentlest
-  turn); footbridge decks footway; `glb.wrap` clamps each ONE_TILE axis (kerb v, ridge caps v, platform edges). The
-  three sets are in data/cache/textures. In Unreal, look at the kerb's top line (does Interchange's clamp hold?).
-- #106 QUICK-VERIFIED on 73a3168 (pairs `106-courses-73a3168`).
+- #127 step 3 (D127.4) on main (pushed 2026-12-13 15:4x), UNVERIFIED in Unreal (the next -Quick shoots `127-flags.json`, 6 views, with
+  town's `147-high-street-flags.json`). The flags are laid along their street (`flags.py`): town's drawn tops are cut
+  where the nearest kerb changes (a mitre at a corner), u along a chain of ways, v out from the kerb, whole flags at
+  the 25 m grid (seams in phase). Footway and path tops take planar UVs in world phase. In Unreal, look at the
+  courses along the High Street and at a corner's mitre.
+- #127 step 2 (D127.3, dffcd9a) VERIFIED in the -Full on 18ef948 (pairs `127-paving`).
 
-## Done this session (10)
-- #127 step 2: built on town's paved_by, previewed (Blender pairs `textures-s10\r127\after\pairs\`), reviewed twice
-  (PASS-WITH-NOTES; 44 of 44 mutants killed), town's review PASS; gate on aab1252: 11 regions in 8.9 min, tops by
-  material = town's pieces, no skirt triangle of 1,291,810 off its UVs by over 1 mm; roads.glb +33.8 %, buildings.glb
-  +4.9 %. Scripts on `wip/textures-s10-scripts` (`wip-textures-s10/`): pv127b.py (a preview build from a `git
-  archive`), m127.py / sum127.py (tops and skirts by material), uv127.py (skirt UVs on built glbs), spot127.py,
-  cams127.py + r127.sh (renders), fetch_to.py, patches and mutation specs. #106: verification commented.
+## Done this session (11)
+- #127 step 3: designed with town on #127 (guides in `plan`, every carriageway and footway); reviewed twice
+  (PASS-WITH-NOTES, both notes fixed: cuts 1-2 mm from a vertex left `sliver_free` slits; the limits' guard). Mutation:
+  50 of 56, 5 of 5, 4 of 4 (the 6 left equivalent or an unreachable guard). Town's review PASS. Gate on 7fb95df (#147
+  in): 11 regions in 10.0 min; only roads.glb changes; the surface is main's (heights equal, new vertices on main's
+  edges, outline and area the same). First course whole at the kerb: 2,379 of 2,706 m (87.9 %). Seams in phase:
+  path 84/84 (main 24/84), paving 10/10 (main 0/10). Blender pairs `textures-s11\r3b\after\pairs\`. Scripts on
+  `wip/textures-127s3`'s scratch (`textures-s11\`): m3glb.py (tops, distortion, seam phase), crossings.py,
+  crop.py, r3.sh + cams3.args (renders), spec127s3*.py (mutation); the reviewer's `rev-textures-s11-127s3\`
+  (rev_glb.py: main against a change on the built glbs; probe_kerb.py; normals_seam.py). #151 filed (a footbridge
+  deck takes its way's surface).
 
 ## Next
-1. #127 step 3: lay the flags along the kerb (`paving` pieces' UVs by the street's direction; town's pieces, my UVs
-   in `paved_meshes`' tops). It also takes the flags' phase at seams (D127.3, Known). Ask town about the interface
-   first, on #127.
-2. #127 step 4: the markings (town's triangles on roads.glb; the `marking` material is in textures.py).
-3. #100, then #93. Owner answers on #114, #112, #113.
+1. #127 step 4: the markings (town's triangles on roads.glb; the `marking` material is in textures.py). Agree on
+   #127 who builds what first.
+2. #100, then #93. Owner answers on #114, #112, #113.
+- Known since step 3 (D127.4): joints jump where a way's width changes or a ring is split; part first courses at
+  junction fillets; the seam phase is whole flags, not whole 2.7 m tiles; normals crease where two chains meet.
 - Consider keying `textures.CODE_KEY` on the AST, as `inputs.py` does (#135: a comment edit remakes every map).
 - Scratch files in the session scratchpad's `textures-s<n>\` (D108.6); candidate sets there too, never in data/cache.
   A preview build runs from a `git archive` copy (pv127b.py), never the worktree; `cmd /c rmdir` its cache junction.

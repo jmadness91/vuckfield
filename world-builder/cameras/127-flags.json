@@ -1,0 +1,13 @@
+{
+  "issue": 127,
+  "lane": "textures",
+  "what": "The flags laid along the kerb: courses parallel to each street's kerb, the first whole against it, mitred where two streets' flags meet, in phase across a seam; footway asphalt and path gravel in world phase, so a seam draws them alike (#127 step 3)",
+  "cameras": [
+    {"id": "high-street-flags", "from": "547278.9,121102.1,1.7", "look": "547279.3,121122.1,0.3", "note": "town-centre, the High Street's flags at eye level (step 2's view): their joints now run with the kerb, not with the grid"},
+    {"id": "corner-mitre-air", "from": "547298.0,120756.0,14", "look": "547312.0,120741.0,0", "note": "town-centre, a corner of the High Street south from 14 m over the junction: each street's flags along its own kerb, meeting in a mitre"},
+    {"id": "corner-eye", "from": "547311.0,120729.0,1.7", "look": "547312.5,120744.0,0.3", "note": "town-centre, the same corner at eye level from the pavement south of it: the courses turn the corner"},
+    {"id": "y-junction-air", "from": "547098.0,120985.0,16", "look": "547118.0,120975.0,0", "note": "town-centre, flags round the outside of a Y-junction's bend from 16 m: courses follow the curve"},
+    {"id": "seam-flags", "from": "547316.0,120712.0,1.7", "look": "547316.0,120690.0,0.3", "note": "town-centre into new-town across their seam at N 120700, at eye level: the flags run on across it unbroken"},
+    {"id": "seam-path-air", "from": "548116.0,121988.0,20", "look": "548116.0,122006.0,0", "note": "hempstead into ringles-cross across their seam at N 122000 from 20 m: the path's gravel runs on without a jump"}
+  ]
+}

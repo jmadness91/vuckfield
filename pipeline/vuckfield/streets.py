@@ -24,7 +24,7 @@ from scipy import ndimage
 from shapely.geometry import Point, box
 from shapely.ops import substring
 
-from . import bridges, meshes, textures
+from . import bridges, flags, meshes, textures
 from .osm import SHOP_AMENITIES, Way
 from .region import Region
 
@@ -325,6 +325,8 @@ class Streets:
     kerbed_near: object = None                # roads_near less what only driveways cover (`kerbed`, #90): paving
                                               # within KERB_REACH_M of it is a pavement (`pavements`)
     paved_by: dict = field(default_factory=dict)  # `paved` by what it is made of (#127): SURFACES -> a partition
+    guides: list = field(default_factory=list)  # each way paving can be laid along (#127 step 3, flags.chains): (line
+                                                # as `centrelines` takes it, half its width, `road` or `foot`)
 
 
 SURFACES = ("footway", "paving", "path")  # Streets.paved_by's pieces (#127): what the paved surface is made of
@@ -645,7 +647,7 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
         return off_decks(way, shapely.union_all(parts)) if parts else shapely.GeometryCollection()
 
     carriage, foot, bands, sidewalk_lines, bodies, main_bands, public, caps = [], [], [], [], {}, [], [], []
-    near_roads, sided, foot_ways = [], {}, []
+    near_roads, sided, foot_ways, foot_lines = [], {}, [], []
     for w in roads:
         width = width_of(w)
         if width is None or len(w.coords) < 2:
@@ -657,6 +659,7 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
         if w.tags.get("highway") in meshes.FOOTWAY_CLASSES:
             foot.append(body)
             foot_ways.append((w, body, width))  # by its surface (#127)
+            foot_lines.append((off_decks(w, line), width / 2, "foot"))  # flags are laid along it (#127 step 3)
             if w.tags.get("footway") == "sidewalk":
                 sidewalk_lines.append(line)
             continue
@@ -761,10 +764,12 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
         # grading behind one (`graded`), at a vertex on a seam can read, so both neighbours shape and draw it alike
         near = [g for g in shapely.get_parts(ends) if g.intersects(bbox.buffer(ENDS_REACH_M, join_style="mitre"))]
         ends = shapely.MultiLineString(near) if near else shapely.GeometryCollection()
+    lines = [(off_decks(w, line), width / 2, "road") for w, line, width in near_roads]
     out = Streets(carriageway=None, decks=list(decks), roads_near=carriageway, paved_near=paved,
                   public_near=shapely.union_all(public) if public else shapely.GeometryCollection(),
-                  centrelines=[c for w, line, _ in near_roads if not (c := off_decks(w, line)).is_empty],
-                  no_room=narrow, band_ends=ends, kerbed_near=kerbed_near)
+                  centrelines=[c for c, _, _ in lines if not c.is_empty],
+                  no_room=narrow, band_ends=ends, kerbed_near=kerbed_near,
+                  guides=[g for g in lines + foot_lines if not g[0].is_empty])
     for lid, ids in (landmark_ways or {}).items():
         mine = [bodies[i] for i in ids if i in bodies]
         if not mine:
@@ -1533,7 +1538,11 @@ def paved_meshes(streets: Streets, region: Region, surface, kerb_ground=None, ma
     top for each piece of `Streets.paved_by` and a skirt on `paved`'s own outline only: none where two pieces meet,
     which lie at one height there, sharing their vertices (#127). materials: piece -> its top's material
     (PAVED_MATERIALS); skirts: (side, piece) -> material (SKIRT_MATERIALS), side `kerb` on a carriageway's edge
-    (Streets.roads_near), `edge` elsewhere, piece the one it hangs from. One mesh per material."""
+    (Streets.roads_near), `edge` elsewhere, piece the one it hangs from. One mesh per material.
+    Each face of a top in a material of flags.LAID is laid along the guide it lies nearest (`Streets.guides`;
+    flags.lay cuts the triangles where that changes, flags.uv; #127 step 3), with vertices of its own where it meets
+    a face laid along another; every other top's UVs are planar, in metres from the world's grid of the material's
+    tile (`_planar_uv`), so a seam's two regions draw its texture alike."""
     materials = PAVED_MATERIALS if materials is None else materials
     skirts = SKIRT_MATERIALS if skirts is None else skirts
     pieces = streets.paved_by or {"footway": streets.paved}
@@ -1555,10 +1564,35 @@ def paved_meshes(streets: Streets, region: Region, surface, kerb_ground=None, ma
     if not whole.all():
         top, kind = trimesh.Trimesh(top.vertices, tf[whole], process=False), kind[whole]
     tv, tf = np.asarray(top.vertices), np.asarray(top.faces)
+    # #127 step 3: the faces of a LAID material are cut where the guide they lie nearest changes (on the triangles
+    # drawn, so the surface stays as it is) and each laid along its own
+    drawn = list(dict.fromkeys(k for k, _ in tops))  # the pieces, in order
+    chains = flags.chains(streets.guides)
+    to_lay = np.zeros(len(tf), bool)
+    for k in drawn:
+        if materials[k] in flags.LAID:
+            to_lay |= kind == k
+    origin = np.array([region.origin_e, region.origin_n])
+    cuts, tf, parent, laid = flags.lay(tv[:, :2] + origin, tf, to_lay, chains, MIN_EDGE_M, MIN_WIDTH_M)
+    if len(cuts):
+        a, b, t = cuts[:, 0].astype(np.int64), cuts[:, 1].astype(np.int64), cuts[:, 2]
+        tv = np.vstack([tv, tv[a] + t[:, None] * (tv[b] - tv[a])])  # on the face's own plane: nothing moves
+        top = trimesh.Trimesh(tv, tf, process=False)
+    kind = kind[parent]
     rim, face = _rim(top, region)
-    top_faces: dict[str, list] = {}
-    for k in dict.fromkeys(kind):
-        top_faces.setdefault(materials[k], []).append(tf[kind == k])
+    top_parts: dict[str, list] = {}
+    for mat in dict.fromkeys(materials[k] for k in drawn):
+        mine = np.zeros(len(tf), bool)
+        for k in drawn:
+            if materials[k] == mat:
+                mine |= kind == k
+        plain = mine & (laid < 0)
+        if plain.any():
+            top_parts.setdefault(mat, []).append((tv, tf[plain], _planar_uv(tv[:, :2], region, mat)))
+        for c in dict.fromkeys(laid[mine & (laid >= 0)]):
+            used, f = np.unique(tf[mine & (laid == c)], return_inverse=True)
+            top_parts.setdefault(mat, []).append((tv[used], f.reshape(-1, 3),
+                                                  flags.uv(tv[used, :2] + origin, chains[c])))
     if len(rim):
         mid = shapely.points((tv[rim[:, 0], :2] + tv[rim[:, 1], :2]) / 2 + [region.origin_e, region.origin_n])
         # where two pieces meet the top has no outline, but a T-junction or a sliver between them can leave one
@@ -1577,15 +1611,19 @@ def paved_meshes(streets: Streets, region: Region, surface, kerb_ground=None, ma
             s, k = key.split(":")
             skirt_faces.setdefault(skirts[(s, k)], []).append(sf[of == key])
     out = []
-    for mat in dict.fromkeys([*top_faces, *skirt_faces]):
-        parts = []
-        if mat in top_faces:
-            parts.append((tv, np.vstack(top_faces[mat]), tv[:, :2]))
+    for mat in dict.fromkeys([*top_parts, *skirt_faces]):
+        parts = list(top_parts.get(mat, []))
         if mat in skirt_faces:
             parts.append((sv, np.vstack(skirt_faces[mat]), suv))
         if (m := _drawn(_compact(parts), mat)) is not None:
             out.append(m)
     return out
+
+
+def _planar_uv(xy: np.ndarray, region: Region, material: str) -> np.ndarray:
+    """uv in metres for points xy (local): planar, as far from the world's grid of `material`'s tile as from the
+    region's origin (so two regions' tiles meet in phase at their seam; compact_uv then moves each by whole tiles)."""
+    return xy + np.mod([region.origin_e, region.origin_n], meshes._tile(material))
 
 
 def _compact(parts):
