@@ -4561,3 +4561,42 @@ Consequences:
 
 UNVERIFIED in Unreal until M_Water uses it. Revisit the speeds when the owner has seen the river move, or if a
 region's data ever resolves the fall (a bathymetric or water-surface survey).
+## D156.3: M_Water is built by the importer and drawn by re-parenting the water glb's own material instance onto it; its ripples flow along COLOR_0
+2026-12-13. #156 step 4. `vuckfield_ue/water.py` builds `/Game/Vuckfield/Materials/M_Water` in Python each run, like M_Foliage.
+- **The look:** murky Single Layer Water, the owner's choice: an extinction of (20, 20, 24)/m and an albedo of
+  (0.12, 0.11, 0.07).
+- **The ripples:** a world-space normal map, flowing along each vertex's COLOR_0 (D156.2). The velocity is
+  (rg x 2 - 1) x b x `FlowScaleMps`, plus a (0.03, 0.01) m/s wind drift.
+- **The coordinates:** world XY / `TileM` (4 m). That is east and south, the same phase as textures' world-phase
+  UVs, so the mesh needs no UVs or tangents.
+- **The normal map:** the parameter `NormalTexture`, which defaults to the engine's water_n.
+- **How a mesh gets it:** for every manifest file with a `flow`, the importer re-parents the instance Interchange
+  imported for each slot onto M_Water, and sets `FlowScaleMps` from the manifest. The verifier fails a flowing file
+  that has a slot off M_Water.
+
+Why:
+- **Re-parenting is the switch the normal map needs.** Interchange puts a glTF `normalTexture` in its instance's
+  `NormalTexture` parameter. Once textures' T_water_N is in water.glb, it replaces the stand-in, with no unreal
+  change. The instance also keeps its name, so the material check (`_measure_materials`) still finds M_water and its
+  maps.
+- **COLOR_0 reaches the material as written** (5.8 source, #156 comment 7680216211). The experiment
+  `water-156b` confirmed it: the `vcolor_probe` drew the Uck green (blue channel 0.4, a river), not red (0.665, an
+  sRGB read).
+- **The look matches the spike's slw_murky**, which the owner chose: the two shots side by side differ only in the
+  ripples' direction (`water-156\`, `water-156b\`, bridge-side).
+
+Rejected:
+- **A new instance per water mesh, set on the slot:** the material check would lose `M_water` and its maps.
+- **UVs from the glb:** they are not on main yet, and world XY / tile is the same phase.
+- **A per-file still-water threshold:** a still vertex has a blue of 0, so its flow is 0 whatever its red and green
+  are. A 1/255 error in red or green cannot move a pond.
+
+Consequences:
+- **UNVERIFIED** until a -Full builds it, because `__init__.py` and `water.py` are Unreal-side. This covers that
+  every water slot lands on M_Water in the levels, the frame cost, and how M_Water looks from the walker.
+- Water whose import has no COLOR_0 reads white, which is a fast diagonal flow. Every water file has COLOR_0 since
+  0aaa571, and only a file with a manifest `flow` is put on M_Water.
+- The seams across the Uck in these shots are steps in the water's level, and the spike shows them too. They are
+  town's (D156.2's staircase), not M_Water's.
+- Strength 0.6 and the 4 m tile are first guesses, for the owner to judge. They are parameters, so an instance can
+  change them.

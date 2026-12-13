@@ -106,7 +106,7 @@ def _centre_m(bounds):
 
 
 def evaluate(manifest, measured, materials=None, ground=None, triangles=None, trees=None, distance_fields=None,
-             half_uvs=None, colours_lost=None):
+             half_uvs=None, colours_lost=None, water=None):
     """manifest: parsed manifest.json (v2). measured: {file_key: {"centre": xyz_cm, "extent": xyz_cm}}.
     materials (optional): {file_key: {"slots": n, "textured": n, "default": n[, "mismatched": n, "unmapped": n,
     "untiled": n, "problems": [...]]}} from the imported meshes.
@@ -116,6 +116,8 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
     distance_fields (optional): {file_key: placed actors still affecting distance-field lighting}, for wide files.
     half_uvs (optional): {file_key: meshes storing UVs as float16} (#102: 0 expected; None, unreported, fails).
     colours_lost (optional): {file_key: meshes lacking the vertex colours their glb gives} (0 expected).
+    water (optional): {file_key: {"slots", "on_water"}} for each file the manifest gives a flow (D156.2): every slot
+      drawn with M_Water (D156.3); a flowing file unreported fails.
     Returns {"verdict": "PASS"|"FAIL", "checks": [...], "fit": {...}}."""
     checks = []
 
@@ -207,6 +209,13 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
         bad = {k: colours_lost.get(k, "unreported") for k in measured if colours_lost.get(k) != 0}
         check("vertex colours imported wherever the glb has them (COLOR_0)", not bad,
               f"lost: {bad}" if bad else f"{len(colours_lost)} files")
+
+    if water is not None:
+        flowing = [k for k, info in manifest["files"].items() if info.get("flow") and k in measured]
+        bad = {k: water.get(k, "unreported") for k in flowing
+               if not (isinstance(water.get(k), dict) and water[k]["on_water"] == water[k]["slots"] > 0)}
+        check("flowing water drawn with M_Water (COLOR_0 flow)", not bad,
+              f"not on it: {bad}" if bad else f"{len(flowing)} files")
 
     if ground is not None:
         bad = [g for g in ground if not g["hit"] or abs(g["distance_m"] - g["eye_m"]) > MAX_GROUND_ERROR_M]
