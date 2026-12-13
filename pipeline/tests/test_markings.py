@@ -174,6 +174,29 @@ def test_a_side_road_gives_way_across_its_approach_half_with_two_dashed_lines_on
     assert marked == pytest.approx(span * markings.GIVE_MARK_M / pitch, abs=0.35)
 
 
+@pytest.mark.parametrize("deg", [17.6, 18.0, 18.5, 21.0, 27.0, 33.0, 39.0, 60.0, 90.0])  # SHALLOW: 17.46 deg
+@pytest.mark.parametrize("side", [1.0, -1.0])
+@pytest.mark.parametrize("full", [False, True])
+def test_give_way_lines_run_to_the_kerb_however_obliquely_the_side_road_meets(deg, side, full):
+    """A straight side road (5.5 m) meeting the 7 m main road at `deg`: along each of the two lines, the marks run
+    to within one 300 mm gap of the kerb where the side road's carriageway crosses that line (both kerbs when
+    `full`; the approach side's otherwise), so no mark is missing at the end of an oblique mouth."""
+    a = np.radians(deg)
+    j, far = at(0.0, 0.0), at(40.0 * np.cos(a), side * 40.0 * np.sin(a))
+    minor = LineString([far, j])
+    blocks = markings.give_way(np.array(j), WIDE.line(), WH, minor, 2.75, full)
+    marks = shapely.union_all(blocks)
+    body = minor.buffer(2.75, cap_style="flat")
+    for depth in (WH + markings.GIVE_W_M / 2, WH + 1.5 * markings.GIVE_W_M + markings.GIVE_GAP_M):  # each line's middle
+        line = LineString([at(-60.0, side * depth), at(60.0, side * depth)])
+        lo, hi = sorted(frame(np.asarray(body.intersection(line).coords))[0])
+        s = frame(np.vstack([np.asarray(g.coords) for g in shapely.get_parts(marks.intersection(line))]))[0]
+        if full or side > 0:  # the approach side lies along +ALONG from the left (side +1)
+            assert -1e-6 <= hi - s.max() <= markings.GIVE_SPACE_M + 1e-6
+        if full or side < 0:
+            assert -1e-6 <= s.min() - lo <= markings.GIVE_SPACE_M + 1e-6
+
+
 def test_where_the_main_road_changes_width_at_the_junction_the_give_way_line_lies_on_the_narrower_ones_edge():
     """The main road 7 m wide west of the side road's node and 6.5 m east of it: the line's near edge on the
     narrower carriageway's edge (3.25 m out), so it lies on tarmac either side of the node."""

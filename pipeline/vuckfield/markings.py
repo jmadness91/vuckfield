@@ -149,7 +149,9 @@ def give_way(at: np.ndarray, major: LineString, half: float, minor: LineString, 
     c0 = at + d * (half / (n @ d))                 # where the minor road's centreline crosses the major's edge
     left = np.array([d[1], -d[0]])                 # left of a car approaching the junction (along -d)
     sign = 1.0 if t @ left >= 0 else -1.0          # which way along the edge the approach side lies
-    reach = minor_half / (n @ d) + 1.0
+    # how far along the edge the mouth runs from c0, out to the second line's far side (the mouth shifts along the
+    # edge with depth where the roads meet obliquely)
+    reach = (minor_half + (2 * GIVE_W_M + GIVE_GAP_M) * abs(t @ d)) / (n @ d)
     body = minor.buffer(minor_half, cap_style="flat")
     if not full:  # the approach side: left of the minor road's centreline, as a car arriving at the junction sees it
         body = body.intersection(Polygon([c0 - d * 50, c0 - d * 50 + left * 50, c0 + d * 50 + left * 50, c0 + d * 50]))
