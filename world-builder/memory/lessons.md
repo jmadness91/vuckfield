@@ -872,6 +872,10 @@ one run); "a D number is not yours until it is on main" (D108.1).
   needed the side flip, 25 ways started at the junction, and 8 of 14 stops lay on a chain's first vertex. Count the
   real cases per branch (`review127\probe_sides.py`) before writing the tests, and parametrize over side, way
   direction and unequal widths.
+- 2026-12-13 (textures, #127 step 4): a test of a phase or a modulus needs inputs off its grid. The region origin was a
+  whole metre, on the paint's 1 m tile, so UVs in the region's own phase passed (L3). No road end fell part-way into
+  a dash, so a dropped first dash passed (R4). Every centred road near a junction was the one met, so a 50 m width
+  search passed (G8). Each took a fixture value chosen off the rule's grid, about 10 min each, in a third test round.
 - 2026-12-13 (textures, #100): never measure a rule with its own threshold. capm judged pitch breaks 3 cm from the
   crease, which is exactly `CAP_SIDE_M`, so "breaks 24.9 -> 0.1 m" was true by construction. At 8 cm the reviewer
   found 128.4 -> 70.6 m. Measure at the rule's offset and at least one other.

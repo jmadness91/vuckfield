@@ -13,15 +13,16 @@ coordinator). Queue: `gh issue list --label lane:textures`. Unreal cameras: `wor
 committed with the change (D89); check them with `unreal\Scripts\cameras.py check <file>`.
 
 ## Now
-- **#127 step 4, the road markings: on `origin/wip/textures-127d` (e798902, on main d7aadbb), not pushed.** Town asked
+- **#127 step 4, the road markings: on `origin/wip/textures-127d` (4457fac, on main d7aadbb), not pushed.** Town asked
   me to draw them (#127, 16:38): `markings.py`, called from `streets.street_meshes`, one `M_marking` mesh in roads.glb.
   Centre lines (TSRGD 1008: 2 m / 4 m, 100 mm) on two-way main roads 5.5 m+ at 40 mph or less, anchored where a chain
   crosses the region's outline (whole 2 m dashes centred on whole 6 m periods: a seam's dash half each); give-way lines
   (1003A) where a public road ends on one, approach half or full width; a chain ending on another carriageway stops
   short (`_stops`). Conformed to the terrain triangles, 5 mm over the tarmac and landmark roads. `Streets.ways` added
   to `plan`. Reviewer: FAIL on tests only (the drawn result passed every measure: seams 12/12, lift 5.00 mm, nothing
-  else moved, 362.6 m^2 in 9 regions), fixed in b30b4d4; its spec's survivors then got tests in e798902 (33 tests;
-  R8/R9/G4/G5/S4/L4 equivalent on what is drawn, `textures-s12\mut127rv2.log`); re-review asked. D127.5 drafted:
+  else moved, 362.6 m^2 in 9 regions), fixed in b30b4d4; its specs' survivors then got tests in e798902 and 4457fac
+  (42 tests; spec_rv2 30/36; R8/R9/G4/G5/S4/L4 argued equivalent on #127, comment 7678020103); re-review asked.
+  Blender preview of the 6 cameras done (`previews\127s4\after`, as meant; #127 comment 7677936929). D127.5 drafted:
   `textures-s12\d127_5.md`.
   Town's review asked on #127. Camera file `127-markings.json` (6 views, checked). Follow-ups: #163.
 - #127 step 3 (D127.4) QUICK-VERIFIED on 31b95c1 (pairs `127-flags-31b95c1`, all as meant).
