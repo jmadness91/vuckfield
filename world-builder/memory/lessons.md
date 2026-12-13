@@ -397,6 +397,28 @@ one run); "a D number is not yours until it is on main" (D108.1).
   - A synthetic L at that corner reproduced it in every rotation tried, so the mutant is testable.
   - Find such cases by running the mutant's variant on the real captures, `scratchpad\town-s21\variant.py`
     (+14.5 m^2 in town-centre).
+- **2026-12-13 (town, #97): end a hand-kept stretch where the data's feature ends, not where the defect does.**
+  - The first strip ended where main's burial ended. Its new ramp, inside the bank, was buried in turn: 0.39 m^2
+    at the east end, then 1.66 m^2 at 0.35 m at the west end.
+  - Each `left97.py` round cost about 7 min, and town-centre's took the longest.
+  - Measure the feature along the line first (the DTM's climb, `town-s22\climb97.py`, 2 s), then the defect once.
+- 2026-12-13 (town, #97): a mitred closing never fills a right-angled corner, so a fill rule's keep-out was not
+  tested.
+  - `surfaced`'s fills come from a closing with mitre joins. My first two layouts (a house 2 m into the strip, a
+    house across its end) had nothing for it to bridge inside the strip, and the keep-out mutant survived both.
+  - A path in the strip a metre from a fronting house killed it.
+  - To test a fill rule, give the closing two shapes within SHOP_GAP_M inside the area that keeps fills out.
+- 2026-12-13 (town, #97): when paving near houses changes, look at buildings.glb too.
+  - The doors stand on the drawn ground (`steps.DrawnGround` of road_parts). Seven doors dropped 0.14-0.18 m with the
+    frontage fill under them, and one house counted a storey more.
+  - glbdiff showed it, and the review's per-door table made it a fact. Measure it before the review, not in it.
+- 2026-12-13 (town, #97): a region taking `plan`'s second `surfaced` pass for the first time churns outlines across
+  the whole region.
+  - The changes are up to 1.4 mm, with 20 m of kerb faces in hairline cracks.
+  - Compare pieces outside the change by area and width (`town-s22\cmp97.py`) before reading glbdiff's far
+    clusters as a bug.
+  - Run measuring scripts that write to a file with `python -u`: a block-buffered output file stayed empty for
+    8 min.
 
 ## Buildings
 

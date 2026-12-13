@@ -4016,3 +4016,89 @@ lane's 18ef948 build, same pipeline code; rv147):
     ± 0.2), and the outline without its holes.
 - **UNVERIFIED in Unreal.** Cameras: `world-builder/cameras/147-high-street-flags.json`. The Blender preview of the
   -Full's view (`previews\147\after\pairs\`) shows flags before 188-196.
+
+## D97.1: No pavement band is drawn on a kept stretch where a bank stands on it; the shaping keeps its inputs
+2026-12-13. #97, the town lane. Extends D78 to a stretch kept by hand. Review rv97: PASS-WITH-NOTES, notes fixed
+or recorded below.
+
+**Context.**
+- **Seen.** On Framfield Road (hempstead 547903/120761, across the seam at E 547900), the terrace 167-181
+  (w459236798, w459236801) stands 2.5-3 m above the road, its front wall about a metre behind the north band.
+- **The ground.** The 1 m DTM climbs 1.13 m across the band (median over 32 points; over 1 m at 84 %; 1.83 m the
+  most), at 40-55 deg near the houses: a wall or a steep bank.
+- **What the 2 m grid drew.** The band is held near kerb level, and the bank covered its back half in a sawtooth with
+  a V under the red door. Paving more than 0.1 m under the drawn ground, within 3 m of the stretch:
+  - hempstead: 29.3 m^2, up to 1.25 m deep;
+  - town-centre: 10.6 m^2, up to 0.53 m deep.
+
+**Decision** (`region.py`, `streets.py`, `build.py`, `regions/hempstead.json`).
+1. **A region's JSON keeps `no_pavement`:** stretches where no pavement band is drawn.
+   - Each entry has `road`, `ways` (OSM ids), `kerb` (a line along the edge of the carriageway, the band on its
+     left) and `why`.
+   - `Region` checks each entry, and that its middle point lies in the region's box (as `road_floors` does).
+2. **Hempstead keeps one stretch:** the north side of way 106624555, 32 m, from E 547883/120748 to E 547913/120761.
+   - **East end:** where the burial ends.
+   - **West end:** it runs on past the burial (which ends at E 547891) along the DTM's bank, which still climbs 0.9 to
+     1.5 m there. A strip ending at E 547890 left its new ramp under the ground: 1.66 m^2, up to 0.35 m deep (the
+     review's note 1).
+3. **`streets.kept_strips`** gives each kerb line's strip, cut square at its ends: from KEPT_IN_M (0.5 m) inside the
+   kerb out to KEPT_OUT_M (the band, FRONTAGE_GAP_M and NO_ROOM_MARGIN_M: 6.5 m).
+   - `build.py` reads the strips of the region and of every region within KEPT_NEARBY_M (60 m), so both sides of a
+     seam drop the same band (D22, D77's lesson).
+   - inputs.REACH_M (250 m) covers that, so `build changed` rebuilds them when an entry changes.
+4. **`plan` cuts the strips out of what is drawn, as it cuts D78's no-room strips.**
+   - No band is drawn on them, nor a frontage gap paved up to one. The fills are worked out from the drawn bands. A
+     house that fronted only the dropped band fronts no pavement.
+   - **The shaping's inputs are unchanged:** `paved_near`, `roads_near`, `kerbed_near` and `Streets.no_room`. The
+     levelling's cut hold of D85 is not taken.
+   - The cut's ends are band ends (#89), so the band ramps down to the road at each end, and the grading behind a
+     ramp reads it.
+
+**Rejected.**
+- **A retaining edge:** a wall face along the band's back edge, with the terrain behind it at the house level.
+  - It needs a breakline in `TerrainSurface` and `terrain_mesh` (shared meshes.py), two heights along it, and their
+    seams. That is several sessions.
+  - It may still come with buildings' #94 (doors facing a bank).
+- **A rule on the ground, in every build:** no band where the ground climbs over 1 m within it.
+  - On the as-was grid it is false on hillsides, where the levelling cuts the ground down to the band.
+  - On the shaped ground it is circular: the band ends and the grading read the band.
+  - Either way, each region reads its own DTM near a seam (D77's lesson).
+- **Making the strip a no-room strip** (`Streets.no_room`, the levelling's hold): the ground would move. That is
+  mutant K2, killed.
+- **A local second pass**, to keep town-centre's outlines away from the strip bit-identical:
+  - Cutting only the bands that meet the strip changes nothing (tried; the review too): the drift comes from
+    `surfaced` running again.
+  - A splice of the two passes, clipped round the strip, would move the drift to the splice's edge.
+
+**Consequences** (main at f923385 against the change; every region rebuilt; the review's
+`scratchpad\rv97`; `scratchpad\town-s22` glbdiff97.py, cmp97.py, west97.py).
+- **Paving drawn:**
+  - hempstead footway 23,389 -> 23,336 m^2;
+  - town-centre footway 61,354 -> 61,276 m^2;
+  - flags and paths as before.
+- **Under the ground near the stretch:** 0 m^2 in both regions (`test_no_paving_lies_under_the_ground_at_a_kept_stretch`).
+  The road's edge meets the ground within 0.01-0.03 m all along it: no step and no hole.
+- **Files changed:** roads.glb and buildings.glb in hempstead and town-centre, and terrain.glb in town-centre. The
+  other nine regions are byte-identical.
+- **The ground:** in town-centre, two vertices behind the west ramp are 0.45 m lower (547882/120752-754, at a house's
+  front; main had already cut them 1.3 m from the DTM). Nothing else moved.
+- **Doors** (the issue's "no front door's ground or floor moves" is amended on #97: doors stand on the drawn ground).
+  - Seven doors at the terrace stand 0.14-0.18 m lower. They stood on the frontage fill (ground + 0.15 m) and now
+    stand on the ground.
+  - The door at 547891/120755 lost its step; hempstead's `front_steps_short` went 2 -> 1.
+  - One town-centre house (547896/120762) counts a storey more from its lower front ground: door and two rows of
+    windows, as its neighbour has. The roof is unchanged. The storey count's sensitivity is the buildings lane's.
+- **Town-centre away from the stretch.** It had no no-room strip, so `plan`'s second `surfaced` pass runs there
+  for the first time.
+  - Outlines move by up to 1.43 mm.
+  - `paved` changes by 0.0008 m^2 in 17 slivers.
+  - 20.4 m of kerb faces are new, in 16 hairline cracks between paving at one height on both sides.
+  - None of it shows at walking height.
+- **Tests and checks:**
+  - Mutants: 20 of 20 killed (`test_no_pavement.py`).
+  - The review's own mutants of build.py's wiring (its own strips only; none) are caught only by the data test on
+    a rebuilt world.
+  - The gate: `build changed` 8.5 min (all 11 regions); pytest 1,770 passed.
+- **UNVERIFIED in Unreal.** Cameras: `world-builder/cameras/97-framfield-terrace.json`.
+  - The Blender pairs are in `previews\97\after\pairs\`.
+  - The grass bank runs from the road's edge up to the houses, and the band ramps down at both ends.

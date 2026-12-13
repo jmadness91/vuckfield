@@ -127,3 +127,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D108.9** 2026-12-11: A check's call names its launch time; check.py first; one waiter; mutate.py copies unreal/ code
 - **D108.10** 2026-12-13: Docs-only pushes gate in seconds; the daily -Full at a pause; lane-to-lane questions on the shared issue
 - **D147.1** 2026-12-13: Flags by a shop's trade tagged on its building way, and over a short sealed stretch between two shops' flags
+- **D97.1** 2026-12-13: No pavement band is drawn on a kept stretch where a bank stands on it; the shaping keeps its inputs
