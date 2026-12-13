@@ -956,20 +956,47 @@ def test_prune_deletes_every_earlier_import_folder_of_the_regions_a_full_run_reb
     assert cp.prune() == 0 and "pruned: no earlier import folder" in capsys.readouterr().out  # again: nothing left
 
 
-@pytest.mark.parametrize("encoding", ["ascii", "utf-16-le"])
-def test_prune_keeps_a_folder_a_level_saved_since_the_run_places(no_editor, tmp_path, encoding, capsys):
-    """The reviewer's case (#149): the menu's Build level saved L_a placing a folder the recorded run did not."""
+@pytest.mark.parametrize("encoding,level", [("ascii", "Vuckfield/Maps/L_a.umap"), ("utf-16-le", "Vuckfield/Maps/L_a.umap"),
+                                            ("ascii", "L_mywalk.umap"), ("ascii", "Developers/x/L_try.umap")])
+def test_prune_keeps_a_folder_a_level_saved_since_the_run_places(no_editor, tmp_path, encoding, level, capsys):
+    """The reviewer's case (#149): the menu's Build level saved L_a placing a folder the recorded run did not; or a
+    level saved by hand anywhere under Content."""
     cp = no_editor
     p = plan(cp)
     regions = "/Game/Vuckfield/Regions"
     since, stale = on_disk(tmp_path, f"{regions}/a/terrain/bbbbbbbbbb", f"{regions}/a/terrain/0123456789")
     assert run(cp, p) == 0
-    maps = tmp_path / "unreal" / "Content" / "Vuckfield" / "Maps"
-    (maps / "L_a.umap").write_bytes(b"\x00level\x00" + f"{regions}/a/terrain/bbbbbbbbbb/terrain".encode(encoding))
+    umap = tmp_path / "unreal" / "Content" / level
+    umap.parent.mkdir(parents=True, exist_ok=True)
+    umap.write_bytes(b"\x00level\x00" + f"{regions}/a/terrain/bbbbbbbbbb/terrain".encode(encoding))
     capsys.readouterr()
     assert cp.prune() == 0 and since.exists() and not stale.exists()
     assert "kept 1 the run did not place that a level names: /Game/Vuckfield/Regions/a/terrain/bbbbbbbbbb" in (
         capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("unreadable", ["level", "folder"])
+def test_prune_deletes_nothing_when_it_cannot_read_every_level(no_editor, tmp_path, monkeypatch, unreadable, capsys):
+    cp = no_editor
+    p = plan(cp)
+    stale = on_disk(tmp_path, "/Game/Vuckfield/Regions/a/terrain/0123456789")[0]
+    assert run(cp, p) == 0
+    if unreadable == "level":
+        def read_bytes(self):
+            raise PermissionError(13, "in use", str(self))
+
+        monkeypatch.setattr(cp.Path, "read_bytes", read_bytes)
+    else:  # a folder that cannot be listed may hold a level
+        real = os.scandir
+
+        def scandir(path="."):
+            if str(path).endswith("Maps"):
+                raise PermissionError(13, "denied", str(path))
+            return real(path)
+
+        monkeypatch.setattr(cp.os, "scandir", scandir)
+    capsys.readouterr()
+    assert cp.prune() == 1 and stale.exists() and "not pruned: a level could not be read" in capsys.readouterr().out
 
 
 def test_check_plan_prune_on_the_command_line_prunes(no_editor, tmp_path):

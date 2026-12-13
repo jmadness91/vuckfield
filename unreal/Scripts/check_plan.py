@@ -749,10 +749,14 @@ def _import_folders_on_disk(root: str, rel: str = "", depth: int = 3):
             yield from _import_folders_on_disk(e.path, f"{rel}{e.name}/", depth - 1)
 
 
+def _raise(exc: OSError):
+    raise exc
+
+
 def _levels_bytes(content: str) -> list[bytes]:
     """Every level under the project's Content folder (long path), as bytes: what a level places it names by package
-    path, the import folder's name in it."""
-    return [Path(os.path.join(d, n)).read_bytes() for d, _, names in os.walk(content) for n in names
+    path, the import folder's name in it. A folder or level that cannot be read raises: prune then deletes nothing."""
+    return [Path(os.path.join(d, n)).read_bytes() for d, _, names in os.walk(content, onerror=_raise) for n in names
             if n.lower().endswith(".umap")]
 
 
@@ -806,9 +810,9 @@ def prune() -> int:
                 named.append(content + rel)
                 continue
             n = b = 0
-            for d, _, names in os.walk(folder):
-                n, b = n + len(names), b + sum(os.stat(os.path.join(d, f)).st_size for f in names)
             try:
+                for d, _, names in os.walk(folder):
+                    n, b = n + len(names), b + sum(os.stat(os.path.join(d, f)).st_size for f in names)
                 shutil.rmtree(folder)
             except OSError as exc:
                 failed.append(f"{content + rel}: {exc}")
