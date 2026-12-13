@@ -1,0 +1,67 @@
+{
+  "issue": 148,
+  "lane": "buildings",
+  "what": "#148 (D148.1): businesses whose own building way names their trade (Greggs, Domino's, The Grill...) draw shopfronts, and the pavement runs up to them as to any shop; a shop that can draw no shopfront on a wall facing its street has a front door",
+  "cameras": [
+    {
+      "id": "greggs-front",
+      "from": "547285.1,121136.5,1.7",
+      "look": "547271.1,121137.5,1.5",
+      "note": "town-centre, Greggs' High Street front: a shopfront where it had house windows and a door; flags paved up to it (+197 m^2 of fills round Greggs and Aroma Cafe)"
+    },
+    {
+      "id": "dominos-nationwide",
+      "from": "547290.3,121171.4,1.7",
+      "look": "547276.6,121174.3,1.5",
+      "note": "town-centre, Domino's, Nationwide and Bengal Spice across the High Street: shopfronts; the fill before them"
+    },
+    {
+      "id": "the-grill-188",
+      "from": "547316.1,121360.6,1.7",
+      "look": "547327.8,121358.1,1.5",
+      "note": "town-centre, The Grill (188 High Street) from across the High Street: a shopfront on its street walls"
+    },
+    {
+      "id": "fortune-fish-bar",
+      "from": "547330.2,121421.6,1.7",
+      "look": "547341.4,121417.3,1.5",
+      "note": "town-centre, Fortune Fish Bar from the High Street, Thai Terrre beside it: shopfronts"
+    },
+    {
+      "id": "high-street-air",
+      "from": "547305.0,121115.0,30",
+      "look": "547272.0,121160.0,0",
+      "note": "town-centre, the High Street from Greggs to Domino's from 30 m: shopfronts along the row, and the frontage fills now paved up to the businesses tagged on their ways"
+    },
+    {
+      "id": "fuller-scott-door",
+      "from": "547241.7,121160.9,1.7",
+      "look": "547241.4,121150.9,1.0",
+      "note": "town-centre, Fuller & Scott (a shop point; its low wing on the street, a tall wing behind): a front door where it had none, 1.44 m tall under eaves 1.49 m over its floor, its sill on the terrain 0.15 m under the paving in front (#94's doors_on_terrain); one of 3 shops drawn this way (Amira's Kitchen as on main, Thorne)"
+    },
+    {
+      "id": "millets-door",
+      "from": "547278.5,121168.1,1.7",
+      "look": "547292.3,121165.6,1.0",
+      "note": "town-centre, Millets (a shop point, one storey: too low for the band): a front door where it had none; one of 19 such shops in five regions"
+    },
+    {
+      "id": "kams-fish-bar",
+      "from": "547497.2,120703.4,1.7",
+      "look": "547495.0,120689.6,1.5",
+      "note": "new-town, Kams Fish Bar on Framfield Road: a shopfront where it had house windows and a door"
+    },
+    {
+      "id": "setyres-door",
+      "from": "546832.8,120921.3,1.7",
+      "look": "546831.7,120931.3,1.0",
+      "note": "west-park, SETYRES on Bell Lane (building=commercial, one storey: too low for the shop band): a front door where it had none"
+    },
+    {
+      "id": "five-ash-down-post-office",
+      "from": "547687.4,123752.0,1.7",
+      "look": "547673.6,123754.6,1.5",
+      "note": "budletts, Five Ash Down Post Office: a shopfront where it had house windows and a door"
+    }
+  ]
+}

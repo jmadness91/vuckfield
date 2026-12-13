@@ -390,6 +390,146 @@ def test_a_shop_has_shopfronts_only_on_walls_facing_the_street():
     assert (np.isclose(n, 48.0) & np.isclose(z, GROUND + textures.SHOP_BAND_M)).any()  # its band top, in brick
 
 
+@pytest.mark.parametrize("tags, shop, drawn", [({"building": "yes", "amenity": "fast_food"}, True, True),  # Greggs
+                                               ({"building": "house", "amenity": "pub"}, True, True),  # Ringles Cross
+                                               ({"building": "yes", "amenity": "bank"}, True, True),   # Nationwide
+                                               ({"building": "yes", "amenity": "school"}, False, False),
+                                               ({"building": "yes", "office": "estate_agent"}, False, False),
+                                               ({"building": "garage", "amenity": "cafe"}, True, False)])
+def test_a_shops_trade_tagged_on_its_building_way_makes_it_a_shop(tags, shop, drawn):
+    """#148: an amenity of osm.SHOP_AMENITIES on the building way itself is a shop, as a shop point inside it is (35
+    town-centre businesses: Greggs, Domino's, Nationwide, The Grill): shopfronts on the walls facing the street, and
+    no front door of its own. A school or an office is not; a building with no windows draws none (nor is it one of
+    build's frontages, which take `has_windows` and `is_shop`)."""
+    w = house(tags)
+    assert meshes.is_shop(w) == shop
+    p = parts(w, street=STREET_SOUTH)
+    fronts = [m for n, m in p.items() if n.startswith("M_shopfront_") and len(m.faces)]
+    assert bool(fronts) == drawn
+    if drawn:
+        assert np.allclose(_bng(fronts[0])[1], 40.0)              # on the wall facing the street
+    doors = [m for n, m in p.items() if n.startswith("M_door_") and len(m.faces)]
+    assert bool(doors) == (meshes.has_windows(w) and not shop)   # a shop's door is in its shopfront
+
+
+STREET_FAR_SOUTH = shapely.box(-10, 16, 110, 22)  # 18 m south of the south wall: its front (FRONT_REACH_M), no shop's
+
+
+def _shop_drawn(eave, street, roof=None, id_=1, ground=None, **kw):
+    w = house({"building": "yes", "amenity": "cafe"}, id_=id_)
+    roof = roof or roofs.Roof("gabled", GROUND, eave, 3.0, "lidar")
+    return {m.visual.material.name: m for m in meshes.building_meshes([w], region(), ground or surface(), {w.id: roof},
+                                                                      street=street, **kw)}
+
+
+def _drawn(p, prefix):
+    return [m for n, m in p.items() if n.startswith(prefix) and len(m.faces)]
+
+
+def _two_wings(south, north=None):
+    """The 12 x 8 m house as two wings: across it (`north` given: a south half, n 40-44, its eaves `south`, and a north
+    half, n 44-48), or side by side along the street (a west half, e 40-46, its eaves `south`, and an east half at 3 m:
+    one storey)."""
+    if north is not None:
+        a = roofs.Wing(roofs.Frame(46, 42, 1, 0, 6, 2), "gabled", south, 1.5)
+        b = roofs.Wing(roofs.Frame(46, 46, 1, 0, 6, 2), "gabled", north, 1.5)
+    else:
+        a = roofs.Wing(roofs.Frame(43, 44, 0, 1, 4, 3), "gabled", south, 1.5)
+        b = roofs.Wing(roofs.Frame(49, 44, 0, 1, 4, 3), "gabled", 3.0, 1.5)
+    lo, hi = min(a.eave, b.eave), max(a.ridge, b.ridge)
+    return roofs.Roof("complex", GROUND, lo, hi - lo, "lidar", wings=(a, b))
+
+
+@pytest.mark.parametrize("eave", [3.0, 3.7])  # one storey; a band whose top would stand within 0.5 m of the eaves
+@pytest.mark.parametrize("street", [STREET_SOUTH, STREET_FAR_SOUTH])  # 6 m off; 18 m off, past SHOP_REACH_M
+def test_a_shop_too_low_for_the_shop_band_is_drawn_with_a_front_door(eave, street):
+    """#148: a shop draws its shopfronts in a band 3.3 m high, only under eaves 0.5 m over its top, and no door of its
+    own (its door is in its shopfront). A one-storey shop drew neither: no way in (Maximum Diner, Millets, McDonald's,
+    Co-op Food; Relish Bar And Grill of those #148 makes shops; Bluauto and the Scout Hut, set back from their street).
+    It is drawn as any building with windows: its front door at the floor facing the street, its windows from the
+    floor."""
+    p = _shop_drawn(eave, street)
+    assert not _drawn(p, "M_shopfront_")
+    doors = _drawn(p, "M_door_")
+    assert len(doors) == 1
+    e, n, z = _bng(doors[0])
+    assert np.allclose(n, 40.0) and z.min() == pytest.approx(GROUND)  # on the wall facing the street, at the floor
+    assert _bng(_drawn(p, "M_facade_")[0])[2].min() == pytest.approx(GROUND)  # windows from the floor
+    tall = _shop_drawn(5.6, STREET_SOUTH)
+    assert _drawn(tall, "M_shopfront_") and not _drawn(tall, "M_door_")  # the same shop with a band: its shopfront
+    # with no street surfaces, only a carriageway, every wall may take a shopfront (building_part_groups' default)
+    assert len(_drawn(_shop_drawn(eave, None, roads=street), "M_door_")) == 1
+
+
+class _FrontSlope:
+    """Ground falling 0.1 m per metre northwards, away from the street: the house's front (n = 40) 0.8 m over its
+    back, so its floor (at the front) stands over its lowest ground."""
+
+    def sample(self, e, n):
+        return GROUND + 0.1 * (40.0 - np.asarray(n, dtype=float))
+
+
+@pytest.mark.parametrize("eave, band", [(3.79, False), (3.81, True)])  # over the floor
+@pytest.mark.parametrize("sloped", [False, True])
+@pytest.mark.parametrize("near", [True, False])  # a street 6 m off its front; 18 m off, past SHOP_REACH_M
+def test_a_shop_draws_its_shopfront_or_its_door_either_side_of_the_band_s_clearance(eave, band, sloped, near):
+    """#148: the band needs eaves SHOP_CLEAR_M (0.5 m) over its 3.3 m top, read from the floor at the front (on a slope
+    falling away from the street, over the lowest ground, where the roof's heights are read from). Just under that,
+    the shop has its door; just over, its shopfront on a wall facing a street, or with none facing one its blank band
+    (#154). Never neither but there."""
+    ground = _FrontSlope() if sloped else surface()
+    base = float(ground.sample(46.0, 48.0))  # the roof's heights over the back's ground: 0.8 m under the floor sloped
+    roof = roofs.Roof("gabled", base, eave + GROUND - base, 3.0, "lidar")
+    stats = {}
+    p = _shop_drawn(eave, STREET_SOUTH if near else STREET_FAR_SOUTH, roof=roof, ground=ground, stats=stats)
+    assert bool(_drawn(p, "M_shopfront_")) == (band and near)
+    assert bool(_drawn(p, "M_door_")) == (not band)
+    assert stats.get("shopfronts", 0) == (band and near)  # the manifest counts the shopfronts drawn, not the shops
+
+
+def test_a_shop_whose_low_wing_alone_faces_the_street_is_drawn_with_a_front_door():
+    """#148, review: a shop with its low wing on the street and a wing tall enough for the band behind it drew its
+    band on the tall wing's walls (no shopfront: none faces the street), its low wing's windows from the floor, and no
+    door (Amira's Kitchen, Fuller & Scott, Thorne). A shop that draws no shopfront though a wall of it faces a street is
+    drawn as any building with windows, its front door included."""
+    p = _shop_drawn(3.0, STREET_SOUTH, roof=_two_wings(3.0, 5.6))
+    assert not _drawn(p, "M_shopfront_")
+    doors = _drawn(p, "M_door_")
+    assert len(doors) == 1 and np.allclose(_bng(doors[0])[1], 40.0)  # on the wall facing the street
+    behind = _shop_drawn(3.0, STREET_FAR_SOUTH, roof=_two_wings(3.0, 5.6))  # no wall facing a street: its blank
+    assert not _drawn(behind, "M_shopfront_") and not _drawn(behind, "M_door_")  # band on the tall wing, as before
+
+
+@pytest.mark.parametrize("id_", [1, 2, 3])  # its door's point a quarter, three quarters and half way along the front
+def test_a_shop_with_a_shopfront_draws_no_door_on_its_low_wing(id_):
+    """#148: a shop with a tall wing and a one-storey wing side by side on the street draws its shopfront on the tall
+    wing and the low wing's windows from the floor; its door is in its shopfront, wherever its front door's point."""
+    p = _shop_drawn(5.6, STREET_SOUTH, roof=_two_wings(5.6), id_=id_)
+    assert _drawn(p, "M_shopfront_")
+    assert not _drawn(p, "M_door_")
+
+
+def test_a_shop_with_no_wall_facing_a_street_keeps_its_blank_band():
+    """#148 leaves this shop as it was: tall enough for the band but with no wall within SHOP_REACH_M of a street (11
+    units on Bell Lane, west-park), it draws the band as plain wall all round, its windows above, and no door
+    (a shopfront on a wall facing a car park or a yard is #154's)."""
+    stats = {}
+    p = _shop_drawn(5.6, STREET_FAR_SOUTH, stats=stats)
+    assert not _drawn(p, "M_shopfront_") and not _drawn(p, "M_door_")
+    assert _bng(_drawn(p, "M_facade_")[0])[2].min() == pytest.approx(GROUND + textures.SHOP_BAND_M)
+    assert not stats.get("shopfronts")  # a shop, drawing none
+
+
+def test_a_shop_faces_a_street_straight_out_from_a_wall_within_shop_reach():
+    """#148: whether a shop that draws no shopfront takes its front door reads its walls outward, as street_wall reads
+    them for a shopfront, however its outline runs; a street 18 m off is past SHOP_REACH_M."""
+    from shapely.geometry.polygon import orient
+    deep = shapely.box(40, 40, 52, 60)  # 20 m deep: from its back wall, inward, the street is out of reach
+    assert meshes._faces_street(deep, STREET_SOUTH)
+    assert meshes._faces_street(orient(deep, -1.0), STREET_SOUTH)
+    assert meshes._faces_street(deep, shapely.box(-10, 24, 110, 28))  # 12 m off: within reach
+    assert not meshes._faces_street(deep, STREET_FAR_SOUTH)
+
 
 def test_a_door_in_the_end_bay_leaves_the_corners_and_the_eaves_clean():
     """Reviewer: 82 % of doors put a vertex half way up a corner (T-junction against the side wall)."""
@@ -695,6 +835,60 @@ def test_no_built_facade_shopfront_or_door_reaches_below_its_floor(region_id):
     for name, g in scene.geometry.items():
         if g.visual.material.name.startswith(("M_facade_", "M_shopfront_", "M_door_")):
             assert g.visual.uv[:, 1].min() >= -1e-6, f"{region_id} {g.visual.material.name}"
+
+
+# #148: businesses on the High Street whose own way names their trade (no shop point inside): Greggs, Domino's,
+# Nationwide, Star of Bengal, The Grill; each fronts the street
+TRADES_ON_THE_WAY = {416513580: "fast_food", 420010942: "fast_food", 420010945: "bank", 420010946: "restaurant",
+                     424171392: "fast_food"}
+# #148: shops that can draw no shopfront on a wall facing their street (one storey, or only a low wing on the street)
+SHOPS_WITH_A_DOOR = {421838016: "Millets", 274789603: "McDonald's", 460094861: "Amira’s Kirchen",
+                     468507870: "Fuller & Scott"}
+
+
+@regions.needs("town-centre")
+def test_the_high_streets_businesses_tagged_on_their_own_way_draw_shopfronts():
+    """#148 on the real build: 35 town-centre businesses carry their amenity on the building way, not as a point
+    inside it, and drew no shopfront. Each of these draws shopfront glass on its own walls and no front door there.
+    And shops that can draw no shopfront on a wall facing their street, which drew neither, draw their front door. A
+    wall's triangles are a building's where, 0.25 m in from the wall, they stand inside its outline as drawn (OSM
+    shifted by the built region's alignment): the next shop's shopfront can stand within 0.3 m of this one's outline
+    (Wildfire Vape's, 15.7 m^2 along Millets', review). The manifest counts the buildings that draw a shopfront."""
+    from vuckfield import align, osm
+    r = Region.load("town-centre")
+    a = regions.manifest("town-centre")["osm_alignment"]
+    field = align.ShiftField([(r, (a["dx_east_m"], a["dy_north_m"]))] + [
+        (Region.load(o), (v["dx_east_m"], v["dy_north_m"])) for o, v in a.get("nearby", {}).items()])
+    raw = osm.read_ways(r.cache_dir / "map.osm")
+    owned = align.warp_ways(osm.buildings(raw, r), field)
+    ways = {w.id: w for w in owned if w.id in TRADES_ON_THE_WAY or w.id in SHOPS_WITH_A_DOOR}
+    assert {i: w.tags.get("amenity") for i, w in ways.items() if i in TRADES_ON_THE_WAY} == TRADES_ON_THE_WAY
+    assert {i: w.tags.get("name") for i, w in ways.items() if i in SHOPS_WITH_A_DOOR} == SHOPS_WITH_A_DOOR
+    scene = trimesh.load(regions.path("town-centre") / "buildings.glb", force="scene", process=False)
+    tree = shapely.STRtree([w.polygon() for w in owned])
+
+    def owned_area(prefix):  # way id -> m^2 of this material's wall triangles on its own walls
+        out = {}
+        for g in scene.geometry.values():
+            if not g.visual.material.name.startswith(prefix):
+                continue
+            c, nrm = g.triangles_center, g.face_normals
+            h = np.c_[nrm[:, 0], -nrm[:, 2]]  # the wall's outward normal in plan (east, north)
+            wall = np.linalg.norm(h, axis=1) > 0.3
+            h = h[wall] / np.linalg.norm(h[wall], axis=1)[:, None]
+            pts = shapely.points(c[wall, 0] + r.origin_e - 0.25 * h[:, 0], r.origin_n - c[wall, 2] - 0.25 * h[:, 1])
+            for p, k in zip(*tree.query(pts, predicate="within")):
+                out[owned[k].id] = out.get(owned[k].id, 0.0) + float(g.area_faces[wall][p])
+        return out
+    shopfront, door = owned_area("M_shopfront_"), owned_area("M_door_")
+    for i, w in ways.items():
+        if i in TRADES_ON_THE_WAY:
+            assert shopfront.get(i, 0.0) > 5.0, f"{i} {w.tags.get('name')}: no shopfront"
+            assert door.get(i, 0.0) == 0.0, f"{i} {w.tags.get('name')}: a front door of its own"
+        else:
+            assert shopfront.get(i, 0.0) == 0.0, f"{i} {w.tags.get('name')}: a shopfront"
+            assert door.get(i, 0.0) > 1.0, f"{i} {w.tags.get('name')}: no way in"
+    assert regions.manifest("town-centre")["counts"]["shopfronts"] == len(shopfront)
 
 
 def _ground_under(terrain, xz):

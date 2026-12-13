@@ -17,7 +17,7 @@ from shapely.geometry import LineString, MultiLineString, Polygon, box
 from shapely.geometry.polygon import orient
 
 from . import aerial, bridges, roofs, steps, textures
-from .osm import Way
+from .osm import SHOP_AMENITIES, Way
 from .region import Region
 from .terrain import Terrain
 
@@ -989,6 +989,15 @@ def _facing(p0: np.ndarray, p1: np.ndarray, street, reach: float) -> np.ndarray:
     return out
 
 
+def _faces_street(outline: Polygon, street) -> bool:
+    """Does a wall of the outline face a street within SHOP_REACH_M (_facing, from its middle), as building_part_groups'
+    street_wall reads a wall for a shopfront (#148)? With no street, every wall is taken to face one, as there."""
+    if street is None:
+        return True
+    ring = np.asarray(orient(outline, 1.0).exterior.coords)
+    return bool(np.isfinite(_facing(ring[:-1], ring[1:], street, SHOP_REACH_M)).any())
+
+
 def front_door(way: Way, roads, street=None, public=None, skip=()) -> tuple[float, float] | None:
     """Where the front door goes (BNG), on the front wall: the one with the nearest public road straight in front
     of it; failing that any road (a service lane), then the nearest street or path; failing that (nothing within
@@ -1153,8 +1162,10 @@ def has_windows(way: Way) -> bool:
 
 
 def is_shop(way: Way, shops: frozenset[int] = frozenset()) -> bool:
-    """Tagged as one, or a shop/cafe/pub/bank point lies inside it (`shops`, from build)."""
-    return way.id in shops or "shop" in way.tags or way.tags.get("building") in SHOP_BUILDINGS
+    """Tagged as one (`shop`, a retail building, or a shop's trade on its own way: an amenity of SHOP_AMENITIES, as
+    Greggs and The Grill are, #148), or a shop/cafe/pub/bank point lies inside it (`shops`, from build)."""
+    return (way.id in shops or "shop" in way.tags or way.tags.get("building") in SHOP_BUILDINGS
+            or way.tags.get("amenity") in SHOP_AMENITIES)
 
 
 def building_roof(way: Way, surface: TerrainSurface, fitted: dict[int, roofs.Roof]) -> roofs.Roof:
@@ -1175,10 +1186,11 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
     buildings without one get tag/default heights. `override` forces one material for walls and
     roof (landmarks: the whole building stays highlighted). street: the street and path surfaces, roads: the
     carriageways (BNG, not cut to the region, so a road across a seam still counts): a house gets its front door
-    on its front wall (front_door), a shop its shopfronts only on walls facing a street, and both count their
-    storeys from the ground at the front (#0026). stats: gets "front_doors", the doors drawn, and "doors_kept_low",
-    those whose sill could not rise to the ground across them (`door_ground`). seen: roofs seen in
-    the aerial photo by way id (roof_choice). choices: roof materials by way id (roof_choices: semis matched, #63);
+    on its front wall (front_door), a shop its shopfronts only on walls facing a street (one drawing none: a front
+    door as a house, unless a blank band, #148), and both count their storeys from the ground at the front (#0026).
+    stats: gets "front_doors", the doors drawn, and "doors_kept_low", those whose sill could not rise to the ground
+    across them (`door_ground`); "shopfronts", the buildings drawing one. seen: roofs seen in the aerial photo by
+    way id (roof_choice). choices: roof materials by way id (roof_choices: semis matched, #63);
     a way not in it takes its own roof_choice. walls: wall kinds by way id (wall_choices: semis matched); a way not in
     it takes its own wall_material. drawn: the ground as drawn, streets on the terrain (steps.DrawnGround), which front
     steps are planned on (#92; default `surface`)."""
@@ -1220,9 +1232,9 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         shop = facade and is_shop(way, shops)
         front = (front_door(way, roads, street, public) if (facade and (street is not None or roads is not None))
                  else None)
-        door = None if shop else front
         # The ground floor is at the street, not at the lowest corner: on a slope the front door would be buried.
         floor_z = max(lowest, float(surface.sample(*front))) if front else lowest
+        door = None if shop else front
         wall = override or walls.get(way.id) or wall_material(way, roof, shops)
 
         def parts(floor, at=None):  # the building drawn with its floor at `floor`, its door at `at` (default `door`)
@@ -1232,6 +1244,16 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                                               door=door if at is None else at, clad=wall in textures.UPPER,
                                               wall_ground=wall_ground if facade else None)
         g = parts(floor_z)
+        # #148: a shop draws its shopfronts only on the walls facing a street of wings tall enough for the shop band.
+        # One that draws none, and has no band at all (one storey: Maximum Diner, Millets) or a wall facing a street
+        # (only its low wing on the street: Amira's Kitchen), is drawn as any building with windows, its front door
+        # included, not with no way in. One with a band and no wall facing a street keeps its blank band (#154).
+        if shop and not len(g["shopfront"].faces) and (
+                not roofs.shop_band_fits(roof, floor_z, textures.SHOP_BAND_M) or _faces_street(way.polygon(), street)):
+            shop, door = False, front
+            g = parts(floor_z)
+        if stats is not None and len(g["shopfront"].faces):
+            stats["shopfronts"] = stats.get("shopfronts", 0) + 1  # drawn, not every shop: the manifest's count
         # #91: a door drawn against a building (the next house's wall: front_door's wall shares it) goes to the next
         # best wall; with none free it stays where it was, counted. Then its floor follows it (below). #131: but to a
         # free bay of its own wall (_other_bays: nearest its point first; each bay tested where its door would be drawn

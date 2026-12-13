@@ -4422,3 +4422,76 @@ Consequences:
 
 UNVERIFIED in Unreal until a check shoots `127-markings.json` (how 5 mm of paint reads, on the red High Street too).
 Revisit if a mark is seen floating or sunk, or a seam's dash does not meet.
+## D148.1: A shop's trade on its own building way makes it a shop; a shop that can draw no shopfront has a front door
+2026-12-13. #148. Amends #0009's shops, and D147.1's note that the frontage fills leave these buildings alone.
+1. **`meshes.is_shop` reads an amenity of `osm.SHOP_AMENITIES` on the building way itself**, as `read_shop_points`
+   reads it on a node inside the building. It is the constant `streets.plan`'s `trades` reads for the flags (D147.1),
+   not a second list.
+   - Such a building draws its shopfront on the walls facing a street, and no front door of its own (#0026).
+   - `build.py`'s `frontages` follow `is_shop`, so the pavement is run up to these as to any shop (streets' frontage
+     fill, gaps under SHOP_GAP_M).
+2. **A shop that draws no shopfront is drawn as any building with windows** (its windows from the floor, and its front
+   door) **where it has no band at all, or a wall facing a street.** `building_part_groups` draws a shopfront only on
+   the walls facing a street (SHOP_REACH_M) of a wing whose eaves stand SHOP_CLEAR_M (0.5 m) over the 3.3 m band, so it
+   draws none:
+   - on a one-storey shop, near its street or set back (no band: `roofs.shop_band_fits`);
+   - on a shop whose only wing tall enough for the band stands back from the street, its low wing in front
+     (`_faces_street`, read as `street_wall` reads a wall).
+
+   Such shops drew no shopfront and no door: no way in. `building_meshes` reads what the shop drew, then draws it
+   again as a building with windows.
+   - A shop with a band and no wall facing a street keeps its blank band, as before (#154).
+3. **The manifest's `counts.shopfronts` counts the buildings that draw a shopfront**, not every shop.
+
+Why:
+- **The gap.** 40 owned buildings in five regions carry their trade on the building way, with no shop point inside:
+  - town-centre 35: Greggs, Domino's, Nationwide, The Grill...;
+  - new-town 1: Kams Fish Bar;
+  - budletts 2, nursery-lane 1, ringles-cross 1.
+
+  They drew house windows and a front door among the High Street's shopfronts.
+- **Who draws one now.** Three of the 40 are landmarks and draw no facade: The Highlands, the Ringles Cross pub, The Pig
+  And Butcher. Of the other 37, 34 now draw a shopfront.
+- **Who draws none.** The other three keep their windows and door:
+  - Maximum Diner and Relish Bar And Grill: one storey;
+  - Amira's Kitchen: a low wing on the street, a tall wing behind.
+- **The doors given back.** 21 shops had drawn no shopfront and no door:
+  - town-centre 13: McDonald's, Millets, Costcutter, Fuller & Scott...;
+  - west-park 4: SLM Toyota, SETYRES...;
+  - nursery-lane 2: Co-op Food, Thorne;
+  - ringles-cross 1: Bluauto;
+  - budletts 1.
+
+Rejected:
+- **`office=*` too** (16 more in town-centre: estate agents, solicitors). D147.1 left them out of the flags for the same
+  reasons, and an office point inside a building makes no shopfront either.
+- **A front door for every shop that draws no shopfront** (the first version). It also redrew 11 units on Bell Lane
+  (west-park), each tall enough for the band but with no wall near a street: windows from the floor and a house's door
+  on a tyre fitter and a self-storage block, where they had a blank band. Their look is #154's question (a shopfront on
+  a wall facing a car park or a yard).
+- **Deciding before drawing, from the eaves** (the second version: a door where no wing's eaves clear the band). A
+  shop whose tall wing stands back from the street passed it and drew neither: Amira's Kitchen lost the door it had
+  on main, and Fuller & Scott and Thorne stayed without one (review).
+- **Only where a wall faces a street** (the third version: the street clause alone, without the second's eaves test,
+  which the review's tested fix had kept). One-storey shops set back further than SHOP_REACH_M (Bluauto, the Scout
+  Hut) lost the door the second version gave them.
+- **A lower shop band for a one-storey shop.** Its 3.3 m tile would be cut; drawing that is the textures lane's.
+
+Consequences:
+- **Changes by region**, against main's build (31b95c1), every region rebuilt:
+  - **town-centre:**
+    - buildings: shopfronts +1,732 m², front doors 1,838 to 1,819;
+    - roads: paving 9,039 to 9,435 m² (+396 m² of frontage fill, most at Greggs and Aroma, Domino's and Nationwide,
+      PizzaExpress), kerbs +2.6 m², kerb faces re-cut at about 20 places, net about zero;
+    - terrain: re-shaped under the fills, 7 patches of grass.
+  - **new-town, nursery-lane, ringles-cross, budletts, west-park:** buildings.glb only.
+  - **The other five regions:** their glbs unchanged; harlands' and hempstead's `counts.shopfronts` 1 to 0.
+- **Neighbours.** The only building not a shop to change is Cranwell Wealth Solutions (422954705), where a fill now
+  reaches its front: its floor and door rise 0.17 m onto the paving, its two rows of windows the same.
+- **Fuller & Scott's new door** (468507870) is town-centre's one door on the terrain (`doors_on_terrain` 0 to 1, #94):
+  1.44 m tall under eaves 1.49 m over its floor, its sill 0.14-0.16 m under the paving in front. Camera
+  `fuller-scott-door`; the owner's eye decides whether a door that low is better than none.
+- **`counts.shopfronts`** falls to the shopfronts drawn: town-centre 148 (not the 164 shops), west-park 58 (73),
+  nursery-lane 1 (3), ringles-cross 0 (1); every landmark shop draws none.
+- UNVERIFIED in Unreal until a check shoots `148-trade-shopfronts.json` (10 cameras).
+- Revisit with #154, and if the owner finds a one-storey shop's house windows wrong.

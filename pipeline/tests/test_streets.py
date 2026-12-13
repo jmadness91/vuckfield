@@ -1861,8 +1861,9 @@ def test_neighbours_decide_a_stretch_between_flags_across_their_seam_alike():
                                          ({"building": "garage", "amenity": "cafe"}, False)])
 def test_a_shops_trade_tagged_on_its_building_way_makes_its_pavement_flags(tags, flags):
     """#147: an amenity of SHOP_AMENITIES on the building way itself is a shop to the flags, as a shop point inside it
-    is (`meshes.is_shop` reads only `shop`, a retail building or such a point): Greggs, The Grill. An office, a school
-    and a building with no windows are not. Not given as a frontage: the gap to it is paved only as for any other."""
+    is: Greggs, The Grill. An office, a school and a building with no windows are not. Given here without frontages
+    (build gives them as frontages: `meshes.is_shop` reads `shop` and `amenity` in osm.SHOP_AMENITIES, #148), the gap
+    to it is paved only as for any other."""
     b = Way(5, tags, [(40, BACK + 1), (60, BACK + 1), (60, BACK + 11), (40, BACK + 11), (40, BACK + 1)])
     plan = streets.plan([STREET], [b], [], region())
     assert _piece(plan, 50, 100 + HALF + 1.0) == ("paving" if flags else "footway")

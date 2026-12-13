@@ -403,7 +403,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             "buildings_past_world_edge": sum(1 for f in footprints.values() if f.difference(world_area).area > 1e-6),
             "unnamed_buildings": sum(1 for w in buildings if "name" not in w.tags),
             "buildings_from_relations": sum(1 for w in buildings if w.id < 0),
-            "shopfronts": sum(1 for w in buildings if meshes.has_windows(w) and meshes.is_shop(w, shops)),
+            "shopfronts": door_stats.get("shopfronts", 0),  # buildings drawing one (#148: not every shop can)
             "with_windows": sum(1 for w in buildings if meshes.has_windows(w)),
             "front_doors": door_stats.get("front_doors", 0),  # drawn, not just placed
             # #91: doors moved off a wall with a building straight in front of them, and those with no free wall; #131:

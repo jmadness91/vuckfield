@@ -1950,6 +1950,15 @@ def crease_length(footprint: Polygon, roof: Roof) -> float:
     return sum(float(np.hypot(*(p1 - p0))) for segs in _creases(slopes).values() for p0, p1 in segs) / 2  # both sides
 
 
+SHOP_CLEAR_M = 0.5  # a shop band is drawn only under eaves this far over its top
+
+
+def shop_band_fits(roof: Roof, floor_z: float, band: float) -> bool:
+    """Whether any of the roof's wings has its eaves high enough over a floor at `floor_z` for a shop band `band` high:
+    building_part_groups draws the band (a shopfront where the wall faces a street) only under those (#148)."""
+    return any(floor_z + band < roof.ground + w.eave - SHOP_CLEAR_M for w in (roof.wings or [roof]))
+
+
 def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tuple[float, float],
                          floor_z: float | None = None, facade: bool = False,
                          shop_band: float | None = None, street_wall=None,
@@ -1978,7 +1987,7 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
     eaves = [roof.ground + w.eave for w in wings]
 
     def shop_top_of(k):  # each wing's walls: a shop band only under eaves high enough for it
-        return floor_z + shop_band if (facade and shop_band and floor_z + shop_band < eaves[k] - 0.5) else None
+        return floor_z + shop_band if (facade and shop_band and floor_z + shop_band < eaves[k] - SHOP_CLEAR_M) else None
 
     def start_of(k):  # where a wing's storeys of windows start: the floor, or the shop band's top
         st = shop_top_of(k)

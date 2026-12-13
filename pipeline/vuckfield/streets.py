@@ -785,7 +785,8 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
     out.carriageway = carriageway.intersection(bbox)
     out.paved = drawn.intersection(bbox)
     # #147: a building whose own way names a shop's trade (an amenity of SHOP_AMENITIES, as a shop point inside it
-    # would) is a shop to the flags too; its frontage gap is paved only as any other building's (fronts, above)
+    # would) is a shop to the flags too. `meshes.is_shop` reads `shop` and such an amenity on the way (#148), so build
+    # gives these as frontages anyway; this keeps them shops for a caller that does not
     trades = [b.polygon() for b in buildings if b.closed and b.tags.get("amenity") in SHOP_AMENITIES
               and meshes.has_windows(b) and b.polygon().is_valid and b.polygon().intersects(reach)]
     out.paved_by = paved_by(drawn.intersection(bbox.buffer(PIECES_REACH_M, join_style="mitre")), foot_ways,

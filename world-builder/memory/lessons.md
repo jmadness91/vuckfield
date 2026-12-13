@@ -670,6 +670,31 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-13 (buildings, #41): the review needs HEAD's build, not its full pytest. I ran the full suite (16.5 min)
   beside the reviewer, then its notes changed the code and town's f923385 landed: the gate's build (8 min) and pytest
   (15.4 min) ran again in the push turn. Build HEAD for the review; run the full pytest once, in the turn.
+- **2026-12-13 (buildings, #148): a fallback for the case in hand redraws every building in its class; list the class
+  before writing it.** "A shop that draws no shopfront keeps its door" was meant for three one-storey diners, and the
+  whole-world diff showed it also redrew 11 units on Bell Lane (tall enough for the band, no wall near a street) from a
+  blank band to a house's windows and door. List the class from the pipeline's own values before writing the rule:
+  recording every `building_part_groups` call on a capture answers "why does X draw Y" in 2 min (review, `rv148\`).
+- **2026-12-13 (buildings, #148, review FAIL): a predicate that imitates the drawing leaves gaps where the two
+  differ; a fix must keep what the version it replaces got right.** v2 gave a door where "no wing's eaves clear the
+  band" (`shop_band_fits`); `building_part_groups` draws a shopfront only where such a wing's wall also faces a street,
+  so three shops whose tall wing stands back drew neither (Amira's Kitchen lost the door it had on main). v3 (my
+  reading of the review's fix: the street clause alone; its tested patch had kept v2's test) lost two doors v2 had
+  given (one-storey shops set back over 15 m). v4 reads what was drawn (no shopfront) and takes both clauses. Diff
+  each version against the last as well as main, and name every building that moves either way. My `band.py` sorted
+  shops by "facade over the wall's foot" and misread every sloped or multi-wing one.
+- **2026-12-13 (buildings, #148, re-review FAIL): run the new real-data test on the build before asking for review.**
+  It skips in `mutate.py`'s copy, so it had never run; on the build it failed (its `area_at` took any triangle
+  within 0.3 m of the outline: the next shop's shopfront). Attribute a wall's triangles by ownership (0.25 m in from
+  the wall, inside the outline), as the measuring scripts already did.
+- 2026-12-13 (buildings, #148): an unpushed decision edited in a later commit is doubled by the rebase (union merge:
+  both headings kept, D148.1 twice; check.py caught it). Rewrite it in place after the rebase (`buildings-s21\
+  redo1481.py`), or keep a decision's text out of WIP commits until the last one.
+- 2026-12-13 (buildings, s21): a capture of `building_meshes`' arguments for town-centre took 13 min beside another
+  lane's build (6 min on an idle PC), and re-running a stage on it takes ~3.5 min. Capture once per session, at the
+  start, while the PC is quiet; every later scan (#153's four) reads it.
+- 2026-12-13 (buildings, s21): one waiter at a time includes a foreground one. A second until-loop started while the
+  first waited in the background, the harness moved it to the background too, and both polled one build.
 
 ## Textures
 
