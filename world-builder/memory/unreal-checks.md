@@ -9,6 +9,42 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-13 20:05-20:23, -Quick on e29ad25 (town's #143 d7aadbb and #145 9f90dca D145.1, textures' #127 step 4 0446547 D127.5, buildings' #148 d48cd65 D148.1; unreal's experiment.py 8c51cdd, outside the fingerprint; docs since 31b95c1): AUTOMATION PASS, QUICK-VERIFIED
+- 17.8 min (17.6 on 31b95c1), by phase:
+  - pipeline 14.2: -Jobs 4, all 11 regions rebuilt for code in 13.6 min, then world, surround and plan.
+    town-centre 815 s is the critical path (806 on 31b95c1); the others took 22-264 s.
+  - befores 0.65: 25 cameras of four files, 20:06:07-20:06:46, as the editor came up.
+  - 10 pre-imports during the pipeline, 20:11:13-20:17:49.
+  - world 1.2: town-centre's import, then the level, to 20:20:42.
+  - shots 1.0: 42 world views, 20:20:49-20:21:50.
+  - afters 0.6: 25 cameras, 20:21:55-20:22:31.
+  - #128's diagnostic 0.05; smoke walk 0.2 (149 of 150 m); quit, record and reports 0.1.
+- PC at launch (20:05, `Win32_Process`): textures' `mutate.py` (from 19:57) and a 3-file pytest (20:04:59), and
+  town's scratch script (20:04). Town's Blender preview had ended by 19:59. No other editor; the queue was empty.
+- New bytes (#146):
+  - buildings.glb and roads.glb in every region but forge-rise;
+  - landmark roads in forge-rise, new-barn-lane, new-town, nursery-lane, ridgewood and town-centre;
+  - town-centre's terrain.
+
+  121 files as then. `imports: 31 imported, 175 reused`.
+- Diff `reports\quick-e29ad25\` against 31b95c1's world shots: 1 of 42 over 1.0 %, world/hempstead--aerial 1.23 %.
+  It is #128's streaming view: the far town is softer, and the band of crowns east of it is thinner. The rest are
+  0.98 % or less, the aerials the highest (the markings on every road, and softness). This session came up
+  **soft** (#128: Laplacian energy ratio to 31b95c1 median 1.55, 1.37-1.64, all 42 sharper then). The world diff
+  is therefore soft against sharp. The pairs are like for like, because their befores and afters were both shot
+  this session.
+- Pairs, judged in each captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+  - `127-markings-e29ad25`: as meant. Centre lines read crisp at eye level, on grey and on the red High Street; the
+    give-way pairs sit on each side road's approach half; the dashes run on across the town-centre/new-town seam.
+    The auto tags say "no visible change": the quarter-size diff misses thin lines.
+  - `143-road-edge-skirts-e29ad25`: as meant. 02: a 1.4 m gap in the carriageway edge's dark skirt line closed.
+  - `145-street-slits-e29ad25`: nothing worse. No slit is visible before or after, even from 0.7 m, so the pairs
+    cannot show the fix. 02 shows a diagonal boundary between two asphalt grain scales in both shots; it is not
+    #145's.
+  - `148-trade-shopfronts-e29ad25`: as meant. Shopfronts where houses' windows and doors were, and the flags run up
+    to them; doors on Millets, Fuller & Scott and SETYRES. One note: a small grass wedge is left at a side road's
+    corner where the new fill meets the footway (05).
+
 ## 2026-12-13 16:30-16:48, -Quick on 31b95c1 (town's #147 f923385 D147.1 and #97 d16f957 D97.1, textures' #127 step 3 621f7a8 D127.4, buildings' #41 44e9bc0 D41.2 + D41.3; docs since 9223d56): AUTOMATION PASS, QUICK-VERIFIED
 - 17.6 min (18.6 on 73a3168): pipeline 14.1 (16:30:32-16:44:39; -Jobs 4, all 11 regions rebuilt for code, 13.5
   min, then world, surround and plan; town-centre 806 s the critical path, against 741 on 73a3168 and 607 on 18ef948;

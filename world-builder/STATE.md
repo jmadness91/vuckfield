@@ -42,15 +42,15 @@ Run by the unreal lane only, at the coordinator's call, in tiers (D89): 1 the co
 `-Quick` per batch (world level only; QUICK-VERIFIED); 3 `-Full` daily (and whenever `unreal/` changes). Cameras
 for each visual change: `world-builder\cameras\<issue>-<slug>.json`, committed with it; the next check pairs them.
 Every run, with phase times and pair folders: `world-builder/memory/unreal-checks.md`.
-- Last run: 2026-12-13 16:30-16:48, **-Quick on 31b95c1** (town's #147 f923385 D147.1 and #97 d16f957 D97.1,
-  textures' #127 step 3 621f7a8 D127.4, buildings' #41 44e9bc0 D41.2/D41.3): **AUTOMATION PASS, QUICK-VERIFIED**,
-  17.6 min: pipeline 14.1 (all 11 rebuilt; town-centre 806 s), befores 0.6 (23 cameras), world 1.2, shots 1.0,
-  afters 0.5, smoke walk 0.2. 1 of 42 world views over 1.0 %: hempstead--seam-west-framfield-road 7.1 % (#97). A
-  sharp session like 9223d56's (#128: energy ratio median 1.000), so the diff is like for like. Four pairs, all as
-  meant: `unreal\Saved\Vuckfield\pairs\{127-flags,147-high-street-flags,41-one-side-trims,97-framfield-terrace}-31b95c1\`.
-- Before it: 2026-12-13 13:05-13:43, **-Full on 9223d56** (the uproject names UE 5.8; docs since 18ef948):
-  **PASS**, 37.5 min.
-- **Main is verified up to 9223d56** (full) and **quick-verified up to 31b95c1**. Next full due by 13:05 on
+- Last run: 2026-12-13 20:05-20:23, **-Quick on e29ad25** (town's #143 d7aadbb and #145 9f90dca D145.1, textures'
+  #127 step 4 0446547 D127.5, buildings' #148 d48cd65 D148.1): **AUTOMATION PASS, QUICK-VERIFIED**, 17.8 min:
+  pipeline 14.2 (all 11 rebuilt; town-centre 815 s), befores 0.65 (25 cameras), world 1.2, shots 1.0, afters 0.6,
+  smoke walk 0.2. 1 of 42 world views over 1.0 %: hempstead--aerial 1.23 % (#128's far crowns and a soft session).
+  A soft session (#128: 1.55x below 31b95c1's energy), befores and afters alike. Four pairs, as meant (145: no slit
+  to see before or after): `unreal\Saved\Vuckfield\pairs\{127-markings,143-road-edge-skirts,145-street-slits,148-trade-shopfronts}-e29ad25\`.
+- Before it: 2026-12-13 16:30-16:48, **-Quick on 31b95c1**: **PASS**, 17.6 min. Last full: 13:05-13:43 on
+  9223d56, **PASS**, 37.5 min.
+- **Main is verified up to 9223d56** (full) and **quick-verified up to e29ad25**. Next full due by 13:05 on
   2026-12-14, called at a pause (D108.10), or sooner if `unreal/` changes.
 
 ## Owner asks

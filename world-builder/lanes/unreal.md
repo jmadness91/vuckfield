@@ -1,13 +1,13 @@
 # Lane: unreal
 
-Last updated: 2026-12-13 (session 21: #156's SLW spike, SLW works under SM5 (D156.1); #159 designed)
+Last updated: 2026-12-13 (session 21: #156's SLW spike (D156.1); #159's PCG tooling; the -Quick on e29ad25 PASS)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
 Runs the Unreal check for every lane: the only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- **Main is verified up to 9223d56** (full, 37.5 min) and **quick-verified up to 31b95c1** (16:30-16:48, 17.6 min).
+- **Main is verified up to 9223d56** (full, 37.5 min) and **quick-verified up to e29ad25** (20:05-20:23, 17.8 min).
   Next full due by 13:05 on 2026-12-14, at a pause (D108.10), or sooner if `unreal/` changes (`check_plan.UNREAL_SIDE`).
   The owner walks `L_uckfield` (and adds Fab packs, D155.2) in this worktree's project between checks: `tasklist`
   before any launch; never import or rebuild under the owner's editor.
@@ -16,8 +16,8 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   run-<sha>.log; Pop-Location`. One Monitor on the log; keep alive in the foreground with `waitfor.py LOG REGEX 160`
   (165 s chunks at most). Phases: `phases.py` on a copy of `Saved\Logs\Vuckfield.log`; the levels per step:
   `scratchpad\unreal-s19\levels_split.py`. List the PC's Python jobs (`Win32_Process` command lines) at launch.
-  - Tier 2 `-Quick`: world level only, viewpoints near the change, 150 m smoke walk. 17.6 min on 31b95c1 (pipeline
-    14.1 of it, all 11 rebuilt).
+  - Tier 2 `-Quick`: world level only, viewpoints near the change, 150 m smoke walk. 17.8 min on e29ad25 (pipeline
+    14.2 of it, all 11 rebuilt; town-centre 815 s).
   - Tier 3 `-Full`: 37.5 min on 9223d56 (nothing rebuilt): pipeline 0.9, levels + world 10.1, shots 4.0, walks 21.9.
     55.8 on 18ef948 (bytes changed): pipeline 10.7, levels + world 17.8 of which 12.3 deleting earlier import
     folders (#149).
@@ -39,13 +39,14 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
 ## Done this session (21)
 - #156 step 1, the Single Layer Water spike (18:48-18:58, `Saved\Vuckfield\experiments\slw-156\`, contact sheets
   and water crops in its `sheets\`): **SLW renders under SM5 without Nanite** (D156.1). M_Water will be SLW (20/m
-  hides the 0.15 m bed); its fallback is opaque; translucent rejected. Verdict on #156. experiment.py gained `mat:`
-  and `plane:` ops and MATERIALS (18 of 18 mutants killed). Answered textures on #156: the map goes in water.glb's
-  own material, with world-phase UVs.
+  hides the 0.15 m bed); opaque the fallback; translucent rejected. experiment.py's `mat:`, `plane:` ops (18 of 18
+  mutants killed). Told textures on #156: the map goes in water.glb's own material, with world-phase UVs.
 - #159 designed from the 5.8 source (comment on #159): Python can build the PCG graph from nothing; each level needs
   one saved PCGWorldActor; density comes from a UV channel. The prototype's tooling is on main (8c51cdd, not yet
   run): experiment.py's `pcg:` op (22 of 22 mutants killed); its run is `scratchpad\unreal-s21\run_pcg.ps1`.
 - Answered buildings on #157: `cars.json` like `trees.json`, read by field name; the stand-ins are mine, after them.
+- **-Quick on e29ad25: PASS, QUICK-VERIFIED** (17.8 min; a soft session, #128): town's #143 and #145, textures'
+  #127 step 4, buildings' #148. Pairs judged in their captions (`pairs\*-e29ad25\`); verdicts on the four issues.
 
 ## Done earlier (sessions 4-20; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237)
 - 20: the -Quick on 31b95c1 PASS; #128's pin reviewed (FAIL, then PASS-WITH-NOTES) on wip/unreal-149; #155 (D155.2).
@@ -67,7 +68,8 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
    - Verify #149 on the first full whose bytes changed: the run log's `pruned N earlier import folders` line, and
      no `Failed to load '/Game/Vuckfield/Regions/...` at the next editor start.
    - The wip worktree `scratchpad\unreal-s19\wt149` has a `build` junction: `cmd /c rmdir` it before removing it.
-3. Then, in order: #159's PCG prototype (an experiment slot: run_pcg.ps1, ~10 min), M_Water (#156 step 4, once town's flow and textures'
+3. Then, in order: #159's PCG prototype (an experiment slot: run_pcg.ps1, ~10 min), #157's car stand-ins (after
+   buildings' first slice lands; the plan is on #157), M_Water (#156 step 4, once town's flow and textures'
    map land), #160 (driving, after the owner claims City Sample Vehicles), #161. stream-128 can retire.
 
 ## Blocked / waiting on user
