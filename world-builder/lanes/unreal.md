@@ -41,6 +41,10 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   generates around the camera on our terrain in 0.6 s (4/m²) and 1.6 s (16/m²); cost lost in the fps noise. Run 1
   found the sampler's 50 cm default extent capping every density at 1/m² in rows: fixed on main (6a1cb39, 6 of 6
   mutants). `cvar:t.MaxFPS=1000` lifts the editor's 120 fps cap for settle_frames. Verdict and shots on #159.
+- #156: COLOR_0 reaches the material as written (5.8 source; the probe in `experiments\water-156b\`). **M_Water**
+  (D156.3, `vuckfield_ue/water.py`): murky SLW flowing along COLOR_0; the importer re-parents a flowing file's glTF
+  instance onto it (textures' NormalTexture drops in). On `wip/unreal-156` (1ba607a), 31 of 31 mutants; NOT reviewed,
+  NOT on main. Experiment op `glb:<region>/<key>` swaps in a file of the current build. Shots on #156.
 
 ## Done earlier (sessions 4-21; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237, 064b070)
 - 21: #156's SLW spike (D156.1: M_Water is SLW); #159 designed and its `pcg:` op; the -Quick on e29ad25 PASS.
@@ -63,9 +67,9 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
    - Verify #149 on the first full whose bytes changed: the run log's `pruned N earlier import folders` line, and
      no `Failed to load '/Game/Vuckfield/Regions/...` at the next editor start.
    - The wip worktree `scratchpad\unreal-s19\wt149` has a `build` junction: `cmd /c rmdir` it before removing it.
-3. Then, in order: #157's car stand-ins (after buildings' first slice lands; the plan is on #157), M_Water (#156
-   step 4, MURKY (owner), once town's flow and textures' map land), #159's next slice (a real tuft, the density
-   channel: a -Full), #160 (driving, after the owner claims City Sample Vehicles), #161. stream-128 can retire.
+3. M_Water to main: the reviewer on `wip/unreal-156` (from textures' and town's side: the re-parent, NormalTexture,
+   TileM), then rebase, UE tests, push; it is Unreal-side, so the next check is a -Full. Then #157's car stand-ins
+   (after buildings' first slice lands), #159's next slice (a real tuft, the density channel), #160, #161.
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.

@@ -1175,3 +1175,9 @@ one run); "a D number is not yours until it is on main" (D108.1).
   Both showed in the summary within a minute of the run; reading them before the slot ended let a fixed second
   run (3.5 min) answer the question in the same slot instead of the next one. Even uncapped, two base shots of one
   view differed by 21 fps with another lane's build running: a cost under ~15 % needs GPU time on a quiet PC.
+- 2026-12-13 (unreal, #156): run each new editor-side function once under the fake before an editor run. The first
+  M_Water experiment (water-156, 3.5 min) built neither new material: `build_material` bound a local `water` (the
+  SLW output node) that shadowed the new `water` module (UnboundLocalError), and the If node's pins go by their short
+  names (`A > B`, `A < B`; MaterialGraphNode.cpp GetShortenPinName), not the property names. The first is a
+  Python error a fake-unreal call would have raised in a second; the second needs the editor, but a grep of the
+  engine source for the pin name, as for every new node type, takes one minute. The rerun (water-156b) passed.
