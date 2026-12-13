@@ -1,0 +1,43 @@
+{
+  "issue": 145,
+  "lane": "town",
+  "what": "#145: the street tops are triangulated by constrained Delaunay and their vertices under 2 mm apart welded, so sliver_free no longer drops thin triangles out of them; the slits that left (thin dark lines through the road and pavement, where the ground below showed) close. Over the 11 regions the holes over 0.1 mm wide in the street tops fall from 1,805 (3.5 km) to 372 (0.71 km), and the outline edges with no skirt from 4,418 to 318 in the tarmac and 8,927 to 619 in the paving. Each place is shot from 3.5 m and from 0.7 m (a 0.8 mm slit is under a pixel from 3.5 m); six slits of the before, 2-2.8 m long, along the terrain's cell lines",
+  "cameras": [
+    {
+      "id": "nl-slit-797",
+      "from": "547797.0,119747.5,1.6",
+      "look": "547797.0,119750.6,0.0",
+      "note": "nursery-lane, the carriageway at 547796-547798/119750-119752: three vertices within 0.7 mm at 547796/119750 left two slits (2.0 and 2.8 m) along the cell's south edge and diagonal; closed"
+    },
+    {
+      "id": "nl-slit-797-close",
+      "from": "547797.0,119749.5,0.5",
+      "look": "547797.0,119750.0,0.0",
+      "note": "close: the south-edge slit under the look point, the diagonal one 1 m on"
+    },
+    {
+      "id": "tc-slit-611",
+      "from": "547611.0,121820.5,1.6",
+      "look": "547611.0,121823.4,0.0",
+      "note": "town-centre, the carriageway at 547610-547612/121822-121824: two slits (2.8 and 2.0 m) along a cell's diagonal and north edge; closed"
+    },
+    {
+      "id": "tc-slit-611-close",
+      "from": "547611.0,121822.5,0.5",
+      "look": "547611.0,121823.0,0.0",
+      "note": "close: the diagonal slit under the look point, the north-edge one 1 m on"
+    },
+    {
+      "id": "nl-paving-645",
+      "from": "547645.0,119533.5,1.6",
+      "look": "547645.2,119536.9,0.0",
+      "note": "nursery-lane, the pavement at 547644-547646/119536-119538: two slits (2.8 and 2.0 m) along a cell's diagonal and east edge; closed"
+    },
+    {
+      "id": "nl-paving-645-close",
+      "from": "547645.0,119536.5,0.5",
+      "look": "547645.0,119537.0,0.0",
+      "note": "close: the diagonal slit under the look point, the east-edge one 1 m to the right"
+    }
+  ]
+}

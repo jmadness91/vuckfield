@@ -11,7 +11,8 @@ Usage (from pipeline/, with this lane's own venv and -I: .venv\\Scripts\\python 
   seams out.jsonl                           both regions' heights at every vertex on each seam they share
 
 Measured against the ground as it was (the 2 m grid sampled from the DTM, before any shaping), on the surfaces as
-build.py draws them (streets.conform: each face lies in one terrain triangle, so it is planar):
+build.py cuts them (streets.conform, cdt as _top, without its weld, which moves a vertex at most a few mm; each face
+lies in one terrain triangle, so it is planar):
 - carriageway (landmark roads included) steeper than 15 / 25 deg, and newly so;
 - paving under the ground drawn, sampled on 16 points a face; paving newly steeper than 1:3 / 1:2 / 1:1, paths (not
   beside a kerb, streets.pavements) apart;
@@ -169,7 +170,7 @@ def measure(d: dict, only_graded: bool) -> tuple[dict, np.ndarray]:
          "lowered_over_1.5": int((dz < -1.5).sum()),
          "raised_under_buildings_or_water": int(((dz > 1e-9) & d["spare"]).sum()) if d.get("spare") is not None else -1}
     # carriageway, landmark roads included
-    v, f = streets.conform(shapely.union_all([plan.carriageway, *plan.landmarks.values()]), region)
+    v, f = streets.conform(shapely.union_all([plan.carriageway, *plan.landmarks.values()]), region, cdt=True)
     a, su = _slopes(np.dstack([v[f], U.sample(*v.T)[f]]))
     _, sg = _slopes(np.dstack([v[f], G.sample(*v.T)[f]]))
     big = a > 0.01  # slivers left out of the steepest
@@ -179,7 +180,7 @@ def measure(d: dict, only_graded: bool) -> tuple[dict, np.ndarray]:
           "carriageway_newly_over_15": round(float(a[(sg > T15) & (su <= T15)].sum()), 1),
           "carriageway_steepest_deg": round(float(np.degrees(np.arctan(sg[big].max()))), 1)}
     # paving: kerb heights from the ground as it was (U) and from the kerbs' ground as shaped
-    v, f = streets.conform(plan.paved, region)
+    v, f = streets.conform(plan.paved, region, cdt=True)
     lift = streets._ramped(v, streets.LIFT_PAVED_M, plan.band_ends)  # #89: lower at a band's end (none: older capture)
     kerbs = getattr(plan, "kerbed_near", None)  # #90: capped at a kerb only near those, as street_meshes draws it
     zu = np.minimum(U.sample(*v.T), streets.kerbside_cap(v, plan.roads_near, beyond, kerbs)) + lift

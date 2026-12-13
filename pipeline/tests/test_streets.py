@@ -2350,3 +2350,205 @@ def test_surface_mesh_skirts_all_of_an_outline_with_two_points_a_hair_apart(ring
     corners = [(lo, lo), (hi, lo), (hi, hi), (lo, hi), (lo, lo)]
     for edge in zip(corners, corners[1:]):
         assert _skirt_along(m, r, edge) == pytest.approx(hi - lo, abs=1e-3), edge
+
+
+# --- #145: no slits in the drawn tops ---------------------------------------------------------------------------------
+
+def _widths(v, f):
+    t = v[f]
+    area = np.abs((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1]) - (t[:, 1, 1] - t[:, 0, 1]) * (t[:, 2, 0] - t[:, 0, 0])) / 2
+    return 2 * area / np.linalg.norm(np.roll(t, -1, axis=1) - t, axis=2).max(axis=1)
+
+
+def test_conform_by_cdt_lays_no_thin_triangle_across_a_vertex_nearly_in_line_and_keeps_every_vertex():
+    """#145: cut on the terrain's cells, an outline with a vertex 0.3 mm off its neighbours' line makes earcut clip the
+    ear across it, a triangle sliver_free drops (a slit in the top). Constrained Delaunay joins that vertex across the
+    cell instead: the same vertices, the same area, no triangle under a millimetre wide."""
+    r = region()
+    geom = shapely.Polygon([(50.3, 50.3), (149.7, 50.3), (149.7, 149.7), (101.0, 149.7003), (50.3, 149.7)])
+    v0, f0 = streets.conform(geom, r)
+    assert _widths(v0, f0).min() < streets.MIN_WIDTH_M                     # the case bites
+    v, f = streets.conform(geom, r, cdt=True)
+    assert _widths(v, f).min() > 0.1
+    assert len(f) == len(f0)
+    assert set(map(tuple, np.round(v, 9))) == set(map(tuple, np.round(v0, 9)))
+    assert sum(shapely.Polygon(t).area for t in v[f]) == pytest.approx(geom.area, abs=1e-6)
+
+
+def _welded_faces(vertices, faces):
+    import trimesh
+    return streets._welded(trimesh.Trimesh(np.asarray(vertices, float), np.asarray(faces), process=False), region())
+
+
+def test_a_weld_keeps_the_vertex_on_a_cell_corner_and_drops_the_faces_left_with_none():
+    """Region t's local (0, 0) is the cell corner at BNG 100/100; q, 0.8 mm south-west of it, is on no line (and
+    would win a tie, being west): q joins the corner, and the two faces along their short edge are left with two of
+    one vertex."""
+    k, q, a, b, c = (0, 0, 0), (-0.0007, -0.0004, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)
+    faces = [(0, 1, 2), (1, 2, 3), (1, 3, 4), (0, 4, 1)]
+    g = _welded_faces([k, q, a, b, c], faces)
+    assert g.tolist() == [[0, 0, 2], [0, 2, 3], [0, 3, 4], [0, 4, 0]]
+    assert streets._whole(g).tolist() == [False, True, True, False]
+
+
+def test_a_weld_keeps_the_vertex_on_a_cells_diagonal_over_one_on_no_line():
+    """Local (0.5, 0.5) lies on a cell's SW-NE diagonal (the terrain's triangles' shared edge); p, 0.8 mm west of it,
+    on no line, joins it."""
+    dg, p, far = (0.5, 0.5, 0), (0.4993, 0.4996, 0), (1.3, 0.2, 0)
+    g = _welded_faces([dg, p, far], [(0, 1, 2)])
+    assert g.tolist() == [[0, 0, 2]]
+
+
+@pytest.mark.parametrize("side", ["east", "west", "north", "south"])
+def test_a_weld_never_moves_the_regions_edge_and_brings_the_rest_onto_it(side):
+    """The region's east edge is local x 100 (BNG 200): E on it, D 0.7 mm in on a cell's diagonal (less x, so it would
+    win a tie), E2 on the edge 0.9 mm up. D joins an edge vertex (the edge outranks a line), and neither E nor E2
+    moves (the neighbour meets the edge there, D22). The same turned onto each of the other three edges (a turn
+    takes D off the diagonal, so it may join either)."""
+    v = np.array([(100, 1.999, 0), (99.9995, 1.9995, 0), (100, 1.9999, 0), (99, 1.5, 0), (99, 2.5, 0)], float)
+    faces = np.array([(1, 0, 3), (0, 2, 4), (1, 4, 3)])
+    x, y = v[:, 0].copy(), v[:, 1].copy()
+    if side == "west":  # mirrored: the faces turned round to stay counter-clockwise
+        v[:, 0], faces = -x, faces[:, ::-1]
+    elif side == "north":
+        v[:, 0], v[:, 1] = -y, x
+    elif side == "south":
+        v[:, 0], v[:, 1] = y, -x
+    g = _welded_faces(v, faces)
+    to = {i: int(j) for i, j in zip(faces.ravel(), g.ravel())}
+    assert to[0] == 0 and to[2] == 2 and to[1] in ((0,) if side == "east" else (0, 2))
+
+
+def test_a_weld_between_two_points_on_no_line_keeps_the_one_west_then_south():
+    a, b, far = (10.3, 10.7, 0), (10.3012, 10.6987, 0), (11.1, 11.3, 0)   # 1.8 mm, b east of a: a stays
+    g = _welded_faces([a, b, far], [(0, 1, 2)])
+    assert g.tolist() == [[0, 0, 2]]
+    g = _welded_faces([b, a, far], [(1, 0, 2)])                          # whatever their order
+    assert g.tolist() == [[1, 1, 2]]
+
+
+def test_a_weld_that_would_turn_a_face_over_is_not_made():
+    """Ringles-cross 548346/122054 (#145's measure): q is 1.8 mm from w and joins it, but that turns the 1 mm wide face
+    (c, p, q) beside it over; q stays, and so its short edge stays as it was."""
+    c, p, q, w, z = (0, 0, 0), (-0.007, -1.427, 0), (-0.006, -1.430, 0), (-0.00764, -1.42928, 0), (-0.5, -2.5, 0)
+    faces = [(0, 1, 2), (2, 1, 4), (2, 3, 4)]
+    v = np.array([c, p, q, w, z], float)
+    assert (streets._plan_area(v, np.array(faces)) > 0).all()
+    g = _welded_faces(v, faces)
+    assert (streets._plan_area(v, g[streets._whole(g)]) > 0).all()
+    assert g.tolist() == [list(f) for f in faces]
+
+
+def _unhung(meshes, r):
+    """(the drawn tops' outline edges with no skirt hung from them, skirt edges with no top beside them), counted in
+    plan, less the region's own edge: a face sliver_free drops leaves both."""
+    tops, skirts = {}, set()
+    for m in meshes:
+        up, side = m.face_normals[:, 1] > 0.5, np.abs(m.face_normals[:, 1]) < 0.5
+        p = [tuple(x) for x in np.round(m.vertices[:, [0, 2]], 6)]
+        for f in m.faces[up]:
+            for a, b in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
+                k = frozenset((p[a], p[b]))
+                tops[k] = tops.get(k, 0) + 1
+        for f in m.faces[side]:
+            if len(s := {p[i] for i in f}) == 2:
+                skirts.add(frozenset(s))
+    x0, y0 = r.to_local(r.min_e, r.min_n)
+    x1, y1 = r.to_local(r.max_e, r.max_n)
+
+    def on_box(k):
+        (ax, az), (bx, bz) = tuple(k)
+        return any(abs(ax - x) < 1e-6 and abs(bx - x) < 1e-6 for x in (x0, x1)) or any(
+            abs(az + y) < 1e-6 and abs(bz + y) < 1e-6 for y in (y0, y1))
+    outline = {k for k, c in tops.items() if c == 1 and len(k) == 2 and not on_box(k)}
+    return len(outline - skirts), len(skirts - outline)
+
+
+@pytest.mark.parametrize("geom", [
+    box(50.3, 50.3, 100.0005, 149.7),                                   # an edge 0.5 mm off a cell line, along it
+    box(50.3, 50.3, 149.7, 150.0003),
+    shapely.Polygon([(50.3, 50.3), (149.7, 50.3), (149.7, 149.7), (101.0, 149.7003), (50.3, 149.7)]),  # nearly in line
+    shapely.Polygon([(50.3, 50.3), (149.7, 50.3), (149.7, 149.7), (101.3007, 149.7), (101.3, 149.7), (50.3, 149.7)]),
+    shapely.Polygon([(50.3, 50.3), (149.7, 50.3), (149.7, 151.0), (50.3, 148.9995)]),  # 0.5 mm past grid points
+], ids=["grazing-x", "grazing-y", "in-line", "two-points", "past-corners"])
+def test_surface_mesh_draws_no_slit_where_two_vertices_lie_close_or_three_nearly_in_line(geom):
+    """#145: each outline here made earcut, or any triangulation of the cut, lay a triangle sliver_free drops: a slit
+    through the top, its edges an outline with no skirt and a skirt with no top. Constrained Delaunay and the weld
+    leave none, and the top still covers the outline to within the weld's few mm."""
+    r, surface = region(), bumpy_surface()
+    m = streets.surface_mesh(geom, r, surface, streets.LIFT_CARRIAGEWAY_M, "tarmac")
+    assert _unhung([m], r) == (0, 0)
+    up = m.face_normals[:, 1] > 0.5
+    assert _plan_area(m, up) == pytest.approx(geom.area, abs=geom.length * 5e-4)
+
+
+def test_paved_meshes_weld_the_pieces_as_one_so_no_slit_opens_between_them():
+    """Two pieces meet 0.5 mm east of a cell line: the west one's strip beyond the line is under 1 mm wide. Welded as
+    one, both pieces' vertices there join the line's; welded apart, the east piece would keep them and a slit would
+    open between the two."""
+    r, surface = region(), bumpy_surface()
+    plan = streets.Streets(carriageway=box(0, 0, 1, 1), paved=box(50.3, 50.3, 149.7, 149.7), roads_near=box(0, 0, 1, 1),
+                           paved_by={"footway": box(50.3, 50.3, 100.0005, 149.7),
+                                     "paving": box(100.0005, 50.3, 149.7, 149.7), "path": shapely.Polygon()})
+    ms = streets.paved_meshes(plan, r, surface, materials=ONE, skirts=ONE_SKIRT)
+    assert _unhung(ms, r) == (0, 0)
+
+
+def test_a_weld_leaves_a_surface_cut_on_the_regions_edge_as_conform_cut_it():
+    """A surface across the region's east edge, its north side 0.5 mm under a cell line: the weld brings the vertices
+    beside the edge onto it and moves none of those on it, so the neighbour's surface meets it as before (D22)."""
+    r, surface = region(), bumpy_surface()
+    geom = box(150.3, 50.3, 230.0, 99.9995)
+    m = streets.surface_mesh(geom, r, surface, streets.LIFT_CARRIAGEWAY_M, "tarmac")
+    assert _unhung([m], r) == (0, 0)
+    up = m.face_normals[:, 1] > 0.5
+    e, n = _bng(r, m.vertices[np.unique(m.faces[up])])
+    v, _ = streets.conform(geom, r, cdt=True)
+    on = np.abs(v[:, 0] - r.max_e) < 1e-9
+    assert set(np.round(n[np.abs(e - r.max_e) < 1e-9], 6)) == set(np.round(v[on, 1], 6))
+    assert ((np.abs(e - r.max_e) < 1e-9) | (r.max_e - e > 2e-3)).all()  # none left a hair inside the edge
+
+
+def test_paved_meshes_hang_the_kerb_on_an_outline_edge_the_weld_moved():
+    """The pavement's outline, along the carriageway, bends 1 mm east of a cell line: the weld brings the bend onto
+    the line's cut, and the outline edge east of it now runs as a chord, 0.2 mm off `paved`'s outline at its middle.
+    It keeps its skirt, a kerb: the rim is judged on the outline (and on the road's edge) as far as the weld reached.
+    Judged at 0.1 mm, the kerb had a gap there (#145's first build: a black slot at town-centre 547612/121824)."""
+    r, surface = region(), bumpy_surface()
+    paved = shapely.Polygon([(50.3, 50.3), (149.7, 50.3), (149.7, 110.0), (100.001, 120.5), (50.3, 110.0)])
+    road = shapely.Polygon([(50.3, 110.0), (100.001, 120.5), (149.7, 110.0), (149.7, 140.0), (50.3, 140.0)])
+    plan = streets.Streets(carriageway=road, paved=paved, roads_near=road,
+                           paved_by={"footway": paved, "paving": shapely.Polygon(), "path": shapely.Polygon()})
+    ms = _paved_mesh(plan, r, surface, DISTINCT, SKIRTS)
+    assert _unhung(list(ms.values()), r) == (0, 0)
+    kerb = ms["render"]
+    side = np.abs(kerb.face_normals[:, 1]) < 0.5
+    edges = set()
+    for f in kerb.faces[side]:
+        p = {tuple(np.round(kerb.vertices[i, [0, 2]], 6)) for i in f}
+        if len(p) == 2:
+            edges.add(frozenset(p))
+    length = sum(np.hypot(*np.subtract(*tuple(k))) for k in edges)
+    assert length == pytest.approx(np.hypot(49.701, 10.5) + np.hypot(49.699, 10.5), abs=1e-3)
+
+
+@pytest.mark.parametrize("laid", [False, True], ids=["plain", "laid"])
+def test_paved_meshes_skirt_a_corner_whose_short_side_the_weld_closed(laid):
+    """The outline's north-east corner Q (149.3, 149.7) has P 1 mm west of it: the triangle P, Q and the east side's
+    cut at the cell's diagonal is welded to two of P, and the east side's edge now runs from P. That face is dropped
+    before the rim is read, or the edge would be counted three times and lose its skirt. Laid (flags along two
+    guides whose boundary, y 149.5, cuts that edge), the cut's piece of it keeps the reach of its ends: it lies
+    0.25 mm off the outline at its middle."""
+    r, surface = region(), bumpy_surface()
+    paved = shapely.Polygon([(50.3, 50.3), (149.3, 50.3), (149.3, 149.7), (149.299, 149.7), (50.3, 149.7)])
+    guides = [(shapely.LineString([(0, 0), (200, 0)]), 3.0, "footway"),
+              (shapely.LineString([(0, 299), (200, 299)]), 3.0, "footway")] if laid else []
+    plan = streets.Streets(carriageway=box(0, 0, 1, 1), paved=paved, roads_near=box(0, 0, 1, 1),
+                           paved_by={"footway": paved, "paving": shapely.Polygon(), "path": shapely.Polygon()},
+                           guides=guides)
+    ms = streets.paved_meshes(plan, r, surface, materials=ONE, skirts=ONE_SKIRT)
+    assert _unhung(ms, r) == (0, 0)
+    if laid:  # the flags were cut along y 149.5 (BNG): a top vertex on the east side there
+        (top,) = [m for m in ms if (m.face_normals[:, 1] > 0.5).any()]
+        e, n = _bng(r, np.asarray(top.vertices))
+        assert (np.isclose(n, 149.5, atol=1e-6) & np.isclose(e, 149.2995, atol=1e-4)).any()

@@ -21,6 +21,8 @@ import numpy as np
 import shapely
 import trimesh
 from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from shapely.geometry import Point, box
 from shapely.ops import substring
 
@@ -807,6 +809,16 @@ def _earcut(poly) -> tuple[np.ndarray, np.ndarray]:
     return verts, faces
 
 
+def _cdt(poly) -> tuple[np.ndarray, np.ndarray]:
+    """A polygon's constrained Delaunay triangulation: every vertex kept, none added. Where a vertex lies nearly in
+    line with its neighbours, earcut clips the ear across it, a triangle under a millimetre wide that sliver_free
+    drops, leaving a slit in the drawn top; this one joins the vertex to one across the polygon instead (#145)."""
+    tris = shapely.get_parts(shapely.constrained_delaunay_triangles(poly))
+    corners = shapely.get_coordinates(tris).reshape(-1, 4, 2)[:, :3].reshape(-1, 2)
+    verts, inverse = np.unique(corners, axis=0, return_inverse=True)
+    return verts, inverse.reshape(-1, 3)
+
+
 def _cell_triangles(region: Region, j0: int, j1: int, i0: int, i1: int):
     """The terrain mesh's triangles for cells [j0, j1) east x [i0, i1) north: (k, 3, 2) BNG, split on the
     SW-NE diagonal exactly as meshes.terrain_mesh / TerrainSurface.sample."""
@@ -818,9 +830,11 @@ def _cell_triangles(region: Region, j0: int, j1: int, i0: int, i1: int):
     return np.concatenate([np.stack([a, b, d], axis=1), np.stack([a, d, c], axis=1)])
 
 
-def conform(geom, region: Region) -> tuple[np.ndarray, np.ndarray]:
-    """Triangulate a (Multi)Polygon so that every triangle lies inside one terrain triangle.
+def conform(geom, region: Region, cdt: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """Triangulate a (Multi)Polygon so that every triangle lies inside one terrain triangle, each part by earcut or,
+    with `cdt`, constrained Delaunay (_cdt: what the street tops draw, #145).
     Returns (verts (k, 2) BNG, faces (m, 3)), faces counter-clockwise seen from above."""
+    triangulate = _cdt if cdt else _earcut
     s = region.mesh_spacing_m
     cols, rows = int(round((region.max_e - region.min_e) / s)), int(round((region.max_n - region.min_n) / s))
     vs, fs, count = [], [], 0
@@ -848,7 +862,7 @@ def conform(geom, region: Region) -> tuple[np.ndarray, np.ndarray]:
                     for p in _polygons(g):
                         if p.area < 1e-8:
                             continue
-                        v, f = _earcut(p)
+                        v, f = triangulate(p)
                         vs.append(v)
                         fs.append(f + count)
                         count += len(v)
@@ -1437,12 +1451,56 @@ def _merged(top: trimesh.Trimesh) -> tuple[trimesh.Trimesh, np.ndarray]:
     return (top if whole.all() else trimesh.Trimesh(top.vertices, np.asarray(top.faces)[whole], process=False)), whole
 
 
+def _welded(top: trimesh.Trimesh, region: Region) -> np.ndarray:
+    """`top`'s faces (in order, as many) with each cluster of vertices joined by edges under MIN_EDGE_M made one.
+    Two vertices that close (a cut on a cell line beside a corner or an outline's own vertex, two near-duplicates)
+    leave a triangle sliver_free drops whatever the triangulation, and a slit in the top (#145). The one kept is on
+    the region's edge (which never moves: the neighbour meets it there, D22), else on most of the terrain's cell lines
+    (so the faces stay on their terrain triangle), else the least in x, then y; a face left with two of one vertex is
+    not _whole. Where moving a vertex would turn a face over (a thin one beside it), it stays. Weld a whole surface's
+    top at once: welded alone, a piece would move a vertex its neighbour keeps."""
+    v, f = np.asarray(top.vertices), np.asarray(top.faces)
+    e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    short = e[np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1) < MIN_EDGE_M]
+    if not len(short):
+        return f
+    _, cluster = connected_components(coo_matrix((np.ones(len(short)), (short[:, 0], short[:, 1])),
+                                                 shape=(len(v), len(v))), directed=False)
+    s = region.mesh_spacing_m
+    x0, y0 = region.to_local(region.min_e, region.min_n)
+    x1, y1 = region.to_local(region.max_e, region.max_n)
+    x, y = v[:, 0] - x0, v[:, 1] - y0
+
+    def on(q):
+        return np.abs(q - s * np.round(q / s)) < 1e-6
+    edge = (np.abs(v[:, 0] - x0) < 1e-6) | (np.abs(v[:, 0] - x1) < 1e-6) | (np.abs(v[:, 1] - y0) < 1e-6) | (
+        np.abs(v[:, 1] - y1) < 1e-6)
+    rank = on(x).astype(int) + on(y) + on(x - y) + 3 * edge
+    order = np.lexsort((v[:, 1], v[:, 0], -rank))
+    _, first = np.unique(cluster[order], return_index=True)  # each cluster's best vertex
+    to = np.where(edge, np.arange(len(v)), order[first][cluster])
+    up = _plan_area(v, f) > 0
+    while True:  # each pass keeps more vertices where they were, so it ends (at worst with none moved)
+        g = to[f]
+        over = up & _whole(g) & (_plan_area(v, g) < 0)
+        if not over.any():
+            return g
+        stay = f[over].ravel()
+        to[stay] = stay
+
+
+def _plan_area(v: np.ndarray, f: np.ndarray) -> np.ndarray:
+    """Each face's signed area seen from above (x east, y north): positive counter-clockwise."""
+    a, b, c = v[f[:, 0], :2], v[f[:, 1], :2], v[f[:, 2], :2]
+    return ((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])) / 2
+
+
 def _top(geom, region: Region, surface, lift: float, kerb=None, kerb_ground=None, ends=None,
          kerbs=None) -> trimesh.Trimesh | None:
     """A street surface's top, draped `lift` above the terrain on its own triangles (conform), its vertices merged
     (see surface_mesh for kerb, kerb_ground, ends and kerbs). Every height is a function of position alone, so two
     tops drawn from pieces of one surface meet without a crack (#127)."""
-    verts, faces = conform(geom, region)
+    verts, faces = conform(geom, region, cdt=True)
     if not len(faces):
         return None
     ground = np.asarray(surface.sample(verts[:, 0], verts[:, 1]), dtype=float)
@@ -1539,6 +1597,8 @@ def surface_mesh(geom, region: Region, surface, lift: float, material: str, kerb
     top = _top(geom, region, surface, lift, kerb, kerb_ground, ends, kerbs)
     if top is None:
         return None
+    tf = _welded(top, region)
+    top = trimesh.Trimesh(top.vertices, tf[_whole(tf)], process=False)
     tv, tf = np.asarray(top.vertices), np.asarray(top.faces)
     parts = [(tv, tf, tv[:, :2])]
     rim, _ = _rim(top, region)
@@ -1573,6 +1633,12 @@ def paved_meshes(streets: Streets, region: Region, surface, kerb_ground=None, ma
     kind = np.concatenate([np.full(len(t.faces), k, dtype=object) for k, t in tops])
     top, whole = _merged(top)  # the pieces' shared outlines: one vertex, at one height
     kind = kind[whole]
+    f0, tf = np.asarray(top.faces), _welded(top, region)  # as one top (#145)
+    # how far each kept vertex's cluster reached: an outline edge from it lies off `paved`'s outline by up to that
+    reach = np.zeros(len(top.vertices))
+    np.maximum.at(reach, tf.ravel(), np.linalg.norm(top.vertices[f0.ravel()] - top.vertices[tf.ravel()], axis=1))
+    whole = _whole(tf)
+    top, kind = trimesh.Trimesh(top.vertices, tf[whole], process=False), kind[whole]
     tv, tf = np.asarray(top.vertices), np.asarray(top.faces)
     # #127 step 3: the faces of a LAID material are cut where the guide they lie nearest changes (on the triangles
     # drawn, so the surface stays as it is) and each laid along its own
@@ -1587,6 +1653,7 @@ def paved_meshes(streets: Streets, region: Region, surface, kerb_ground=None, ma
     if len(cuts):
         a, b, t = cuts[:, 0].astype(np.int64), cuts[:, 1].astype(np.int64), cuts[:, 2]
         tv = np.vstack([tv, tv[a] + t[:, None] * (tv[b] - tv[a])])  # on the face's own plane: nothing moves
+        reach = np.concatenate([reach, np.maximum(reach[a], reach[b])])
         top = trimesh.Trimesh(tv, tf, process=False)
     kind = kind[parent]
     rim, face = _rim(top, region)
@@ -1606,15 +1673,16 @@ def paved_meshes(streets: Streets, region: Region, surface, kerb_ground=None, ma
     if len(rim):
         mid = shapely.points((tv[rim[:, 0], :2] + tv[rim[:, 1], :2]) / 2 + [region.origin_e, region.origin_n])
         # where two pieces meet the top has no outline, but a T-junction or a sliver between them can leave one
-        on = shapely.dwithin(_polygonal(streets.paved).boundary, mid, RIM_M)
-        rim, face = rim[on], face[on]
+        slack = RIM_M + np.maximum(reach[rim[:, 0]], reach[rim[:, 1]])  # as far as the weld moved its ends (#145)
+        on = shapely.dwithin(_polygonal(streets.paved).boundary, mid, slack)
+        rim, face, slack = rim[on], face[on], slack[on]
     skirt_faces: dict[str, list] = {}
     sv = suv = None
     if len(rim):
         sv, sf, suv = _skirt(tv, rim, region, surface)
         mid = shapely.points((tv[rim[:, 0], :2] + tv[rim[:, 1], :2]) / 2 + [region.origin_e, region.origin_n])
         roads = _polygonal(streets.roads_near)
-        kerb = shapely.dwithin(roads.boundary, mid, RIM_M) if not roads.is_empty else np.zeros(len(rim), bool)
+        kerb = shapely.dwithin(roads.boundary, mid, slack) if not roads.is_empty else np.zeros(len(rim), bool)
         side = np.where(kerb, "kerb", "edge").astype(object)
         of = np.concatenate([side + ":" + kind[face]] * 2)  # faces j and j + len(rim) are rim edge j's quad
         for key in dict.fromkeys(of):

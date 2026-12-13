@@ -4313,3 +4313,58 @@ Consequences: anything else committed under unreal/Content one day needs its own
 check.py's `UE_OURS`. Re-creating the unreal worktree (`new_lane.ps1 unreal`) deletes the packs: move them out
 first. `world-builder/mutate.py` copies what check.py reads (world-builder/, CLAUDE.md, .claude/agents and skills,
 both ignore files), so its rules can be mutated.
+
+## D145.1: The street tops are cut by constrained Delaunay, and each cluster of vertices under 2 mm apart is welded to one, over the whole top
+2026-12-13. #145. Refines D127.2 (one top per piece; its review counted the slits) and #143 (`_merged`).
+- **Cut.** `streets._top` conforms each piece with `conform(cdt=True)`: each cell piece (the outline cut by the
+  terrain's 2 m triangles) is triangulated by GEOS's constrained Delaunay (`shapely.constrained_delaunay_triangles`,
+  shapely 2.1 or later). It keeps every vertex, adds none and tiles the piece exactly, where earcut laid a thin ear
+  across a vertex nearly in line with its neighbours. Rail and water keep earcut (`conform`'s default).
+- **Weld.** `streets._welded` runs over each surface's whole merged top (the tarmac and each landmark road in
+  `surface_mesh`; the paved pieces as one in `paved_meshes`). Each cluster of vertices joined by edges under
+  `MIN_EDGE_M` (2 mm, 3D) becomes one vertex: the one on the region's edge, which never moves (D22's seams); else
+  the one on most of the terrain's cell lines (2 m verticals, horizontals, SW-NE diagonals); else the least x, then
+  y. A face left with two of one vertex is dropped before the rim is read. A weld that would turn a face over in
+  plan is undone by keeping that face's three vertices where they were, repeated until none turns.
+- **Rim.** `paved_meshes` judges a rim edge on `paved`'s outline (it gets a skirt) and on the road's edge (a kerb)
+  within `RIM_M` plus how far the weld moved its ends' clusters (flags.lay's cut vertices take the larger of their
+  edge's ends).
+
+Why: `sliver_free` drops every triangle with an edge under 2 mm or narrower than 1 mm. Each one dropped from a top
+opens a slit to the ground below, and the outline edge beside it loses its skirt.
+- Built glbs, all 11 regions, main d7aadbb against the change (rv145's `holes145.py`, holes over 0.1 mm wide): street
+  tops 1,805 holes (3.5 km) -> 372 (0.71 km); tarmac 542 -> 107, paving 1,223 -> 253, landmark roads 25 -> 3.
+- Outline edges with no skirt: tarmac 4,418 (5.9 km) -> 318 (0.58 km); paving 8,927 (10.7 km) -> 619 (0.68 km).
+- On the plans, earcut alone left 3,930 slits (4.7 km); CDT alone 1,595 (1.8 km); CDT and the weld 186 (83 m).
+
+Rejected:
+- Relaxing `sliver_free`'s limits: Unreal drops only corners within 1 um, but the limits guard float32 normals over
+  hair-thin faces, and the slits are the triangulation's doing, not the limits'.
+- Welding each piece alone: a shared vertex moves in one piece and not its neighbour, opening a slit between them.
+- Snapping every vertex to a 2 mm grid: moves every outline, and the region's edge with it.
+- CDT for rail and water too: #145 is the streets'. A follow-up issue if their slits are seen.
+- Judging the rim at `RIM_M` alone: the first build drew no kerb on 77 m of town-centre's outline (a black slot at
+  547612/121824 in the Blender preview), because a rim edge from a welded vertex lies up to the cluster's reach off
+  the outline.
+
+Consequences:
+- Seams: every top vertex on a region's edge is the same as before. One vertex 0.5 mm inside the ringles-cross |
+  town-centre seam now joins the seam's.
+- Heights: tarmac moves at most 0.29 mm, landmark roads 0.03 mm. The paving moves where its vertex heights are not
+  planar within one terrain triangle (the crossfall and bank rules), where a different diagonal reads them otherwise:
+  over 1 mm at about 2,090 probe points, at most 0.32 m at nursery-lane 547539/119636 (a footway falling 1.6 m
+  within 1 m, older than this change).
+- Buildings: doors and floors follow the redrawn paving (steps.DrawnGround), heights only. new-barn-lane
+  547343.5/119536.2 15.5 mm, ringles-cross 547454/122200 2.1 mm, harlands 548045-548053/120405-120415 1.6 mm. No
+  door or step count changes.
+- Lost: back-to-back skirts with no top over slivers of `paved` under 2 mm wide (town-centre 15.7 m of kerb), which
+  were walls 15 cm tall on nothing.
+- Triangles: +0.12 % (7,943,634 -> 7,953,284).
+
+Left:
+- 24 new holes over 0.1 mm (3.9 m), where CDT fans a triangle under 1 mm wide to two outline vertices 2-20 mm apart
+  (new-town 547534.15/120152.23, 1.08 m x 0.39 mm). About 205 faces are still dropped after the weld, of that kind.
+- A weld cluster's reach is not capped: 3.7 mm at most today; a chain of points under 2 mm apart would join as one.
+
+UNVERIFIED in Unreal until a check shoots `145-street-slits.json`. Revisit if a thin face's slits are seen (weld a
+short edge of a face under 1 mm wide up to about 2 x MIN_EDGE_M), or if a weld's reach passes 2 x MIN_EDGE_M.
