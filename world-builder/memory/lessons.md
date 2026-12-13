@@ -1110,3 +1110,10 @@ one run); "a D number is not yours until it is on main" (D108.1).
   - the feature's pass switched off (`r.Water.SingleLayer=0`, and the river vanished) proves the feature drew it.
   Also, a material built in Python recompiles on each link once its shading model is set. Set the shading model
   last; `recompile_material` returns the platform's compile errors, so assert that list is empty.
+- 2026-12-13 (unreal, #159): bound every test loop that waits on a predicate. `settled()`'s tests looped
+  `while not done()`, so mutant P16 ("never times out") hung `mutate.py`. My 160 s `timeout` then killed the
+  run mid-spec, which left its `%TEMP%\mutate-*` copy behind (removed by hand). With `assert ticks < 100` in
+  each loop, the spec ran 22 of 22 in 1.0 min.
+  Also, a full pytest under two other lanes' jobs (a `build changed --jobs 3` and a pytest) took 16.4 min, not
+  ~7. Main moved during it, by textures' #127 step 4 (pipeline only). I pushed disjoint files on the UE tests
+  rerun after the rebase (7 s), not a second full suite. CI runs the full suite on the push.

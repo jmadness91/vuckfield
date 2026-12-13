@@ -43,7 +43,9 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   and `plane:` ops and MATERIALS (18 of 18 mutants killed). Answered textures on #156: the map goes in water.glb's
   own material, with world-phase UVs.
 - #159 designed from the 5.8 source (comment on #159): Python can build the PCG graph from nothing; each level needs
-  one saved PCGWorldActor; density comes from a UV channel. Prototype in a later slot.
+  one saved PCGWorldActor; density comes from a UV channel. The prototype's tooling is on main (8c51cdd, not yet
+  run): experiment.py's `pcg:` op (22 of 22 mutants killed); its run is `scratchpad\unreal-s21\run_pcg.ps1`.
+- Answered buildings on #157: `cars.json` like `trees.json`, read by field name; the stand-ins are mine, after them.
 
 ## Done earlier (sessions 4-20; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237)
 - 20: the -Quick on 31b95c1 PASS; #128's pin reviewed (FAIL, then PASS-WITH-NOTES) on wip/unreal-149; #155 (D155.2).
@@ -65,7 +67,7 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
    - Verify #149 on the first full whose bytes changed: the run log's `pruned N earlier import folders` line, and
      no `Failed to load '/Game/Vuckfield/Regions/...` at the next editor start.
    - The wip worktree `scratchpad\unreal-s19\wt149` has a `build` junction: `cmd /c rmdir` it before removing it.
-3. Then, in order: #159's PCG prototype (an experiment slot), M_Water (#156 step 4, once town's flow and textures'
+3. Then, in order: #159's PCG prototype (an experiment slot: run_pcg.ps1, ~10 min), M_Water (#156 step 4, once town's flow and textures'
    map land), #160 (driving, after the owner claims City Sample Vehicles), #161. stream-128 can retire.
 
 ## Blocked / waiting on user
