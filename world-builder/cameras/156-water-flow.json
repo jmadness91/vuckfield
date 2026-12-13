@@ -1,0 +1,25 @@
+{
+  "issue": 156,
+  "lane": "town",
+  "what": "#156 step 2 (D156.2): every water vertex carries its flow in COLOR_0 (red 0.5 + 0.5 east, green 0.5 + 0.5 south, blue speed / 1 m/s): downstream along its waterway's line, a river at 0.4 m/s, a stream 0.3, a ditch 0.15; ponds still. Heights unchanged. Until M_Water reads it, M_Default multiplies the water's near-black base colour by it, so the water reads a little darker, the Uck (flowing west: red 0) with no red. The same views serve M_Water (step 4): the Uck by the High Street bridge, from its west bank, from the bridge looking downstream, and downstream from the north bank",
+  "cameras": [
+    {
+      "id": "bridge-side",
+      "from": "547238,120893,1.7",
+      "look": "547262,120905,0.3",
+      "note": "town-centre's bridge-side viewpoint: the Uck under the High Street bridge, flowing west towards the camera"
+    },
+    {
+      "id": "from-the-bridge",
+      "from": "547276,120911.5,1.7",
+      "look": "547177,120885.5,0.3",
+      "note": "from the High Street bridge over the Uck, along it downstream (west-south-west), 100 m of river"
+    },
+    {
+      "id": "river-uck",
+      "from": "547100,120873,1.7",
+      "look": "546980,120850,0.3",
+      "note": "town-centre's river-uck viewpoint: the Uck downstream of the High Street from its north bank, flowing away from the camera"
+    }
+  ]
+}

@@ -40,6 +40,42 @@ def manifest(region_id: str) -> dict:
     return json.loads((path(region_id) / "manifest.json").read_text())
 
 
+def water_vertices(region_id: str):
+    """A built region's water.glb read from the glb itself (trimesh drops COLOR_0 beside a material): east, north,
+    height (BNG metres) and COLOR_0 (k, 4) uint8 of every vertex, and the faces (f, 3) into them; None when it has
+    no water."""
+    import struct
+
+    import numpy as np
+    m = manifest(region_id)
+    if "water" not in m["files"]:
+        return None
+    data = (path(region_id) / m["files"]["water"]["file"]).read_bytes()
+    jl = struct.unpack("<I", data[12:16])[0]
+    doc, blob = json.loads(data[20:20 + jl]), data[20 + jl + 8:]
+
+    def acc(i):
+        a = doc["accessors"][i]
+        v = doc["bufferViews"][a["bufferView"]]
+        dt = {5126: np.float32, 5121: np.uint8, 5123: np.uint16, 5125: np.uint32}[a["componentType"]]
+        k = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[a["type"]]
+        assert v.get("byteStride", k * np.dtype(dt).itemsize) == k * np.dtype(dt).itemsize
+        return np.frombuffer(blob, dt, a["count"] * k, v.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, k)
+    assert all("matrix" not in n and "translation" not in n for n in doc.get("nodes", []))  # positions as stored
+    prims = [p for mesh in doc["meshes"] for p in mesh["primitives"]]
+    vs, cs, fs, base = [], [], [], 0
+    for p in prims:
+        at = p["attributes"]
+        v = acc(at["POSITION"]).astype(float)
+        vs.append(v)
+        cs.append(acc(at["COLOR_0"]) if "COLOR_0" in at else np.full((len(v), 4), 255, np.uint8))
+        fs.append(acc(p["indices"]).reshape(-1, 3).astype(np.int64) + base)
+        base += len(v)
+    v, c, f = np.vstack(vs), np.vstack(cs), np.vstack(fs)
+    o = m["coordinates"]["origin_bng"]
+    return v[:, 0] + o["e"], -v[:, 2] + o["n"], v[:, 1], c, f
+
+
 def needs(*region_ids: str):
     """Skip a real-data test when its region is not built, saying why."""
     missing = [r for r in region_ids if not built(r)]

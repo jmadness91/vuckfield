@@ -439,6 +439,20 @@ one run); "a D number is not yours until it is on main" (D108.1).
     stopped it. Leave such a mutant out and say so, or give mutate.py a timeout (#164; rv145 asked the same).
 - 2026-12-13 (town, #143): beside two other lanes' builds the full pytest took 19 min and `build changed` 12.7 min
   (about 7 and 8.5 alone). Hold the push turn for no more than that: build and measure in an archive copy first.
+- 2026-12-13 (town, #156, D156.2): measure a planned input's signal at the scale neighbours share before building a
+  rule on it. The plan said "speed from the fitted level's fall"; captured inputs showed in 20 minutes that the fall
+  is a staircase (one Uck piece's median 50 m fall is 0: Manning ran 0.1-1.85 m/s along it) and differs at a seam
+  (0.22 m/s at harlands|hempstead: each region fits over its own reach, the 2026-12-09 lesson again). The readings
+  both sides share do agree (to 0.000 m), but over 50-100 m they are noise (15-47 % of stations read the river
+  rising). A speed by kind matches by construction. Captures of a step's inputs (`town-s24\cap156.py`: the build run
+  up to the step, then stopped) cost 10 min once and made every variant a matter of seconds.
+- 2026-12-13 (town, #156): take a decision's ID (`decisions.py next`, after `git fetch`) before writing it into code,
+  a test or an issue. Unreal took D156.1 while I wrote mine; renumbering touched the code, the entry and an issue.
+- **2026-12-13 (town, #156): never `gh issue comment --edit-last`.** Every lane posts as the same GitHub user, so
+  "last" is whoever commented last: it overwrote textures' answer on #156 (restored 22 s later from the comment's
+  GraphQL `userContentEdits`). Edit a comment by its id: `gh api -X PATCH repos/<o>/<r>/issues/comments/<id> -F
+  body=@file`. Also: I stacked three waiters on one build (Monitor twice, a background `until`) and had to stop two;
+  the build's own background task notifies.
 
 ## Buildings
 

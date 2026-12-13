@@ -390,6 +390,44 @@ def test_water_carries_on_across_every_seam_at_the_same_level():
     assert crossed, "no water crosses any seam: the River Uck crosses town-centre|west-park"
 
 
+def test_water_flows_alike_across_every_seam():
+    """#156: both sides of a seam give its water vertices the same flow (COLOR_0: direction and speed), so a material
+    panning along it shows no line there. A speed read from the fitted level's fall differed by 0.22 m/s at
+    harlands|hempstead (each region fits over its own reach); a direction would differ where one side reversed a
+    line the other did not."""
+    if not all(regions.built(r) for a, b, _, _ in SEAMS for r in (a, b)):
+        pytest.skip("every world region must be built")
+    from vuckfield.region import Region
+
+    def on_line(rid, axis, value, lo, hi):
+        """{position along the seam (mm): COLOR_0 of every vertex there (k, 4)} on the seam's shared stretch (a
+        position holds two or three vertices, one per face fan)."""
+        got = regions.water_vertices(rid)
+        if got is None:
+            return {}
+        e, n, _, c, _ = got
+        across, along = (e, n) if axis == "e" else (n, e)
+        on = (np.abs(across - value) < 1e-3) & (along >= lo) & (along <= hi)
+        out = {}
+        for a, col in zip(along[on], c[on]):
+            out.setdefault(int(round(a * 1000)), []).append(col.astype(int))
+        return {k: np.array(v) for k, v in out.items()}
+
+    crossed = []
+    for a, b, axis, value in SEAMS:
+        ra, rb = Region.load(a), Region.load(b)
+        lo, hi = ((max(ra.min_n, rb.min_n), min(ra.max_n, rb.max_n)) if axis == "e"
+                  else (max(ra.min_e, rb.min_e), min(ra.max_e, rb.max_e)))
+        ca, cb = on_line(a, axis, value, lo, hi), on_line(b, axis, value, lo, hi)
+        shared = sorted(set(ca) & set(cb))
+        if shared:
+            crossed.append(f"{a}|{b}")
+            worst = max(np.abs(ca[k][:, None] - cb[k][None, :]).max() for k in shared)
+            assert worst <= 1, f"water flows differently across the {a}|{b} seam: COLOR_0 {worst} apart"
+            assert any((ca[k][:, 2] > 0).all() for k in shared), f"no water moves on the {a}|{b} seam"
+    assert {"town-centre|west-park", "harlands|hempstead"} <= set(crossed), crossed
+
+
 class _FallsPastTheEdge:
     """Level ground to e = 100, then falling 0.5 m per metre east: a building hanging over the edge would float."""
 

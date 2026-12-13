@@ -4495,3 +4495,69 @@ Consequences:
   nursery-lane 1 (3), ringles-cross 0 (1); every landmark shop draws none.
 - UNVERIFIED in Unreal until a check shoots `148-trade-shopfronts.json` (10 cameras).
 - Revisit with #154, and if the owner finds a one-storey shop's house windows wrong.
+
+## D156.2: Water carries its flow in COLOR_0: downstream along its waterway's line, at a speed set by the waterway's kind
+2026-12-13. #156. Each water vertex's COLOR_0 holds the flow of the waterway that sets its level, the nearest within
+`SEARCH_M`, as `water.level` picks it.
+- Direction: downstream along that waterway's line, as `Profile` orients it, so the flow runs the way the drawn level
+  falls. Taken as the line's chord `CHORD_M` (4 m) either side of the vertex's nearest point.
+- Speed: by kind (`SPEED_MPS`): river 0.4 m/s, stream 0.3, ditch and drain 0.15, canal 0.1, others 0.2.
+- Ponds and water that no waterway reaches stand still.
+- Encoding (`water.flow_colours`, glTF linear uint8, in Unreal's axes):
+  - red: 0.5 + 0.5 x east;
+  - green: 0.5 + 0.5 x south;
+  - blue: speed / `SPEED_SCALE_MPS` (1.0);
+  - alpha: 1.
+- The manifest's water entry says so: `"flow": {"attribute": "COLOR_0", "speed_scale_mps": 1.0}`.
+
+Why: the issue's plan was a speed from the fitted level's fall. On the 8 regions with water (captured inputs,
+`scratchpad\town-s24\m156*.py`), that fall is not a speed:
+- The fitted level is a staircase. One River Uck piece (hempstead w552597851, 668 m) has a median fall over 50 m of 0,
+  so Manning's speed ran 0.1 m/s for half of it and up to 1.85 m/s at its steps.
+- The fit differs between neighbours, because each region fits over its own reach. At harlands|hempstead the speeds
+  of the shared seam vertices were 0.22 m/s apart (COLOR_0's blue 28 apart), which a panned normal map would show as
+  a line across the stream.
+- Region-independent readings are no better. Within the 60 m both neighbours read alike, the readings themselves do
+  agree, to 0.000 m away from a piece's end. But the least-squares slope of those readings over 50 m has 32-47 % of
+  stations reading the river rising (p10 -0.009, p90 +0.015, against a mean fall of 0.001-0.005). Over 100 m it is
+  still 15-46 %.
+
+The direction does agree across every seam: direction dot 1.0, and COLOR_0 identical at all 37 shared seam vertices of
+the four seams that water crosses (town-centre|west-park, town-centre|hempstead, harlands|hempstead,
+ringles-cross|budletts). A speed by kind agrees too, by construction.
+The spike's Single Layer Water panned at 0.3 m/s and read right (#156, unreal).
+
+Rejected:
+- Manning's speed from the fitted level's fall over 50 m: it steps between 0.1 and 2 m/s along a reach, and the two
+  sides of a seam disagree.
+- Fall from a least-squares fit or a local never-rising fit of the readings within the shared 60 m: it is
+  region-independent, but the noise is larger than the fall.
+- Speeds kept once per waterway in a shared file (lessons, 2026-12-09: keep a decision read along a stretch in one
+  place): no region's data covers a whole way, and it adds a tool and a join step for a look the kinds already give.
+- A slower speed toward the banks: on a 2 m grid a stream's vertices are nearly all on its bank. Single Layer Water's
+  absorption by depth already fades the edges.
+- Flow in TEXCOORD_1 (float, signed, and no tint under M_Default): Unreal writes generated lightmap UVs to channel 1.
+  COLOR_0 is the agreed slot (#156), and the importer already checks that it arrives (`_colours_lost`).
+- Flow along OSM's drawn direction rather than `Profile`'s: right for at least 6 of the 10 pieces `Profile` reverses
+  (culverts and end embankments), but then the flow would disagree with the drawn level. Both are fixed together in
+  #167.
+
+Consequences:
+- Water heights are unchanged: `level` now shares `_nearest` with `flow`, and all 8 regions' water vertices are
+  bit-identical as stored.
+- Until M_Water reads it, Unreal's M_Default multiplies the water's base colour by COLOR_0, which makes the water a
+  little darker (its base is near black; the look is mostly its reflection).
+- The Uck runs west through town-centre and west-park (every river vertex), and south then west through hempstead.
+- 10 pieces in 5 regions flow (and are levelled) against OSM's direction, at least 6 of them wrongly: three
+  culverts in budletts, one in west-park, the ditch before it, and Ridgewood Stream's 14 m under a road (#167).
+- 135 faces (95 m^2) have vertices flowing in opposite directions: 78 where a reversed piece meets its neighbours
+  (#167 should count them before and after, review's `rv156\opposed.py`), the rest at tributary mouths, where the
+  nearest waterway changes within a triangle.
+- A pond that a stream runs through stands still beyond SEARCH_M of the stream, as its level already does (the flats
+  rule takes only ponds no waterway crosses). So the flow stops on a line across the open water of budletts
+  w103880234 (1,829 of 2,494 m^2 still) and ridgewood w1234334677 (506 of 1,379 m^2).
+- Unreal must decode COLOR_0 knowing how it is stored. If its static mesh build keeps vertex colours as sRGB FColor,
+  the material sees sRGB-encoded values: still water's 0.5 reads about 0.735.
+
+UNVERIFIED in Unreal until M_Water uses it. Revisit the speeds when the owner has seen the river move, or if a
+region's data ever resolves the fall (a bathymetric or water-surface survey).
