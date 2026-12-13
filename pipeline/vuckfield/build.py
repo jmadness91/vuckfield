@@ -278,9 +278,11 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     # The ground's colour (ground batch): land cover from the raw OSM (both sides of a seam read the same) and noise.
     # Read here, before the streets: a path out of the town is unsealed (#127, streets.paved_by).
     ground_cover = ground.for_region(region, sources.fetch_osm(region, refresh), terrain, dsm_first)
-    # No pavement band where a kept floor line's floor leaves no room for one (#85).
+    # No pavement band where a kept floor line's floor leaves no room for one (#85), nor on a kept strip where a bank
+    # stands on it (#97): this region's and its neighbours', so both sides of a seam drop the same band.
+    no_pavement = streets.kept_strips([region, *world.nearby_regions(region, streets.KEPT_NEARBY_M)])
     street_plan = streets.plan(drawn_roads, every_building, decks, region, road_landmarks, frontages=frontages,
-                               floor_lines=floor_lines, town=ground_cover.in_town)
+                               floor_lines=floor_lines, town=ground_cover.in_town, no_pavement=no_pavement)
     # The world's regions as far as this region's ground reaches past its edge (meshes.REACH_BEYOND_M).
     world_area = shapely.union_all([shapely.box(r.min_e, r.min_n, r.max_e, r.max_n)
                                     for r in [region, *world.nearby_regions(region, meshes.REACH_BEYOND_M)]])

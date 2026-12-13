@@ -1,0 +1,31 @@
+{
+  "issue": 97,
+  "lane": "town",
+  "what": "#97 (D97.1): no pavement drawn along Framfield Road where the terrace's bank stands on it (167-181, the hempstead|town-centre seam at E 547900); the road's edge meets the grass bank, the band ramps down to the road at both ends; nothing else moves",
+  "cameras": [
+    {
+      "id": "terrace-across",
+      "from": "547906.0,120747.5,1.7",
+      "look": "547904.0,120759.0,1.0",
+      "note": "hempstead, from the south pavement across Framfield Road to 177-181 (the red door, 547903/120761): the bank no longer crosses the pavement's back half in a sawtooth with a V under the door; grass from the road's edge up to the houses"
+    },
+    {
+      "id": "terrace-along-east",
+      "from": "547921.0,120766.0,1.7",
+      "look": "547900.0,120756.0,1.2",
+      "note": "hempstead, along the north side from the east: the pavement ramps down to the road at 547913/120761 and stops; no kerb along the bank"
+    },
+    {
+      "id": "terrace-along-west",
+      "from": "547872.0,120744.0,1.7",
+      "look": "547902.0,120757.0,0.3",
+      "note": "town-centre, along the north side from the west, across the seam: the pavement ramps down at 547883/120748, where the bank starts, and both regions draw the same edge at E 547900"
+    },
+    {
+      "id": "terrace-air",
+      "from": "547903.0,120735.0,18",
+      "look": "547902.0,120758.0,0",
+      "note": "both regions from 18 m: the north pavement stops for the 32 m where the terrace stands on the bank, and carries on either side"
+    }
+  ]
+}

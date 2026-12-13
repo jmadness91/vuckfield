@@ -113,6 +113,34 @@ def no_room(floor_lines, widths: dict) -> object:
     return shapely.union_all(strips) if strips else shapely.GeometryCollection()
 
 
+KEPT_IN_M = 0.5    # a kept no-pavement strip reaches this far into the carriageway from its kerb line (a band starts
+                   # KERB_OVERLAP_M inside it)...
+KEPT_OUT_M = PAVEMENT_M + FRONTAGE_GAP_M + NO_ROOM_MARGIN_M  # ...and this far out: the band, and a gap paved up to it
+KEPT_REACH_M = 30.0  # a kept strip lies within this of its keeper's box (test_no_pavement)...
+KEPT_NEARBY_M = REACH_M + KEPT_REACH_M  # ...so a region reads those of the regions this near (inputs.REACH_M holds it)
+
+
+def kept_strips(regions) -> object:
+    """Where these regions keep that no pavement band is drawn (`no_pavement` in a region's JSON, #97): a bank stands
+    on the band that the 2 m grid cannot draw. At the Framfield Road terrace (hempstead 547903/120761, its west end
+    town-centre's) the houses stand 3 m over the road, a metre behind the band; levelling and grading may not cut their
+    ground (D66, D85), so the grid's triangles from the band's back edge rose to the house fronts and the bank covered
+    the band's back half in a sawtooth, up to 1.3 m deep. Each entry is a decision (D97.1), taken where the band lay
+    under the drawn ground, and on along the 1 m DTM's bank (a climb over 1 m across the band) so that the band's
+    ramps at its ends (#89) do not lie under it either: its `kerb` line (the band on its left, cut square at its
+    ends), kept by the region whose box holds its middle and read by every region within KEPT_NEARBY_M (build.py), so
+    neighbours at a seam drop the same band (D22). The strip runs from KEPT_IN_M inside the kerb to KEPT_OUT_M out;
+    plan() cuts the bands and frontage fills on it as on a no-room strip (#85), and the ground is still levelled and
+    graded as for them, but behind the new band ends (Streets.band_ends), where the grading reads the ramps."""
+    strips = []
+    for r in regions:
+        for s in getattr(r, "no_pavement", None) or ():
+            kerb = shapely.LineString(s["kerb"])
+            strips += [shapely.buffer(kerb, KEPT_OUT_M, single_sided=True, join_style="mitre"),
+                       shapely.buffer(kerb, -KEPT_IN_M, single_sided=True, join_style="mitre")]
+    return shapely.union_all(strips) if strips else shapely.GeometryCollection()
+
+
 def band_caps(line, side: float, half: float) -> list:
     """The square ends of the band `plan` draws on one side of `line` (as band() offsets and buffers it): a segment
     across each end of each part's offset curve, a little longer than the band is wide."""
@@ -583,7 +611,7 @@ def _fillet(carriageway, junctions, radius: float, reach_box, avoid):
 
 def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
          landmark_ways: dict[str, set[int]] | None = None, width_of=meshes.road_width,
-         frontages: list[Way] = (), floor_lines=(), town=None) -> Streets:
+         frontages: list[Way] = (), floor_lines=(), town=None, no_pavement=None) -> Streets:
     """roads: drawn road ways (warped, D22); buildings: every building way near the region (owned or not, so
     neighbours cut pavements alike; one whose way names a shop's trade is a shop to `paved_by`'s flags, #147);
     landmark_ways: landmark id -> way ids drawn in its own colour; frontages:
@@ -592,7 +620,8 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
     floor lines the roads were moved onto (floors.stretches): where one leaves no room, no pavement band is drawn
     (`paved` leaves it out; `paved_near`, which shapes the ground and faces doors, keeps it; no_room, #85); town:
     (e, n) -> whether points are in the town (ground.py's cover), where an untagged path is sealed (`paved_by`, #127),
-    or None: everywhere."""
+    or None: everywhere; no_pavement: the kept strips where a bank stands on the band (kept_strips, #97), cut as a
+    no-room strip is, but not one to the shaping (Streets.no_room, whose cut `levelled` holds, stays #85's)."""
     bbox = box(region.min_e, region.min_n, region.max_e, region.max_n)
     reach = bbox.buffer(REACH_M, join_style="mitre")
     footprints = {d.bridge_id: deck_footprint(d) for d in decks}
@@ -716,14 +745,17 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
     paved, fills = surfaced(bands, main_bands)
     # #85: no band is drawn where a sunken lane's floor leaves no room for it, nor a frontage gap paved up to one
     # (a path crossing there still is); the ground is shaped for the bands all the same (paved_near), so the
-    # carriageway's edge stays cut out of the bank
+    # carriageway's edge stays cut out of the bank. So too on a kept strip where a bank stands on the band (#97)
     drawn, drawn_bands = paved, bands
-    if not narrow.is_empty and any(b.intersects(narrow) for b in bands):
-        drawn_bands = [b.difference(narrow) for b in bands]
-        drawn, fills = surfaced(drawn_bands, [b.difference(narrow) for b in main_bands], narrow)
+    cut = narrow
+    if no_pavement is not None and not no_pavement.is_empty:
+        cut = shapely.union_all([narrow, no_pavement])
+    if not cut.is_empty and any(b.intersects(cut) for b in bands):
+        drawn_bands = [b.difference(cut) for b in bands]
+        drawn, fills = surfaced(drawn_bands, [b.difference(cut) for b in main_bands], cut)
 
     # #89: where a band ends with nothing past it (its own square end, a no-room strip's), it ramps down to the road
-    cuts = caps + ([narrow.boundary] if not narrow.is_empty else [])
+    cuts = caps + ([cut.boundary] if not cut.is_empty else [])
     ends = band_ends(drawn, carriageway, cuts)
     if not ends.is_empty:  # whole (a chord keeps its direction), those ENDS_REACH_M past the edge: all a ramp, and
         # grading behind one (`graded`), at a vertex on a seam can read, so both neighbours shape and draw it alike
