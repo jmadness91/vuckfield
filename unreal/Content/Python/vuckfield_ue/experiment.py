@@ -34,6 +34,7 @@ A settle sweep (spec "sweep": [[move_s, load_s], ...], #121) shoots no variants:
 shoots before it; frames waited, loading and PNG times go in the summary. unreal/Scripts/settle_report.py reads it.
 """
 import json
+import math
 import os
 import re
 import time
@@ -302,6 +303,15 @@ def card_ranges(card_m, jitter=0.25):
             "offset_min": (0.0, 0.0, lift), "offset_max": (0.0, 0.0, lift)}
 
 
+def sampler_extent_cm(per_m2, share=0.1):
+    """The Surface Sampler's point extents (cm, each axis) for per_m2 points a square metre, jittered. The sampler
+    (UE 5.8, PCGSurfaceSampler.cpp) lays a grid whose cell side is max(100 / sqrt(per_m2), 2 x extent) cm and puts one
+    point in each cell, anywhere within cell - 2 x extent when looseness is 1. Its default extent, 50 cm, caps every
+    density at 1 a square metre on an exact 1 m grid (#159's first run: 4 and 16 drew the same 22,528 cards in rows).
+    A tenth of the cell keeps the density asked for and lets each point wander over 80 % of its cell."""
+    return share * 100.0 / math.sqrt(per_m2)
+
+
 def settled(count, rec, timeout_s=PCG_TIMEOUT_S, stable_s=PCG_STABLE_S, poll_s=0.5, clock=time.time):
     """A wait polled once a tick: done when count() is above 0 and has not changed for stable_s, or after
     timeout_s. Python gets no 'generated' signal from runtime PCG, so the instances it spawned are counted every
@@ -474,7 +484,8 @@ def _pcg_graph(name):
     _set(q, actor_tag_filter=m.PCGWorldQueryFilter.REQUIRE, actor_tags_list=GROUND_TAG, ignore_pcg_hits=True)
     hit.set_editor_property("query_params", q)  # default rays: down the owner's bounds
     sample_node, sample = g.add_node_of_type(m.PCGSurfaceSamplerSettings)
-    _set(sample, points_per_squared_meter=p["per_m2"])
+    extent = sampler_extent_cm(p["per_m2"])
+    _set(sample, points_per_squared_meter=p["per_m2"], point_extents=m.Vector(extent, extent, extent), looseness=1.0)
     cards_node, cards = g.add_node_of_type(m.PCGTransformPointsSettings)
     r = card_ranges(p["card_m"])
     _set(cards, absolute_rotation=True, absolute_scale=True, absolute_offset=True, uniform_scale=False,
@@ -496,7 +507,7 @@ def _pcg_graph(name):
     if edges != 3:
         raise RuntimeError(f"PCG_{name}: {edges} of 3 edges connected")
     g.force_notification_for_editor()
-    info = {"preset": name, **p, "graph": g.get_path_name(), "edges": edges, "card": r,
+    info = {"preset": name, **p, "graph": g.get_path_name(), "edges": edges, "card": r, "extent_cm": extent,
             "grid": str(g.get_editor_property("hi_gen_grid_size"))}
     _PCG[name] = (g, info)
     return _PCG[name]

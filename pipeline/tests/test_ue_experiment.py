@@ -97,6 +97,26 @@ def test_a_card_stands_up_at_any_yaw_and_none_floats(experiment, card_m):
     assert lift - r["scale_max"][1] * 50 < 0  # the tallest's sinks in
 
 
+def _sampler_cell(per_m2, extent_cm):
+    """UE 5.8's Surface Sampler (PCGSurfaceSampler.cpp, square extents, looseness 1): (cell side, jitter) in cm."""
+    cell = max(100.0 / per_m2 ** 0.5, 2 * extent_cm)
+    return cell, cell - 2 * extent_cm
+
+
+@pytest.mark.parametrize("per_m2", [0.25, 1.0, 4.0, 16.0, 64.0])  # a sparse wood floor to a dense meadow
+def test_the_sampler_draws_the_density_asked_for_scattered(experiment, per_m2):
+    assert _sampler_cell(4.0, 50.0) == (100.0, 0.0)  # the engine's default extent: 1 a square metre, in rows
+    cell, jitter = _sampler_cell(per_m2, experiment.sampler_extent_cm(per_m2))
+    assert 1e4 / cell ** 2 == pytest.approx(per_m2)
+    assert jitter >= 0.75 * cell
+
+
+def test_every_preset_draws_its_own_density(experiment):
+    for p in experiment.PCG_PRESETS.values():
+        cell, jitter = _sampler_cell(p["per_m2"], experiment.sampler_extent_cm(p["per_m2"]))
+        assert 1e4 / cell ** 2 == pytest.approx(p["per_m2"]) and jitter > 0
+
+
 def test_generation_is_done_once_the_instances_stop_changing(experiment):
     now = [100.0]
     counts = iter([0, 0, 500, 1200, 1200, 1200, 1200, 1200, 1200])
