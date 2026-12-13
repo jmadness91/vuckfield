@@ -118,9 +118,10 @@ def test_two_regions_at_a_seam_draw_a_dash_on_it_half_each():
     assert s.max() - s.min() == pytest.approx(markings.CENTRE_MARK_M, abs=1e-4)
 
 
-def _give_ways(g):
-    """The give-way blocks: marks not on the main road's centreline."""
-    return [p for p in polys(g) if abs(frame(np.asarray(p.centroid.coords))[1][0]) > 1.0]
+def _give_ways(g, *centred):
+    """The give-way blocks: marks on no centred road's centreline (MAIN's unless others are given)."""
+    lines = [w.line() for w in centred or (MAIN,)]
+    return [p for p in polys(g) if min(line.distance(p.centroid) for line in lines) > 1.0]
 
 
 @pytest.mark.parametrize("oneway", [False, True])
@@ -153,32 +154,68 @@ def test_no_give_way_where_a_road_carries_on_from_the_main_roads_end_or_meets_a_
     main_end = way(1, [at(s) for s in range(-200, 1, 20)])
     on = Way(2, {"highway": "residential"}, [at(0.0), at(30.0), at(60.0)])  # the main road becomes residential
     assert not _give_ways(markings.marks([entry(main_end), entry(on)], region()))
+    turn = Way(9, {"highway": "residential"}, [at(0.0), at(30.0, 52.0)])  # ...turning 60 deg as it does
+    assert not _give_ways(markings.marks([entry(main_end), entry(turn)], region()))
     estate = Way(3, {"highway": "residential"}, [at(s) for s in range(-200, 201, 20)])
     side = Way(4, {"highway": "residential"}, [at(0.0, 60.0), at(0.0, 0.0)])
     assert markings.marks([entry(estate), entry(side)], region()).is_empty
     service = Way(5, {"highway": "service"}, [at(0.0, 30.0), at(0.0, 0.0)])  # a driveway: no give-way line
     assert not _give_ways(markings.marks([entry(MAIN), entry(service)], region()))
-    # the main road in two ways meeting mid-chain: each one's end lies on the chain, which is itself
-    west, east = way(6, [at(s) for s in range(-200, 1, 20)]), way(7, [at(s) for s in range(0, 201, 20)])
-    assert not _give_ways(markings.marks([entry(west), entry(east)], region()))
+    # the main road in two ways meeting mid-chain, turning 30 deg there: each one's end lies on the chain, itself
+    bend = np.array([np.cos(np.radians(30.0)), np.sin(np.radians(30.0))])
+    west = way(6, [at(s) for s in range(-200, 1, 20)])
+    east = way(7, [at(s * bend[0], s * bend[1]) for s in range(0, 201, 20)])
+    assert not _give_ways(markings.marks([entry(west), entry(east)], region()), west, east)
     # a road meeting the main one at 10 deg to its edge: too shallow to say where a give-way line would lie
     shallow = Way(8, {"highway": "residential"}, [at(-60.0, 60.0 * np.tan(np.radians(10.0))), at(0.0, 0.0)])
     assert not _give_ways(markings.marks([entry(MAIN), entry(shallow)], region()))
 
 
+COS, SIN = np.cos(np.radians(24.0)), np.sin(np.radians(24.0))
+
+
 def test_a_main_road_ending_on_another_stops_its_centre_line_short_of_its_give_way_line():
-    stem = way(2, [at(0.0, 80.0), at(0.0, 40.0), at(0.0, 0.0)])
+    """A main road (along LEFT) ending on MAIN at s_j: its centre line stops `clear` from MAIN's centreline (its edge,
+    the give-way line's depth, STEM_CLEAR_M). s_j puts a dash's middle there (the stem's dashes are anchored where it
+    crosses the region's north edge, N 121200), so the stop cuts it in half."""
+    clear = H + 2 * markings.GIVE_W_M + markings.GIVE_GAP_M + markings.STEM_CLEAR_M
+    s_j = (100.0 - (clear + 17 * markings.CENTRE_PERIOD_M) * COS) / SIN
+    stem = way(2, [at(s_j, 150.0), at(s_j, 40.0), at(s_j, 0.0)])
     alone = markings.marks([entry(MAIN)], region())
     g = markings.marks([entry(MAIN), entry(stem)], region())
-    stem_dashes = [p for p in polys(g) if abs(frame(np.asarray(p.centroid.coords))[0][0]) < 0.06
+    stem_dashes = [p for p in polys(g) if abs(frame(np.asarray(p.centroid.coords))[0][0] - s_j) < 0.06
                    and frame(np.asarray(p.centroid.coords))[1][0] > H + 1.0]
     assert stem_dashes
     _, d = frame(np.vstack([np.asarray(p.exterior.coords) for p in stem_dashes]))
-    clear = H + 2 * markings.GIVE_W_M + markings.GIVE_GAP_M + markings.STEM_CLEAR_M
-    assert d.min() == pytest.approx(clear, abs=1e-6) or d.min() > clear
+    assert d.min() == pytest.approx(clear, abs=1e-6)
     # the main road's own centre line runs on past the stem's mouth as it was
     main_only = g.intersection(LineString([at(-200), at(200)]).buffer(0.06, cap_style="flat"))
     assert main_only.symmetric_difference(alone.intersection(main_only.envelope)).area < 1e-6
+
+
+def test_a_centre_line_stops_short_of_a_roundabout_it_runs_into_but_not_where_its_road_carries_on():
+    """The main road's end on a roundabout's ring (no centre line of its own) and on a residential way carrying it on
+    straight: the first stops STEM_CLEAR_M short of the ring's edge, the second runs to its end."""
+    # the main road from the north-north-west (along -LEFT), ending on the ring's top at(0, t), a vertex of it, where
+    # the ring runs along ALONG; its dashes are anchored where it crosses the north edge (d = 100 / COS), and t puts
+    # the stop in a dash's middle
+    half = meshes.road_width(way(3, [at(0), at(1)])) / 2
+    t = 100.0 / COS - 17 * markings.CENTRE_PERIOD_M - half - markings.STEM_CLEAR_M
+    ring_c = np.array(at(0.0, t - 20.0))
+    top = np.radians(114.0)  # LEFT's bearing from east
+    ring = way(3, [tuple(ring_c + 20.0 * np.array([np.cos(a), np.sin(a)])) for a in top + np.linspace(0, 2 * np.pi, 73)],
+               junction="roundabout")
+    into = way(1, [at(0.0, 200.0), at(0.0, t)])
+    alone = markings.marks([entry(into)], region())
+    g = markings.marks([entry(into), entry(ring)], region())
+    _, d = frame(np.vstack([np.asarray(p.exterior.coords) for p in polys(g)]))
+    assert d.min() == pytest.approx(t + half + markings.STEM_CLEAR_M, abs=0.02)  # a buffer's round end, in chords
+    on = Way(2, {"highway": "residential"}, [at(0.0, t), at(0.0, t - 60.0)])
+    assert markings.marks([entry(into), entry(on)], region()).symmetric_difference(alone).area < 1e-9
+    # and alone, a road's centre line runs to its own end: its own way is not a road it runs into
+    r = region()
+    full = markings.centre_lines([np.asarray(into.coords)], box(r.min_e, r.min_n, r.max_e, r.max_n).exterior)
+    assert alone.area == pytest.approx(sum(p.area for p in full), abs=1e-9)
 
 
 class _Bumpy:
@@ -214,6 +251,18 @@ def test_marks_are_drawn_on_the_tarmacs_own_triangles_a_coat_of_paint_over_it():
     assert float(shapely.area(drawn).sum()) == pytest.approx(want, rel=1e-3)
     # the main road's centre line and the side road's give-way line are both there
     assert want > 10 * markings.CENTRE_W_M * markings.CENTRE_MARK_M
+
+
+def test_marks_are_drawn_only_where_the_plan_draws_tarmac():
+    """Clipped to the plan's carriageway (and landmark roads): half of the main road drawn, half its centre line."""
+    r = region()
+    surface = meshes.TerrainSurface(r, _Bumpy().terrain())
+    west = shapely.Polygon([at(-300, -50), at(0, -50), at(0, 50), at(-300, 50)])  # the road for s < 0
+    plan = streets.Streets(carriageway=MAIN.line().buffer(H).intersection(west), ways=[entry(MAIN)])
+    m = markings.marking_mesh(plan, r, surface)
+    v = np.asarray(m.vertices)
+    s, _ = frame(np.column_stack([v[:, 0] + r.origin_e, -v[:, 2] + r.origin_n]))
+    assert s.min() < -50.0 and s.max() <= 1e-6
 
 
 def test_roads_glb_carries_the_marks_on_a_landmark_road_too():
