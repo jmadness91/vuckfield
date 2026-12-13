@@ -1,6 +1,6 @@
 # Lane: unreal
 
-Last updated: 2026-12-13 (session 20: the -Quick on 31b95c1 PASS, four pairs as meant; the pin reviewed, on wip; #155)
+Last updated: 2026-12-13 (session 21: #156's SLW spike, SLW works under SM5 (D156.1); #159 designed)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
@@ -36,21 +36,17 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
 - Pushing docs only (D108.10): `check.py`, then `VUCKFIELD_TEST_BUILD=0 python -m pytest -q tests/test_pipeline.py
   tests/test_inputs.py` in `pipeline/` (66 s); never rebuild build/ to push.
 
-## Done this session (20)
-- The -Quick on 31b95c1 (town #147 f923385, #97 d16f957; textures #127 step 3 621f7a8; buildings #41 44e9bc0):
-  **PASS, QUICK-VERIFIED**, 17.6 min, recorded; 1 of 42 world views over 1.0 % (#97's, 7.1 %); a sharp session like
-  9223d56's (#128 ratio 1.000). Pairs judged, all as meant: `pairs\127-flags-31b95c1\` (read at full size: courses
-  with the kerb), `147-high-street-flags-31b95c1\`, `41-one-side-trims-31b95c1\` (the Oast House keeps its kiln;
-  06 Monks Walk's roof went flat), `97-framfield-terrace-31b95c1\`. Verdicts on #147, #97, #127, #41 (#41 closed).
-- #128's pin reviewed twice: FAIL (the tiers' streamed path untested; D128.1's "was" claim), then PASS-WITH-NOTES,
-  notes fixed. `origin/wip/unreal-149` is now #149 (0c9aa2b..ad3c2bc) + the pin d60ccbe, e1606d6, f0f1605 on
-  d7aadbb: a probe and read-back, a log line when pinned, a failed pin keeps baseline-full, D128.1 corrected.
-  209 UE tests pass; mutants 17 of 17 (lane) and 9 of 9 (reviewer's) killed.
-- #155 (D155.2): both .gitignore files ignore every folder under `unreal/Content` but `Python/`; check.py's
-  `check_unreal_content_not_tracked` proves it; sources.md's columns rule and two planned rows (#160, #161);
-  mutate.py copies what check.py reads; mutants 10 of 10 killed.
+## Done this session (21)
+- #156 step 1, the Single Layer Water spike (18:48-18:58, `Saved\Vuckfield\experiments\slw-156\`, contact sheets
+  and water crops in its `sheets\`): **SLW renders under SM5 without Nanite** (D156.1). M_Water will be SLW (20/m
+  hides the 0.15 m bed); its fallback is opaque; translucent rejected. Verdict on #156. experiment.py gained `mat:`
+  and `plane:` ops and MATERIALS (18 of 18 mutants killed). Answered textures on #156: the map goes in water.glb's
+  own material, with world-phase UVs.
+- #159 designed from the 5.8 source (comment on #159): Python can build the PCG graph from nothing; each level needs
+  one saved PCGWorldActor; density comes from a UV channel. Prototype in a later slot.
 
-## Done earlier (sessions 4-19; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf)
+## Done earlier (sessions 4-20; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237)
+- 20: the -Quick on 31b95c1 PASS; #128's pin reviewed (FAIL, then PASS-WITH-NOTES) on wip/unreal-149; #155 (D155.2).
 - 19: the -Full on 9223d56 PASS; #128 found (D128.1's pin on the wip); #149 (D149.1) on the wip; #146 closed. 16-18:
   fulls on 8c759dc, 18ef948, quicks on 07b7e03, 73a3168, PASS; #136 (D136.1), #138, #139. Checks PASS from 20cd5dd
   on. Tiers (D89), D90 UVs, pick_cameras, experiment.ps1, #16, #38, #33, D57, #29, #121, #122.
@@ -69,8 +65,8 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
    - Verify #149 on the first full whose bytes changed: the run log's `pruned N earlier import folders` line, and
      no `Failed to load '/Game/Vuckfield/Regions/...` at the next editor start.
    - The wip worktree `scratchpad\unreal-s19\wt149` has a `build` junction: `cmd /c rmdir` it before removing it.
-3. Then, in order: #156 (SLW under SM5 spike), #159 (PCG spike), #160 (driving prototype, after the owner claims
-   City Sample Vehicles), #161. stream-128 can retire (its question is answered: #128).
+3. Then, in order: #159's PCG prototype (an experiment slot), M_Water (#156 step 4, once town's flow and textures'
+   map land), #160 (driving, after the owner claims City Sample Vehicles), #161. stream-128 can retire.
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.

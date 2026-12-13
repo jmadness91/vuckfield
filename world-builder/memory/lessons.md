@@ -1067,3 +1067,13 @@ one run); "a D number is not yours until it is on main" (D108.1).
   Test a git rule on a throwaway repo of its own (`git init` in tmp_path): the copy is no checkout. Also, the lane
   file sat at 81-83 lines for three minutes while the 15.7-min gate ran. `test_framework_check_passes` would have
   failed had it run then. Edit check.py-checked docs before the gate starts or after it ends.
+- 2026-12-13 (unreal, #156, #159): a 5.8 API question was settled by the engine, not the docs. "Can Python build a
+  PCG graph" and "does Single Layer Water work under SM5" both came from the generated stub
+  (`unreal\Intermediate\PythonStub\unreal.py`, grep it, never read it whole) and the installed source
+  (`C:\Program Files\Epic Games\UE_5.8\Engine\Source`, `Plugins\PCG`). Specifiers decide what Python can set:
+  `generation_trigger` reads as read-only, yet `set_editor_property` takes it. The docs settled nothing in a
+  12-minute search. Give such a spike two controls, so the shots cannot mislead:
+  - a known material (WorldGridMaterial) proves the op reached the mesh;
+  - the feature's pass switched off (`r.Water.SingleLayer=0`, and the river vanished) proves the feature drew it.
+  Also, a material built in Python recompiles on each link once its shading model is set. Set the shading model
+  last; `recompile_material` returns the platform's compile errors, so assert that list is empty.

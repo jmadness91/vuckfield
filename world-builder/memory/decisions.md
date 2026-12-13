@@ -4368,3 +4368,28 @@ Left:
 
 UNVERIFIED in Unreal until a check shoots `145-street-slits.json`. Revisit if a thin face's slits are seen (weld a
 short edge of a face under 1 mm wide up to about 2 x MIN_EDGE_M), or if a weld's reach passes 2 x MIN_EDGE_M.
+
+## D156.1: The river's material is Single Layer Water, generated in Python; opaque default-lit is its fallback
+2026-12-13. #156. M_Water uses the Single Layer Water shading model under the project's SM5 on D3D12, with Nanite
+off (D13 unchanged). If Single Layer Water ever costs too much, the fallback is an opaque default-lit material with
+the same flowing normal. Translucency is not used for water.
+Why: the spike (`experiment.ps1 -Name slw-156`, town-centre's level, 4 views x 13 variants) showed four things.
+- The material compiles on PCD3D_SM5: `recompile_material` returned no errors, and the pixel shader has 1048
+  instructions.
+- The Single Layer Water pass is what draws it: with `r.Water.SingleLayer=0` the river vanishes and its bed shows.
+- It gives what the river needs: absorption by depth, the bed refracted at shallow edges, Lumen reflections, and
+  ripples from a world-space flowing normal on a mesh with no UVs.
+- At an extinction of 20/m it hides the 0.15 m bed (water.py's LIFT_M). At 3/m the woods-floor texture shows
+  through.
+Rejected:
+- Translucent (Surface ForwardShading, opacity 0.85; 1980 instructions): a pale sheet with a hard edge and no depth.
+  Lumen front-layer reflections changed little.
+- The Water plugin (W2): Experimental, and it duplicates the pipeline's levels in splines.
+- Opaque as the first choice (288 instructions): close at a distance, but no depth at the banks.
+Consequences:
+- M_Water sets its shading model after its graph is wired. Set first, every link recompiled it without the water
+  output node, and the log filled with "Failed to compile ... PCD3D_SM5" warnings.
+- The normal map comes in water.glb's own material with world-phase UVs (answered on #156).
+- Flow comes in COLOR_0 (town).
+- Frame cost is UNVERIFIED until a check walks the world with M_Water.
+- How murky the river looks is the owner's call: 3/m and 20/m were shot.
