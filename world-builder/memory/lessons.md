@@ -459,6 +459,20 @@ one run); "a D number is not yours until it is on main" (D108.1).
   2020 LAZ by class took 5-9 s a region (`town-s24\vegtops158.py`) and cut crown halos from 3.20 to 1.34 ha in
   nursery-lane. The 2009 photo covers nursery-lane 3 %, town-centre 7 % and harlands 0 %, so check precision where
   it does cover: new-barn-lane (97 %) and new-town (74 %).
+- 2026-12-13 (town, #158): a new file in the shared `data/cache` is an input change for every lane. `inputs.listing`
+  fingerprints every file in a region's cache folder and its neighbours' (size and time). So copying
+  `veg_tops_2020.tif` in early would make the next `build changed` in all four worktrees rebuild all 11 regions
+  (~10 min each). Make it into the scratchpad (`point_classes.py --out`), and copy it in just before your own gate.
+  Re-running a tool that rewrites files already cached needs a check first: 10 regions' classes and tops came out
+  byte-identical, but budletts' `point_classes_2020.tif` did not.
+- 2026-12-13 (town, #158): Douglas-Peucker is not local. On a ring it reads the whole ring and where the ring starts,
+  so two regions that see a hedge through different windows simplify it differently at the seam. Clip to the region
+  box first, then simplify the open pieces: DP keeps their endpoints, which lie on the seam, so both sides meet. The
+  same holds for any whole-shape step (an area threshold, a ring's start) near a seam.
+- 2026-12-13 (town, #157): a cross-lane review handed to a `reviewer` agent with a brief file ran 24 min in the
+  background while I worked on the same session. The brief named the rules comment and the other lane's list of
+  differences. It came back FAIL with town-wide numbers, e.g. 1,100 m of bends left open, which I would not have
+  measured inline.
 
 ## Buildings
 
