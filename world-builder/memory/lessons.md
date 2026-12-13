@@ -720,6 +720,20 @@ one run); "a D number is not yours until it is on main" (D108.1).
   #148 from 877fb74 to d48cd65 after the lane file named it. `git fetch` and `git log HEAD..origin/main` right
   before the push; if what landed is not a pipeline input, rebase and run check.py and the tests it added (2 min)
   rather than the gate again; write a SHA into the lane file only after the last rebase.
+- **2026-12-13 (buildings, #157 review FAIL): a new manifest key breaks `test_committed_manifest_fixture_matches_a_
+  fresh_build`, and a new data source needs its `sources.md` row.** I had run only `test_cars.py` before asking for
+  review; the quick tier (test_pipeline, test_inputs, test_unreal_contract, test_ue_importer_flow, test_ue_verify:
+  2 min) would have caught the first. Before any review of a pipeline change: that tier on the build, and grep
+  sources.md for every figure the code cites.
+- 2026-12-13 (buildings, #157): a rule the synthetic scenes never reach is untested however real it is. My 36 mutants
+  all died, the reviewer's 19 mostly survived: trunks, flights, the road class, crossings' reach, the region box, the
+  nose shares. List every `blocked`/`ok`/`forbid` term and give each a scene where it alone decides, before the
+  mutation check, not after. Two of the rules (bays on a road, a door's straight way out) changed the real cars once
+  tested.
+- 2026-12-13 (buildings, #157): placing things on "the ground as drawn" inherits every grading under it. Drive spots
+  start at the pavement's back, where the streets grade the ground down to it: 12-31 % under the drive cars against
+  1-8 % in the DTM. Measure the slope under anything placed (corners, not only the middle) before proposing a level
+  stand-in.
 
 ## Textures
 
