@@ -42,16 +42,18 @@ Run by the unreal lane only, at the coordinator's call, in tiers (D89): 1 the co
 `-Quick` per batch (world level only; QUICK-VERIFIED); 3 `-Full` daily (and whenever `unreal/` changes). Cameras
 for each visual change: `world-builder\cameras\<issue>-<slug>.json`, committed with it; the next check pairs them.
 Every run, with phase times and pair folders: `world-builder/memory/unreal-checks.md`.
-- Last run: 2026-12-13 20:05-20:23, **-Quick on e29ad25** (town's #143 d7aadbb and #145 9f90dca D145.1, textures'
-  #127 step 4 0446547 D127.5, buildings' #148 d48cd65 D148.1): **AUTOMATION PASS, QUICK-VERIFIED**, 17.8 min:
-  pipeline 14.2 (all 11 rebuilt; town-centre 815 s), befores 0.65 (25 cameras), world 1.2, shots 1.0, afters 0.6,
-  smoke walk 0.2. 1 of 42 world views over 1.0 %: hempstead--aerial 1.23 % (#128's far crowns and a soft session).
-  A soft session (#128: 1.55x below 31b95c1's energy), befores and afters alike. Four pairs, as meant (145: no slit
-  to see before or after): `unreal\Saved\Vuckfield\pairs\{127-markings,143-road-edge-skirts,145-street-slits,148-trade-shopfronts}-e29ad25\`.
-- Before it: 2026-12-13 16:30-16:48, **-Quick on 31b95c1**: **PASS**, 17.6 min. Last full: 13:05-13:43 on
-  9223d56, **PASS**, 37.5 min.
-- **Main is verified up to 9223d56** (full) and **quick-verified up to e29ad25**. Next full due by 13:05 on
-  2026-12-14, called at a pause (D108.10), or sooner if `unreal/` changes.
+- Last run: 2026-12-13 22:13-22:50, **-Full on 2b2437b**, at the pause. It carried unreal's #149 (D149.1),
+  #128's pin (D128.1) and M_Water (#156, D156.3), town's #156 flow (D156.2), and everything since 9223d56.
+  **AUTOMATION PASS**, 36.4 min:
+  - pipeline 0.5 (nothing rebuilt), befores 0.2, levels + world 9.6, shots 4.0 (144 views), afters 0.1,
+    walks 21.9 (the same as 9223d56's: the pin costs the walks nothing).
+  - 7 of 144 views changed by over 1 %, all explained, none by the pin: the pinned shots match the sharp sessions
+    (energy 1.05x 9223d56's).
+  - #149 pruned 54 earlier import folders (2157 MB) in 1.7 s. Two pairs, as meant (M_Water: a murky, rippled Uck):
+    `unreal\Saved\Vuckfield\pairs\{156-m-water,156-water-flow}-2b2437b\`.
+- Before it: 2026-12-13 20:05-20:23, **-Quick on e29ad25**: **PASS, QUICK-VERIFIED**, 17.8 min.
+- **Main is verified up to 2b2437b** (full). Next full due by 22:13 on 2026-12-14, called at a pause (D108.10), or
+  sooner if `unreal/` changes.
 
 ## Owner asks
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label

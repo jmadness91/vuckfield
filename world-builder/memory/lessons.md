@@ -1261,4 +1261,10 @@ one run); "a D number is not yours until it is on main" (D108.1).
   A still shot cannot show a flow's direction or speed, so no check could catch it either. The fix took ~15 min: a
   fake `unreal` that records nodes and links, and a ~100-line evaluator of the node kinds (`tests/test_ue_water.py`),
   with the engine's own defaults for unlinked inputs. It killed all 12 graph mutants. Write that test with the
-  graph. Also, `cherry-pick --continue` strips a `#156 ...` subject as a comment: use `--cleanup=verbatim`.
+  graph. Also, `cherry-pick --continue` strips a `#156 ...` subject as a comment, even after `cherry-pick
+  --cleanup=verbatim`. On a conflict, use `cherry-pick -n`, resolve, then `commit --cleanup=verbatim -C <sha>`.
+- 2026-12-13 (unreal, -Full on 2b2437b): check a prediction's premise before writing it into a plan. The lane file
+  said "expect nearly every view flagged" by #128's pin. 0 views were: 9223d56's baseline was itself a sharp session,
+  and the pin reproduces that state (energy 1.05x). One `sharpness.py` run on the baseline (10 s) would have shown
+  it before the run. Also, the run log (`run-<sha>.log`) is written at the end, so a Monitor filtered on it heard
+  nothing for 30 min. Watch progress in `Saved\Logs\Vuckfield.log` (`LogPython: VUCKFIELD`) instead.

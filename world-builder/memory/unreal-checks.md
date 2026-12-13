@@ -9,6 +9,51 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-13 22:13-22:50, -Full on 2b2437b (the pause's land: unreal's #149 D149.1 and #128's pin D128.1 from wip/unreal-149 as 334731f, M_Water #156 D156.3 6ca40b8 + 2b2437b; town's #156 0aaa571 D156.2; everything since 9223d56's full, quick-verified at e29ad25): AUTOMATION PASS
+- 36.4 min (37.5 on 9223d56), by phase:
+  - pipeline 0.5: nothing rebuilt (build/ at 7c5e172, and no pipeline input has changed since).
+  - befores 0.2: 5 cameras of two files, 22:13:48-22:14:01.
+  - levels + world 9.6, 22:14:01-22:23:38 (10.1 on 9223d56): 11 region levels at 30-72 s each, then the world in
+    20 s. `imports: 139 imported, 139 reused`.
+  - shots 4.0: 102 region views and 42 world views, 22:23:44-22:27:42.
+  - afters 0.1; #128's diagnostic 0.1.
+  - walks 21.9, 22:28:01-22:49:54: the regions' 11.5, the world's 10.3. That equals 9223d56's 21.9, so pinning PIE
+    at 100 % costs the walks nothing.
+  - quit, record, reports and the prune 0.1.
+- PC at launch (22:13, `Win32_Process`): no Python job, no other editor, no Blender. Every other lane had stopped
+  for the pause, and the queue was empty.
+- **#128's pin (D128.1):** `screen percentage (was, pinned)`: RealTime mode 1 -> 0, NonRealTime 2 -> 0, 100 -> 100.
+  - Its shots match the sharp sessions. Laplacian energy against 9223d56's dense full (`experiments\states-128\`):
+    median 1.05, 0.97-1.16, sharper in 40 of 42. Against 31b95c1's quick: 1.05.
+  - So the pin flagged nothing. 9223d56's baseline was itself a sharp session, so the expected flood of flags never
+    came. This run's shots are now `baseline-full`.
+- **#149:** `pruned 54 earlier import folders (2828 files, 2157 MB) in 1.7 s`. The next editor start should log no
+  `Failed to load '/Game/Vuckfield/Regions/...'`; this run's log has none.
+- **M_Water (#156):**
+  - The check "flowing water drawn with M_Water" passed in the 8 regions with flowing water, 1 slot of 1 each.
+  - The world report carries no such check: the world reuses the region levels' re-parented instances, and the
+    afters, shot in the world, show M_Water.
+  - "No inputs to Single Layer Water" was logged 4 times (cosmetic; a review note).
+- New bytes (#146): since 9223d56, in every region.
+- Diff `reports\full-2b2437b\` against 9223d56: 7 of 144 views changed by over 1.0 %, all explained. None is the pin.
+  - budletts/village-hall, 12.79 %: flags now run along the hall's front (#147/#148, trade flags). They end on a
+    diagonal across the footway at the hall's corner: a note for town and buildings.
+  - hempstead/seam-west-framfield-road, 5.68 %, and its world twin, 7.56 %: the east footway is gone where the bank
+    stands on it (D97.1, town's #97, as meant). The centre line is drawn (D127.5).
+  - town-centre/bridge-side, 6.25 %, and river-uck, 4.48 %: M_Water.
+  - town-centre/high-street-mid, 1.66 %, and high-street-shops, 1.00 %: centre and give-way lines (D127.5),
+    shopfronts (D148.1), and the flags further along (D127.4/D147.1).
+- Pairs, judged in each captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+  - `156-m-water-2b2437b`: as meant. A murky, dark brown-green Uck, the bed hidden, its ripples catching the sky,
+    where the glTF material drew a clear blue mirror. 02 (under the bridge) shows the ripples best.
+  - `156-water-flow-2b2437b`: as meant. Town's flow is drawn through M_Water: the glTF material never showed it.
+    01-02 repeat 156-m-water's poses. cameras.py swung 03 +10 degrees off the bank's grass.
+- The land itself:
+  - wip/unreal-149 was merged, and 1ba607a + 1e0711b were cherry-picked (not e50aed4).
+  - The gate was a full pytest: 2088 passed in 13.2 min.
+  - `cherry-pick --cleanup=verbatim` did not stop `--continue` from stripping the `#156` subject. The fix was to
+    redo it as `cherry-pick -n`, then `commit --cleanup=verbatim -C 1ba607a`.
+
 ## 2026-12-13 20:05-20:23, -Quick on e29ad25 (town's #143 d7aadbb and #145 9f90dca D145.1, textures' #127 step 4 0446547 D127.5, buildings' #148 d48cd65 D148.1; unreal's experiment.py 8c51cdd, outside the fingerprint; docs since 31b95c1): AUTOMATION PASS, QUICK-VERIFIED
 - 17.8 min (17.6 on 31b95c1), by phase:
   - pipeline 14.2: -Jobs 4, all 11 regions rebuilt for code in 13.6 min, then world, surround and plan.
