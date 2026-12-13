@@ -412,6 +412,10 @@ one run); "a D number is not yours until it is on main" (D108.1).
   - The doors stand on the drawn ground (`steps.DrawnGround` of road_parts). Seven doors dropped 0.14-0.18 m with the
     frontage fill under them, and one house counted a storey more.
   - glbdiff showed it, and the review's per-door table made it a fact. Measure it before the review, not in it.
+  - I found these side effects only after the gate build, and held the push turn for 30 min while two lanes waited
+    (textures 24 min, buildings 21).
+  - Next time, build the touched regions in an archive copy before joining the queue, and join with the review
+    done.
 - 2026-12-13 (town, #97): a region taking `plan`'s second `surfaced` pass for the first time churns outlines across
   the whole region.
   - The changes are up to 1.4 mm, with 20 m of kerb faces in hairline cracks.
