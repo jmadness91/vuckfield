@@ -2307,3 +2307,46 @@ def test_neighbours_lay_a_seams_flags_and_planar_textures_in_phase():
         assert len(common) >= 2, name
         d = np.array([seen[0][name][k] - seen[1][name][k] for k in common]) / period
         assert np.abs(d - np.round(d)).max() < 1e-6, name
+
+
+@pytest.mark.parametrize("face, whole", [
+    ((3, 3, 7), False), ((3, 7, 7), False), ((3, 7, 3), False), ((3, 3, 3), False), ((3, 7, 9), True)])
+def test_a_face_is_whole_only_with_three_different_vertices(face, whole):
+    """#143: merged, a face can hold one vertex twice in any two of its places (real data has both of the last two:
+    the review's mutant reading only places 0 and 2 survived #127's test)."""
+    faces = np.array([(0, 1, 2), face, (4, 5, 6)])
+    assert streets._whole(faces).tolist() == [True, whole, True]
+
+
+def _skirt_along(m, r, edge) -> float:
+    """How much of an outline edge ((e0, n0), (e1, n1), axis-aligned) the mesh's skirt runs along, in metres."""
+    (e0, n0), (e1, n1) = edge
+    t = m.triangles[np.abs(m.face_normals[:, 1]) < 0.5]
+    e, n = t[:, :, 0] + r.origin_e, r.origin_n - t[:, :, 2]
+    if n0 == n1:
+        on, along = np.abs(n - n0).max(axis=1) < 1e-3, e
+    else:
+        on, along = np.abs(e - e0).max(axis=1) < 1e-3, n
+    covered = shapely.union_all([shapely.box(a.min(), 0, a.max(), 1) for a in along[on]])
+    return covered.area
+
+
+LO, HI, HAIR = 50.3, 149.7, 5e-5
+
+
+@pytest.mark.parametrize("ring", [
+    [(LO, LO), (HI, LO), (HI, LO + HAIR), (HI, HI), (LO, HI)],   # a hair up the east edge from the corner: places 0, 2
+    [(LO, LO), (HI - HAIR, LO), (HI, LO), (HI, HI), (LO, HI)],   # a hair along the south edge to it: places 1, 2
+])
+def test_surface_mesh_skirts_all_of_an_outline_with_two_points_a_hair_apart(ring):
+    """#143: an outline (the carriageway, a landmark road) with two points under 0.1 mm apart at a corner: merged, the
+    face between them has no area, and the outline edge it lay along, counted three times, lost its skirt (main lost
+    1.4 m of the south or the east edge). _top drops such a face, as paved_meshes did since #127's review: the skirt
+    runs every edge whole."""
+    r, surface = region(), bumpy_surface()
+    lo, hi = LO, HI
+    geom = shapely.Polygon(ring)
+    m = streets.surface_mesh(geom, r, surface, streets.LIFT_CARRIAGEWAY_M, "tarmac")
+    corners = [(lo, lo), (hi, lo), (hi, hi), (lo, hi), (lo, lo)]
+    for edge in zip(corners, corners[1:]):
+        assert _skirt_along(m, r, edge) == pytest.approx(hi - lo, abs=1e-3), edge

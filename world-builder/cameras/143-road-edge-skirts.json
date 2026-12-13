@@ -1,0 +1,25 @@
+{
+  "issue": 143,
+  "lane": "town",
+  "what": "#143: the tarmac's and the landmark roads' edges keep their skirt where the outline had two points under 0.1 mm apart (a zero-area face had hidden the edge); 12 quads (10.7 m) of tarmac skirt and 8 (5.2 m) of landmark-road skirt drawn again, the tops unchanged. Most of it lies under a kerb or another road's top, where it was hidden anyway; the edges that meet grass are town-centre's 6 quads (4.2 m), and these views hold 3.7 m of them, where a dark slot under the road's edge closes",
+  "cameras": [
+    {
+      "id": "tc-edge-273",
+      "from": "547243.8,121272.5,1.2",
+      "look": "547239.9,121273.1,0.0",
+      "note": "town-centre, the carriageway's edge at 547240/121273 over grass: 1.7 m of edge skirted again"
+    },
+    {
+      "id": "tc-edge-081",
+      "from": "547170.6,121085.4,1.2",
+      "look": "547170.6,121081.4,0.0",
+      "note": "town-centre, the carriageway's edge at 547171/121081 over grass: 1.4 m skirted again"
+    },
+    {
+      "id": "tc-edge-944",
+      "from": "547187.9,120948.6,1.2",
+      "look": "547188.5,120944.7,0.0",
+      "note": "town-centre, the carriageway's edge at 547188/120945 over grass: 0.7 m skirted again"
+    }
+  ]
+}

@@ -1420,6 +1420,23 @@ def _ramped(verts: np.ndarray, lift: float, ends) -> np.ndarray:
     return LIFT_CARRIAGEWAY_M + (lift - LIFT_CARRIAGEWAY_M) * _ramp_share(verts, ends)
 
 
+def _whole(faces: np.ndarray) -> np.ndarray:
+    """Faces whose three vertex indices all differ. Merging vertices under 0.1 mm apart (an outline's near-duplicate
+    points, a cut landing on one of its own vertices) can leave a face with two of one: it has no area, and the outline
+    edge it lay along, counted three times, loses its skirt (#127 rv127, #143). No such face is drawn: drop it before
+    the outline is read."""
+    f = np.asarray(faces)
+    return (f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])
+
+
+def _merged(top: trimesh.Trimesh) -> tuple[trimesh.Trimesh, np.ndarray]:
+    """`top` with its vertices merged within 0.1 mm, less the faces that leaves with no area (_whole); and which of
+    its faces are kept."""
+    top.merge_vertices(digits_vertex=4)
+    whole = _whole(top.faces)
+    return (top if whole.all() else trimesh.Trimesh(top.vertices, np.asarray(top.faces)[whole], process=False)), whole
+
+
 def _top(geom, region: Region, surface, lift: float, kerb=None, kerb_ground=None, ends=None,
          kerbs=None) -> trimesh.Trimesh | None:
     """A street surface's top, draped `lift` above the terrain on its own triangles (conform), its vertices merged
@@ -1434,8 +1451,7 @@ def _top(geom, region: Region, surface, lift: float, kerb=None, kerb_ground=None
                                                  kerbs))
     x, y = region.to_local(verts[:, 0], verts[:, 1])
     top = trimesh.Trimesh(np.column_stack([x, y, ground + _ramped(verts, lift, ends)]), faces, process=False)
-    top.merge_vertices(digits_vertex=4)  # pieces cut from neighbouring terrain triangles meet within 0.1 mm
-    return top
+    return _merged(top)[0]  # pieces cut from neighbouring terrain triangles meet within 0.1 mm
 
 
 def _rim(top: trimesh.Trimesh, region: Region) -> tuple[np.ndarray, np.ndarray]:
@@ -1555,14 +1571,8 @@ def paved_meshes(streets: Streets, region: Region, surface, kerb_ground=None, ma
     top = trimesh.Trimesh(np.vstack([t.vertices for _, t in tops]),
                           np.vstack([np.asarray(t.faces) + n[i] for i, (_, t) in enumerate(tops)]), process=False)
     kind = np.concatenate([np.full(len(t.faces), k, dtype=object) for k, t in tops])
-    top.merge_vertices(digits_vertex=4)  # the pieces' shared outlines: one vertex, at one height
-    tf = np.asarray(top.faces)
-    # A piece's ring can hold two vertices under 0.1 mm apart on `paved`'s outline (a cut landing on one of its own
-    # vertices): merged, the face between them has no area, and its outline edge, counted three times, lost its
-    # skirt (1.2 m of ridgewood's, review rv127). No such face is drawn: drop it before the outline is read.
-    whole = (tf[:, 0] != tf[:, 1]) & (tf[:, 1] != tf[:, 2]) & (tf[:, 0] != tf[:, 2])
-    if not whole.all():
-        top, kind = trimesh.Trimesh(top.vertices, tf[whole], process=False), kind[whole]
+    top, whole = _merged(top)  # the pieces' shared outlines: one vertex, at one height
+    kind = kind[whole]
     tv, tf = np.asarray(top.vertices), np.asarray(top.faces)
     # #127 step 3: the faces of a LAID material are cut where the guide they lie nearest changes (on the triangles
     # drawn, so the surface stays as it is) and each laid along its own
