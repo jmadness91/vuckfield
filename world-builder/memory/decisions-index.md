@@ -126,6 +126,7 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D127.3** 2026-12-11: The paving is drawn by its pieces: footway asphalt, 450 mm concrete flags, an unsealed path; kerbs are drawn precast units, their UVs along the rim
 - **D108.9** 2026-12-11: A check's call names its launch time; check.py first; one waiter; mutate.py copies unreal/ code
 - **D108.10** 2026-12-13: Docs-only pushes gate in seconds; the daily -Full at a pause; lane-to-lane questions on the shared issue
+- **D108.11** 2026-12-13: Look first, quick tier before review, report through SubagentHandback (the 2026-12-13 retro's promotions)
 - **D147.1** 2026-12-13: Flags by a shop's trade tagged on its building way, and over a short sealed stretch between two shops' flags
 - **D97.1** 2026-12-13: No pavement band is drawn on a kept stretch where a bank stands on it; the shaping keeps its inputs
 - **D127.4** 2026-12-13: The flags are laid along their street: the drawn triangles cut where the nearest kerb changes, u along a chain of ways, v out from the kerb, whole flags at the 25 m grid

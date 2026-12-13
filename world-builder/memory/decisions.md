@@ -3916,6 +3916,35 @@ question, the answer and its history for the next session).
 Consequences: agent files regenerated while the lanes run; the running lanes were told by message at 12:50 (D108.8's
 "change agent files at a pause" bends here because the change only shortens a gate and adds a habit).
 
+## D108.11: Look first, quick tier before review, report through SubagentHandback (the 2026-12-13 retro's promotions)
+2026-12-13. #108. The coordinator's pause retro (session 3, `world-builder/memory/retros.md`) promoted the lessons
+seen twice (D108.4; lessons.md Promoted 15-19). No new tool or agent.
+- **Look first:** a visual change's drawn object is rendered from the distances it is seen at (render_glb in a GPU
+  slot, or a CPU render in scratch) before its tests are written or a review is asked. Edit: the common block.
+- **Quick tier before review:** check.py and the quick tier on the change as it will land (fixture refreshed, a
+  `sources.md` row for new data, new cache files in a copy's own cache). Edit: the common block.
+- **Measure a planned input before coding a rule on it.** Edit: the common block's baseline line.
+- **Never `gh issue comment --edit-last`** (one shared GitHub user); `gh issue view` takes `--comments` or `--json`.
+  Edit: the common block.
+- **Reports through SubagentHandback;** a waiting lane reports STATUS waiting; a lane says when its reviewer is still
+  running. The coordinator saves and relays a reviewer's verdict that reaches it, and names every ack or review a
+  fresh lane owes on an issue in its brief. Edits: the common block, the coordinate skill's relay section.
+- **Launch times:** lanes confirm nothing heavy will run past a named launch. Edits: the common block, the coordinate
+  skill.
+- Also: textures owns `flags.py` and `markings.py` (on town's surfaces, town reviews), as it asked (lane_agents.py);
+  the docs-only gate's time is ~70-90 s, not "seconds" (CLAUDE.md, the common block): `test_textures_tile_seamlessly`
+  is 54 s of it.
+Why: on 2026-12-13 looks found after tests and review cost textures ~2 h (#158) and town ~38 min (#143); a fixture
+and a seam test failed two reviews (#157, #158) that the quick tier would have caught first; town's speed-from-fall
+rule was built 25 min before measuring showed noise (and 2026-12-09); `--edit-last` overwrote another lane's comment;
+town s24's report never arrived (plain text); three reviewers reported to the coordinator after their lane stopped;
+heavy jobs ran into a check's launch twice more (five in all).
+Rejected: a coordinator-side watcher for reviewer reports (the harness already delivers them; the gap is relaying
+them, now a rule); deselecting `test_textures_tile_seamlessly` from the docs gate without the owner (it changes the
+gate CLAUDE.md sets: proposed instead).
+Consequences: agent files regenerated at the pause, with no lane running but the unreal lane's resumed session (a
+resumed agent keeps its type).
+
 ## D147.1: Flags by a shop's trade tagged on its building way, and over a short sealed stretch between two shops' flags
 2026-12-13. #147, the town lane. Amends D127.2 rule 2. Review rv147: PASS-WITH-NOTES, notes fixed.
 

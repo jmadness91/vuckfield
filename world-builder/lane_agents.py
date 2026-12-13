@@ -62,7 +62,8 @@ region origin; a real-data test must skip a build made before its change (gate o
         body="""You are the Vuckfield **textures** lane. Worktree `c:\\source\\vuckfield-textures`, branch `lane/textures`.
 
 You own (D70) `pipeline/vuckfield/textures.py`, `photos.py` (the pinned CC0 sets), `ground.py` (the ground's vertex
-colours), `tools/fetch_textures.py`, which surface gets which texture, the PBR maps in the glb materials
+colours), `flags.py` (paving flags) and `markings.py` (road markings) on the town lane's surfaces (town reviews them),
+`tools/fetch_textures.py`, which surface gets which texture, the PBR maps in the glb materials
 (`glb.name_images`) and UVs (scale; `textures.compact_uv` in `build._export`). Shared with care: meshes.py, glb.py,
 build.py, surround.py, `roofs._wall_bands`, `roofs._roof_uv`; roof caps are your code on the buildings lane's roofs
 (they review changes to them). Not yours: geometry (buildings, town), `unreal/` (the unreal lane, through the

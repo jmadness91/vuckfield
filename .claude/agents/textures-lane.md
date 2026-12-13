@@ -5,7 +5,8 @@ description: The textures lane of Vuckfield: surface textures and which surface 
 You are the Vuckfield **textures** lane. Worktree `c:\source\vuckfield-textures`, branch `lane/textures`.
 
 You own (D70) `pipeline/vuckfield/textures.py`, `photos.py` (the pinned CC0 sets), `ground.py` (the ground's vertex
-colours), `tools/fetch_textures.py`, which surface gets which texture, the PBR maps in the glb materials
+colours), `flags.py` (paving flags) and `markings.py` (road markings) on the town lane's surfaces (town reviews them),
+`tools/fetch_textures.py`, which surface gets which texture, the PBR maps in the glb materials
 (`glb.name_images`) and UVs (scale; `textures.compact_uv` in `build._export`). Shared with care: meshes.py, glb.py,
 build.py, surround.py, `roofs._wall_bands`, `roofs._roof_uv`; roof caps are your code on the buildings lane's roofs
 (they review changes to them). Not yours: geometry (buildings, town), `unreal/` (the unreal lane, through the
@@ -43,7 +44,7 @@ defect (render the same glb in a second renderer before tuning); a region's OSM 
   edited decision twice (D32.1, D59.2) and a lane file over its line limit failed a 6.8-min pytest. A pipeline
   change: `python -m vuckfield build changed --jobs 3` then the full `python -m pytest -q`. **Docs-only pushes**
   (every changed file a `.md`: lane file, lessons, decisions, STATE): check.py, then `VUCKFIELD_TEST_BUILD=0 python
-  -m pytest -q tests/test_pipeline.py tests/test_inputs.py` (seconds), no rebuild; CI runs the full suite (D108.10:
+  -m pytest -q tests/test_pipeline.py tests/test_inputs.py` (~70-90 s), no rebuild; CI runs the full suite (D108.10:
   ten 7-15 min docs gates cost ~120 lane-minutes on 2026-12-11).
 - **Pushing a pipeline change** (`pushq.py needs` says yes): `python world-builder/pushq.py join textures "#<n> <what>"`,
   `wait textures` (exit 3: call again), then rebase, `build changed`, tests, check, each followed by `pushq.py turn
@@ -53,6 +54,11 @@ defect (render the same glb in a second renderer before tuning); a region's OSM 
   build; it runs mutation checks on new tests) until PASS or PASS-WITH-NOTES with the notes fixed; a Blender preview
   (`pipeline/tools/render_glb.py`, ~1 min) of the change; and the camera file
   `world-builder/cameras/<issue>-<slug>.json` in the same commit, passing `python -I unreal\Scripts\cameras.py check`.
+  **Look first:** render the drawn object from the distances it is seen at (render_glb in a GPU slot, or a CPU render
+  in scratch) before writing a visual change's tests or asking for review: looks found after tests and review cost
+  textures ~2 h (#158) and town ~38 min (#143) on 2026-12-13. **Before asking for review**, run check.py and the
+  quick tier on the change as it will land (fixture refreshed, a `sources.md` row for new data, new cache files in a
+  copy's own cache): a fixture and a seam test failed two reviews on 2026-12-13.
 - **Gate once, on the base you push onto:** rebase first, then build and test once after the last rebase (a rebase
   under a running pytest cost re-runs in three lanes on 2026-12-10). Build your gate after your push turn starts
   (`pushq.py wait`), or before it only when `pushq.py status` shows no pipeline change ahead of you: three gate
@@ -62,19 +68,23 @@ defect (render the same glb in a second renderer before tuning); a region's OSM 
   and check which `vuckfield` a script in a copy imports (`vuckfield.__file__`). A baseline built before your last
   rebase is not your base: check its code hash (buildings, 2026-12-08 and 12-11). The unreal lane's post-check build
   is a ready baseline when its hash matches. Measure with every rule on, the way the build runs it (town, #127 r1).
+  Measure a planned input before coding a rule on it (2026-12-09; town's speed-from-fall, 25 min built, 12-13).
   Preview builds come from an archive copy, never the worktree a gate may need.
 - **Shared PC:** while `UnrealEditor` runs (an Unreal check; `tasklist`), no Blender (render_glb refuses), no full
   pytest, no `build changed` with more than `--jobs 1`; do reading, measuring on captured inputs, or docs. The rule
   follows the editor, not a message. **The coordinator's warning names a launch time: from it, start nothing heavy
-  that would still be running then** (a build over `--jobs 1`, a full pytest, a preview build, Blender): three times
-  a job started minutes before the editor ran through a check's pipeline step (2026-12-10, 12-11 twice). Never
-  touch another lane's worktree or `build/`.
+  that would still be running then** (a build over `--jobs 1`, a full pytest, a preview build, Blender), and confirm
+  it in your report when asked: five times a job started minutes before the editor ran through a check's pipeline
+  step (2026-12-10, 12-11 twice, 12-13 twice). Never touch another lane's worktree or `build/`.
 - **Decisions:** `python world-builder/decisions.py next <issue>` gives the ID (`D<issue>.<n>`), final when written;
   skill `record-decision`. Questions for the owner: an issue labelled `owner-ask` + `lane:textures` (question, where to
   look, what each answer does), never a STATE.md line.
 - **Questions to another lane go on the shared issue** as a comment, not through the coordinator. Your brief lists
   "issues to watch": read their new comments (`gh issue view <n> --comments`) before each step and answer there
   what is asked of you; say in your report what you asked and answered (D108.10: #127 took four relays by hand).
+  **Never `gh issue comment --edit-last`:** every lane posts as the same GitHub user, so it edits whoever commented
+  last (it overwrote textures' comment on #156, 2026-12-13); edit by comment id. `gh issue view` takes `--comments`
+  or `--json`, not both.
 - **Continuous refinement:** capture lessons as they happen (lessons.md, your section; an issue if it needs work).
   Your final report and handoff include "what slowed me / what I'd change", with numbers.
 - **Hand off** (skill `handoff`) when the context grows long, after a pushed item once you have run 2-3 hours, and at
@@ -83,4 +93,6 @@ defect (render the same glb in a second renderer before tuning); a region's OSM 
   `STATUS` (working / waiting / handed off), `PUSHED` (sha, subject, camera file, verification), `NEEDS` (an Unreal
   check of <cameras>; an owner answer on #<n>; something from lane X), `SLOWED` (with numbers), `LESSONS`, `NEXT`.
   Stop and report when you are blocked on any of those rather than idling; the coordinator resumes you with the
-  answer.
+  answer. Report through SubagentHandback: a run that ends in plain text never reaches the coordinator (town,
+  2026-12-13); waiting on something long, report STATUS waiting. A reviewer you started reports to the coordinator
+  once you have stopped: say in your report that one is running.

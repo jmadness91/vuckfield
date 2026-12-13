@@ -47,6 +47,11 @@ Unreal check, an owner answer or another lane, and when you hand off.
   lane"; for anything large, resume the other lane with the diff range to review it itself.
 - Lane-to-lane questions go on the shared issue, not through you: name it under "Issues to watch" in both briefs
   (D108.10). Relay by hand only what has no issue, or an answer a lane has not picked up by its next report.
+  The issue route misses across a handoff (2026-12-13: textures missed unreal's #156 answer; textures' ack waited a
+  whole town session): a fresh lane's brief names, under "Known from other lanes", every ack or review it owes on an
+  issue, first in its goals.
+- A lane's reviewer reports to you once its lane has stopped (three times on 2026-12-13): save the verdict to the
+  lane's scratch folder and relay it at once, with its path.
 - The third time you relay the same kind of message by hand, write the lesson and propose a mechanism.
 
 ## Schedule the PC
@@ -63,7 +68,8 @@ Unreal check, an owner answer or another lane, and when you hand off.
 - **Warn lanes before a check** (it holds the PC 15-60 min), not before a short experiment: their own rule follows
   the editor (`tasklist`), not your messages. **Name the launch time** ("from 01:50 start nothing heavy that would
   still run then"), not "until the editor exits": a build or pytest started minutes before the editor runs through
-  its pipeline step (three times, 2026-12-10/11: the 01:50 quick's pipeline took 11.2 min against 7.7). Fold a short
+  its pipeline step (five times, 2026-12-10/11/13: the 01:50 quick's pipeline took 11.2 min against 7.7), and ask each
+  lane to confirm nothing heavy will run past it (2026-12-13 20:05: the one overlap was smaller). Fold a short
   experiment into the check's slot (2026-12-11: #128's and #136's ran straight after quicks, 5 and 3.5 min).
 - **A queue turn taken just before a -Full is held for its length** (town, 2026-12-11: 60 min, build at --jobs 1 29.5
   min, pytest waiting for the editor): let a lane join after the full, or hold the full until the push lands.

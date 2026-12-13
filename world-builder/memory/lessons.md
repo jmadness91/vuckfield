@@ -43,6 +43,19 @@ seen twice into CLAUDE.md, a skill or an agent (listed below), and prunes the st
 14. **One background waiter and Monitor, never stacked waits** (textures 8 then 3 stacked; unreal restarted its).
     Now: the common block (D108.9). And no Windows path through `sed` either (promoted 4's backslashes, again via
     sed and a heredoc on 2026-12-11).
+15. **Look at the drawn object before tests and review** (town's #143 kerb regression ~38 min after a preview would
+    have shown it; textures' #158 broadleaf plates after ~2 h of tests, a FAIL round and mutation runs, 2026-12-13).
+    Now: the common block's "Look first" (D108.11).
+16. **Run the quick tier on the change as it will land before asking for review** (buildings' #157 fixture blocker;
+    textures' #158 seam test failing only with the sets in the cache, 2026-12-13). Now: the common block (D108.11).
+17. **Measure a planned input before coding a rule on it** (2026-12-09; town's speed-from-fall built 25 min before
+    measuring showed noise, 2026-12-13). Now: the common block's baseline line (D108.11).
+18. **Never `gh issue comment --edit-last`** (one shared GitHub user: it overwrote textures' #156 comment,
+    2026-12-13), and `gh issue view` takes `--comments` or `--json`, not both (3 lanes, 3+ times). Now: the common
+    block (D108.11).
+19. **A run that ends in plain text never reaches the coordinator; a lane's reviewer reports to the coordinator once
+    the lane has stopped** (town s24; three reviewers, 2026-12-13). Now: the common block's report line and the
+    coordinate skill's relay section (D108.11).
 
 Pruned 2026-12-10 (superseded): "keep the last run's screenshots before a new run" (D89 shoots befores and afters in
 one run); "a D number is not yours until it is on main" (D108.1).
