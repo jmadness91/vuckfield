@@ -1,6 +1,7 @@
 """Roof coverings (#95): courses from each slope's eaves, or a shared gable's ridge (D106.1), no tiles on low slopes,
 ridge and hip caps."""
 import math
+from collections import Counter
 
 import numpy as np
 import pytest
@@ -454,6 +455,8 @@ def test_both_halves_of_a_cap_are_drawn_beside_a_sliver_neck(flip):
     tops = t[n[:, 2] > 0.2 * np.linalg.norm(n, axis=1)]
     for xy in ((5.0, 2.95), (5.0, 3.05), (8.0, 2.95), (8.0, 3.05)):  # both halves along the ridge
         assert _covered(tops, xy), xy
+    # #100: beside the neck, CAP_SIDE_M out is past the outline: the crease is judged on its own slope there
+    assert _covered(tops, (9.75, 3.03) if flip else (0.25, 3.03))
 
 
 def test_a_band_that_only_touches_its_slope_along_a_line_is_capped(monkeypatch):
@@ -557,3 +560,151 @@ def test_caps_leave_the_roof_and_walls_as_they_were_in_the_build(monkeypatch):
     for name, m in without.items():
         assert np.array_equal(m.vertices, with_caps[name].vertices) and np.array_equal(m.faces, with_caps[name].faces)
         assert np.array_equal(m.visual.uv, with_caps[name].visual.uv), name
+
+
+# #100: caps on a change of pitch, one-sided caps, slots and notches where creases meet
+
+
+def _tops(caps):
+    t = caps.verts[caps.faces]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    return t[n[:, 2] > 0.2 * np.linalg.norm(n, axis=1)]
+
+
+def _open_edges(caps, faces):
+    """Buildings' measure of #95 (analyse2): edges of the caps that only one triangle uses, more than 3 mm over the
+    roof, and not met by another such edge within 0.5 mm: a slot or a notch one can see into."""
+    V, F = caps.verts, caps.faces
+    key = {}
+    idx = np.array([key.setdefault(tuple(np.round(p, 5)), i) for i, p in enumerate(V)])
+    count = Counter(tuple(sorted(e)) for f in idx[F] for e in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])))
+    one = [e for e, c in count.items() if c == 1]
+
+    def over(p):
+        zs = [roofs._plane_z(pl, p[:2]) for f, pl in faces if f.distance(shapely.Point(p[:2])) <= 2e-3]
+        below = [z for z in zs if z <= p[2] + 3e-3]
+        return p[2] - max(below) if below else np.nan
+
+    A, B = np.array([V[i] for i, _ in one]), np.array([V[j] for _, j in one])
+    AB = B - A
+    L2 = np.maximum((AB ** 2).sum(1), 1e-18)
+    out = []
+    for k, (i, j) in enumerate(one):
+        if not max(over(V[i]), over(V[j])) > 3e-3:
+            continue
+        met = True
+        for pt in V[i] + np.array([0.25, 0.5, 0.75])[:, None] * (V[j] - V[i]):
+            tt = np.clip(((pt - A) * AB).sum(1) / L2, 0, 1)
+            dd = np.linalg.norm(A + tt[:, None] * AB - pt, axis=1)
+            dd[k] = np.inf
+            met &= bool(dd.min() < 5e-4)
+        if not met:
+            out.append((V[i], V[j]))
+    return out
+
+
+def test_a_crease_beside_a_hair_thin_slope_is_judged_on_the_roof_past_it():
+    """#100, town-centre's house 460995822: two wings' ridges 0.5 m apart, and of the second wing's near slope only a
+    strip 1 mm wide is drawn. That strip and the far slope fall away from their line, but 3 cm out the roof is the
+    first wing's slope, falling towards it: a change of pitch, where an 8.8 m cap lay. The first ridge keeps its cap."""
+    faces = [(shapely.box(0, 0, 10, 3), np.array([0.0, 0.0, 1.0])),               # first wing, south: up to y = 3
+             (shapely.box(0, 3, 10, 3.5), np.array([6.0, 0.0, -1.0])),            # ... north, down to 2.5 at y = 3.5
+             (shapely.box(0, 3.5, 10, 3.501), np.array([-1.175, 0.0, 1.05])),     # second wing's strip, 1 mm
+             (shapely.box(0, 3.501, 10, 7), np.array([6.1771, 0.0, -1.05]))]      # ... its far slope
+    strip, far = faces[2][1], faces[3][1]
+    assert strip[2] > 0 > far[2] and 0.001 < roofs.CAP_SIDE_M  # the case: each falls away from the line on its side
+    tops = _tops(roofs._caps(faces, [0, 0, 1, 1]))
+    for xy in ((5.0, 2.95), (5.0, 3.05), (0.5, 3.05), (9.5, 2.95)):
+        assert _covered(tops, xy), xy
+    assert min(shapely.Polygon(t[:, :2]).distance(shapely.LineString([(0, 3.5005), (10, 3.5005)])) for t in tops) > 0.3
+
+
+def test_a_crease_along_a_tapering_slope_is_capped_where_the_roof_beside_it_falls_away():
+    """#100: a slope tapering to nothing along a ridge (0 to 6 cm wide over 10 m), a valley past it. The crease is
+    judged every CAP_STEP_M along it: capped where the roof CAP_SIDE_M out falls away on both sides, from about
+    x = 2.6 m on, not where 3 cm out is the slope past the valley (town-centre 498944426: 1.7 m of cap on a break)."""
+    strip = Polygon([(0, 3), (10, 3), (10, 3.06)])
+    faces = [(shapely.box(0, 0, 10, 3), np.array([0.0, 0.0, 1.0])),
+             (strip, np.array([6.0, 0.0, -1.0])),
+             (Polygon([(0, 3), (10, 3.06), (10, 6), (0, 6)]), np.array([0.0, -0.012, 1.0]))]  # meets the strip
+    assert faces[2][0].covers(shapely.Point(1, 3.03)) and strip.covers(shapely.Point(8, 3.03))  # the case
+    slopes = roofs._cap_slopes(faces, [0, 0, 0])
+    xs = [p[0] for segs in roofs._creases(slopes).values() for seg in segs for p in seg]
+    assert 2.0 < min(xs) < 3.0 and max(xs) == pytest.approx(10.0)
+    tops = _tops(roofs._caps(faces, [0, 0, 0]))
+    for xy in ((8.0, 3.02), (8.0, 2.95), (4.0, 2.95)):
+        assert _covered(tops, xy), xy
+    assert not _covered(tops, (1.0, 2.98)) and not _covered(tops, (1.5, 2.95))
+
+
+def test_a_crease_is_capped_on_both_sides_or_neither():
+    """#100: each slope merges its own crease lines, and a line under CAP_MIN_LINE_M got no cap. Where a wing's edge
+    crosses a ridge 0.2 m from its end, the near slope's line runs on to the end (10 m) and the far one's is 0.2 m
+    long: half a cap there (12 m of one-sided caps in the ten regions). Both halves are drawn."""
+    faces = [(shapely.box(0, 0, 10, 3), np.array([0.0, 0.0, 1.0])),
+             (shapely.box(0, 3, 9.8, 6), np.array([6.0, 0.0, -1.0])),
+             (shapely.box(9.8, 3, 10, 6), np.array([6.0, 0.0, -1.0]))]  # the same plane, another wing's
+    slopes = roofs._cap_slopes(faces, [0, 0, 1])
+    lengths = sorted(round(sum(float(np.hypot(*(b - a))) for a, b in s), 6) for s in roofs._creases(slopes).values())
+    assert lengths == [0.2, 9.8, 10.0] and 0.2 < roofs.CAP_MIN_LINE_M  # the case
+    tops = _tops(roofs._caps(faces, [0, 0, 1]))
+    for xy in ((9.9, 3.03), (9.9, 2.97), (5.0, 3.03), (5.0, 2.97)):
+        assert _covered(tops, xy), xy
+
+
+def test_a_tiny_segment_is_mitred_over():
+    """#100: a segment under CAP_TINY_M between two long ones takes, at both its ends, the mitre of the long ones (the
+    point d out from both); the long segments' own ends are as a plain mitre puts them."""
+    c = np.array([[0.0, 0.0], [5.0, 5.0], [5.0, 5.001], [0.0, 10.001]])
+    t = np.diff(c, axis=0)
+    t /= np.linalg.norm(t, axis=1, keepdims=True)
+    nrm = np.column_stack([-t[:, 1], t[:, 0]])
+    d = np.full(3, 0.1)
+    o = roofs._mitred(c, nrm, d)
+    assert np.array_equal(o[1], o[2])
+    for s in (0, 2):  # o[1] lies d off the first long segment's line and the last's
+        assert abs(float((o[1] - c[s]) @ nrm[s])) == pytest.approx(0.1, abs=1e-9)
+    plain = roofs._mitred(c[[0, 1, 3]], nrm[[0, 2]], d[:2])
+    assert np.allclose(plain[1], o[1], atol=1e-3) and np.array_equal(o[0], plain[0]) and np.array_equal(o[3], plain[2])
+    o = roofs._mitred(c[1:], nrm[1:], d[1:])  # a line that starts with one: both its ends d off the long one
+    assert np.allclose(o[0] - c[1], o[1] - c[2], atol=1e-12) and abs(float((o[0] - c[1]) @ nrm[2])) == pytest.approx(0.1)
+
+
+def test_caps_close_where_four_hips_meet_with_a_millimetre_hip_between_them():
+    """#100, nursery-lane 452751860: where four hips meet, the network left the east and west slopes sharing a hip
+    1 mm long. Each slope's band turned along it twice, its pieces' heights parted, and the caps there had notches and
+    slots one could see into (67.6 m of open cap edges in 177 buildings). Mitred over, the caps are closed."""
+    b, a, h = (5.0, 4.9995), (5.0, 5.0005), 3.0
+    faces = [(Polygon([(0, 0), (10, 0), b]), np.array([0.0, 0.0, h / 4.9995])),                      # south
+             (Polygon([(10, 10), (0, 10), a]), np.array([h * 10 / 4.9995, 0.0, -h / 4.9995])),      # north
+             (Polygon([(0, 0), b, a, (0, 10)]), np.array([0.0, h / 5, 0.0])),                       # west
+             (Polygon([(10, 0), (10, 10), a, b]), np.array([2 * h, -h / 5, 0.0]))]                  # east
+    slopes = roofs._cap_slopes(faces, [0, 0, 0, 0])
+    tiny = [s for segs in roofs._creases(slopes).values() for s in segs if np.hypot(*(s[1] - s[0])) < roofs.CAP_TINY_M]
+    assert len(tiny) == 2  # the case: the west and east slopes' 1 mm hip, once from each side
+    caps = roofs._caps(faces, [0, 0, 0, 0])
+    assert len(caps.faces) and _open_edges(caps, faces) == []
+    tops = _tops(caps)
+    for xy in ((2.5, 2.45), (7.5, 2.45), (2.5, 7.55), (7.5, 7.55), (5.0, 4.9)):
+        assert _covered(tops, xy), xy
+
+
+def test_where_two_bands_on_a_slope_meet_the_higher_closes_down_onto_the_lower():
+    """#100, nursery-lane's house 454728274 (a cross gable on a hipped roof): two crease lines on one slope meet where
+    their bands overlap, and the second is cut back to the first. Their tops part there (each falls from its own line),
+    and the edge between them was left open: a slot 0.18 m long, 9 cm deep. The higher one closes down onto the
+    lower."""
+    footprint = Polygon([(547581.452347824, 119815.45065949734), (547587.0821108222, 119812.97361930193),
+                         (547583.7741365518, 119805.4903543718), (547578.1443674547, 119807.96739825899)])
+    ux, uy = -0.4043085569167673, -0.9146226494045954
+    roof = roofs.Roof("complex", 60.73219016790512, 5.1389485686955405, 3.096670102463718, "lidar", (
+        roofs.Wing(roofs.Frame(547581.1724340789, 119811.10741605017, ux, uy, 4.0962, 1.5), "gabled_x",
+                   5.213769890164168, 3.0218487809950902),
+        roofs.Wing(roofs.Frame(547582.6132382008, 119810.47050665926, ux, uy, 4.096202319215519, 3.0753), "hipped",
+                   5.1389485686955405, 2.277677275519759)))
+    origin = (547600.0, 119800.0)
+    _, _, faces = roofs._local_roof(footprint, roof, origin)
+    caps = roofs.ridge_caps(footprint, roof, origin)
+    assert len(caps.faces) and _open_edges(caps, [(f, pl) for f, pl, _ in faces]) == []
+    plan = [shapely.Polygon(t[:, :2]) for t in _tops(caps)]
+    assert sum(p.area for p in plan) == pytest.approx(shapely.union_all(plan).area, rel=1e-3, abs=1e-4)

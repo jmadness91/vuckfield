@@ -1013,6 +1013,7 @@ CAP_RISE_M, CAP_FOOT_M = 0.09, 0.025
 CAP_MIN_TURN_DEG = 20.0  # the slopes' normals at least this far apart (pieces nearly in one plane are no crease)
 CAP_MIN_LINE_M = 0.3     # a crease line shorter than this gets no cap
 CAP_SIDE_M = 0.03        # #100: a crease is judged on the roof this far out on each side (a hair-thin slope is not seen)
+CAP_STEP_M = 0.1         # ... every this far along it
 CAP_TINY_M = 0.005       # #100: a crease segment shorter than this (a millimetre hip where four meet) is mitred over
 
 
@@ -1046,11 +1047,14 @@ def _cap_slopes(faces: list[tuple[Polygon, np.ndarray]], ks: list[int]) -> list[
     return out
 
 
-def _beside(slopes: list[tuple[Polygon, np.ndarray]], p: np.ndarray, own: np.ndarray) -> float:
-    """The roof's height at plan point p: the highest slope covering it, or `own` carried there where none does (past
-    the outline)."""
-    zs = [_plane_z(pl, p) for s, pl in slopes if s.covers(shapely.Point(p))]
-    return max(zs) if zs else float(_plane_z(own, p))
+def _beside(slopes: list[tuple[Polygon, np.ndarray]], pts: np.ndarray, own: np.ndarray) -> np.ndarray:
+    """The roof's height at plan points pts (n, 2): the highest slope covering each, or `own` carried there where none
+    does (past the outline)."""
+    z = np.full(len(pts), -np.inf)
+    at = shapely.points(pts)
+    for s, pl in slopes:
+        z = np.where(shapely.covers(s, at), np.maximum(z, _plane_z(pl, pts)), z)
+    return np.where(np.isfinite(z), z, _plane_z(own, pts))
 
 
 def _creases(slopes: list[tuple[Polygon, np.ndarray]]) -> dict[int, list[tuple[np.ndarray, np.ndarray]]]:
@@ -1085,11 +1089,27 @@ def _creases(slopes: list[tuple[Polygon, np.ndarray]]) -> dict[int, list[tuple[n
                     # downhill across the line, into each slope: i lies to its left, j to its right
                     if not (np.array([pi[1], pi[2]]) @ left < -1e-6 and np.array([pj[1], pj[2]]) @ left > 1e-6):
                         continue
-                    mid = (p0 + p1) / 2
-                    z = float(_plane_z(pi, mid))
-                    if all(_beside(slopes, mid + s * CAP_SIDE_M * left, pl) < z - 1e-3 for s, pl in ((1, pi), (-1, pj))):
-                        out.setdefault(i, []).append((p0, p1))
-                        out.setdefault(j, []).append((p1, p0))
+                    # #100: and the roof CAP_SIDE_M out on each side below the line, judged every CAP_STEP_M along
+                    # it (a thin slope tapers along a crease); the runs where it is, each slope's part of the crease
+                    k = max(1, math.ceil(length / CAP_STEP_M))
+                    cut = np.linspace(0.0, 1.0, k + 1)
+                    mids = p0 + ((cut[:-1] + cut[1:]) / 2)[:, None] * (p1 - p0)
+                    z = _plane_z(pi, mids) - 1e-3
+                    ok = ((_beside(slopes, mids + CAP_SIDE_M * left, pi) < z)
+                          & (_beside(slopes, mids - CAP_SIDE_M * left, pj) < z))
+                    s = 0
+                    while s < k:
+                        if not ok[s]:
+                            s += 1
+                            continue
+                        e = s
+                        while e < k and ok[e]:
+                            e += 1
+                        q0 = p0 if s == 0 else p0 + cut[s] * (p1 - p0)
+                        q1 = p1 if e == k else p0 + cut[e] * (p1 - p0)
+                        out.setdefault(i, []).append((q0, q1))
+                        out.setdefault(j, []).append((q1, q0))
+                        s = e
     return out
 
 
@@ -1196,7 +1216,7 @@ def _caps(faces: list[tuple[Polygon, np.ndarray]], ks: list[int]) -> Part:
         crease = shapely.MultiLineString([[p0, p1] for p0, p1 in segs])
         # the band's own edge (its pieces' inner ones not): of its polygons, as a clip can bring a line along (#123)
         outline = _areal(placed).boundary if placed is not None else None
-        for p, a, nrm, d, along, scale in drawn:
+        for k, (p, a, nrm, d, along, scale) in enumerate(drawn):
             v2, f = _triangulate(p)
             z, w = lift(v2, a, nrm, d)
             v3 = np.column_stack([v2, z])
@@ -1206,13 +1226,22 @@ def _caps(faces: list[tuple[Polygon, np.ndarray]], ks: list[int]) -> Part:
             out.append(Part(v3, f, np.column_stack([(v2 @ along) * scale, w * textures.RIDGE_CAP_M])))
             ring = np.asarray(p.exterior.coords)
             for p0, p1 in zip(ring[:-1], ring[1:]):
-                if outline.distance(shapely.Point((p0 + p1) / 2)) > 1e-5:
-                    continue  # inside the band: shared with another of its pieces (a hidden face otherwise)
-                if all(crease.distance(shapely.Point(q)) < 1e-4 for q in (p0, p1, (p0 + p1) / 2)):
-                    continue  # on the crease: the other slope's band meets it there
+                mid = shapely.Point((p0 + p1) / 2)
                 e = np.array([p0, p1])
                 top, we = lift(e, a, nrm, d)
-                bottom = _plane_z(plane, e)
+                if outline.distance(mid) > 1e-5:
+                    # inside the band: another of its pieces is across the edge. Where that one is lower (another
+                    # line's band where lines meet, #100: a slot between them), the face closes down onto it; where
+                    # they are one surface (a line's own pieces, at a mitre) there is none (it would be hidden)
+                    across = [lift(e, *q[1:4])[0] for j, q in enumerate(drawn)
+                              if j != k and q[0].boundary.distance(mid) < 1e-5]
+                    bottom = np.minimum(top, np.min(across, axis=0)) if across else top
+                    if (top - bottom).max() < 1e-3:
+                        continue
+                elif all(crease.distance(shapely.Point(q)) < 1e-4 for q in (p0, p1, (p0 + p1) / 2)):
+                    continue  # on the crease: the other slope's band meets it there
+                else:
+                    bottom = _plane_z(plane, e)
                 foot = 0.97 * textures.RIDGE_CAP_M  # the bedding's colour, short of the tile's edge
                 # a counter-clockwise ring's outside is to the right of each edge: the face looks out there
                 out.append(Part(np.array([[*p0, top[0]], [*p1, top[1]], [*p1, bottom[1]], [*p0, bottom[0]]]),
