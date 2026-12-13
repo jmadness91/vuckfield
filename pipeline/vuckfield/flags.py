@@ -355,12 +355,13 @@ def _anchors(p: np.ndarray) -> np.ndarray:
     return s[keep]
 
 
-def _anchored(s: np.ndarray, anchors: np.ndarray) -> np.ndarray:
-    """s mapped so that each anchor falls on a whole number of flags from the first: between two anchors stretched to
-    the whole number nearest (at least one), past the first and last as it is."""
+def _anchored(s: np.ndarray, anchors: np.ndarray, module: float = FLAG_M) -> np.ndarray:
+    """s mapped so that each anchor falls on a whole number of modules (flags) from the first: between two anchors
+    stretched to the whole number nearest (at least one), past the first and last as it is. markings.py lays its
+    dashes with it too."""
     if not len(anchors):
         return s
-    flags = np.maximum(np.round(np.diff(anchors) / FLAG_M), 1.0)
-    at = np.concatenate([[0.0], np.cumsum(flags * FLAG_M)])
+    flags = np.maximum(np.round(np.diff(anchors) / module), 1.0)
+    at = np.concatenate([[0.0], np.cumsum(flags * module)])
     u = np.interp(s, anchors, at)
     return np.where(s < anchors[0], s - anchors[0], np.where(s > anchors[-1], at[-1] + s - anchors[-1], u))

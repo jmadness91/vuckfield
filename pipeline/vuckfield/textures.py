@@ -94,8 +94,8 @@ KERB_V_M = 0.3
 KERB_FACE_M = 0.12   # the face shown above the road: streets.KERB_M
 KERB_COLOUR = (156, 153, 146)
 DRAWN = {"kerb": "paving"}  # a drawn material -> the photographic kind it keeps company with (as RIDGES)
-# Road markings (#127 step 4; their triangles are the town lane's): white thermoplastic, worn, MARKING_TILE_M a repeat,
-# UVs planar in local metres like the tarmac under them (worn paint shows no direction at a few metres).
+# Road markings (#127 step 4; markings.py draws them in streets.py's orbit): white thermoplastic, worn, MARKING_TILE_M a
+# repeat, UVs planar in world phase like the tarmac under them (worn paint shows no direction at a few metres).
 MARKING_TILE_M = 1.0
 MARKING_COLOUR = (214, 214, 206)
 
