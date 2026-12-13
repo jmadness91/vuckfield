@@ -1012,6 +1012,8 @@ LOW_PITCH = math.tan(math.radians(12))  # #95: a slope under this is no place fo
 CAP_RISE_M, CAP_FOOT_M = 0.09, 0.025
 CAP_MIN_TURN_DEG = 20.0  # the slopes' normals at least this far apart (pieces nearly in one plane are no crease)
 CAP_MIN_LINE_M = 0.3     # a crease line shorter than this gets no cap
+CAP_SIDE_M = 0.03        # #100: a crease is judged on the roof this far out on each side (a hair-thin slope is not seen)
+CAP_TINY_M = 0.005       # #100: a crease segment shorter than this (a millimetre hip where four meet) is mitred over
 
 
 def building_parts(footprint: Polygon, roof: Roof, base: float, origin: tuple[float, float]) -> tuple[Part, Part]:
@@ -1044,12 +1046,21 @@ def _cap_slopes(faces: list[tuple[Polygon, np.ndarray]], ks: list[int]) -> list[
     return out
 
 
+def _beside(slopes: list[tuple[Polygon, np.ndarray]], p: np.ndarray, own: np.ndarray) -> float:
+    """The roof's height at plan point p: the highest slope covering it, or `own` carried there where none does (past
+    the outline)."""
+    zs = [_plane_z(pl, p) for s, pl in slopes if s.covers(shapely.Point(p))]
+    return max(zs) if zs else float(_plane_z(own, p))
+
+
 def _creases(slopes: list[tuple[Polygon, np.ndarray]]) -> dict[int, list[tuple[np.ndarray, np.ndarray]]]:
     """Ridges and hips: {slope: [(p0, p1)]}, the lines two tiled slopes share at one height (not a step), turning by
     CAP_MIN_TURN_DEG or more, each slope falling away from the line on its own side (not a valley, nor a change of
-    pitch where both fall the same way). Read on the slopes' shared boundary, not by matching their rings' edges: a
-    slope in pieces is split at other points than its neighbour, and the union of pieces turns its ring (#95 review:
-    12 % of creases went unpaired). Each segment is given with its slope on its left."""
+    pitch where both fall the same way), and the roof drawn CAP_SIDE_M out on each side below the line too (#100: a
+    slope a hair thin between two others is not seen, and a cap over it lay on a change of pitch). Read on the slopes'
+    shared boundary, not by matching their rings' edges: a slope in pieces is split at other points than its
+    neighbour, and the union of pieces turns its ring (#95 review: 12 % of creases went unpaired). Each segment is
+    given with its slope on its left."""
     out: dict[int, list] = {}
     tiled = [i for i, (_, pl) in enumerate(slopes) if math.hypot(pl[1], pl[2]) >= LOW_PITCH]
     up = {i: np.array([-slopes[i][1][1], -slopes[i][1][2], 1.0]) / math.hypot(slopes[i][1][1], slopes[i][1][2], 1.0)
@@ -1072,7 +1083,11 @@ def _creases(slopes: list[tuple[Polygon, np.ndarray]]) -> dict[int, list[tuple[n
                     if not si.covers(shapely.Point((p0 + p1) / 2 + 1e-3 * left)):
                         p0, p1, left = p1, p0, -left  # slope i on the left
                     # downhill across the line, into each slope: i lies to its left, j to its right
-                    if np.array([pi[1], pi[2]]) @ left < -1e-6 and np.array([pj[1], pj[2]]) @ left > 1e-6:
+                    if not (np.array([pi[1], pi[2]]) @ left < -1e-6 and np.array([pj[1], pj[2]]) @ left > 1e-6):
+                        continue
+                    mid = (p0 + p1) / 2
+                    z = float(_plane_z(pi, mid))
+                    if all(_beside(slopes, mid + s * CAP_SIDE_M * left, pl) < z - 1e-3 for s, pl in ((1, pi), (-1, pj))):
                         out.setdefault(i, []).append((p0, p1))
                         out.setdefault(j, []).append((p1, p0))
     return out
@@ -1080,17 +1095,27 @@ def _creases(slopes: list[tuple[Polygon, np.ndarray]]) -> dict[int, list[tuple[n
 
 def _mitred(c: np.ndarray, normals: np.ndarray, d: np.ndarray) -> np.ndarray:
     """Points d[s] off each segment s of polyline c along normals[s], mitred where it turns (a sharp turn's point
-    kept within four widths)."""
+    kept within four widths). A segment under CAP_TINY_M is mitred over (#100): both its ends take the mitre of the
+    segments either side of it (a millimetre hip between two at an apex turned the band twice, its pieces' heights
+    parted there and left slots)."""
     o = np.empty_like(c)
-    o[0], o[-1] = c[0] + normals[0] * d[0], c[-1] + normals[-1] * d[-1]
+    long_ = [s for s in range(len(c) - 1) if np.hypot(*(c[s + 1] - c[s])) >= CAP_TINY_M] or list(range(len(c) - 1))
+    first, last = long_[0], long_[-1]
+    o[0], o[-1] = c[0] + normals[first] * d[first], c[-1] + normals[last] * d[last]
     for i in range(1, len(c) - 1):
-        a0, b0 = c[i - 1] + normals[i - 1] * d[i - 1], c[i] + normals[i] * d[i]
-        d1, d2 = c[i] - c[i - 1], c[i + 1] - c[i]
+        p = max((s for s in long_ if s < i), default=None)  # the long segments before and after vertex i
+        q = min((s for s in long_ if s >= i), default=None)
+        if p is None or q is None:
+            s = q if p is None else p
+            o[i] = c[i] + normals[s] * d[s]
+            continue
+        a0, b0 = c[p] + normals[p] * d[p], c[q] + normals[q] * d[q]
+        d1, d2 = c[p + 1] - c[p], c[q + 1] - c[q]
         den = d1[0] * d2[1] - d1[1] * d2[0]
         m = (a0 + ((b0[0] - a0[0]) * d2[1] - (b0[1] - a0[1]) * d2[0]) / den * d1) if abs(den) > 1e-12 else b0
-        if np.linalg.norm(m - c[i]) > 4 * max(d[i - 1], d[i]):
-            bis = normals[i - 1] + normals[i]
-            m = c[i] + bis / max(np.linalg.norm(bis), 1e-9) * max(d[i - 1], d[i])
+        if np.linalg.norm(m - c[i]) > 4 * max(d[p], d[q]):
+            bis = normals[p] + normals[q]
+            m = c[i] + bis / max(np.linalg.norm(bis), 1e-9) * max(d[p], d[q])
         o[i] = m
     return o
 
@@ -1117,25 +1142,39 @@ def _caps(faces: list[tuple[Polygon, np.ndarray]], ks: list[int]) -> Part:
     if not faces:
         return Part(np.empty((0, 3)), np.empty((0, 3), int), np.empty((0, 2)))
     slopes = _cap_slopes(faces, ks)
-    out = []
-    for i, segs in _creases(slopes).items():
-        poly, plane = slopes[i]
-        g = np.array([plane[1], plane[2]])
+    creases = _creases(slopes)
+    lines_of, long_ = {}, set()
+    for i, segs in creases.items():
         # directed: _creases gives each segment with this slope on its left, and a merged line keeps their direction
         # (undirected, a line could start at either end, and the side read off its first segment by a 1 cm probe
         # went wrong beside a neck of the slope: half a cap missing along a whole ridge, buildings' review)
         lines = shapely.line_merge(shapely.MultiLineString([[p0, p1] for p0, p1 in segs]), directed=True)
+        lines_of[i] = [np.asarray(line.coords)[:, :2] for line in shapely.get_parts(lines)]
+        for c in lines_of[i]:
+            if np.linalg.norm(np.diff(c, axis=0), axis=1).sum() >= CAP_MIN_LINE_M:
+                long_ |= {frozenset((_key(a), _key(b))) for a, b in zip(c[:-1], c[1:])}
+    out = []
+    for i, segs in creases.items():
+        poly, plane = slopes[i]
+        g = np.array([plane[1], plane[2]])
         bands = []
-        for line in shapely.get_parts(lines):
-            if line.length < CAP_MIN_LINE_M:
+        for c in lines_of[i]:
+            # #100: a line is capped where it, or the other slope's line over any of its segments, is CAP_MIN_LINE_M
+            # long (each slope merges its own lines: a short hip went on one side only, where it ran on into a ridge)
+            if not any(frozenset((_key(a), _key(b))) in long_ for a, b in zip(c[:-1], c[1:])):
                 continue
-            c = np.asarray(line.coords)[:, :2]
             t = np.diff(c, axis=0)
             t /= np.linalg.norm(t, axis=1, keepdims=True)
             nrm = np.column_stack([-t[:, 1], t[:, 0]])  # into the slope: its left
             d = textures.RIDGE_CAP_M / np.sqrt(1 + (nrm @ g) ** 2)  # plan width of RIDGE_CAP_M down the slope
             o = _mitred(c, nrm, d)
             for s in range(len(c) - 1):
+                if np.hypot(*(c[s + 1] - c[s])) < CAP_TINY_M:
+                    # #100: a tiny segment's piece is the triangle between the long ones' mitres (o[s] is o[s + 1]),
+                    # its foot that point (w = 1 there, as for the pieces either side, so their heights meet)
+                    d[s] = float((o[s] - c[s]) @ nrm[s])
+                    if d[s] < CAP_TINY_M:
+                        continue
                 quad = shapely.make_valid(Polygon([c[s], c[s + 1], o[s + 1], o[s]]))
                 along = t[s] if (t[s][0], t[s][1]) > (0.0, 0.0) else -t[s]  # one way along a crease, either slope
                 bands.append((quad, c[s], nrm[s], d[s], along, math.sqrt(1 + float(t[s] @ g) ** 2)))
