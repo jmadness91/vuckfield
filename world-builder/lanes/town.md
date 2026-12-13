@@ -6,6 +6,11 @@ seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, street
 sources, rail, water, trees' placement (shared with care: build.py, meshes.py). Queue: `gh issue list --label lane:town`.
 
 ## Now
+- **#156 step 2 (D156.2), session 24: ready on `wip/town-156`, one commit, NOT on main.** Water COLOR_0 = flow
+  (downstream along the nearest waterway, speed by kind), manifest `files.water.flow`; heights bit-identical; review
+  rv156 PASS-WITH-NOTES, fixed; mutants 24/24; archive build `scratchpad\...\town-s24\new` (f7912d5, output-identical).
+  Left before pushing: the Blender preview (a GPU slot) of `156-water-flow.json`'s 3 views, then the queue: rebase,
+  `build changed`, full pytest, push. Textures write the water UVs (their #156 step 3); #167 opened (10 reversed pieces).
 - **#143 (d7aadbb) and #145 (9f90dca, D145.1) are on main, UNVERIFIED in Unreal.** Cameras:
   `143-road-edge-skirts.json` (3 views), `145-street-slits.json` (6: three places, from 3.5 m and 0.7 m).
   #97 and #147 were QUICK-VERIFIED in d844023's -Quick on 31b95c1.
