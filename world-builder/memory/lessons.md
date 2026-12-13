@@ -909,3 +909,13 @@ one run); "a D number is not yours until it is on main" (D108.1).
   the whole frame against a session of the other state before a variable aimed at the place. And keep the shots a
   question needs: this run's keep replaced 18ef948's sparse baseline minutes after they were measured
   (`experiments\states-128\` now holds a sparse and a dense session's world shots).
+- **2026-12-13 (unreal, #149): a delete that can run later than the record it trusts must check what references the
+  files when it deletes.** `check_plan.py prune` trusted the recorded run's `import_folders` alone. That was safe right
+  after the run, but the warning invites a later manual prune, and the owner's menu Build level saves levels in
+  between: the reviewer reproduced a prune deleting a folder that a rebuilt level places (PASS-WITH-NOTES, ~16 min).
+  Scanning every `.umap` for the folder's name costs 0.07 s (13 levels, 19.5 MB). Read the referrers at delete time,
+  never only a record of them.
+- 2026-12-13 (unreal, #149): `mutate.py`'s copy has no `build/`, and four importer-flow tests that read the repo's
+  glbs fail there rather than skip, so the baseline failed (one rerun, ~3 min). Deselect them in the spec's TESTS
+  (`--deselect tests/test_ue_importer_flow.py::<name>`; spec `scratchpad\unreal-s19\mut149_spec.py`). They still run
+  in the checkout and in CI, which both have `build/`.
