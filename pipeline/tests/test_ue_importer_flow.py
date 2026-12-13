@@ -515,8 +515,11 @@ def test_walk_waits_for_play_to_end_even_without_a_walker(tmp_path):
     assert waits[-1]()
 
 
-def run_world(tmp_path, offsets, ignore_spawn_location=False, surround=None):
+def run_world(tmp_path, offsets, ignore_spawn_location=False, surround=None, defer=False, lib=None):
+    """defer: vuckfield_ue.STALE_IMPORTS's, as a check's run sets it (#149); lib: EditorAssetLibrary fakes to use."""
     u = fake_unreal(tmp_path)
+    for name, fake in (lib or {}).items():
+        setattr(u.EditorAssetLibrary, name, fake)
     if ignore_spawn_location:  # an injected bug: every actor lands at the level origin
         u.get_editor_subsystem("EditorActorSubsystem").spawn_actor_from_object = lambda obj, loc, rot: FakeActor(obj)
     world = {"world": "uckfield", "name": "Uckfield", "origin_bng": {"e": 547400, "n": 120750},
@@ -528,6 +531,7 @@ def run_world(tmp_path, offsets, ignore_spawn_location=False, surround=None):
             for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
                 del sys.modules[m]
             ue = importlib.import_module("vuckfield_ue")
+            ue.STALE_IMPORTS["defer"] = defer
             ue.player.ensure_player = lambda: {"rebuilt": False, "recipe": "fake", "errors": []}
             ue._load_manifest = lambda region_id: MANIFEST
             ue._world_manifest = lambda: world
@@ -580,6 +584,21 @@ def test_world_places_the_surround_when_it_was_made_for_its_regions(tmp_path):
     verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]], surround=surround_manifest(["r0"], 0))
     assert verdict == "PASS", report.get("summary")
     assert report["surround"]["actors"] == 1 and report["surround"]["rings"] == [25.0]
+
+
+@pytest.mark.parametrize("deferred", [False, True])
+def test_the_world_removes_earlier_surround_imports_itself_even_in_a_checks_run(tmp_path, deferred):
+    """#149: check_plan.py prune deletes only regions' import folders; the surround's earlier ones (one a run) still go
+    here, after the world level is saved, deferred or not."""
+    deleted = []
+    lib = {"list_assets": lambda d, recursive=True, include_folder=False:
+           [f"{d}/0123456789/", f"{d}/fakehash/"] if d.endswith("/World/surround") else [],
+           "does_directory_exist": lambda p: p.rsplit("/", 1)[-1] in ("0123456789", "fakehash"),
+           "delete_directory": lambda p: deleted.append(p) or True}
+    verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]], surround=surround_manifest(["r0"], 0),
+                                   defer=deferred, lib=lib)
+    assert verdict == "PASS", report.get("summary")
+    assert deleted == ["/Game/Vuckfield/World/surround/0123456789"]
 
 
 def test_world_refuses_a_surround_made_for_other_regions(tmp_path):

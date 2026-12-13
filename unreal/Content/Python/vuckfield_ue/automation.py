@@ -490,7 +490,7 @@ def _planned(plan, summary, ctx, screenshots, walks, pace, cameras=None):
     """The steps a check_plan.py plan asks for (D47, D57; #103's quick mode and afters)."""
     if not plan.get("why_full"):
         REUSE.update(plan["reuse"])
-    STALE_IMPORTS["defer"] = True  # #149: check_plan.py prune deletes earlier imports on disk once the run is recorded
+    STALE_IMPORTS["defer"] = True  # D149.1: check_plan.py prune deletes earlier imports on disk once the run is recorded
     quick = plan.get("mode") == "quick"
     regions = ctx["regions"] = [] if quick else list(plan["recheck"])  # a quick run builds no region level
     in_world = frozenset(tuple(leg) for leg in plan["skip_walks"])

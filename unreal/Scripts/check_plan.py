@@ -40,9 +40,9 @@ pipeline's venv; stdlib only.
                                   run that then fails (or is killed, or skips walks) leaves it unverified
     check_plan.py record          -> unreal/Saved/Vuckfield/verified.json, after a complete run that PASSed;
                                   camera files with an after of every camera -> cameras_done.json
-    check_plan.py prune           after record, with no editor open (#149): every import folder of a region the
-                                  recorded run built a level for, other than those the run placed, deleted on disk
-                                  (the run's editor left them: deleting them there took 25-33 s a folder)
+    check_plan.py prune           after record, with no editor open (D149.1): every import folder of a region the
+                                  recorded run built a level for, other than those the run placed or a level names,
+                                  deleted on disk (the run's editor left them: there it took 25-33 s a folder)
 """
 from __future__ import annotations
 
@@ -698,7 +698,7 @@ def record_cameras(a: dict, commit: str, date: str, p: dict) -> list[str]:
     return out
 
 
-# --- prune (#149) --------------------------------------------------------------------------------------------------
+# --- prune (#149, D149.1) ------------------------------------------------------------------------------------------
 
 EDITOR_IMAGE = "UnrealEditor.exe"
 
@@ -719,20 +719,46 @@ def _is_import_folder(name: str) -> bool:
     return len(name) == 10 and all(c in "0123456789abcdef" for c in name)
 
 
-def _import_folders_on_disk(root: Path, depth: int = 3):
-    """The import folders under a region's content folder: <key>/<sha> and trees/<key>/<sha>; never inside one."""
-    for child in sorted(root.iterdir()) if root.is_dir() else []:
-        if not child.is_dir():
+def _long(path) -> str:
+    """Windows' extended-length form: Unreal's own paths under a deep folder pass 260 characters, and this PC has no
+    long-path support. Absolute, not resolved: resolving follows a junction to what it points at."""
+    p = os.path.abspath(path)
+    return "\\\\?\\" + p if os.name == "nt" and not p.startswith("\\\\?\\") else p
+
+
+def _plain_dir(entry: os.DirEntry) -> bool:
+    """A folder of its own: never a link or a junction (rmtree must not reach through one into what it points at)."""
+    if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+        return False
+    return not getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0) & 0x400  # a reparse point
+
+
+def _import_folders_on_disk(root: str, rel: str = "", depth: int = 3):
+    """(path under root with /, long path) of each import folder under a region's content folder (long path): <key>/<sha>
+    and trees/<key>/<sha>; never inside one."""
+    try:
+        entries = sorted(os.scandir(root), key=lambda e: e.name)
+    except FileNotFoundError:
+        return
+    for e in entries:
+        if not _plain_dir(e):
             continue
-        if _is_import_folder(child.name):
-            yield child
+        if _is_import_folder(e.name):
+            yield rel + e.name, e.path
         elif depth > 1:
-            yield from _import_folders_on_disk(child, depth - 1)
+            yield from _import_folders_on_disk(e.path, f"{rel}{e.name}/", depth - 1)
 
 
-def _long(path: Path) -> str:
-    """Windows' extended-length form: Unreal's own paths under a deep folder pass 260 characters."""
-    return "\\\\?\\" + str(path.resolve()) if os.name == "nt" else str(path)
+def _levels_bytes(content: str) -> list[bytes]:
+    """Every level under the project's Content folder (long path), as bytes: what a level places it names by package
+    path, the import folder's name in it."""
+    return [Path(os.path.join(d, n)).read_bytes() for d, _, names in os.walk(content) for n in names
+            if n.lower().endswith(".umap")]
+
+
+def _named_by_a_level(name: str, levels: list[bytes]) -> bool:
+    keys = (name.encode("ascii"), name.encode("utf-16-le"))  # a package name is stored in one or the other
+    return any(k in lvl for lvl in levels for k in keys)
 
 
 def prune() -> int:
@@ -741,7 +767,8 @@ def prune() -> int:
     and the world level place only those now. The run's editor left them (vuckfield_ue.STALE_IMPORTS): deleting them
     there took 25-33 s a buildings folder, 12.3 of 18ef948's 17.8 min of levels + world; here 0.6 s for every
     region's imports. A quick run builds no region level, and the levels it did not rebuild may still place older
-    folders: nothing is pruned; nor the folders of a region the run did not re-check. Never with an editor open."""
+    folders: nothing is pruned; nor the folders of a region the run did not re-check. Never with an editor open, and
+    never a folder any level on disk names (one saved since the run: the menu's Build level, a hand-saved level)."""
     p, a, rec = load(PLAN), load(OUT / "automation.json"), load(RECORD)
     last = (rec or {}).get("last_run") or {}
     if not (p and a and last.get("plan_made") == p["made"] and last.get("started") == a.get("started")):
@@ -759,22 +786,32 @@ def prune() -> int:
         return 1
     placed = set(a.get("import_folders") or {})
     t0 = time.perf_counter()
-    gone, files, size, failed = {}, 0, 0, []
+    project = _long(REPO / "unreal" / "Content")
+    try:
+        levels = _levels_bytes(project)
+    except OSError as exc:
+        print(f"not pruned: a level could not be read ({exc})")
+        return 1
+    gone, files, size, failed, named = {}, 0, 0, [], []
     for r in p["recheck"]:
         content = region_content(r)  # /Game/Vuckfield/Regions/<id>/
         if not any(d.startswith(content) for d in placed):
             print(f"  {r}: kept (the run recorded no import folder of it)")
             continue
-        root = REPO / "unreal" / "Content" / content.removeprefix("/Game/")
-        for folder in list(_import_folders_on_disk(root)):
-            if content + folder.relative_to(root).as_posix() in placed:
+        root = os.path.join(project, *[part for part in content.split("/")[2:] if part])  # Content\Vuckfield\Regions\<id>
+        for rel, folder in list(_import_folders_on_disk(root)):
+            if content + rel in placed:
                 continue
-            inside = [f for f in folder.rglob("*") if f.is_file()]
-            n, b = len(inside), sum(f.stat().st_size for f in inside)
+            if _named_by_a_level(rel.rsplit("/", 1)[-1], levels):
+                named.append(content + rel)
+                continue
+            n = b = 0
+            for d, _, names in os.walk(folder):
+                n, b = n + len(names), b + sum(os.stat(os.path.join(d, f)).st_size for f in names)
             try:
-                shutil.rmtree(_long(folder))
+                shutil.rmtree(folder)
             except OSError as exc:
-                failed.append(f"{folder}: {exc}")
+                failed.append(f"{content + rel}: {exc}")
                 continue
             gone[r] = gone.get(r, 0) + 1
             files, size = files + n, size + b
@@ -784,6 +821,9 @@ def prune() -> int:
               + ", ".join(f"{r} {n}" for r, n in gone.items()))
     else:
         print("pruned: no earlier import folder")
+    if named:  # the run did not place them, yet a level saved since does
+        print(f"  kept {len(named)} the run did not place that a level names: {', '.join(named[:5])}"
+              + (" ..." if len(named) > 5 else ""))
     for f in failed:
         print(f"  NOT DELETED: {f}")
     return 1 if failed else 0

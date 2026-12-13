@@ -4294,3 +4294,20 @@ real plates never use).
 Why: real-brand models are sold under editorial licences that forbid use in games without the maker's
 permission; unbranded cars can be published.
 Rejected: real-brand replicas (licence), CC BY replicas (few, heavy, and CC BY does not license trademarks).
+## D149.1: A check's run leaves earlier import folders; check_plan.py prune deletes them on disk after the record
+2026-12-13. #149. In a `build_headless.ps1` run (automation's plan sets `vuckfield_ue.STALE_IMPORTS["defer"]`) the
+editor no longer deletes regions' earlier import folders. `check_plan.py prune`, run straight after `record`, deletes
+them on disk. Each of these must hold: the record is this plan's run (`plan_made` and `started`), it was a full or
+changed run that rebuilt the world level, no `UnrealEditor.exe` runs, the region was re-checked, the run did not
+place the folder, and no `.umap` under `unreal/Content` names it. The menu's builds and the surround's one folder are
+still deleted in the editor.
+Why: 18ef948's full spent 12.3 of its 17.8 min of levels + world on 68 in-editor deletes (25-33 s per buildings
+folder: the editor had switched to legacy referencer gathering). On disk, one buildings folder takes 0.03 s and every
+region's imports (2,317 files, 1.6 GB) 0.6 s. Scanning the 13 levels (19.5 MB) takes 0.07 s.
+Rejected: deleting once at the end of the run in the editor (still on the critical path, still the legacy gatherer);
+finding why the gatherers disagree (open-ended, and it still pays for each delete); trusting automation.json alone
+(the reviewer showed that a menu rebuild between the run and a manual prune would have lost a placed folder: the
+level scan closes it).
+Consequences: UNVERIFIED in Unreal until the first check whose bytes changed. Read that run's prune line and the next
+editor start's log (no `Failed to load '/Game/Vuckfield/Regions/...`). Folders pile up between a failed or quick run
+and the next full or changed run that re-checks the region. The empty `<key>/` folder of a removed file stays.

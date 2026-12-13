@@ -94,10 +94,10 @@ def _remove_stale(dest_root, keep):
     return removed
 
 
-# #149: a check's run leaves earlier import folders where they are, and check_plan.py prune deletes them on disk once
+# D149.1: a check's run leaves earlier import folders where they are, and check_plan.py prune deletes them on disk once
 # the run is recorded and the editor has exited (0.6 s for every region's imports; in the editor 25-33 s a buildings
 # folder, 12.3 of 18ef948's 17.8 min of levels + world). Set by automation for a check_plan.py plan; the menu's builds
-# (and anything else) still delete them here.
+# (and anything else) still delete them here, and the surround's (build_world) are deleted here always.
 STALE_IMPORTS = {"defer": False}
 
 

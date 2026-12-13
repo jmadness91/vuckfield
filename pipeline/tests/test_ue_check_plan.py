@@ -1,6 +1,7 @@
 """unreal/Scripts/check_plan.py (D47): what an Unreal check re-checks, carries over and reuses, on a fake repo."""
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import types
@@ -92,13 +93,17 @@ def plan(cp, full=False, pace="sprint", quick=False, afters=True):
     return json.loads(cp.PLAN.read_text())
 
 
+def terrain_folder(p, r):
+    """The import folder vuckfield_ue gives region r's terrain.glb: Regions/<id, _ for ->/terrain/<sha1[:10]>."""
+    return f"/Game/Vuckfield/Regions/{r.replace('-', '_')}/terrain/{p['regions'][r]['files']['terrain.glb'][:10]}"
+
+
 def run(cp, p, verdict="PASS", cameras=None, smoke=True, started=None):
     """begin, then the automation.json a run of plan `p` writes (the world walks and viewpoints it names; a quick
     plan's smoke walk), then record; returns record's exit code. cameras: automation's "cameras" (#103). started: a
     streamed run's start, before its plan was made (#103); it names the plan it read."""
     cp.begin()
-    folders = {f"/Game/Vuckfield/Regions/{r}/terrain/{p['regions'][r]['files']['terrain.glb'][:10]}": [f"/Game/{r}.m"]
-               for r in p["regions"]}
+    folders = {terrain_folder(p, r): [f"/Game/{r}.m"] for r in p["regions"]}
     folders["/Game/Vuckfield/World/surround/0000000000"] = ["/Game/surround.m"]
     regions = {r: {"verdict": verdict, "walks": [{"id": f"{r}-own", "reached_m": 9.5, "length_m": 10.0, "ok": True}],
                    "walked_in_world": [f"{r}-leg"]} for r in p["recheck"]}
@@ -912,8 +917,11 @@ def on_disk(root, *folders):
     return [root / "unreal" / "Content" / f.removeprefix("/Game/") for f in folders]
 
 
-def terrain_folder(p, r):
-    return f"/Game/Vuckfield/Regions/{r}/terrain/{p['regions'][r]['files']['terrain.glb'][:10]}"
+def place(cp, *folders):
+    """More folders the recorded run placed (automation.json's import_folders), e.g. a tree prototype's."""
+    a = json.loads((cp.OUT / "automation.json").read_text())
+    a["import_folders"].update({f: [f + "/m.m"] for f in folders})
+    (cp.OUT / "automation.json").write_text(json.dumps(a))
 
 
 @pytest.fixture
@@ -924,24 +932,90 @@ def no_editor(cp, monkeypatch):
 
 def test_prune_deletes_every_earlier_import_folder_of_the_regions_a_full_run_rebuilt(no_editor, tmp_path, capsys):
     cp = no_editor
+    region(tmp_path, "new-town", b"terrain N1")  # an id with a hyphen: its content folder is Regions/new_town
     p = plan(cp)
     regions = "/Game/Vuckfield/Regions"
-    placed = on_disk(tmp_path, terrain_folder(p, "a"), terrain_folder(p, "b"))
+    trunk = f"{regions}/new_town/trees/trunk/2222222222"  # a tree prototype's, placed in every level
+    placed = on_disk(tmp_path, terrain_folder(p, "a"), terrain_folder(p, "b"), terrain_folder(p, "new-town"), trunk)
     stale = on_disk(tmp_path, f"{regions}/a/terrain/0123456789",  # an earlier build of a file it placed again
                     f"{regions}/a/trees/crown_0/abcdef0123",  # a tree prototype's, two folders down
                     f"{regions}/a/landmark_gone/fedcba9876",  # of a file the manifest no longer names
-                    f"{regions}/b/terrain/9999999999")
+                    f"{regions}/b/terrain/9999999999",
+                    f"{regions}/new_town/terrain/0123456789", f"{regions}/new_town/trees/trunk/3333333333")
     kept = on_disk(tmp_path, f"{regions}/a/terrain/not-a-hash",  # not an import folder: Unreal's or someone's own
                    f"{regions}/a/terrain/ABCDEF0123",  # nor this: _import_folder writes lowercase hex
                    f"{regions}/a/terrain/0123456789a",
                    terrain_folder(p, "a") + "/0123456789",  # inside a placed import folder: never looked into
                    "/Game/Vuckfield/World/surround/1111111111")  # the surround's: build_world removes those
     assert run(cp, p) == 0 and recorded(cp)["last_run"]["plan_made"] == p["made"]
+    place(cp, trunk)
     capsys.readouterr()
     assert cp.prune() == 0
-    assert [f.exists() for f in stale] == [False] * 4 and all(f.exists() for f in placed + kept)
-    assert "pruned 4 earlier import folders (4 files, 0 MB)" in capsys.readouterr().out
+    assert [f.exists() for f in stale] == [False] * 6 and all(f.exists() for f in placed + kept)
+    assert "pruned 6 earlier import folders (6 files, 0 MB)" in capsys.readouterr().out
     assert cp.prune() == 0 and "pruned: no earlier import folder" in capsys.readouterr().out  # again: nothing left
+
+
+@pytest.mark.parametrize("encoding", ["ascii", "utf-16-le"])
+def test_prune_keeps_a_folder_a_level_saved_since_the_run_places(no_editor, tmp_path, encoding, capsys):
+    """The reviewer's case (#149): the menu's Build level saved L_a placing a folder the recorded run did not."""
+    cp = no_editor
+    p = plan(cp)
+    regions = "/Game/Vuckfield/Regions"
+    since, stale = on_disk(tmp_path, f"{regions}/a/terrain/bbbbbbbbbb", f"{regions}/a/terrain/0123456789")
+    assert run(cp, p) == 0
+    maps = tmp_path / "unreal" / "Content" / "Vuckfield" / "Maps"
+    (maps / "L_a.umap").write_bytes(b"\x00level\x00" + f"{regions}/a/terrain/bbbbbbbbbb/terrain".encode(encoding))
+    capsys.readouterr()
+    assert cp.prune() == 0 and since.exists() and not stale.exists()
+    assert "kept 1 the run did not place that a level names: /Game/Vuckfield/Regions/a/terrain/bbbbbbbbbb" in (
+        capsys.readouterr().out)
+
+
+def test_check_plan_prune_on_the_command_line_prunes(no_editor, tmp_path):
+    cp = no_editor
+    p = plan(cp)
+    then = on_disk(tmp_path, "/Game/Vuckfield/Regions/a/terrain/0123456789")[0]
+    assert run(cp, p) == 0
+    assert cp.main(["prune"]) == 0 and not then.exists()
+
+
+def test_prune_reaches_folders_past_260_characters(no_editor, tmp_path, capsys):
+    """Unreal's paths under a deep checkout pass Windows' 260 characters, and this PC has no long-path support."""
+    cp = no_editor
+    p = plan(cp)
+    assert run(cp, p) == 0
+    folder = tmp_path / "unreal" / "Content" / "Vuckfield" / "Regions" / "a" / ("landmark_" + "x" * 150) / "0123456789"
+    mesh = folder / ("y" * 60) / ("z" * 60 + ".uasset")
+    assert len(str(mesh)) > 300
+    os.makedirs(cp._long(mesh.parent))
+    with open(cp._long(mesh), "wb") as f:
+        f.write(b"mesh")
+    capsys.readouterr()
+    assert cp.prune() == 0 and not os.path.exists(cp._long(folder))
+    assert "pruned 1 earlier import folders (1 files, 0 MB)" in capsys.readouterr().out
+
+
+def link(target, at):
+    """A junction on Windows (what mklink /J makes, no rights needed), a symlink elsewhere."""
+    at.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(at), str(target)], check=True, capture_output=True)
+    else:
+        os.symlink(target, at, target_is_directory=True)
+
+
+def test_prune_never_reaches_through_a_link(no_editor, tmp_path):
+    cp = no_editor
+    p = plan(cp)
+    assert run(cp, p) == 0
+    elsewhere = tmp_path / "elsewhere"
+    keep = on_disk(elsewhere, "/Game/x/0123456789")[0]  # elsewhere/unreal/Content/x/0123456789
+    regions = tmp_path / "unreal" / "Content" / "Vuckfield" / "Regions" / "a"
+    link(keep, regions / "terrain" / "fedcba9876")  # a link named as an import folder
+    link(keep.parent, regions / "linked")  # a key folder that is a link to one holding an import folder
+    assert cp.prune() == 0
+    assert (keep / "StaticMeshes" / "mesh.uasset").exists() and (regions / "terrain" / "fedcba9876").exists()
 
 
 def test_prune_after_a_changed_run_deletes_only_the_re_checked_regions_folders(no_editor, tmp_path):
