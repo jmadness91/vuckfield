@@ -50,6 +50,9 @@ class Region:
     walks: list[dict] = field(default_factory=list)
     # Roads moved onto the floor of the sunken lane they run in (#19 step (a)); see floors.py
     road_floors: list[dict] = field(default_factory=list)
+    # Strips where no pavement band is drawn: a bank stands on it that the 2 m grid cannot draw (#97); see
+    # streets.kept_strips
+    no_pavement: list[dict] = field(default_factory=list)
 
     @classmethod
     def load(cls, region_id: str) -> "Region":
@@ -72,6 +75,7 @@ class Region:
             viewpoints=raw.get("viewpoints", []),
             walks=raw.get("walks", []),
             road_floors=raw.get("road_floors", []),
+            no_pavement=raw.get("no_pavement", []),
         )
         region.validate()
         return region
@@ -116,6 +120,16 @@ class Region:
             e, n = pts[len(pts) // 2]
             if not (self.min_e <= e <= self.max_e and self.min_n <= n <= self.max_n):
                 raise ValueError(f"{self.id}: road_floors entry {f.get('road')!r} lies outside bbox")
+
+        for s in self.no_pavement:  # as road_floors: a stretch belongs to the region whose box holds its middle
+            pts, ways, why = s.get("kerb") or [], s.get("ways") or [], s.get("why")
+            if (len(pts) < 2 or not all(isinstance(p, (list, tuple)) and len(p) == 2 for p in pts) or not ways
+                    or not all(isinstance(i, int) and not isinstance(i, bool) for i in ways) or not why):
+                raise ValueError(f"{self.id}: no_pavement entry {s.get('road')!r} needs ways (OSM ids), a kerb line "
+                                 f"and why")
+            e, n = pts[len(pts) // 2]
+            if not (self.min_e <= e <= self.max_e and self.min_n <= n <= self.max_n):
+                raise ValueError(f"{self.id}: no_pavement entry {s.get('road')!r} lies outside bbox")
 
         walk_ids = [w.get("id") for w in self.walks]
         if len(set(walk_ids)) != len(walk_ids) or not all(isinstance(i, str) and i for i in walk_ids):

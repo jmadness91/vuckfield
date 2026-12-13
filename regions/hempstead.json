@@ -54,5 +54,11 @@
       [548695.74, 120976.58], [548691.89, 120975.42], [548688.10, 120974.11], [548684.37, 120972.66], [548680.63, 120971.24], [548676.89, 120969.81],
       [548673.14, 120968.40], [548669.39, 120967.00], [548665.67, 120965.53], [548661.91, 120964.16], [548658.09, 120962.91], [548654.27, 120961.67],
       [548650.43, 120960.48], [548646.40, 120959.82], [548645.41, 120959.68]]}
+  ],
+  "no_pavement": [
+    {"road": "Framfield Road at the terrace (w459236798, w459236801)", "ways": [106624555],
+     "why": "#97 (D97.1): the terrace stands 2.5-3 m over the road a metre behind the north band; the 1 m DTM climbs 1.13 m across the band (median; over 1 m at 84% of 32 points), at 40-55 deg near the houses, which the 2 m grid cannot draw: the band lay under the bank, 28.1 m^2 more than 0.1 m under in hempstead (1.30 m deep) and 10.4 in town-centre. Kerb: the north edge of the carriageway as hempstead draws it, 32 m from E547883/120748 to E547913/120761",
+     "kerb": [[547883.44, 120747.52], [547885.43, 120748.39], [547894.21, 120752.25], [547902.99, 120756.12],
+              [547911.51, 120759.87], [547912.98, 120760.83]]}
   ]
 }
