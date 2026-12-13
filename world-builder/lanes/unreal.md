@@ -1,64 +1,65 @@
 # Lane: unreal
 
-Last updated: 2026-12-11 (session 18: the -Full on 18ef948 PASS; #136, #138, #139 closed; #146 on main)
+Last updated: 2026-12-13 (session 19: the -Full on 9223d56 PASS; #146 closed; #149 opened; #128's states are sharpnesses)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
 Runs the Unreal check for every lane: the only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- **Main is verified up to 18ef948** (full, 2026-12-11 06:21-07:17, 55.8 min). Next full due by 06:21 on 2026-12-12,
-  or sooner if `unreal/` changes (`check_plan.UNREAL_SIDE`: build_headless, check_plan, the importer, Config).
-- **#146 on main** (09a720e..31c4f6c; review FAIL, then PASS-WITH-NOTES, notes fixed): the diff report's
-  second line, `new bytes since <sha>: <region>: <files>; ... (N files as then)`, from the prints kept with the
-  reference shots (only when plan.json is the recorded level's, else "not known"). baseline-full's meta is backfilled
-  for 18ef948. UNVERIFIED in a real run: the next check of either tier is its first (shots_report.py is outside
-  UNREAL_SIDE: no full falls due for it).
+- **Main is verified up to 9223d56** (full, 2026-12-13 13:05-13:43, 37.5 min). Next full due by 13:05 on 2026-12-14,
+  called at a pause (D108.10), or sooner if `unreal/` changes (`check_plan.UNREAL_SIDE`: the uproject, Config, the
+  importer, build_headless, check_plan). The owner walks `L_uckfield` from this worktree's project between checks:
+  `tasklist` before any launch; never import or rebuild under the owner's editor.
 - Check tiers (D89). Run as a background PowerShell command with a 7,200,000 ms timeout: `Push-Location <worktree>;
   & <worktree>\unreal\Scripts\build_headless.ps1 -Quick *>&1 | Tee-Object -FilePath <worktree>\unreal\Saved\Vuckfield\
   run-<sha>.log; Pop-Location`. One Monitor on the log; keep alive in the foreground with `waitfor.py LOG REGEX 160`
-  (165 s chunks at most). Phases: `phases.py` on a copy of `Saved\Logs\Vuckfield.log`. List the PC's Python jobs
-  (`Win32_Process` command lines) at launch.
+  (165 s chunks at most). Phases: `phases.py` on a copy of `Saved\Logs\Vuckfield.log`; the levels per step:
+  `scratchpad\unreal-s19\levels_split.py`. List the PC's Python jobs (`Win32_Process` command lines) at launch.
   - Tier 2 `-Quick`: world level only, viewpoints near the change, 150 m smoke walk. 18.6 min on 73a3168.
-  - Tier 3 `-Full`: 55.8 min on 18ef948: pipeline 10.7 (all 11 rebuilt), levels + world 17.8 (10.2 on 8c759dc, not
-    split yet), shots 4.0 (D136.1: 102 region shots in 3.0, was 11.6), walks 21.9.
-  - New bytes: until #146 lands, read them against a snapshot of the import folders taken before the launch
-    (`scratchpad\unreal-s18\bytes_read.py snap`, then `read`); `imports: N imported, M reused` says nothing on a full.
-  - The diff compares at quarter size; a view changed past 1.0 % of pixels. Sessions come up sparse (18ef948 full,
-    73a3168, 07b7e03, f060dfb quicks) or dense (8c759dc full, 0e3a9b7 quick): #128.
+  - Tier 3 `-Full`: 37.5 min on 9223d56 (nothing rebuilt): pipeline 0.9, levels + world 10.1, shots 4.0, walks 21.9.
+    55.8 on 18ef948 (bytes changed): pipeline 10.7, levels + world 17.8 of which 12.3 deleting earlier import
+    folders (#149).
+  - New bytes: the run log's `new bytes since <sha>: ... (N files as then)` (#146, closed: on 9223d56 "none", as the
+    import folders said). `imports: N imported, M reused` says nothing on a full.
+  - The diff compares at quarter size; a view changed past 1.0 % of pixels. Sessions come up soft ("sparse": 18ef948
+    full, 73a3168, 07b7e03, f060dfb quicks) or sharp ("dense": 9223d56, 8c759dc fulls, 0e3a9b7 quick): every view
+    1.55x apart in Laplacian energy (#128; `scratchpad\unreal-s19\sharpness.py DIR_A DIR_B` reads it in seconds; a
+    soft and a sharp session's world shots kept in `Saved\Vuckfield\experiments\states-128\`).
   - A flagged region view: read it against its world twin (`scratchpad\unreal-s18\twins.py` on report.txt).
   - The landmark roads' red (High Street, Nursery Lane) is #27's highlight, not a fault.
 - Camera files: `world-builder\cameras\<issue>-<slug>.json`, committed with the change; check one with
   `python -I unreal\Scripts\cameras.py check <file>`. Done: `Saved\Vuckfield\cameras_done.json` (none due now).
 - If the script's parent dies before go.json the editor calls the run off; after it, the editor runs on: wait for it to
   exit, then `check_plan.py record`, `shots_report.py cameras --sha <sha>` and the diff by hand.
-- Pushing docs only: pytest with VUCKFIELD_TEST_BUILD=0 (12.5 min now) and check.py; never rebuild build/ to push.
+- Pushing docs only (D108.10): `check.py`, then `VUCKFIELD_TEST_BUILD=0 python -m pytest -q tests/test_pipeline.py
+  tests/test_inputs.py` in `pipeline/` (66 s); never rebuild build/ to push.
 
-## Done this session (18)
-- The pause's -Full on 18ef948 (textures' #127 step 2 D127.3, town's #142 D142.1, buildings' D59.2, the lane's #139,
-  #138, s17 batch with D136.1): **PASS**, recorded, pushed 3406b5e (STATE.md, unreal-checks.md, two lessons). Pairs
-  judged, all as meant: `127-paving-18ef948` (the kerb's top edge clean at full size: glb.wrap's clamp holds),
-  `142-strips-18ef948` (mixed with #127's materials), `59-sawmill-close-18ef948`. 111 of 144 views over 1.0 % (the
-  paving town-wide); D136.1 holds against the world twins. #138: 0 meshes lost colour in 72 files.
-- #128: the diagnostic's first run: a sparse session; forcing the textures streamed 833 MB (from 10.8) and moved
-  the view 0.00 %: texture mips ruled out (comment on #128).
-- #136, #138, #139 closed with their numbers. #146 opened: the run log's new-bytes line in shots_report.py (two review rounds; 29 of 29 mutants
-  killed over both UE test files); pushed with this handoff.
+## Done this session (19)
+- The overdue daily -Full on 9223d56 (the uproject's EngineAssociation 5.8, 28c77ba; docs and framework since
+  18ef948): **PASS**, 37.5 min, recorded, pushed c60a2f6 (STATE.md, unreal-checks.md, two lessons). Nothing drawn
+  changed: `new bytes since 18ef948: none (152 files as then)`; 3 of 144 views over 1.0 %, render state. #146 closed.
+- #149 opened: 12.3 of 18ef948's 17.8 min of levels + world was `_remove_stale` deleting earlier import folders (68
+  deletes, 25-33 s a buildings folder; the legacy referencer gathering switched on); 0 on 9223d56.
+- #128: the two states are two sharpnesses (every view 1.55x, 42 of 42 world views, same bytes); the soft state thins
+  the far wood's alpha-tested crowns. Suspect: the editor viewport's screen percentage (comment on #128).
 
-## Done earlier (sessions 4-17; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e)
+## Done earlier (sessions 4-18; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68)
+- Session 18: the -Full on 18ef948 PASS; #128's textures ruled out; #136, #138, #139 closed; #146 written.
 - Session 17: the -Quick on 73a3168 PASS; #136 measured (D136.1); the s17 batch (#128's diagnostic, pick_cameras).
 - Session 16: the -Full on 8c759dc PASS (45.4 min); the -Quick on 07b7e03 PASS (#101); #139, #138 written.
-- Checks PASS from 20cd5dd to 18ef948. Tiers (D89), full-precision UVs (D90), pick_cameras.py, experiment.ps1, #16,
+- Checks PASS from 20cd5dd to 9223d56. Tiers (D89), full-precision UVs (D90), pick_cameras.py, experiment.ps1, #16,
   #38 (D55), #33, D57, #29 (D36), the map check, cameras.py, #121 (D121.1/2), #122 (D122.1), town-centre profiled.
 
 ## Next
-1. The next check (the coordinator's call): read #146's `new bytes since` line in the run log against what the
-   batch changed (and the snapshot way, `bytes_read.py`, once more); if they agree, close #146.
-2. #128: textures ruled out; in the diagnostic's slot force a geometry or Lumen variable instead (crowns' LOD or cull
-   distance at 500 m+: `r.StaticMeshLODDistanceScale`, `foliage.LODDistanceScale`; Lumen's scene), printing its
-   measurable effect beside the shot (lessons, 18ef948). An unreal/ change: the next run goes full.
-3. A full's "levels + world" (17.8 min on 18ef948, 10.2 on 8c759dc): split per step from `scratchpad\unreal-s18\
-   editor-18ef948.log` (import, place, check, save per region) before any fix. Then the walks (21.9 min), #54, #62.
+1. #128 (needs a PC slot, ~5 min, the coordinator's call): `experiment.ps1 -Name screenpct-128 -Level world
+   -Viewpoints hempstead--aerial` with `base`, `cvar:r.Editor.Viewport.ScreenPercentageMode.RealTime=0+cvar:
+   r.Editor.Viewport.ScreenPercentage=100`, the same at 50, `...RealTime=1`, `...RealTime=2`, `base`; read each shot's
+   sharpness. If manual 100 makes a soft session sharp (or 50 a sharp one soft), pin it before the first shot in the
+   checks and print the effective values beside the shots: an unreal/ change, so the run after it is a full.
+2. #149: measure deleting a passing full's earlier import folders on disk after the editor exits (seconds) against the
+   editor's 25-33 s a folder; then the change (in build_headless.ps1, UNREAL_SIDE: the run after it is a full).
+3. Then the walks (21.9 min: 18 world walks 8.9 + 40 region walks 11.5), #54, #62.
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.
