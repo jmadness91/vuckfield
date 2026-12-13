@@ -137,22 +137,25 @@ WH = 3.5
 
 @pytest.mark.parametrize("side", [1.0, -1.0])        # on the main road's left (+LEFT) or right
 @pytest.mark.parametrize("towards", [True, False])   # the side road's way ends at the junction, or starts there
-@pytest.mark.parametrize("oneway", [False, True])
+@pytest.mark.parametrize("oneway", [None, "yes", "-1", "reversible"])
 def test_a_side_road_gives_way_across_its_approach_half_with_two_dashed_lines_on_the_main_roads_edge(
         side, towards, oneway):
     """A residential road (5.5 m) meeting the 7 m main road, bent 60 deg 10 m out. Two lines 200 mm wide, 300 mm
-    apart, their near edge on the main road's edge (3.5 m out); 600 mm marks, 300 mm gaps. Two-way: from its
-    centreline to its kerb on a car's left as it arrives (from +LEFT heading -LEFT, its left is +ALONG; from -LEFT,
-    -ALONG); one-way into the junction: across it, a mark centred; one-way out of it: none."""
+    apart, their near edge on the main road's edge (3.5 m out, not the 5.6 m main road's 30 m off on the far side);
+    600 mm marks, 300 mm gaps. Two-way: from its centreline to its kerb on a car's left as it arrives (from +LEFT
+    heading -LEFT, its left is +ALONG; from -LEFT, -ALONG); one-way into the junction (`yes` along the way, `-1`
+    against it) or reversible: across it, a mark centred; one-way out of it: none."""
     bend = side * np.array([np.sin(np.radians(60.0)), np.cos(np.radians(60.0))])  # in (s, d)
     pts = [at(0.0, 0.0), at(0.0, side * 10.0), at(50.0 * bend[0], side * 10.0 + 50.0 * bend[1])]
-    side_road = Way(2, {"highway": "residential", **({"oneway": "yes"} if oneway else {})},
+    side_road = Way(2, {"highway": "residential", **({"oneway": oneway} if oneway else {})},
                     pts[::-1] if towards else pts)
-    g = markings.marks([entry(WIDE), entry(side_road)], region())
-    blocks = _give_ways(g, WIDE)
-    if oneway and not towards:
+    far = way(3, [at(s, -side * 30.0) for s in range(-200, 201, 20)], width="5.6")
+    g = markings.marks([entry(WIDE), entry(side_road), entry(far)], region())
+    blocks = _give_ways(g, WIDE, far)
+    if (oneway == "yes" and not towards) or (oneway == "-1" and towards):
         assert not blocks  # traffic leaves the main road here: nobody gives way
         return
+    oneway = oneway is not None
     assert blocks
     s, d = frame(np.vstack([np.asarray(p.exterior.coords) for p in blocks]))
     d = side * d
@@ -169,6 +172,18 @@ def test_a_side_road_gives_way_across_its_approach_half_with_two_dashed_lines_on
     span = 2 * half if oneway else half
     pitch = markings.GIVE_MARK_M + markings.GIVE_SPACE_M
     assert marked == pytest.approx(span * markings.GIVE_MARK_M / pitch, abs=0.35)
+
+
+def test_where_the_main_road_changes_width_at_the_junction_the_give_way_line_lies_on_the_narrower_ones_edge():
+    """The main road 7 m wide west of the side road's node and 6.5 m east of it: the line's near edge on the
+    narrower carriageway's edge (3.25 m out), so it lies on tarmac either side of the node."""
+    west = way(6, [at(s) for s in range(-200, 1, 20)], width="7")
+    east = way(7, [at(s) for s in range(0, 201, 20)])
+    side = Way(2, {"highway": "residential"}, [at(0.0, 30.0), at(0.0, 0.0)])
+    blocks = _give_ways(markings.marks([entry(west), entry(east), entry(side)], region()), west, east)
+    assert blocks
+    _, d = frame(np.vstack([np.asarray(p.exterior.coords) for p in blocks]))
+    assert d.min() == pytest.approx(H, abs=1e-6)
 
 
 def test_no_give_way_where_a_road_carries_on_from_the_main_roads_end_or_meets_a_road_with_no_centre_line():
