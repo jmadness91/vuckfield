@@ -131,3 +131,6 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D127.4** 2026-12-13: The flags are laid along their street: the drawn triangles cut where the nearest kerb changes, u along a chain of ways, v out from the kerb, whole flags at the 25 m grid
 - **D41.2** 2026-12-13: An outline left as OSM draws it is trimmed on one side where open ground shows it too big and no offset explains it
 - **D41.3** 2026-12-13: A tower standing up through the roof chosen without it is a wing hypothesis of its own
+- **D22.1** 2026-12-13: Vuckfield becomes a zombie survival game in the real Uckfield; the player drives
+- **D155.1** 2026-12-13: Art assets may be free UE-only (Fab Standard) as well as open; never committed or seeded; an open fallback
+- **D160.1** 2026-12-13: Cars are realistic and unbranded, shaped on the UK's most common cars, with fictional plates

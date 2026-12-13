@@ -66,7 +66,8 @@ Development is run by **World-Builder**, this repo's own agent framework (`world
   under a running check.
 - Regions are the unit of work. Grow the world by adding regions, not by enlarging one.
 - Generated files (`build/`, `unreal/Content/Vuckfield/`) are never hand-edited; change the pipeline and rebuild.
-- Data must be open-licensed and attributed in `world-builder/memory/sources.md`.
+- Data must be open-licensed and attributed in `world-builder/memory/sources.md`. Art assets may also be free
+  UE-only ones (Fab Standard; D155.1): never committed or seeded, git-ignored, each with an open fallback.
 - Anything Unreal-side is **unverified** until an Unreal check ran on it, and how it looks until the owner saw it.
 - **Hand off** (skill `handoff`) at the end of every session, when the context grows long, and after a pushed item
   once a session has run 2-3 hours: a fresh session costs minutes, a lost one costs hours.

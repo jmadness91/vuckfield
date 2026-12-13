@@ -15,8 +15,9 @@ Blocked) is in `world-builder/lanes/<lane>.md`, printed at session start with th
   `ringles-cross` (north of the centre), `hempstead` (east of the centre), `ridgewood` (south of N 119500),
   `new-barn-lane` (west of Lewes Road), `forge-rise` (the interior hole), joined in `L_uckfield` (D20); all Unreal
   PASS; and `budletts` (north of ringles-cross, joined in f35d3fc, full PASS on 8c759dc). Play starts on Nursery Lane.
-  Next region: to choose (#32). Direction (D15):
-  realistic town first; people deferred (#22). Claude builds all Unreal-side work.
+  Next region: to choose (#32). Direction (D22.1):
+  a zombie survival game in the real Uckfield; the realistic town first, M6 the lived-in look (#156-#159),
+  M7 drive (#160), the game designed with the owner (#162). Claude builds all Unreal-side work.
 - Framework (#108, D108.1-D108.10, 2026-12-10/13): decision IDs `D<issue>.<n>`; pipeline-changing pushes take turns in
   `world-builder/pushq.py`; `python -m vuckfield build changed` rebuilds only regions whose recorded inputs changed
   (comments and docstrings do not count); `world-builder/mutate.py` for mutation checks; lane agents from
@@ -60,7 +61,7 @@ owner-ask`. Answer in a comment there, or tell the coordinator. Open on 2026-12-
 - Textures: #114 the woods' floor (sunlit litter reads orange: three options); #112 slate ridges; #113 tile-hanging.
 - Town: #132 Budletts (A272 shelf, sawmill door, its bbox); #115 Eastbourne Road S; #42 bridge pavements; #116;
   #117 conifers.
-- Unreal and other: #54 the land past the edge; #62 the black past region levels; #118 old wip branches; #22 what Vuckfield becomes.
+- Unreal and other: #54 the land past the edge; #62 the black past region levels; #118 old wip branches.
 
 ## Known issues
 All in GitHub Issues (`priority:p3` for the minor ones). How the world LOOKS is unverified until the owner has

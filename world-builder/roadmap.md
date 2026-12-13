@@ -48,8 +48,18 @@ Nursery Lane to The Highlands, Ridgewood.
 - Every region of Uckfield on World Partition (brief's M3); repo storage decided first (backlog #0011)
 - Exit test: walk from Ridgewood to the High Street and the station without a load screen or seam
 
-## Deferred until we decide what Vuckfield becomes (D15)
-- People (Mass pedestrians), traffic (Mass, driving on the left, roundabouts), town routines: the brief's
-  M5-M7. The owner is weighing a zombie survival game instead, which would need different life (AI,
-  navigation). Backlog #0022.
+Vuckfield becomes a zombie survival game in the real Uckfield (D22.1, 2026-12-13). M6 and M7 run beside M5.
+
+## M6: The lived-in look
+- The River Uck flows (#156); trees and hedges (#158; Megascans compared, #161); grass near the player (#159);
+  parked cars on driveways, at the kerb and in car parks (#157). Art assets may be free UE-only ones (D155.1).
+- Exit test: the owner walks nursery-lane, West Park and the High Street bridge and calls them lived in
+
+## M7: Drive
+- An unbranded, right-hand-drive car with an interior (D160.1) the player gets into and drives on the left (#160)
+- Exit test: drive from Ridgewood to the High Street and back
+
+## M8 and on: the game
+- Zombies, survival and the first playable slice: designed with the owner (#162), then written here as milestones.
+- No traffic or town routines (D22.1 replaces the brief's living town).
 - Optional learning step, not a gate: Cesium + Google 3D tiles flyover (brief's M1, backlog #0015).

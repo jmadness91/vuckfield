@@ -4256,3 +4256,41 @@ of 6,659 buildings are offered towers (town-centre 8, new-town 1, budletts 2) an
 `_tower_boxes` counts the peak samples before any box, so only those 11 roofs are searched again. UNVERIFIED in
 Unreal until a check shoots trim-005 (`41-one-side-trims.json`). Revisit if a tower inside a footprint is missed with
 fewer than 6 samples 1.5 m over the roof (a slender spire), or a ridge-top lantern or plant room is drawn as one.
+
+## D22.1: Vuckfield becomes a zombie survival game in the real Uckfield; the player drives
+2026-12-13. #22. The owner: "It's going to become a zombie survival game and thus driving is needed." The
+realistic, walkable town stays the base (D15's first half stands); D15's deferral of human life is replaced by
+milestones in `world-builder/roadmap.md`: M6 the lived-in look (a flowing river #156, trees and hedges #158,
+grass #159, parked cars #157), M7 drive (#160), then the game itself, designed with the owner (#162). The same
+day the owner chose to start all four M6 slices at once (from the exploration in
+`world-builder/memory/research/2026-12-13-foliage-water-cars.md`).
+Why: every candidate end product needed the faithful town (D15); the owner has now picked the product, and a
+survival game in a real town needs a car the player can drive.
+Rejected: D15's "living town" (Mass pedestrians, traffic, routines) as the brief described it; zombies need
+different life (AI, navigation), designed in #162.
+Consequences: traffic (other drivers) is not planned; parked cars are scenery the player can take. The unreal
+lane carries most new work (#155, #156's material, #159, #160, #161); a fifth lane is for the coordinator to
+propose if it becomes the bottleneck.
+
+## D155.1: Art assets may be free UE-only (Fab Standard) as well as open; never committed or seeded; an open fallback
+2026-12-13. #155. The owner chose, of three options, to allow free assets licensed for Unreal use only (the Fab
+Standard License; Epic's UE-only content such as Megascans and City Sample Vehicles) beside open-licensed ones.
+Data (OSM, LIDAR, statistics) stays open-licensed. Such an asset is claimed by the owner on Fab (agents cannot
+log in), added only to the unreal lane's project, under git-ignored folders that check.py proves untracked; it is
+listed in `sources.md` ("Non-open art assets"); everything that uses one has an open fallback so CI and the other
+worktrees still build (as D76's textures are fetched into a git-ignored cache).
+Why: the repo and the CI seed are public (D19); realistic cars with interiors and photoreal trees are not openly
+licensed anywhere, and these are free.
+Rejected: open only (no realistic cars with interiors exist under open licences); paid assets as well (not chosen;
+a budget is the owner's call when a paid asset is the only way, e.g. #160's final car models).
+Consequences: CLAUDE.md's licence rule names this decision.
+
+## D160.1: Cars are realistic and unbranded, shaped on the UK's most common cars, with fictional plates
+2026-12-13. #160. The owner chose realistic unbranded cars over real brands. The fleet is about eight body shapes
+(supermini, small family hatch, compact SUV, city car, executive saloon, estate) plus vans, shaped on DfT
+VEH0120's top ten (Fiesta, Golf, Corsa, Focus, Qashqai, Polo, Yaris, Astra, Mini, 3 Series; 21.5 % of UK cars);
+right-hand drive; plates fictional (Brighton's GP-GY memory tags with an I or Q among the random letters, which
+real plates never use).
+Why: real-brand models are sold under editorial licences that forbid use in games without the maker's
+permission; unbranded cars can be published.
+Rejected: real-brand replicas (licence), CC BY replicas (few, heavy, and CC BY does not license trademarks).

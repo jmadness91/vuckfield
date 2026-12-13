@@ -44,6 +44,15 @@ Overpass API (`overpass.kumi.systems`; `overpass-api.de` answered 502 on 2026-12
 when Overpass is down (ringles-cross, 2026-12-07); landmark positions are looked up with Nominatim
 (`nominatim.openstreetmap.org`, the same OSM data). Nothing built comes from them.
 
+## Non-open art assets (D155.1)
+Free assets licensed for Unreal use only (Fab Standard License, Epic's UE-only content), allowed for art since
+2026-12-13; data stays open. Each is claimed by the owner on Fab, added only to the unreal lane's project under a
+git-ignored folder that check.py proves untracked (#155), never committed and never in the CI seed, and whatever
+uses it has an open fallback. None added yet.
+
+| Asset (Fab listing) | Pack folder under `unreal/Content/` | Used for | Licence | Claimed |
+|---|---|---|---|---|
+
 ## Candidates (not yet used)
 - Environment Agency survey tiles (OGL v3.0), by 5 km OS tile: POST a GeoJSON polygon (WGS84) to
   `environment.data.gov.uk/tiles/collections/survey/search`; each result's `uri` downloads a zip. Over Uckfield
