@@ -23,6 +23,11 @@ A variant is ops joined by '+', each undone before the next variant:
                          mat:/water/StaticMeshes/=slw, mat:/water/StaticMeshes/=/Engine/EngineMaterials/WorldGridMaterial
   plane:<x>,<y>,<z>,<size m>=<material>
                          a flat square of that size (/Engine/BasicShapes/Plane) centred at x, y, z (cm), in <material>
+  pcg:<text>=<preset>    #159's prototype: a PCG graph (PCG_PRESETS, built in memory) generated at runtime around the
+                         editor camera on the owners of those components, e.g. pcg:/terrain/StaticMeshes/=grass; the
+                         shot waits until the instances stop changing (summary: seconds, frames, instances)
+
+Every shot records the frames its settle took (settle_frames): frames / settle_s is the variant's frame rate.
 
 A settle sweep (spec "sweep": [[move_s, load_s], ...], #121) shoots no variants: at each view, the reference
 (spec "reference", REFERENCE) first and last and each pair between, every shot after a cut from the view a check
@@ -58,11 +63,12 @@ def parse_variant(text):
         if kind == "base" and not arg:
             continue
         target, eq, value = arg.partition("=")
-        if (kind not in ("hide", "noshadow", "nodf", "df", "cvar", "prop", "mat", "plane") or not arg
+        if (kind not in ("hide", "noshadow", "nodf", "df", "cvar", "prop", "mat", "plane", "pcg") or not arg
                 or (kind in ("cvar", "prop") and not eq)
                 or (kind == "prop" and not re.fullmatch(r"[A-Za-z0-9_]+\.[a-z_]+", target))
                 or (kind in ("mat", "plane") and not re.fullmatch(_MATERIAL, value))  # also wants the "="
-                or (kind == "mat" and not target)
+                or (kind == "pcg" and not re.fullmatch(r"[A-Za-z0-9_]+", value))  # likewise
+                or (kind in ("mat", "pcg") and not target)
                 or (kind == "plane" and not re.fullmatch(",".join([_NUMBER] * 4), target))):
             raise ValueError(f"bad variant op {op!r} (see vuckfield_ue/experiment.py)")
         ops.append((kind, arg))
@@ -70,12 +76,19 @@ def parse_variant(text):
 
 
 def materials_named(variants):
-    """The MATERIALS a list of parsed variants draws with, in first use order (built once, before any view)."""
+    """The MATERIALS a list of parsed variants draws with (a PCG preset's too), in first use order (built once,
+    before any view); an unknown material or preset is refused before anything loads."""
     out = []
     for ops in variants:
         for kind, arg in ops:
             name = arg.partition("=")[2]
-            if kind in ("mat", "plane") and not name.startswith("/") and name not in out:
+            if kind == "pcg":
+                if name not in PCG_PRESETS:
+                    raise ValueError(f"no PCG preset {name!r} (has {sorted(PCG_PRESETS)})")
+                name = PCG_PRESETS[name]["material"]
+            elif kind not in ("mat", "plane") or name.startswith("/"):
+                continue
+            if name not in out:
                 if name not in MATERIALS:
                     raise ValueError(f"no experiment material {name!r} (has {sorted(MATERIALS)})")
                 out.append(name)
@@ -96,6 +109,8 @@ MATERIALS = {
     "slw_flat": ("opaque", "water", {"extinction": (3.0, 3.0, 3.5), "ripples": False}),
     "translucent": ("translucent", "lit", {"opacity": 0.85, "ripples": True}),
     "opaque": ("opaque", "lit", {"ripples": True}),
+    # #159: a stand-in tuft card (a flat green both sides) until textures' or a Fab pack's tuft mesh exists
+    "grass_card": ("opaque", "lit", {"colour": (0.05, 0.11, 0.02), "roughness": 0.8, "two_sided": True}),
 }
 
 
@@ -218,8 +233,10 @@ def build_material(name):
                             m.BlendMode.BLEND_OPAQUE)
     mat.set_editor_property("shading_model", m.MaterialShadingModel.MSM_SINGLE_LAYER_WATER if shading == "water" else
                             m.MaterialShadingModel.MSM_DEFAULT_LIT)
+    mat.set_editor_property("two_sided", bool(settings.get("two_sided")))
+    mat.set_editor_property("used_with_instanced_static_meshes", True)  # PCG's spawner draws instances
     _out(_constant(mat, 0.255, -300, 100), "", "MP_SPECULAR")  # F0 0.02, water's
-    _out(_constant(mat, 0.05, -300, 200), "", "MP_ROUGHNESS")
+    _out(_constant(mat, settings.get("roughness", 0.05), -300, 200), "", "MP_ROUGHNESS")
     if shading == "water":
         scattering, absorption = water_coefficients(settings["extinction"])
         _out(_constant(mat, (0.0, 0.0, 0.0), -300, 0), "", "MP_BASE_COLOR")
@@ -230,7 +247,7 @@ def build_material(name):
         _link(_constant(mat, 0.1, 0, 800), "", water, "PhaseG")
         info.update(scattering_per_cm=scattering, absorption_per_cm=absorption)
     else:
-        _out(_constant(mat, MURKY_COLOUR, -300, 0), "", "MP_BASE_COLOR")
+        _out(_constant(mat, settings.get("colour", MURKY_COLOUR), -300, 0), "", "MP_BASE_COLOR")
         if blend == "translucent":
             mat.set_editor_property("translucency_lighting_mode",
                                     m.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
@@ -255,6 +272,62 @@ def material_stats(mat):
     out["water_shader_types"] = [t for t in types if "water" in t.lower()]
     out["base_pass_types"] = [t for t in types if "basepass" in t.lower()][:12]
     return out
+
+
+# #159's prototype: grass generated at runtime near the viewer. The graph (World Ray Hit Query -> Surface Sampler ->
+# Transform Points -> Static Mesh Spawner) is built in memory under MATERIAL_ROOT and never saved; rays hit only actors
+# tagged GROUND_TAG (the terrain the op names), so roofs and bridges catch none. Not yet: zero density on roads and
+# paving (the land-cover channel #159 proposes), so tufts also stand under the road surfaces.
+GROUND_TAG = "VuckfieldGround"
+CARD_MESH = "/Engine/BasicShapes/Plane"  # 1 m square, facing up, centred: a stand-in tuft card
+PCG_PRESETS = {
+    # name: points per square metre, card (width, height) m, instances culled past cull_m, material (MATERIALS)
+    "grass": {"per_m2": 4.0, "card_m": (0.15, 0.3), "cull_m": 60.0, "material": "grass_card"},
+    "grass_dense": {"per_m2": 16.0, "card_m": (0.15, 0.3), "cull_m": 60.0, "material": "grass_card"},
+}
+PCG_STABLE_S = 2.0  # generation is done when the instance count has not changed for this long...
+PCG_TIMEOUT_S = 90.0  # ...or after this (recorded as timed out)
+
+
+def card_ranges(card_m, jitter=0.25):
+    """Transform Points' ranges for a stand-in card on CARD_MESH: stood up (roll 90 turns its Y into Z), any yaw,
+    width x height card_m, each scaled within +-jitter, raised so even the shortest card's foot is at the ground (a
+    taller one's sinks in: none floats). Absolute rotation, scale and offset (world space)."""
+    w, h = card_m
+    lo, hi = 1.0 - jitter, 1.0 + jitter
+    lift = h * lo * 50.0  # half the shortest card's height, in cm
+    return {"rotation_min": {"roll": 90.0, "pitch": 0.0, "yaw": 0.0},
+            "rotation_max": {"roll": 90.0, "pitch": 0.0, "yaw": 360.0},
+            "scale_min": (w * lo, h * lo, 1.0), "scale_max": (w * hi, h * hi, 1.0),
+            "offset_min": (0.0, 0.0, lift), "offset_max": (0.0, 0.0, lift)}
+
+
+def settled(count, rec, timeout_s=PCG_TIMEOUT_S, stable_s=PCG_STABLE_S, poll_s=0.5, clock=time.time):
+    """A wait polled once a tick: done when count() is above 0 and has not changed for stable_s, or after
+    timeout_s. Python gets no 'generated' signal from runtime PCG, so the instances it spawned are counted every
+    poll_s. rec gets pcg_frames (ticks waited), pcg_instances (the last count), pcg_s (when the count last changed:
+    how long generation took), pcg_timed_out."""
+    start = clock()
+    state = {"next": start, "n": None, "since": start}
+    rec.update(pcg_frames=0, pcg_instances=0, pcg_s=0.0, pcg_timed_out=False)
+
+    def done():
+        now = clock()
+        rec["pcg_frames"] += 1
+        if now < state["next"]:
+            return False
+        state["next"] = now + poll_s
+        n = count()
+        if n != state["n"]:
+            state["n"], state["since"] = n, now
+        rec["pcg_instances"], rec["pcg_s"] = n, round(state["since"] - start, 3)
+        if n > 0 and now - state["since"] >= stable_s:
+            return True
+        if now - start >= timeout_s:
+            rec["pcg_timed_out"] = True
+            return True
+        return False
+    return done
 
 
 def slug(text):
@@ -369,6 +442,131 @@ def _plane(arg):
     return lambda: eas.destroy_actor(actor)
 
 
+_PCG = {}  # preset -> (graph, info), built once a session
+_PCG_LAST = {}  # what the pcg op applied last set up, for its shot's record
+
+
+def _set(obj, **props):
+    for k, v in props.items():
+        obj.set_editor_property(k, v)
+
+
+def _pcg_graph(name):
+    """PCG_PRESETS[name] as a graph in memory (never saved): ray hits on GROUND_TAG -> surface points -> stood-up
+    cards -> instances. Hierarchical, on the 32 m grid, so it generates per cell within the graph's default runtime
+    radius (twice the grid: 64 m) of a generation source. Returns (graph, info)."""
+    if name in _PCG:
+        return _PCG[name]
+    p, m = PCG_PRESETS[name], unreal
+    path = f"{MATERIAL_ROOT}/PCG_{name}"
+    if unreal.EditorAssetLibrary.does_asset_exist(path):  # an earlier run's, if one was ever saved: start it afresh
+        g = unreal.EditorAssetLibrary.load_asset(path)
+        keep = (g.get_input_node(), g.get_output_node())
+        for n in list(g.get_editor_property("nodes")):
+            if n not in keep:
+                g.remove_node(n)
+    else:
+        g = unreal.AssetToolsHelpers.get_asset_tools().create_asset(f"PCG_{name}", MATERIAL_ROOT, m.PCGGraph,
+                                                                    m.PCGGraphFactory())
+    _set(g, use_hierarchical_generation=True, hi_gen_grid_size=m.PCGHiGenGrid.GRID32)
+    hit_node, hit = g.add_node_of_type(m.PCGWorldRayHitSettings)
+    q = hit.get_editor_property("query_params")  # a copy: edit it, then set it back
+    _set(q, actor_tag_filter=m.PCGWorldQueryFilter.REQUIRE, actor_tags_list=GROUND_TAG, ignore_pcg_hits=True)
+    hit.set_editor_property("query_params", q)  # default rays: down the owner's bounds
+    sample_node, sample = g.add_node_of_type(m.PCGSurfaceSamplerSettings)
+    _set(sample, points_per_squared_meter=p["per_m2"])
+    cards_node, cards = g.add_node_of_type(m.PCGTransformPointsSettings)
+    r = card_ranges(p["card_m"])
+    _set(cards, absolute_rotation=True, absolute_scale=True, absolute_offset=True, uniform_scale=False,
+         rotation_min=m.Rotator(**r["rotation_min"]), rotation_max=m.Rotator(**r["rotation_max"]),
+         scale_min=m.Vector(*r["scale_min"]), scale_max=m.Vector(*r["scale_max"]),
+         offset_min=m.Vector(*r["offset_min"]), offset_max=m.Vector(*r["offset_max"]))
+    spawn_node, spawn = g.add_node_of_type(m.PCGStaticMeshSpawnerSettings)
+    mesh = unreal.load_asset(CARD_MESH)
+    d = m.PCGSoftISMComponentDescriptor()
+    _set(d, static_mesh=mesh, override_materials=[_material(p["material"])], cast_shadow=False,
+         instance_end_cull_distance=int(p["cull_m"] * 100))
+    entry = m.PCGMeshSelectorWeightedEntry(weight=1)
+    entry.set_editor_property("descriptor", d)
+    spawn.get_editor_property("mesh_selector_parameters").set_editor_property("mesh_entries", [entry])
+    g.add_edge(hit_node, "Out", sample_node, "Surface")
+    g.add_edge(sample_node, "Out", cards_node, "In")
+    g.add_edge(cards_node, "Out", spawn_node, "In")
+    edges = len(g.get_all_edges())  # add_edge returns its target even when a pin name is wrong (it only logs)
+    if edges != 3:
+        raise RuntimeError(f"PCG_{name}: {edges} of 3 edges connected")
+    g.force_notification_for_editor()
+    info = {"preset": name, **p, "graph": g.get_path_name(), "edges": edges, "card": r,
+            "grid": str(g.get_editor_property("hi_gen_grid_size"))}
+    _PCG[name] = (g, info)
+    return _PCG[name]
+
+
+def _pcg_instances():
+    """Instances of the stand-in card in the level (the spawner's instanced components, on the runtime partition
+    actors), and how many partition actors hold them."""
+    n, holders = 0, set()
+    for a in unreal.GameplayStatics.get_all_actors_of_class(_world(), unreal.Actor):
+        for c in a.get_components_by_class(unreal.InstancedStaticMeshComponent):
+            mesh = c.get_editor_property("static_mesh")
+            if mesh is not None and mesh.get_path_name().startswith(CARD_MESH):
+                n += c.get_instance_count()
+                holders.add(a.get_path_name())
+    return n, len(holders)
+
+
+def _pcg(arg):
+    """A runtime PCG component with the preset's graph on each owner of the components `text` names (tagged
+    GROUND_TAG), and the level's PCG world actor told to treat the editor camera as a generation source."""
+    text, _, name = arg.partition("=")
+    graph, info = _pcg_graph(name)
+    owners = {}
+    for c in _components(text):
+        owners.setdefault(c.get_owner().get_path_name(), c.get_owner())
+    sds = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    lib = unreal.SubobjectDataBlueprintFunctionLibrary
+    added, tags = [], []
+    undo_flag = []
+
+    def undo():
+        for comp in added:
+            comp.cleanup(True)
+            comp.destroy_component(comp)
+        for actor, old in tags:
+            actor.set_editor_property("tags", old)
+        for wa, old in undo_flag:
+            wa.set_editor_property("treat_editor_viewport_as_generation_source", old)
+    try:
+        for actor in owners.values():
+            old = list(actor.get_editor_property("tags"))
+            actor.set_editor_property("tags", old + [unreal.Name(GROUND_TAG)])
+            tags.append((actor, old))
+            root = sds.k2_gather_subobject_data_for_instance(actor)[0]
+            handle, fail = sds.add_new_subobject(unreal.AddNewSubobjectParams(parent_handle=root,
+                                                                               new_class=unreal.PCGComponent))
+            comp = lib.get_object(lib.get_data(handle))
+            if comp is None:
+                raise RuntimeError(f"could not add a PCG component to {actor.get_actor_label()}: {fail}")
+            added.append(comp)
+            comp.set_editor_property("generation_trigger", unreal.PCGComponentGenerationTrigger.GENERATE_AT_RUNTIME)
+            comp.set_editor_property("is_component_partitioned", True)
+            comp.set_graph(graph)
+        world_actors = list(unreal.GameplayStatics.get_all_actors_of_class(_world(), unreal.PCGWorldActor))
+        if len(world_actors) != 1:  # the subsystem makes one (editor only) when a partitioned component registers
+            raise RuntimeError(f"{len(world_actors)} PCG world actors in the level, not 1")
+        wa = world_actors[0]
+        undo_flag.append((wa, wa.get_editor_property("treat_editor_viewport_as_generation_source")))
+        wa.set_editor_property("treat_editor_viewport_as_generation_source", True)
+    except Exception:
+        undo()
+        raise
+    _PCG_LAST.clear()
+    _PCG_LAST.update(info, owners=len(owners), components=len(added),
+                     partitioned=sum(bool(c.get_editor_property("is_component_partitioned")) for c in added))
+    unreal.log(f"VUCKFIELD EXPERIMENT pcg: {_PCG_LAST}")
+    return undo
+
+
 def _apply(kind, arg):
     """Apply one op, through runtime setters where there are any (prop: the editor's own); return its undo."""
     if kind == "prop":
@@ -377,6 +575,8 @@ def _apply(kind, arg):
         return _mat(arg)
     if kind == "plane":
         return _plane(arg)
+    if kind == "pcg":
+        return _pcg(arg)
     if kind == "cvar":
         name, value = arg.split("=", 1)
         old = unreal.SystemLibrary.get_console_variable_float_value(name)
@@ -557,7 +757,7 @@ def _steps(spec, summary):
         summary["materials"] = []
         summary["cvars"] = {n: unreal.SystemLibrary.get_console_variable_int_value(n) for n in (
             "r.Water.SingleLayer", "r.Water.SingleLayer.Reflection",
-            "r.Lumen.TranslucencyReflections.FrontLayer.Enable")}
+            "r.Lumen.TranslucencyReflections.FrontLayer.Enable", "pcg.RuntimeGeneration.Enable")}
         for name in needed:
             try:
                 _BUILT[name], info = build_material(name)
@@ -586,18 +786,22 @@ def _steps(spec, summary):
         unreal.AutomationLibrary.finish_loading_before_screenshot()
         for i, (name, ops) in enumerate(variants):
             undo = []
+            rec = {"view": vid, "index": i, "variant": name}
             try:
                 try:
                     for kind, arg in ops:
                         undo.append(_apply(kind, arg))
                 except Exception as exc:  # noqa: BLE001 - e.g. a misspelt property: this variant only, not the rest
-                    summary["shots"].append({"view": vid, "index": i, "variant": name, "file": None, "ok": False,
-                                             "error": f"{type(exc).__name__}: {exc}"})
+                    summary["shots"].append({**rec, "file": None, "ok": False, "error": f"{type(exc).__name__}: {exc}"})
                     unreal.log_error(f"VUCKFIELD EXPERIMENT {vid} [{i}] {name}: {exc}")
                     continue
-                if any(kind in ("mat", "plane") for kind, _ in ops):  # a new mesh and material pair: its shaders
+                if any(kind == "pcg" for kind, _ in ops):  # runtime generation: wait until its instances stop changing
+                    rec["pcg"] = dict(_PCG_LAST)
+                    yield settled(lambda: _pcg_instances()[0], rec)
+                    rec["pcg_holders"] = _pcg_instances()[1]
+                if any(kind in ("mat", "plane", "pcg") for kind, _ in ops):  # a new mesh and material pair: shaders
                     unreal.AutomationLibrary.finish_loading_before_screenshot()
-                yield _after(settle)
+                yield _frames(settle, rec, "settle_frames")
                 file = os.path.join(out_dir, f"{vid}--{i}-{slug(name)}.png")
                 since = time.time()
                 task = unreal.AutomationLibrary.take_high_res_screenshot(SHOT_RES[0], SHOT_RES[1], file)
@@ -606,8 +810,9 @@ def _steps(spec, summary):
                 got = {}
                 yield _written(file, since, got)
                 found = got["file"]
-                summary["shots"].append({"view": vid, "index": i, "variant": name, "file": found, "ok": found is not None})
-                unreal.log(f"VUCKFIELD EXPERIMENT {vid} [{i}] {name}: {found or 'MISSING'}")
+                summary["shots"].append({**rec, "file": found, "ok": found is not None})
+                unreal.log(f"VUCKFIELD EXPERIMENT {vid} [{i}] {name}: {found or 'MISSING'} ({rec['settle_frames']} "
+                           f"frames in {settle} s{'; ' + str(rec['pcg_instances']) + ' instances' if 'pcg' in rec else ''})")
             finally:
                 for u in reversed(undo):
                     u()

@@ -65,6 +65,68 @@ def test_the_materials_a_run_draws_with_are_named_once_in_first_use_order(experi
         experiment.materials_named([experiment.parse_variant("mat:/water/=slw_typo")])
 
 
+def test_a_pcg_variant_names_meshes_and_a_preset_and_draws_with_its_material(experiment):
+    assert experiment.parse_variant("pcg:/terrain/StaticMeshes/=grass") == [("pcg", "/terrain/StaticMeshes/=grass")]
+    ops = [experiment.parse_variant(v) for v in (
+        "base", "pcg:/terrain/=grass", "mat:/water/=slw+pcg:/terrain/=grass_dense", "mat:/water/=grass_card")]
+    assert experiment.materials_named(ops) == ["grass_card", "slw"]
+    assert all(p["material"] in experiment.MATERIALS for p in experiment.PCG_PRESETS.values())
+    with pytest.raises(ValueError, match="no PCG preset 'grss'"):
+        experiment.materials_named([experiment.parse_variant("pcg:/terrain/=grss")])
+
+
+@pytest.mark.parametrize("bad", ["pcg:/terrain/", "pcg:=grass", "pcg:/terrain/=", "pcg:/terrain/=gr ass",
+                                 "pcg:/terrain/=/Game/PCG_grass", "pcg:/terrain/=grass!"])
+def test_a_typo_in_a_pcg_variant_is_refused(experiment, bad):
+    with pytest.raises(ValueError):
+        experiment.parse_variant(bad)
+
+
+@pytest.mark.parametrize("card_m", [(0.15, 0.3), (0.1, 0.6)])
+def test_a_card_stands_up_at_any_yaw_and_none_floats(experiment, card_m):
+    r = experiment.card_ranges(card_m, jitter=0.25)
+    w, h = card_m
+    assert r["rotation_min"] == {"roll": 90.0, "pitch": 0.0, "yaw": 0.0}  # the plane's Y (its height) turned into Z
+    assert r["rotation_max"] == {"roll": 90.0, "pitch": 0.0, "yaw": 360.0}
+    assert r["scale_min"] == pytest.approx((0.75 * w, 0.75 * h, 1.0))
+    assert r["scale_max"] == pytest.approx((1.25 * w, 1.25 * h, 1.0))
+    assert r["offset_min"] == r["offset_max"]
+    lift = r["offset_min"][2]
+    assert r["offset_min"][:2] == (0.0, 0.0)
+    assert lift == pytest.approx(r["scale_min"][1] * 50)  # the shortest card's foot at the ground (centred, 100 cm)
+    assert lift - r["scale_max"][1] * 50 < 0  # the tallest's sinks in
+
+
+def test_generation_is_done_once_the_instances_stop_changing(experiment):
+    now = [100.0]
+    counts = iter([0, 0, 500, 1200, 1200, 1200, 1200, 1200, 1200])
+    rec = {}
+    done = experiment.settled(lambda: next(counts), rec, timeout_s=60, stable_s=1.0, poll_s=0.5, clock=lambda: now[0])
+    ticks = 0
+    while not done():
+        ticks += 1
+        now[0] += 0.25  # four ticks a second: every other one polls
+        assert ticks < 100, "never done"
+    assert rec["pcg_instances"] == 1200
+    assert rec["pcg_s"] == 1.5  # the count last changed at the poll 1.5 s in
+    assert now[0] - 100.0 == 2.5  # ... and held for stable_s
+    assert rec["pcg_frames"] == ticks + 1 and not rec["pcg_timed_out"]
+
+
+def test_generation_that_never_starts_or_never_settles_times_out(experiment):
+    for series in (lambda k: 0, lambda k: k):  # nothing spawned; a count that keeps changing
+        now, k, rec = [0.0], [0], {}
+
+        def count():
+            k[0] += 1
+            return series(k[0])
+        done = experiment.settled(count, rec, timeout_s=5, stable_s=1.0, poll_s=0.5, clock=lambda: now[0])
+        while not done():
+            now[0] += 0.5
+            assert now[0] < 50, "never timed out"
+        assert rec["pcg_timed_out"] and now[0] == 5.0
+
+
 def test_water_coefficients_split_the_extinction_by_the_albedo_per_cm(experiment):
     scattering, absorption = experiment.water_coefficients((3.0, 3.0, 3.5), albedo=(0.2, 0.1, 0.0))
     assert scattering == pytest.approx([0.006, 0.003, 0.0])
