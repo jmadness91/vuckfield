@@ -1,12 +1,13 @@
 """vuckfield_ue.experiment's variant syntax (the editor side is verified by running experiment.ps1)."""
 import importlib
+import json
 import sys
 from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 
-from test_ue_importer_flow import UE_PY, fake_unreal
+from test_ue_importer_flow import PIN_COMMANDS, UE_PY, fake_cvars, fake_unreal
 
 
 @pytest.fixture
@@ -218,3 +219,21 @@ def test_a_property_undo_restores_a_struct_that_reads_through_to_the_property(ex
 def test_variant_names_make_safe_file_names(experiment):
     assert experiment.slug("noshadow:crown_+cvar:r.Shadow.Virtual.Enable=0") == "noshadow_crown_cvar_r.Shadow.Virtual.Enable_0"
     assert experiment.slug("base") == "base"
+
+
+def test_an_experiment_pins_the_screen_percentage_as_a_check_does(experiment, tmp_path):
+    u, ran = sys.modules["unreal"], []
+    fake_cvars(u, ran)
+    ticks = []
+    u.register_slate_post_tick_callback = lambda cb: ticks.append(cb) or "handle"
+    u.unregister_slate_post_tick_callback = lambda h: None
+    u.SystemLibrary.quit_editor = lambda: None
+    experiment._steps = lambda spec, summary: iter(())
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps({"name": "t", "level": "world", "variants": ["base"], "viewpoints": [],
+                                "out_dir": str(tmp_path / "exp")}))
+    experiment.run(str(spec))
+    assert ran == PIN_COMMANDS  # D128.1: before its first step (the steps start on the first tick)
+    ticks[0](0.0)  # no steps: the experiment finishes and writes its summary
+    summary = json.loads((tmp_path / "exp" / "summary.json").read_text())
+    assert summary["screen_percentage"]["r.Editor.Viewport.ScreenPercentage"] == [100.0, 100.0]

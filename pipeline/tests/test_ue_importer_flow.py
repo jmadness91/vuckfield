@@ -5,7 +5,9 @@ prove the Unreal API calls are right - only running in the editor does that.
 """
 import importlib
 import json
+import shutil
 import struct
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -470,10 +472,15 @@ def test_automation_survives_reentrant_ticks(tmp_path):
                 callbacks[0](0.0)
                 if any(m == "QUIT" for _, m in u.logs):
                     break
+            deferred = sys.modules["vuckfield_ue"].STALE_IMPORTS["defer"]
         finally:
             sys.path.remove(str(UE_PY))
     summary = json.loads((tmp_path / "Vuckfield" / "automation.json").read_text())
+    assert deferred is False  # #149: no plan, so no check_plan.py prune after it: earlier imports go in the editor
     assert summary["error"] is None, summary["error"]
+    # D128.1: this fake has no console variables, so the pin failed: said, and the run went on
+    assert summary["screen_percentage"] == {"error": "AttributeError: 'types.SimpleNamespace' object has no attribute "
+                                                     "'get_console_variable_float_value'"}
     assert summary["verdict"] == "PASS" and summary["regions"]["nursery-lane"]["verdict"] == "PASS"
     assert [m for _, m in u.logs].count("QUIT") == 1
 
@@ -513,8 +520,11 @@ def test_walk_waits_for_play_to_end_even_without_a_walker(tmp_path):
     assert waits[-1]()
 
 
-def run_world(tmp_path, offsets, ignore_spawn_location=False, surround=None):
+def run_world(tmp_path, offsets, ignore_spawn_location=False, surround=None, defer=False, lib=None):
+    """defer: vuckfield_ue.STALE_IMPORTS's, as a check's run sets it (#149); lib: EditorAssetLibrary fakes to use."""
     u = fake_unreal(tmp_path)
+    for name, fake in (lib or {}).items():
+        setattr(u.EditorAssetLibrary, name, fake)
     if ignore_spawn_location:  # an injected bug: every actor lands at the level origin
         u.get_editor_subsystem("EditorActorSubsystem").spawn_actor_from_object = lambda obj, loc, rot: FakeActor(obj)
     world = {"world": "uckfield", "name": "Uckfield", "origin_bng": {"e": 547400, "n": 120750},
@@ -526,6 +536,7 @@ def run_world(tmp_path, offsets, ignore_spawn_location=False, surround=None):
             for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
                 del sys.modules[m]
             ue = importlib.import_module("vuckfield_ue")
+            ue.STALE_IMPORTS["defer"] = defer
             ue.player.ensure_player = lambda: {"rebuilt": False, "recipe": "fake", "errors": []}
             ue._load_manifest = lambda region_id: MANIFEST
             ue._world_manifest = lambda: world
@@ -578,6 +589,21 @@ def test_world_places_the_surround_when_it_was_made_for_its_regions(tmp_path):
     verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]], surround=surround_manifest(["r0"], 0))
     assert verdict == "PASS", report.get("summary")
     assert report["surround"]["actors"] == 1 and report["surround"]["rings"] == [25.0]
+
+
+@pytest.mark.parametrize("deferred", [False, True])
+def test_the_world_removes_earlier_surround_imports_itself_even_in_a_checks_run(tmp_path, deferred):
+    """#149: check_plan.py prune deletes only regions' import folders; the surround's earlier ones (one a run) still go
+    here, after the world level is saved, deferred or not."""
+    deleted = []
+    lib = {"list_assets": lambda d, recursive=True, include_folder=False:
+           [f"{d}/0123456789/", f"{d}/fakehash/"] if d.endswith("/World/surround") else [],
+           "does_directory_exist": lambda p: p.rsplit("/", 1)[-1] in ("0123456789", "fakehash"),
+           "delete_directory": lambda p: deleted.append(p) or True}
+    verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]], surround=surround_manifest(["r0"], 0),
+                                   defer=deferred, lib=lib)
+    assert verdict == "PASS", report.get("summary")
+    assert deleted == ["/Game/Vuckfield/World/surround/0123456789"]
 
 
 def test_world_refuses_a_surround_made_for_other_regions(tmp_path):
@@ -796,6 +822,33 @@ def test_reuse_is_by_the_meshes_a_passing_run_recorded_and_anything_else_is_impo
             sys.path.remove(str(UE_PY))
 
 
+@pytest.mark.parametrize("deferred", [False, True])
+def test_a_checks_build_leaves_earlier_import_folders_to_check_plan_prune(tmp_path, deferred):
+    """#149: deleting one buildings folder in the editor took 25-33 s, 12.3 of 18ef948's 17.8 min of levels + world.
+    A check's run (automation's plan) leaves them, and check_plan.py prune deletes them on disk once it is recorded;
+    any other build (the menu's) still deletes them here."""
+    u = fake_unreal(tmp_path)
+    deleted = []
+    lib = u.EditorAssetLibrary
+    lib.list_assets = lambda d, recursive=True, include_folder=False: [f"{d}/0123456789/", f"{d}/fakehash/"]
+    lib.does_directory_exist = lambda p: p.rsplit("/", 1)[-1] in ("0123456789", "fakehash")
+    lib.delete_directory = lambda p: deleted.append(p) or True
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        try:
+            ue = session(tmp_path, u)
+            assert ue.STALE_IMPORTS["defer"] is False  # by default: deleted in the editor, as before
+            ue.STALE_IMPORTS["defer"] = deferred
+            assert ue.build_level("nursery-lane") == "PASS"
+        finally:
+            sys.path.remove(str(UE_PY))
+    stale = json.loads((tmp_path / "Vuckfield" / "report_nursery-lane.json").read_text())["stale_imports"]
+    keys = len(MANIFEST["files"]) + len(MANIFEST.get("trees", {}).get("prototypes", {}))
+    if deferred:
+        assert deleted == [] and stale == {"removed": 0, "deferred": True}
+    else:  # each file's and tree prototype's earlier folder, never the one it placed
+        assert len(deleted) == keys == stale["removed"] and all(d.endswith("/0123456789") for d in deleted)
+
+
 def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_world(tmp_path):
     u = fake_unreal(tmp_path)
     u.Paths.project_dir = lambda: str(tmp_path / "unreal") + "/"  # its ../build/world, not this checkout's
@@ -808,7 +861,18 @@ def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_wor
     u.AssetRegistryHelpers = types.SimpleNamespace(
         get_asset_registry=lambda: types.SimpleNamespace(is_loading_assets=lambda: False))
     u.SystemLibrary.quit_editor = lambda: u.logs.append(("info", "QUIT"))
-    built, walked = [], []
+    built, walked, ran = [], [], []
+    # D128.1: a soft session's viewport (realtime mode 1); the run pins manual 100 % before building or shooting
+    cvars = {"r.Editor.Viewport.ScreenPercentageMode.RealTime": 1.0,
+             "r.Editor.Viewport.ScreenPercentageMode.NonRealTime": 2.0, "r.Editor.Viewport.ScreenPercentage": 66.0}
+
+    def execute(world, cmd):
+        name, value = cmd.split(" ")
+        cvars[name] = float(value)
+        ran.append(cmd)
+
+    u.SystemLibrary.execute_console_command = execute
+    u.SystemLibrary.get_console_variable_float_value = lambda name: cvars.get(name, 0.0)
     manifest = {"walks": [{"id": "leg"}, {"id": "own"}], "viewpoints": []}
     reuse = {"/Game/Vuckfield/Regions/a/terrain/0123456789": ["/Game/x.x"]}
     plan = {"mode": "changed", "why_full": None, "commit": "c2", "recheck": ["b"], "carry": {"a": {"commit": "c1"}},
@@ -819,7 +883,7 @@ def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_wor
             for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
                 del sys.modules[m]
             automation = importlib.import_module("vuckfield_ue.automation")
-            automation.build_level = lambda region: built.append(region) or "PASS"
+            automation.build_level = lambda region: built.append(region) or ran.append(f"build {region}") or "PASS"
             automation.build_world = lambda: built.append("world") or "PASS"
             automation._world_manifest = lambda: {"world": "uckfield", "walks": [{"id": "w"}], "viewpoints": []}
             automation._load_manifest = lambda region: manifest
@@ -837,10 +901,16 @@ def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_wor
                 if any(m == "QUIT" for _, m in u.logs):
                     break
             reused = dict(sys.modules["vuckfield_ue"].REUSE)
+            deferred = sys.modules["vuckfield_ue"].STALE_IMPORTS["defer"]
         finally:
             sys.path.remove(str(UE_PY))
     summary = json.loads((tmp_path / "Vuckfield" / "automation.json").read_text())
     assert summary["error"] is None and summary["verdict"] == "PASS", summary
+    assert deferred is True  # #149: a check's earlier import folders are check_plan.py prune's, after the run
+    assert ran[:7] == PIN_COMMANDS + ["build b"]  # D128.1: pinned before anything is built or shot
+    assert summary["screen_percentage"] == {"r.Editor.Viewport.ScreenPercentageMode.RealTime": [1.0, 0.0],
+                                            "r.Editor.Viewport.ScreenPercentageMode.NonRealTime": [2.0, 0.0],
+                                            "r.Editor.Viewport.ScreenPercentage": [66.0, 100.0]}
     assert built == ["b", "world"]  # the plan's regions, not the ones asked for on the command line
     assert walked == [("b", ["own"]), ("world", ["w"])]
     assert summary["regions"]["b"]["walked_in_world"] == ["leg"]
@@ -1103,6 +1173,164 @@ def test_a_run_called_off_before_its_plan_fails_after_its_befores(tmp_path):
             sys.path.remove(str(UE_PY))
     summary = json.loads((out / "automation.json").read_text())
     assert summary["verdict"] == "FAIL" and "pipeline failed" in summary["error"]
+
+
+# --- D128.1: the viewport's screen percentage, pinned before anything is shot ----------------------------------------
+
+SP_CVARS = {"r.Editor.Viewport.ScreenPercentageMode.RealTime": 1.0,
+            "r.Editor.Viewport.ScreenPercentageMode.NonRealTime": 2.0, "r.Editor.Viewport.ScreenPercentage": 100.0}
+# Each variable is probed at its value + 1 and read back, then set to its value
+PIN_COMMANDS = ["r.Editor.Viewport.ScreenPercentageMode.RealTime 1", "r.Editor.Viewport.ScreenPercentageMode.RealTime 0",
+                "r.Editor.Viewport.ScreenPercentageMode.NonRealTime 1",
+                "r.Editor.Viewport.ScreenPercentageMode.NonRealTime 0",
+                "r.Editor.Viewport.ScreenPercentage 101", "r.Editor.Viewport.ScreenPercentage 100"]
+
+
+def fake_cvars(u, ran, refuse=(), start=None, floor=None):
+    """Console variables on the fake editor. Commands go into `ran`; a name in `refuse` keeps its value; a name in
+    `floor` is clamped up to it; a name the editor does not have reads 0, as unreal.SystemLibrary's does."""
+    cvars = dict(SP_CVARS if start is None else start)
+
+    def execute(world, cmd):
+        name, value = cmd.split(" ")
+        ran.append(cmd)
+        if name in cvars and name not in refuse:
+            cvars[name] = max(float(value), (floor or {}).get(name, float("-inf")))
+
+    u.SystemLibrary.execute_console_command = execute
+    u.SystemLibrary.get_console_variable_float_value = lambda name: cvars.get(name, 0.0)
+
+
+def pin_with(u):
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            return load_automation(u).pin_screen_percentage()
+        finally:
+            sys.path.remove(str(UE_PY))
+
+
+def test_the_pin_sets_both_modes_to_manual_100_and_logs_what_they_were(tmp_path):
+    u, ran = fake_unreal(tmp_path), []
+    fake_cvars(u, ran)
+    out = pin_with(u)
+    assert ran == PIN_COMMANDS
+    assert out == {"r.Editor.Viewport.ScreenPercentageMode.RealTime": [1.0, 0.0],
+                   "r.Editor.Viewport.ScreenPercentageMode.NonRealTime": [2.0, 0.0],
+                   "r.Editor.Viewport.ScreenPercentage": [100.0, 100.0]}
+    # logged when pinned, not only in automation.json at the end: a run the timeout kills still says
+    assert ("info", f"VUCKFIELD SCREEN_PERCENTAGE {json.dumps(out)}") in u.logs
+
+
+@pytest.mark.parametrize("name, refuse, start, floor", [
+    ("r.Editor.Viewport.ScreenPercentage", ("r.Editor.Viewport.ScreenPercentage",), None, None),  # 100: the probe
+    ("r.Editor.Viewport.ScreenPercentageMode.NonRealTime", ("r.Editor.Viewport.ScreenPercentageMode.NonRealTime",),
+     {**SP_CVARS, "r.Editor.Viewport.ScreenPercentageMode.NonRealTime": 0.0}, None),  # already manual, but refusing
+    ("r.Editor.Viewport.ScreenPercentageMode.RealTime", (),  # renamed in an engine upgrade: reads 0, the value pinned
+     {k: v for k, v in SP_CVARS.items() if k != "r.Editor.Viewport.ScreenPercentageMode.RealTime"}, None),
+    ("r.Editor.Viewport.ScreenPercentageMode.RealTime", (), None,  # takes the probe, but clamps manual away: read back
+     {"r.Editor.Viewport.ScreenPercentageMode.RealTime": 1.0}),
+])
+def test_a_variable_that_does_not_take_the_pin_is_named_and_the_run_goes_on(tmp_path, name, refuse, start, floor):
+    u, ran = fake_unreal(tmp_path), []
+    fake_cvars(u, ran, refuse, start, floor)
+    out = pin_with(u)
+    assert ran == PIN_COMMANDS  # the others are still pinned
+    assert out["error"] == f"not pinned: {name}"
+    assert ("warning", f"VUCKFIELD SCREEN_PERCENTAGE {json.dumps(out)}") in u.logs
+
+
+def test_a_pin_that_raises_is_recorded_not_raised(tmp_path):
+    u = fake_unreal(tmp_path)
+    u.SystemLibrary.get_console_variable_float_value = lambda name: 1.0
+
+    def execute(world, cmd):
+        raise RuntimeError("no console")
+
+    u.SystemLibrary.execute_console_command = execute
+    assert pin_with(u) == {"error": "RuntimeError: no console"}
+    assert ("warning", 'VUCKFIELD SCREEN_PERCENTAGE {"error": "RuntimeError: no console"}') in u.logs
+
+
+def test_every_variable_that_did_not_take_the_pin_is_named(tmp_path):
+    u, ran = fake_unreal(tmp_path), []
+    fake_cvars(u, ran, refuse=("r.Editor.Viewport.ScreenPercentageMode.RealTime", "r.Editor.Viewport.ScreenPercentage"))
+    assert pin_with(u)["error"] == ("not pinned: r.Editor.Viewport.ScreenPercentageMode.RealTime, "
+                                    "r.Editor.Viewport.ScreenPercentage")
+
+
+# build_headless.ps1's own baseline-keep block (#103, D128.1), read from the file and run with stubbed reporters: a
+# full whose pin failed must not become baseline-full (the reviewer's harness, 2026-12-13)
+PS_KEEP = r'''param([string]$Ps1, [string]$JsonPath, [int]$Diff)
+$lines = Get-Content $Ps1
+$start = ($lines | Select-String -SimpleMatch 'if ($plan.mode -eq "full" -and $tier -eq "full")').LineNumber
+$end = ($lines | Select-String -SimpleMatch '} elseif ($plan.mode -eq "quick")').LineNumber
+$block = ($lines[($start - 1)..($end - 2)] -join "`n") + "`n}"
+$s = Get-Content $JsonPath -Raw | ConvertFrom-Json
+$plan = [pscustomobject]@{ mode = "full"; commit = "abc1234" }
+$tier = "full"; $vf = "C:\nowhere\Vuckfield"; $reporter = "shots_report.py"
+$script:calls = @()
+$py = { param([Parameter(ValueFromRemainingArguments = $true)] $a)
+        $script:calls += ($a[1]); $global:LASTEXITCODE = $(if ($a[1] -eq "diff") { $Diff } else { 0 }) }
+Invoke-Expression $block
+Write-Host ("calls: {0}" -f ($script:calls -join ", "))
+Invoke-Expression ($lines | Select-String -SimpleMatch 'screen percentage (was, pinned)').Line  # the run log's line
+'''
+
+
+@pytest.mark.skipif(shutil.which("powershell") is None and shutil.which("pwsh") is None, reason="no PowerShell")
+@pytest.mark.parametrize("record, diff, calls, says", [
+    ({"screen_percentage": {"r.Editor.Viewport.ScreenPercentage": [72.9, 100.0]}}, 0, "diff, keep", None),
+    ({"screen_percentage": {"error": "not pinned: r.Editor.Viewport.ScreenPercentage"}}, 0, "diff",
+     "baseline-full kept as it was: the screen percentage was not pinned (not pinned: r.Editor.Viewport.ScreenPercentage)"),
+    ({"screen_percentage": {"error": "RuntimeError: no console"}}, 0, "diff", "was not pinned (RuntimeError: no console)"),
+    ({"verdict": "PASS"}, 0, "diff, keep", None),  # a summary from before D128.1
+    ({"screen_percentage": {"error": "x"}}, 1, "diff", "no diff report"),
+])
+def test_a_full_whose_pin_failed_keeps_the_baseline(tmp_path, record, diff, calls, says):
+    harness, summary = tmp_path / "keep.ps1", tmp_path / "automation.json"
+    harness.write_text(PS_KEEP, encoding="utf-8")
+    summary.write_text(json.dumps(record), encoding="utf-8")
+    shell = shutil.which("powershell") or shutil.which("pwsh")
+    r = subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(harness), "-Ps1",
+                        str(ROOT / "unreal" / "Scripts" / "build_headless.ps1"), "-JsonPath", str(summary),
+                        "-Diff", str(diff)], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    assert f"calls: {calls}" in r.stdout
+    assert (says is None and "WARNING" not in r.stdout) or (says is not None and says in r.stdout), r.stdout
+    # the run log says what the shots were taken at, whenever the summary has it
+    assert ('screen percentage (was, pinned): {"' in r.stdout) == ("screen_percentage" in record), r.stdout
+
+
+def test_a_streamed_run_pins_before_its_befores(tmp_path):
+    """Every tier (-Quick, -Full, -Changed) runs streamed: the pin comes before prestart's befores (reviewer, #128)."""
+    u, callbacks = streamed_env(tmp_path)
+    out = tmp_path / "Vuckfield"
+    ran = []
+    fake_cvars(u, ran)
+    cams = [{"id": "c1", "location_cm": [1, 2, 3], "pitch": -5, "yaw": 10}]
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            automation = load_automation(u)
+            automation._after = lambda seconds: (lambda: True)
+            automation._quiet = lambda: ran.append("quiet")
+
+            def shoot_cameras(level, cameras, which, summary):
+                ran.append(f"{which} {sorted(cameras)}")
+                yield lambda: True
+
+            automation._shoot_cameras = shoot_cameras
+            automation.run(screenshots=True, walks=True,
+                           stream={"cameras": {"7-x": {"befores": "shoot", "cameras": cams}}, "world_level": "uckfield"})
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "go.json").write_text(json.dumps({"abort": "test"}))
+            drive(u, callbacks, automation)
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert ran[:7] == PIN_COMMANDS + ["before ['7-x']"]
+    summary = json.loads((out / "automation.json").read_text())
+    assert summary["screen_percentage"]["r.Editor.Viewport.ScreenPercentageMode.RealTime"] == [1.0, 0.0]
 
 
 def test_the_smoke_walk_is_the_first_stretch_of_a_walk(tmp_path):

@@ -210,6 +210,8 @@ if ($s.world -and (Test-Path $rw)) {
   Write-Host ("surround: {0}" -f $(if ($sur) { "$($sur.triangles) triangles, rings $($sur.rings -join ' / ') m" } else { "NONE (python -m vuckfield surround)" }))
 }
 if ($s.imports) { Write-Host ("imports: {0} imported, {1} reused" -f $s.imports.imported, $s.imports.reused) }
+# D128.1: the viewport's screen percentage the shots were taken at, and what this session had before the pin
+if ($s.screen_percentage) { Write-Host ("screen percentage (was, pinned): {0}" -f ($s.screen_percentage | ConvertTo-Json -Compress)) }
 $editorFrom = $editorStart
 Write-Host ("time: pipeline {0:N1} min, Unreal {1:N1} min{2}, total {3:N1} min" -f ($tPipeline - $t0).TotalMinutes,
   ($tUnreal - $editorFrom).TotalMinutes, $(if ($stream) { " (started with the pipeline)" } else { "" }), ($tUnreal - $t0).TotalMinutes)
@@ -222,6 +224,12 @@ if ($NoScreenshots -or $NoWalks) {
 }
 & $py $planner record
 if ($LASTEXITCODE -ne 0) { Write-Host "AUTOMATION: PASS ($($plan.mode)), NOT RECORDED (above): do not claim it"; exit 3 }
+# D149.1: the editor left earlier runs' import folders (deleting them there took 25-33 s a folder): gone on disk now
+& $py $planner prune
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "WARNING: earlier import folders not pruned (above): check_plan.py prune with no editor open, or the next full"
+  $global:LASTEXITCODE = 0  # the run passed and is recorded: a caller reading the exit code must not see a failure
+}
 # The world's walks and viewpoints carried over (D57), named once the record holds them, so a check never claims
 # them silently (a failed or unrecorded run carries nothing: `begin` voided the world's record).
 if ($s.world -and $plan.world_carry) {
@@ -239,7 +247,10 @@ if ($s.world -and $plan.world_carry) {
 if ($plan.mode -eq "full" -and $tier -eq "full") {  # -Regions or -Changed going full shoot only part of the world
   $base = Join-Path $vf "baseline-full"
   & $py $reporter diff --reference $base --sha $plan.commit --name "full-$($plan.commit)"
-  if ($LASTEXITCODE -eq 0) {
+  if ($LASTEXITCODE -eq 0 -and $s.screen_percentage.error) {
+    # D128.1: shots in the session's own screen percentage are no baseline for the pinned runs after
+    Write-Host "WARNING: baseline-full kept as it was: the screen percentage was not pinned ($($s.screen_percentage.error))"
+  } elseif ($LASTEXITCODE -eq 0) {
     & $py $reporter keep --into $base --commit $plan.commit
     if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: baseline-full not replaced (shots_report.py keep failed)" }
   } else { Write-Host "WARNING: no diff report (shots_report.py diff failed); baseline-full kept as it was" }

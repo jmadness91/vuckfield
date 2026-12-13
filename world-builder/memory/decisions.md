@@ -4590,3 +4590,67 @@ Consequences:
 
 UNVERIFIED in Unreal until M_Water uses it. Revisit the speeds when the owner has seen the river move, or if a
 region's data ever resolves the fall (a bathymetric or water-surface survey).
+## D149.1: A check's run leaves earlier import folders; check_plan.py prune deletes them on disk after the record
+2026-12-13. #149. In a `build_headless.ps1` run (automation's plan sets `vuckfield_ue.STALE_IMPORTS["defer"]`) the
+editor no longer deletes regions' earlier import folders. `check_plan.py prune`, run straight after `record`, deletes
+them on disk. Each of these must hold: the record is this plan's run (`plan_made` and `started`), it was a full or
+changed run that rebuilt the world level, no `UnrealEditor.exe` runs, the region was re-checked, the run did not
+place the folder, and no `.umap` under `unreal/Content` names it. The menu's builds and the surround's one folder are
+still deleted in the editor.
+Why: 18ef948's full spent 12.3 of its 17.8 min of levels + world on 68 in-editor deletes (25-33 s per buildings
+folder: the editor had switched to legacy referencer gathering). On disk, one buildings folder takes 0.03 s and every
+region's imports (2,317 files, 1.6 GB) 0.6 s. Scanning the 13 levels (19.5 MB) takes 0.07 s.
+Rejected: deleting once at the end of the run in the editor (still on the critical path, still the legacy gatherer);
+finding why the gatherers disagree (open-ended, and it still pays for each delete); trusting automation.json alone
+(the reviewer showed that a menu rebuild between the run and a manual prune would have lost a placed folder: the
+level scan closes it).
+Consequences: UNVERIFIED in Unreal until the first check whose bytes changed. Read that run's prune line and the next
+editor start's log (no `Failed to load '/Game/Vuckfield/Regions/...`). Folders pile up between a failed or quick run
+and the next full or changed run that re-checks the region. The empty `<key>/` folder of a removed file stays.
+
+## D128.1: Every check and experiment pins the editor viewport's screen percentage to manual 100 % before any shot
+2026-12-13. #128. `automation.run` (and `experiment.run`) sets `r.Editor.Viewport.ScreenPercentageMode.RealTime` and
+`.NonRealTime` to 0 (manual) and `r.Editor.Viewport.ScreenPercentage` to 100 before anything is built or shot. It
+records each variable's value before and after in automation.json, and the run log prints them. Each variable is
+first set to its value + 1 and read back: an unknown name reads 0, so a renamed mode variable would otherwise look
+pinned. A variable that does not take both is named in the record's `error`, logged when pinned, and the run goes on.
+A full whose pin failed keeps baseline-full as it was.
+Why: sessions came up in one of two sharpnesses, every view 1.55x apart on identical bytes. In one session
+(`experiments\screenpct-128`, 14:48), hempstead--aerial's Laplacian energy was:
+
+| variant | effective % | energy | state |
+|---|---|---|---|
+| default | 72.9 | 4.56 | soft |
+| realtime mode 1 | 72.9 | 4.56 | soft |
+| manual 50 % | 66.7 | 4.07 | softer |
+| manual 100 % | 100 | 7.99 | sharp |
+| realtime mode 2 | 100 | 7.99 | sharp |
+| `r.ScreenPercentage=100` | 72.9 | 4.55 | unchanged |
+| default again | 72.9 | 4.55 | soft |
+
+Effective percentages come from the engine source (the reviewer, 2026-12-13):
+- Mode 1 at 1920x1080 is 72.9 % (`BaseEngine.ini [Rendering.AutoScreenPercentage]`).
+- Manual 50 % is clamped to 66.7 % by `r.Editor.Viewport.MinRenderingResolution` 720.
+
+The soft and sharp references were 4.66 and 7.19. The shots go through the editor viewport. It reads the RealTime
+mode variable when the viewport is realtime (default 1, by display: 72.9 %). When it is not realtime, it reads the
+NonRealTime one (default 2, by DPI: 100 %). That is what three sessions chased as textures, streaming and eye adaptation.
+Rejected:
+- Setting the variables in DefaultEngine.ini: it would change the owner's editor too.
+- Mode 2 (by DPI): it drew the same as manual 100 % here, but it still depends on the display.
+Consequences:
+- The first run with the pin differs from its baseline in nearly every view. It is sharper than both earlier
+  states (7.99 against 7.19), so that run's diff is the pin, not a change. Expect it, and let that full's shots become
+  the baseline. Land the pin in a batch with no other visual change: one would be lost in that diff.
+- UNVERIFIED over a whole check until then.
+- The "was" values will most likely read [1, 2, 100] every session. Which variable a session's shots read (the
+  viewport's realtime flag) is not readable from Python, so very likely the soft sessions shot through a realtime
+  viewport.
+- Play-in-editor reads the pinned realtime mode too (`r.Editor.Viewport.OverridePIEScreenPercentage` 1,
+  `r.ScreenPercentage` 0). So the walks now draw at 100 % of the PIE pane instead of mode 1's share of it: 74-100 % on
+  this PC's 1920x1032 work area, so at most 1.8x the pixels and likely about 1.3x. Compare the first pinned full's
+  walks (`real_s`, verdicts) with 9223d56's.
+- The pin cannot land alone at the 2026-12-13 pause. Four visual changes since the last full (9223d56) had only
+  -Quick runs: #41 44e9bc0, #127 step 3 621f7a8, #97 d16f957, #147 f923385. Each has its camera pairs, judged on
+  31b95c1. The first pinned full's region diffs mix them with the pin, so that full cannot judge them; their pairs
+  stand. A -Full on main before the pin lands would separate them.

@@ -1,6 +1,8 @@
 """unreal/Scripts/check_plan.py (D47): what an Unreal check re-checks, carries over and reuses, on a fake repo."""
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -91,13 +93,17 @@ def plan(cp, full=False, pace="sprint", quick=False, afters=True):
     return json.loads(cp.PLAN.read_text())
 
 
+def terrain_folder(p, r):
+    """The import folder vuckfield_ue gives region r's terrain.glb: Regions/<id, _ for ->/terrain/<sha1[:10]>."""
+    return f"/Game/Vuckfield/Regions/{r.replace('-', '_')}/terrain/{p['regions'][r]['files']['terrain.glb'][:10]}"
+
+
 def run(cp, p, verdict="PASS", cameras=None, smoke=True, started=None):
     """begin, then the automation.json a run of plan `p` writes (the world walks and viewpoints it names; a quick
     plan's smoke walk), then record; returns record's exit code. cameras: automation's "cameras" (#103). started: a
     streamed run's start, before its plan was made (#103); it names the plan it read."""
     cp.begin()
-    folders = {f"/Game/Vuckfield/Regions/{r}/terrain/{p['regions'][r]['files']['terrain.glb'][:10]}": [f"/Game/{r}.m"]
-               for r in p["regions"]}
+    folders = {terrain_folder(p, r): [f"/Game/{r}.m"] for r in p["regions"]}
     folders["/Game/Vuckfield/World/surround/0000000000"] = ["/Game/surround.m"]
     regions = {r: {"verdict": verdict, "walks": [{"id": f"{r}-own", "reached_m": 9.5, "length_m": 10.0, "ok": True}],
                    "walked_in_world": [f"{r}-leg"]} for r in p["recheck"]}
@@ -898,3 +904,251 @@ def test_a_changed_run_after_a_quick_one_rebuilds_the_world_even_if_the_change_w
     assert p["world_walks"] == []  # nothing near a changed region since D57's record: walks carried, as D57 does
     assert run(cp, p) == 0 and recorded(cp)["level"]["mode"] == "changed"
     assert plan(cp)["mode"] == "nothing"
+
+
+# --- prune (#149): the earlier import folders a run left, deleted on disk once it is recorded and its editor gone ---
+
+def on_disk(root, *folders):
+    """Import folders as Unreal leaves them: <content path>/<asset folder>/<file>.uasset."""
+    for f in folders:
+        d = root / "unreal" / "Content" / f.removeprefix("/Game/") / "StaticMeshes"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "mesh.uasset").write_bytes(b"0123456789")
+    return [root / "unreal" / "Content" / f.removeprefix("/Game/") for f in folders]
+
+
+def place(cp, *folders):
+    """More folders the recorded run placed (automation.json's import_folders), e.g. a tree prototype's."""
+    a = json.loads((cp.OUT / "automation.json").read_text())
+    a["import_folders"].update({f: [f + "/m.m"] for f in folders})
+    (cp.OUT / "automation.json").write_text(json.dumps(a))
+
+
+@pytest.fixture
+def no_editor(cp, monkeypatch):
+    monkeypatch.setattr(cp, "editor_running", lambda: False)
+    return cp
+
+
+def test_prune_deletes_every_earlier_import_folder_of_the_regions_a_full_run_rebuilt(no_editor, tmp_path, capsys):
+    cp = no_editor
+    region(tmp_path, "new-town", b"terrain N1")  # an id with a hyphen: its content folder is Regions/new_town
+    p = plan(cp)
+    regions = "/Game/Vuckfield/Regions"
+    trunk = f"{regions}/new_town/trees/trunk/2222222222"  # a tree prototype's, placed in every level
+    placed = on_disk(tmp_path, terrain_folder(p, "a"), terrain_folder(p, "b"), terrain_folder(p, "new-town"), trunk)
+    stale = on_disk(tmp_path, f"{regions}/a/terrain/0123456789",  # an earlier build of a file it placed again
+                    f"{regions}/a/trees/crown_0/abcdef0123",  # a tree prototype's, two folders down
+                    f"{regions}/a/landmark_gone/fedcba9876",  # of a file the manifest no longer names
+                    f"{regions}/b/terrain/9999999999",
+                    f"{regions}/new_town/terrain/0123456789", f"{regions}/new_town/trees/trunk/3333333333")
+    kept = on_disk(tmp_path, f"{regions}/a/terrain/not-a-hash",  # not an import folder: Unreal's or someone's own
+                   f"{regions}/a/terrain/ABCDEF0123",  # nor this: _import_folder writes lowercase hex
+                   f"{regions}/a/terrain/0123456789a",
+                   terrain_folder(p, "a") + "/0123456789",  # inside a placed import folder: never looked into
+                   "/Game/Vuckfield/World/surround/1111111111")  # the surround's: build_world removes those
+    assert run(cp, p) == 0 and recorded(cp)["last_run"]["plan_made"] == p["made"]
+    place(cp, trunk)
+    capsys.readouterr()
+    assert cp.prune() == 0
+    assert [f.exists() for f in stale] == [False] * 6 and all(f.exists() for f in placed + kept)
+    assert "pruned 6 earlier import folders (6 files, 0 MB)" in capsys.readouterr().out
+    assert cp.prune() == 0 and "pruned: no earlier import folder" in capsys.readouterr().out  # again: nothing left
+
+
+@pytest.mark.parametrize("encoding,level", [("ascii", "Vuckfield/Maps/L_a.umap"), ("utf-16-le", "Vuckfield/Maps/L_a.umap"),
+                                            ("ascii", "L_mywalk.umap"), ("ascii", "Developers/x/L_try.umap")])
+def test_prune_keeps_a_folder_a_level_saved_since_the_run_places(no_editor, tmp_path, encoding, level, capsys):
+    """The reviewer's case (#149): the menu's Build level saved L_a placing a folder the recorded run did not; or a
+    level saved by hand anywhere under Content."""
+    cp = no_editor
+    p = plan(cp)
+    regions = "/Game/Vuckfield/Regions"
+    since, stale = on_disk(tmp_path, f"{regions}/a/terrain/bbbbbbbbbb", f"{regions}/a/terrain/0123456789")
+    assert run(cp, p) == 0
+    umap = tmp_path / "unreal" / "Content" / level
+    umap.parent.mkdir(parents=True, exist_ok=True)
+    umap.write_bytes(b"\x00level\x00" + f"{regions}/a/terrain/bbbbbbbbbb/terrain".encode(encoding))
+    capsys.readouterr()
+    assert cp.prune() == 0 and since.exists() and not stale.exists()
+    assert "kept 1 the run did not place that a level names: /Game/Vuckfield/Regions/a/terrain/bbbbbbbbbb" in (
+        capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("unreadable", ["level", "folder"])
+def test_prune_deletes_nothing_when_it_cannot_read_every_level(no_editor, tmp_path, monkeypatch, unreadable, capsys):
+    cp = no_editor
+    p = plan(cp)
+    stale = on_disk(tmp_path, "/Game/Vuckfield/Regions/a/terrain/0123456789")[0]
+    assert run(cp, p) == 0
+    if unreadable == "level":
+        def read_bytes(self):
+            raise PermissionError(13, "in use", str(self))
+
+        monkeypatch.setattr(cp.Path, "read_bytes", read_bytes)
+    else:  # a folder that cannot be listed may hold a level
+        real = os.scandir
+
+        def scandir(path="."):
+            if str(path).endswith("Maps"):
+                raise PermissionError(13, "denied", str(path))
+            return real(path)
+
+        monkeypatch.setattr(cp.os, "scandir", scandir)
+    capsys.readouterr()
+    assert cp.prune() == 1 and stale.exists() and "not pruned: a level could not be read" in capsys.readouterr().out
+
+
+def test_check_plan_prune_on_the_command_line_prunes(no_editor, tmp_path):
+    cp = no_editor
+    p = plan(cp)
+    then = on_disk(tmp_path, "/Game/Vuckfield/Regions/a/terrain/0123456789")[0]
+    assert run(cp, p) == 0
+    assert cp.main(["prune"]) == 0 and not then.exists()
+
+
+def test_prune_reaches_folders_past_260_characters(no_editor, tmp_path, capsys):
+    """Unreal's paths under a deep checkout pass Windows' 260 characters, and this PC has no long-path support."""
+    cp = no_editor
+    p = plan(cp)
+    assert run(cp, p) == 0
+    folder = tmp_path / "unreal" / "Content" / "Vuckfield" / "Regions" / "a" / ("landmark_" + "x" * 150) / "0123456789"
+    mesh = folder / ("y" * 60) / ("z" * 60 + ".uasset")
+    assert len(str(mesh)) > 300
+    os.makedirs(cp._long(mesh.parent))
+    with open(cp._long(mesh), "wb") as f:
+        f.write(b"mesh")
+    capsys.readouterr()
+    assert cp.prune() == 0 and not os.path.exists(cp._long(folder))
+    assert "pruned 1 earlier import folders (1 files, 0 MB)" in capsys.readouterr().out
+
+
+def link(target, at):
+    """A junction on Windows (what mklink /J makes, no rights needed), a symlink elsewhere."""
+    at.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(at), str(target)], check=True, capture_output=True)
+    else:
+        os.symlink(target, at, target_is_directory=True)
+
+
+def test_prune_never_reaches_through_a_link(no_editor, tmp_path):
+    cp = no_editor
+    p = plan(cp)
+    assert run(cp, p) == 0
+    elsewhere = tmp_path / "elsewhere"
+    keep = on_disk(elsewhere, "/Game/x/0123456789")[0]  # elsewhere/unreal/Content/x/0123456789
+    regions = tmp_path / "unreal" / "Content" / "Vuckfield" / "Regions" / "a"
+    link(keep, regions / "terrain" / "fedcba9876")  # a link named as an import folder
+    link(keep.parent, regions / "linked")  # a key folder that is a link to one holding an import folder
+    assert cp.prune() == 0
+    assert (keep / "StaticMeshes" / "mesh.uasset").exists() and (regions / "terrain" / "fedcba9876").exists()
+
+
+def test_prune_after_a_changed_run_deletes_only_the_re_checked_regions_folders(no_editor, tmp_path):
+    cp = no_editor
+    run(cp, plan(cp))
+    cp.head[0] = "c2"
+    region(tmp_path, "a", b"terrain A2")
+    p = plan(cp)
+    assert p["mode"] == "changed" and p["recheck"] == ["a"] and p["world_rebuilt"]
+    regions = "/Game/Vuckfield/Regions"
+    a_then, b_then = on_disk(tmp_path, f"{regions}/a/terrain/0123456789", f"{regions}/b/terrain/0123456789")
+    placed = on_disk(tmp_path, terrain_folder(p, "a"), terrain_folder(p, "b"))
+    assert run(cp, p) == 0 and cp.prune() == 0
+    assert not a_then.exists() and b_then.exists() and all(f.exists() for f in placed)  # b's level was not rebuilt
+
+
+def test_prune_leaves_what_a_quick_run_or_one_that_kept_the_world_level_left(no_editor, tmp_path, capsys):
+    cp = no_editor
+    world(tmp_path, views=VIEWS)
+    run(cp, plan(cp))
+    region(tmp_path, "a", b"terrain A2")
+    p = plan(cp, quick=True)
+    assert p["mode"] == "quick"
+    then = on_disk(tmp_path, "/Game/Vuckfield/Regions/a/terrain/0123456789")[0]
+    assert run(cp, p) == 0
+    assert cp.prune() == 0 and then.exists()  # L_a still places a's earlier file: a quick run builds no region level
+    assert "a quick run builds no region level" in capsys.readouterr().out
+    p = plan(cp)
+    assert p["mode"] == "changed" and p["recheck"] == ["a"] and run(cp, p) == 0
+    p["world_rebuilt"] = False  # no plan re-checks a region and keeps the world level; should one, L_uckfield
+    cp.save(cp.PLAN, p)  # may place the region's earlier folders
+    assert cp.prune() == 0 and then.exists()
+    assert "did not rebuild the world level" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("case", ["failed", "plan-not-run", "another-run", "no-run"])
+def test_prune_deletes_nothing_unless_the_record_is_of_this_plans_run(no_editor, tmp_path, monkeypatch, case, capsys):
+    cp = no_editor
+    p = plan(cp)
+    then = on_disk(tmp_path, "/Game/Vuckfield/Regions/a/terrain/0123456789")[0]
+    if case == "failed":
+        assert run(cp, p, verdict="FAIL") == 1
+    elif case == "plan-not-run":  # a later plan, its run not recorded (yet, or ever)
+        assert run(cp, p) == 0
+        monkeypatch.setattr(cp, "now", lambda: "2026-12-13T15:00:00")  # plans are made to the second
+        plan(cp, full=True)
+    elif case == "another-run":  # an automation.json that is not the recorded run's
+        assert run(cp, p) == 0
+        a = json.loads((cp.OUT / "automation.json").read_text())
+        (cp.OUT / "automation.json").write_text(json.dumps({**a, "started": "2026-12-13T15:00:00"}))
+    else:
+        (cp.OUT / "automation.json").unlink(missing_ok=True)
+    assert cp.prune() == 1 and then.exists()
+    assert "not pruned: verified.json does not record this plan's run" in capsys.readouterr().out
+
+
+def test_prune_deletes_nothing_under_an_open_editor(cp, tmp_path, monkeypatch, capsys):
+    p = plan(cp)
+    then = on_disk(tmp_path, "/Game/Vuckfield/Regions/a/terrain/0123456789")[0]
+    assert run(cp, p) == 0
+    monkeypatch.setattr(cp, "editor_running", lambda: True)
+    assert cp.prune() == 1 and then.exists() and "an Unreal editor is open" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("tasklist,running", [
+    ("UnrealEditor.exe              12345 Console    1  2,000,000 K", True),
+    ("INFO: No tasks are running which match the specified criteria.", False),
+    (OSError("tasklist not found"), True),  # unknown counts as open
+    (subprocess.CalledProcessError(1, "tasklist"), True)])
+def test_the_editor_counts_as_open_unless_tasklist_says_it_is_not(cp, monkeypatch, tasklist, running):
+    def fake(cmd, **kw):
+        assert cmd[0] == "tasklist" and "IMAGENAME eq UnrealEditor.exe" in cmd
+        if isinstance(tasklist, Exception):
+            raise tasklist
+        return types.SimpleNamespace(stdout=tasklist)
+
+    monkeypatch.setattr(cp.subprocess, "run", fake)
+    assert cp.editor_running() is running
+
+
+def test_prune_keeps_a_region_the_run_recorded_no_folder_of(no_editor, tmp_path, capsys):
+    cp = no_editor
+    p = plan(cp)
+    then = on_disk(tmp_path, "/Game/Vuckfield/Regions/a/terrain/0123456789", terrain_folder(p, "a"))
+    assert run(cp, p) == 0
+    a = json.loads((cp.OUT / "automation.json").read_text())
+    a["import_folders"] = {d: m for d, m in a["import_folders"].items() if "/Regions/a/" not in d}
+    (cp.OUT / "automation.json").write_text(json.dumps(a))
+    assert cp.prune() == 0 and all(f.exists() for f in then)  # not "everything of a is stale"
+    assert "a: kept (the run recorded no import folder of it)" in capsys.readouterr().out
+
+
+def test_a_folder_prune_could_not_delete_is_named_and_fails_it(no_editor, tmp_path, monkeypatch, capsys):
+    cp = no_editor
+    p = plan(cp)
+    locked, gone = on_disk(tmp_path, "/Game/Vuckfield/Regions/a/terrain/0123456789",
+                           "/Game/Vuckfield/Regions/b/terrain/0123456789")
+    assert run(cp, p) == 0
+    real = cp.shutil.rmtree
+
+    def rmtree(path):
+        if path.endswith(str(Path("a", "terrain", "0123456789"))):
+            raise PermissionError("in use")
+        real(path)
+
+    monkeypatch.setattr(cp.shutil, "rmtree", rmtree)
+    assert cp.prune() == 1 and locked.exists() and not gone.exists()
+    out = capsys.readouterr().out
+    assert "pruned 1 earlier import folders" in out and "NOT DELETED" in out and "in use" in out

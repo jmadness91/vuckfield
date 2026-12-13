@@ -141,3 +141,5 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D127.5** 2026-12-13: Road markings, first cut: centre lines (1008) and give-way lines (1003A), drawn by `markings.py` on the tarmac's own triangles in roads.glb
 - **D148.1** 2026-12-13: A shop's trade on its own building way makes it a shop; a shop that can draw no shopfront has a front door
 - **D156.2** 2026-12-13: Water carries its flow in COLOR_0: downstream along its waterway's line, at a speed set by the waterway's kind
+- **D149.1** 2026-12-13: A check's run leaves earlier import folders; check_plan.py prune deletes them on disk after the record
+- **D128.1** 2026-12-13: Every check and experiment pins the editor viewport's screen percentage to manual 100 % before any shot

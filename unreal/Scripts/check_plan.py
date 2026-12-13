@@ -40,6 +40,9 @@ pipeline's venv; stdlib only.
                                   run that then fails (or is killed, or skips walks) leaves it unverified
     check_plan.py record          -> unreal/Saved/Vuckfield/verified.json, after a complete run that PASSed;
                                   camera files with an after of every camera -> cameras_done.json
+    check_plan.py prune           after record, with no editor open (D149.1): every import folder of a region the
+                                  recorded run built a level for, other than those the run placed or a level names,
+                                  deleted on disk (the run's editor left them: there it took 25-33 s a folder)
 """
 from __future__ import annotations
 
@@ -49,6 +52,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -663,7 +667,7 @@ def record() -> int:
                             "regions": {r: p["regions"][r]["fingerprint"] for r in p["regions"]}}
         else:
             rec["world"] = world
-    rec["last_run"] = {"commit": commit, "mode": p["mode"], "started": a["started"],
+    rec["last_run"] = {"commit": commit, "mode": p["mode"], "started": a["started"], "plan_made": p["made"],
                        "finished": a.get("finished"), "recheck": p["recheck"], "carry": p["carry"],
                        "world_walks": p.get("world_walks", []), "world_shots": p.get("world_shots", [])}
     save(RECORD, rec)
@@ -692,6 +696,141 @@ def record_cameras(a: dict, commit: str, date: str, p: dict) -> list[str]:
     if out:
         save(CAMERAS_DONE, done)
     return out
+
+
+# --- prune (#149, D149.1) ------------------------------------------------------------------------------------------
+
+EDITOR_IMAGE = "UnrealEditor.exe"
+
+
+def editor_running() -> bool:
+    """Is an Unreal editor open on this PC (the owner's walking the world, or a run's not yet exited)? Unknown counts
+    as open: prune never deletes under an editor that may have these assets loaded."""
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EDITOR_IMAGE}", "/NH"], capture_output=True,
+                             text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return True
+    return EDITOR_IMAGE.lower() in out.lower()
+
+
+def _is_import_folder(name: str) -> bool:
+    """vuckfield_ue._import_folder's name: the file's SHA-1, 10 hex digits."""
+    return len(name) == 10 and all(c in "0123456789abcdef" for c in name)
+
+
+def _long(path) -> str:
+    """Windows' extended-length form: Unreal's own paths under a deep folder pass 260 characters, and this PC has no
+    long-path support. Absolute, not resolved: resolving follows a junction to what it points at."""
+    p = os.path.abspath(path)
+    return "\\\\?\\" + p if os.name == "nt" and not p.startswith("\\\\?\\") else p
+
+
+def _plain_dir(entry: os.DirEntry) -> bool:
+    """A folder of its own: never a link or a junction (rmtree must not reach through one into what it points at)."""
+    if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+        return False
+    return not getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0) & 0x400  # a reparse point
+
+
+def _import_folders_on_disk(root: str, rel: str = "", depth: int = 3):
+    """(path under root with /, long path) of each import folder under a region's content folder (long path): <key>/<sha>
+    and trees/<key>/<sha>; never inside one."""
+    try:
+        entries = sorted(os.scandir(root), key=lambda e: e.name)
+    except FileNotFoundError:
+        return
+    for e in entries:
+        if not _plain_dir(e):
+            continue
+        if _is_import_folder(e.name):
+            yield rel + e.name, e.path
+        elif depth > 1:
+            yield from _import_folders_on_disk(e.path, f"{rel}{e.name}/", depth - 1)
+
+
+def _raise(exc: OSError):
+    raise exc
+
+
+def _levels_bytes(content: str) -> list[bytes]:
+    """Every level under the project's Content folder (long path), as bytes: what a level places it names by package
+    path, the import folder's name in it. A folder or level that cannot be read raises: prune then deletes nothing."""
+    return [Path(os.path.join(d, n)).read_bytes() for d, _, names in os.walk(content, onerror=_raise) for n in names
+            if n.lower().endswith(".umap")]
+
+
+def _named_by_a_level(name: str, levels: list[bytes]) -> bool:
+    keys = (name.encode("ascii"), name.encode("utf-16-le"))  # a package name is stored in one or the other
+    return any(k in lvl for lvl in levels for k in keys)
+
+
+def prune() -> int:
+    """#149: after the run of this plan is recorded and its editor has exited, delete on disk every import folder of
+    each region it built a level for, but those the run placed (automation.json's import_folders): that region's level
+    and the world level place only those now. The run's editor left them (vuckfield_ue.STALE_IMPORTS): deleting them
+    there took 25-33 s a buildings folder, 12.3 of 18ef948's 17.8 min of levels + world; here 0.6 s for every
+    region's imports. A quick run builds no region level, and the levels it did not rebuild may still place older
+    folders: nothing is pruned; nor the folders of a region the run did not re-check. Never with an editor open, and
+    never a folder any level on disk names (one saved since the run: the menu's Build level, a hand-saved level)."""
+    p, a, rec = load(PLAN), load(OUT / "automation.json"), load(RECORD)
+    last = (rec or {}).get("last_run") or {}
+    if not (p and a and last.get("plan_made") == p["made"] and last.get("started") == a.get("started")):
+        print("not pruned: verified.json does not record this plan's run (check_plan.py record first)")
+        return 1
+    if p["mode"] not in ("full", "changed"):
+        print(f"pruned nothing: a {p['mode']} run builds no region level")
+        return 0
+    if p["world"] and not p.get("world_rebuilt"):  # never with a region re-checked; but if: L_<world> still places
+        print("pruned nothing: the run did not rebuild the world level, which may place earlier folders")  # them
+        return 0
+    if editor_running():
+        print("not pruned: an Unreal editor is open (it may have these assets loaded); run "
+              "`check_plan.py prune` once it has closed")
+        return 1
+    placed = set(a.get("import_folders") or {})
+    t0 = time.perf_counter()
+    project = _long(REPO / "unreal" / "Content")
+    try:
+        levels = _levels_bytes(project)
+    except OSError as exc:
+        print(f"not pruned: a level could not be read ({exc})")
+        return 1
+    gone, files, size, failed, named = {}, 0, 0, [], []
+    for r in p["recheck"]:
+        content = region_content(r)  # /Game/Vuckfield/Regions/<id>/
+        if not any(d.startswith(content) for d in placed):
+            print(f"  {r}: kept (the run recorded no import folder of it)")
+            continue
+        root = os.path.join(project, *[part for part in content.split("/")[2:] if part])  # Content\Vuckfield\Regions\<id>
+        for rel, folder in list(_import_folders_on_disk(root)):
+            if content + rel in placed:
+                continue
+            if _named_by_a_level(rel.rsplit("/", 1)[-1], levels):
+                named.append(content + rel)
+                continue
+            n = b = 0
+            try:
+                for d, _, names in os.walk(folder):
+                    n, b = n + len(names), b + sum(os.stat(os.path.join(d, f)).st_size for f in names)
+                shutil.rmtree(folder)
+            except OSError as exc:
+                failed.append(f"{content + rel}: {exc}")
+                continue
+            gone[r] = gone.get(r, 0) + 1
+            files, size = files + n, size + b
+    secs = time.perf_counter() - t0
+    if gone:
+        print(f"pruned {sum(gone.values())} earlier import folders ({files} files, {size / 1e6:.0f} MB) in {secs:.1f} s: "
+              + ", ".join(f"{r} {n}" for r, n in gone.items()))
+    else:
+        print("pruned: no earlier import folder")
+    if named:  # the run did not place them, yet a level saved since does
+        print(f"  kept {len(named)} the run did not place that a level names: {', '.join(named[:5])}"
+              + (" ..." if len(named) > 5 else ""))
+    for f in failed:
+        print(f"  NOT DELETED: {f}")
+    return 1 if failed else 0
 
 
 # --- prestart, go --------------------------------------------------------------------------------------------------
@@ -816,6 +955,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--abort")
     sub.add_parser("begin")
     sub.add_parser("record")
+    sub.add_parser("prune")
     a = ap.parse_args(argv)
     if a.cmd == "pipeline":
         return pipeline(a.regions, a.force, a.missing, a.jobs)
@@ -825,6 +965,8 @@ def main(argv: list[str] | None = None) -> int:
         return prestart(a.full, a.engine, a.quick)
     if a.cmd == "go":
         return go(a.abort)
+    if a.cmd == "prune":
+        return prune()
     return begin() if a.cmd == "begin" else record()
 
 
