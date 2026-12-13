@@ -977,6 +977,39 @@ one run); "a D number is not yours until it is on main" (D108.1).
     and the work went on meanwhile.
   - The M6 reprioritisation parked #100 at PASS-WITH-NOTES, about 1.5 h from a push.
   - The markings: about 75 from town's answer to the first review.
+- 2026-12-13 (textures, #158): a new set tested only in scratch hides what its fetch will break for every lane. The
+  leaf sets lived in a scratch TEXTURES_DIR, so `test_textures_tile_seamlessly`, which loops over every SPECS name
+  with whatever the cache holds, never saw the photographic leaf cards. The reviewer copied the checkout with the sets
+  in its own `data/cache` and the test failed on all three (rv158 finding 1, about 1 h round trip). Before pushing a
+  set: run the full pytest in a copy whose own cache holds it (no junction), not only the new tests.
+- 2026-12-13 (textures, #158): a texture's change of opacity is a change to every geometric value that assumed the old
+  alpha. `CONIFER_REACH` 1.25 rested on the procedural needle card's clear corners. The photographed strip filled them,
+  and needles reached 1.245 crown radii (main 1.06). Grep the constants whose comment names the texture ("corners are
+  transparent") when the texture changes.
+- 2026-12-13 (textures, #158): a test scene built for one purpose drives only its own branches. `detected()` held 3
+  squat trees, under LEAF_OFF_MIN_TREES, so detect's new line survived "ignore height" and "ignore a leaf-on survey"
+  (rv158 V1, V3). For each input the changed line reads, give the test a scene that varies it.
+- 2026-12-13 (textures, session 13): I slipped again with `python -c` and a path, twice (printing a manifest). Same as
+  sessions 11 and 12: write the script, even for a print.
+- **2026-12-13 (textures, #158 session 14): judge a cut-out texture at the mip level it is seen at, and look without
+  waiting for a GPU.** s13's beech cards looked like leafy sprays at full size, and Blender showed them as plates.
+  Box-filtered to 64-128 px (a card 80-300 px on screen at 10-40 m) and cut at alpha 0.5, each was 1 connected piece
+  with 0-4 holes; main's procedural card kept 13 pieces and 22 holes. That sheet takes 20 s (`sheet.py`). A CPU
+  ray-caster of one crown (`crownview.py`: trilinear mips, the 0.5 cut, sun shadows, a 1920 px view's pixel size)
+  reproduced Blender's verdict on main and s13 in about 2 min a checkout. It judged two redos (v2, v3) with no GPU
+  slot. Both tools are on `wip/textures-158-scripts`. Blender stays the preview before a push.
+- 2026-12-13 (textures, #158): gaps cost opacity. Clumps with sky between them survive every mip, but they cut a
+  card's cover from 0.36-0.47 to 0.20-0.27, and crowns to 0.71-0.85 of main's opaque pixels. Measure both together
+  (`sheet.py` pieces and holes; `opacity.py`) before choosing between them.
+- 2026-12-13 (textures): rebasing a pushed wip branch means a new branch name. Force-pushing is not allowed, so
+  rebased `wip/textures-158` went out as `wip/textures-158b`. Decide that before the rebase, and say so in the lane
+  file, or the next session resumes from the stale copy.
+- 2026-12-13 (textures, #158 re-review): a value a comment says is kept needs a test from the start. `_branch` pulls
+  the photo needles to `_opaque_mean(_needles())`, and redrawing `_needles()` as a strip moved that target: linear
+  red +31 %, while the comment, D158.1's draft and the camera file all said the colour was kept. Two mutants survived.
+  Pin such a target as a constant (main's value) and test every card against it.
+- 2026-12-13 (textures, session 14): render only what the view needs. `crownview.py` first made all 8 prototypes,
+  conifer textures included (about 3 min of 5.5 a checkout). Making them when first drawn cut a checkout to 1.7 min.
 
 ## Unreal
 
