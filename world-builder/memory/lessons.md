@@ -850,6 +850,27 @@ one run); "a D number is not yours until it is on main" (D108.1).
   `wip-textures-s11/save_scripts.py` builds the commit through a temporary index (`GIT_INDEX_FILE`, `read-tree
   origin/main`, `hash-object -w`, `update-index --cacheinfo`, `write-tree`, `commit-tree`), then pushes it. There is
   no checkout and no stash, and a running gate's files stay as they are.
+- 2026-12-13 (textures, #127 step 4): mirror and reverse every fixture that has a side or a direction. The reviewer's
+  31 mutants left 19 alive, though my 27 were all killed. Every test side road lay on one side of the main road,
+  every way ended at the junction, and every centred road was 6.5 m wide. On the real data, 31 of 57 give-way lines
+  needed the side flip, 25 ways started at the junction, and 8 of 14 stops lay on a chain's first vertex. Count the
+  real cases per branch (`review127\probe_sides.py`) before writing the tests, and parametrize over side, way
+  direction and unequal widths.
+- 2026-12-13 (textures, #100): never measure a rule with its own threshold. capm judged pitch breaks 3 cm from the
+  crease, which is exactly `CAP_SIDE_M`, so "breaks 24.9 -> 0.1 m" was true by construction. At 8 cm the reviewer
+  found 128.4 -> 70.6 m. Measure at the rule's offset and at least one other.
+- 2026-12-13 (textures, #100): moving points to fix a mismatch can break what was clipped to them. Snapping crease ends
+  within 5 mm to their mean moved bands off their slopes, and one-sided caps rose from 13.7 to 73.7 m. Mitring over
+  the millimetre segment kept every point and closed the notches. Also: dedupe measured segments on plan coordinates,
+  not 3D. Two halves 0.5 mm apart in height were counted twice.
+- 2026-12-13 (textures, session 12): I slipped on the rule again: one heredoc for code and two `python -c` edits. Same
+  as session 11; the Write and Edit tools have no exceptions.
+- 2026-12-13 (textures, session 12): where the time went, in minutes.
+  - 11 regions' `building_meshes` captures: 22 (town-centre 12 of them, under the -Quick).
+  - The #100 reviewer: 36. The #127 step 4 reviewer: 32, its 11-region build included. Both ran in the background,
+    and the work went on meanwhile.
+  - The M6 reprioritisation parked #100 at PASS-WITH-NOTES, about 1.5 h from a push.
+  - The markings: about 75 from town's answer to the first review.
 
 ## Unreal
 

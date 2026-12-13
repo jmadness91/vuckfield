@@ -1,9 +1,10 @@
 # Lane: textures
 
-Last updated: 2026-12-13 (session 11)
+Last updated: 2026-12-13 (session 12)
 Folder `c:\source\vuckfield-textures`, branch `lane/textures`. Owns surface textures (D70):
 `pipeline/vuckfield/textures.py`, `photos.py` (the CC0 sets, pinned), `ground.py` (the ground's vertex colours),
-`flags.py` (the flags laid along the street, D127.4) and `tools/fetch_textures.py`, which surface gets which texture
+`flags.py` (the flags laid along the street, D127.4), `markings.py` (road markings, #127 step 4: in streets.py's orbit,
+town reviews) and `tools/fetch_textures.py`, which surface gets which texture
 (walls by building kind, roofs' coverings, ground, roads, paving), the PBR maps in the glb materials (`glb.name_images`) and UVs (scale, and `textures.compact_uv` in
 `build._export`; shared with care: meshes.py, glb.py, build.py, surround.py, roofs._wall_bands, roofs._roof_uv,
 roofs._course_origin). Roof caps (`roofs.ridge_caps`, `_creases`, `_caps`) are this lane's code on buildings' roofs:
@@ -12,31 +13,40 @@ coordinator). Queue: `gh issue list --label lane:textures`. Unreal cameras: `wor
 committed with the change (D89); check them with `unreal\Scripts\cameras.py check <file>`.
 
 ## Now
-- #127 step 3 (D127.4) on main as 621f7a8, UNVERIFIED in Unreal (the next -Quick shoots `127-flags.json`, 6 views,
-  with town's `147-high-street-flags.json`). The flags are laid along their street (`flags.py`): town's drawn tops are cut
-  where the nearest kerb changes (a mitre at a corner), u along a chain of ways, v out from the kerb, whole flags at
-  the 25 m grid (seams in phase). Footway and path tops take planar UVs in world phase. In Unreal, look at the
-  courses along the High Street and at a corner's mitre.
-- #127 step 2 (D127.3, dffcd9a) VERIFIED in the -Full on 18ef948 (pairs `127-paving`).
+- **#127 step 4, the road markings: on `origin/wip/textures-127d` (e798902, on main d7aadbb), not pushed.** Town asked
+  me to draw them (#127, 16:38): `markings.py`, called from `streets.street_meshes`, one `M_marking` mesh in roads.glb.
+  Centre lines (TSRGD 1008: 2 m / 4 m, 100 mm) on two-way main roads 5.5 m+ at 40 mph or less, anchored where a chain
+  crosses the region's outline (whole 2 m dashes centred on whole 6 m periods: a seam's dash half each); give-way lines
+  (1003A) where a public road ends on one, approach half or full width; a chain ending on another carriageway stops
+  short (`_stops`). Conformed to the terrain triangles, 5 mm over the tarmac and landmark roads. `Streets.ways` added
+  to `plan`. Reviewer: FAIL on tests only (the drawn result passed every measure: seams 12/12, lift 5.00 mm, nothing
+  else moved, 362.6 m^2 in 9 regions), fixed in b30b4d4; its spec's survivors then got tests in e798902 (33 tests;
+  R8/R9/G4/G5/S4/L4 equivalent on what is drawn, `textures-s12\mut127rv2.log`); re-review asked. D127.5 drafted:
+  `textures-s12\d127_5.md`.
+  Town's review asked on #127. Camera file `127-markings.json` (6 views, checked). Follow-ups: #163.
+- #127 step 3 (D127.4) QUICK-VERIFIED on 31b95c1 (pairs `127-flags-31b95c1`, all as meant).
+- **#100 parked** on `origin/wip/textures-100` (1fdb79a), reviewed PASS-WITH-NOTES; what is left, and a question to
+  buildings (two town-centre houses now share a gable), on #100 (comment 7676762562).
 
-## Done this session (11)
-- #127 step 3: designed with town on #127 (guides in `plan`, every carriageway and footway); reviewed twice
-  (PASS-WITH-NOTES, both notes fixed: cuts 1-2 mm from a vertex left `sliver_free` slits; the limits' guard). Mutation:
-  59 of 65 (the rest equivalent or an unreachable guard). Town's review PASS. Measured on 7fb95df (#147 in): only
-  roads.glb changes (9 regions); the surface is main's (no vertex lost, 918 new on main's edges, outline and area the
-  same); first course whole at the kerb on 2,379 of 2,706 m (87.9 %); seams in phase: path 84/84 (main 24), paving
-  16/16 (main 0); 92.9 % of 10,858 m^2 of flags under 5 % distortion. Push gate on e9aa176 (#97 in): 11 regions in
-  8.0 min, 1,793 passed. Blender pairs `textures-s11\r3b\after\pairs\` (courses along the kerb at the corner and High
-  Street). Scripts on `wip/textures-s11-scripts` (`wip-textures-s11/`): m3glb.py (tops, distortion, seam phase),
-  crossings.py, crop.py, r3.sh + cams3.args, spec127s3*.py, save_scripts.py (a wip commit with no checkout), and the
-  reviewer's rev_glb.py (main against a change on the built glbs), probe_kerb.py, normals_seam.py, files_diff.py.
-  #151 filed (a footbridge deck takes its way's surface). Step 4's split proposed on #127 (comment 7675359761).
+## Done this session (12)
+- #127 step 4: dimensions pinned against TSRGD 2016 / TSM ch. 3, 5 (#127, 16:33; sources.md row); `markings.py` +
+  `tests/test_markings.py` (31 tests; my spec `textures-s12\spec127s4.py` 27/27 killed); #163 opened (roundabout
+  entries, roads over 40 mph, decks, warning lines, zebras).
+- #100: `_creases` judged on the roof 3 cm out every 10 cm, both sides or neither, millimetre segments mitred over,
+  step faces where bands meet. On 11 regions' captures: one-sided 13.73 -> 0 m, breaks (at 3 cm) 24.87 -> 0.12 m,
+  open edges 75.4 -> 29.5 m, apex notches closed; ~38 m less crease capped (slivers under 3 cm). Parked (above).
+- #158's split proposed to town (comment 7676780770): textures the leaf sets and the crown prototypes' cards, town the
+  hedges' placement and meshes and each tree's context. Scripts: `wip/textures-s12-scripts` (`wip-textures-s12/`).
 
 ## Next
-1. #127 step 4: the markings. My proposal on #127: town draws the triangles (`M_marking`, a few mm above the tarmac,
-   planar UVs in world phase); I give the UK dimensions (pin each diagram number against TSRGD / the Traffic Signs
-   Manual ch. 5 first), the material's look and a preview, and review. Read town's answer on #127 first.
-2. #100, then #93. Owner answers on #114, #112, #113.
+1. #127 step 4: read the re-review and town's review on #127; then queue (`pushq.py join textures "#127 step 4"`),
+   rebase, `build changed --jobs 3` (every region), full pytest, D127.5 (`decisions.py next 127` gave D127.5; draft
+   facts in the review: 362.6 m^2, 12,958 triangles, 9 regions), a Blender preview of the 6 cameras in a GPU slot
+   from the coordinator, push. Switch `conform(..., cdt=True)` once #145 lands (town's ask).
+2. The coordinator's M6 order (D22.1): #158 (leaf sets, crown prototypes; town answers the split on #158), #156 (a
+   CC0 water normal map in photos.py: ambientCG has no water surface (API search, 18:30), so likely a tileable map
+   generated in textures.py; ask unreal on #156 whether it comes in water.glb's material or as its own file), #159 (a
+   grass density channel from ground.py's cover). Then #100, #93.
 - Known since step 3 (D127.4): joints jump where a way's width changes or a ring is split; part first courses at
   junction fillets; the seam phase is whole flags, not whole 2.7 m tiles; normals crease where two chains meet.
 - Consider keying `textures.CODE_KEY` on the AST, as `inputs.py` does (#135: a comment edit remakes every map).
