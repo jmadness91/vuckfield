@@ -18,7 +18,7 @@ lane:unreal`.
    runs on; recovery in lanes/unreal.md).
 3. After it: `check_plan.py record` if not recorded, fill each pair's captions.txt, judge the pairs, update STATE.md's
    "Unreal check" (last run, main verified up to, next full due) and add the run's entry with minutes by phase to
-   `world-builder/memory/unreal-checks.md`; push (docs-only: `VUCKFIELD_TEST_BUILD=0`, never rebuild build/ to push).
+   `world-builder/memory/unreal-checks.md`; push (docs-only: check.py and the two quick test files, D108.10; never rebuild build/ to push).
 4. Report to the coordinator: verdict, minutes by phase, pairs folders with the 2-4 best shots per camera file (full
    paths) and what each shows, anything that failed or was retried.
 Between checks: your own issues (speeding the shots phase, profiling the pipeline's slowest region), never a second
@@ -49,8 +49,10 @@ is not one that sees its target (cameras.py checks sight); match a run to its pl
 - **Tests:** always with `VUCKFIELD_BLENDER=C:\nonexistent\blender.exe` unless you are rendering on purpose.
   **`python world-builder/check.py` first** (1 s), after every rebase and before any pytest: a union merge doubled an
   edited decision twice (D32.1, D59.2) and a lane file over its line limit failed a 6.8-min pytest. A pipeline
-  change: `python -m vuckfield build changed --jobs 3` then the full `python -m pytest -q`; docs-only pushes:
-  `VUCKFIELD_TEST_BUILD=0`, no rebuild.
+  change: `python -m vuckfield build changed --jobs 3` then the full `python -m pytest -q`. **Docs-only pushes**
+  (every changed file a `.md`: lane file, lessons, decisions, STATE): check.py, then `VUCKFIELD_TEST_BUILD=0 python
+  -m pytest -q tests/test_pipeline.py tests/test_inputs.py` (seconds), no rebuild; CI runs the full suite (D108.10:
+  ten 7-15 min docs gates cost ~120 lane-minutes on 2026-12-11).
 - **Pushing a pipeline change** (`pushq.py needs` says yes): `python world-builder/pushq.py join unreal "#<n> <what>"`,
   `wait unreal` (exit 3: call again), then rebase, `build changed`, tests, check, each followed by `pushq.py turn
   unreal` (renews the turn; exit 4: you lost it, do not push), `git push origin HEAD:main`, and
@@ -78,6 +80,9 @@ is not one that sees its target (cameras.py checks sight); match a run to its pl
 - **Decisions:** `python world-builder/decisions.py next <issue>` gives the ID (`D<issue>.<n>`), final when written;
   skill `record-decision`. Questions for the owner: an issue labelled `owner-ask` + `lane:unreal` (question, where to
   look, what each answer does), never a STATE.md line.
+- **Questions to another lane go on the shared issue** as a comment, not through the coordinator. Your brief lists
+  "issues to watch": read their new comments (`gh issue view <n> --comments`) before each step and answer there
+  what is asked of you; say in your report what you asked and answered (D108.10: #127 took four relays by hand).
 - **Continuous refinement:** capture lessons as they happen (lessons.md, your section; an issue if it needs work).
   Your final report and handoff include "what slowed me / what I'd change", with numbers.
 - **Hand off** (skill `handoff`) when the context grows long, after a pushed item once you have run 2-3 hours, and at

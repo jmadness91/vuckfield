@@ -17,7 +17,7 @@ Blocked) is in `world-builder/lanes/<lane>.md`, printed at session start with th
   PASS; and `budletts` (north of ringles-cross, joined in f35d3fc, full PASS on 8c759dc). Play starts on Nursery Lane.
   Next region: to choose (#32). Direction (D15):
   realistic town first; people deferred (#22). Claude builds all Unreal-side work.
-- Framework (#108, D108.1-D108.9, 2026-12-10/11): decision IDs `D<issue>.<n>`; pipeline-changing pushes take turns in
+- Framework (#108, D108.1-D108.10, 2026-12-10/13): decision IDs `D<issue>.<n>`; pipeline-changing pushes take turns in
   `world-builder/pushq.py`; `python -m vuckfield build changed` rebuilds only regions whose recorded inputs changed
   (comments and docstrings do not count); `world-builder/mutate.py` for mutation checks; lane agents from
   `world-builder/lane_agents.py`; retros in `world-builder/memory/retros.md`.

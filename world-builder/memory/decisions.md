@@ -3893,3 +3893,25 @@ Why: each cost two or more lanes time on 2026-12-11 (numbers in world-builder/me
 Rejected: a lock file that lanes poll before heavy jobs (the editor already is one; the gap was the minutes before
 it starts, which a named launch time closes with no new mechanism).
 Consequences: agent files changed at this pause, after the lanes stopped (D108.8).
+
+## D108.10: Docs-only pushes gate in seconds; the daily -Full at a pause; lane-to-lane questions on the shared issue
+2026-12-13. #108. The owner approved proposals 1, 3 and 4 of the 2026-12-10 and 2026-12-11 retros
+(`world-builder/memory/retros.md`); 2 (--jobs 2 under a check) and 5 (render_glb.py's camera guard) stay open.
+- **A docs-only push** (every changed file a `.md`) runs `check.py`, then `VUCKFIELD_TEST_BUILD=0 python -m pytest -q
+  tests/test_pipeline.py tests/test_inputs.py` in `pipeline/` (seconds), and never rebuilds. CI (`.github/workflows/
+  ci.yml`) runs the full suite on every push, so a docs push that breaks a test still shows within minutes. Edits:
+  CLAUDE.md "Checks" item 1, the handoff skill step 4, the common block, the unreal lane's head.
+- **The daily -Full is called at a pause** (a session's end, or first thing before the lanes start building), not
+  mid-day. Edit: the coordinate skill's "Schedule the PC".
+- **A question to another lane goes on the shared issue as a comment;** each brief lists "issues to watch", and a lane
+  reads their new comments (`gh issue view <n> --comments`) before each step and answers there. The coordinator relays
+  by hand only what has no issue, or an answer a lane has not picked up by its next report. Edits: the common block,
+  the coordinate skill's brief template and relay section.
+Why: on 2026-12-11 ten docs-only gates ran the full suite with building off (12-20 min each, ~120 lane-minutes); a
+mid-day -Full on 2026-12-10 held the lanes off heavy work for ~100 lane-minutes; #127's paving interface took four
+relays by hand through the coordinator.
+Rejected: no local gate for docs pushes (check.py catches the union-merge and line-limit faults in 1 s, and the two
+quick files catch a broken region or input in seconds); a lane-to-lane message channel (the issue already holds the
+question, the answer and its history for the next session).
+Consequences: agent files regenerated while the lanes run; the running lanes were told by message at 12:50 (D108.8's
+"change agent files at a pause" bends here because the change only shortens a gate and adds a habit).

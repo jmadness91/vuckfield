@@ -29,9 +29,10 @@ lanes push to main at the same time, so touch only your own lane file.
    tests. Problems found and not fixed -> GitHub issues with your lane label (`world-builder/backlog/README.md`);
    issues fixed -> write the comment ("Fixed in <sha>", how verified) to a file, `gh issue comment <n> --body-file
    <file>`, then `gh issue close <n>` (backticks inside `--comment "..."` run as shell commands).
-4. Checks, each gated on its own exit code (never piped): docs-only handoff ->
-   `VUCKFIELD_TEST_BUILD=0 python -m pytest -q` in `pipeline/`; with pipeline changes -> `python -m vuckfield build
-   changed` then the full pytest; and `python world-builder/check.py` from the root.
+4. Checks, each gated on its own exit code (never piped), `python world-builder/check.py` from the root first:
+   docs-only handoff (every changed file a `.md`) -> `VUCKFIELD_TEST_BUILD=0 python -m pytest -q
+   tests/test_pipeline.py tests/test_inputs.py` in `pipeline/` (seconds; CI runs the full suite, D108.10); with code
+   changes -> the full pytest, after `python -m vuckfield build changed` when the pipeline's inputs changed.
 5. Commit (`git add` your files, `git commit -F <file>`), then `git fetch origin && git rebase origin/main`.
    decisions.md, decisions-index.md and lessons.md merge by union (`.gitattributes`): no conflict, but run
    `python world-builder/decisions.py index` if check.py says the index is out of step. If the rebase brought other

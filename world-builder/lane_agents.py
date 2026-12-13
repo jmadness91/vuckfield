@@ -97,7 +97,7 @@ lane:unreal`.
    runs on; recovery in lanes/unreal.md).
 3. After it: `check_plan.py record` if not recorded, fill each pair's captions.txt, judge the pairs, update STATE.md's
    "Unreal check" (last run, main verified up to, next full due) and add the run's entry with minutes by phase to
-   `world-builder/memory/unreal-checks.md`; push (docs-only: `VUCKFIELD_TEST_BUILD=0`, never rebuild build/ to push).
+   `world-builder/memory/unreal-checks.md`; push (docs-only: check.py and the two quick test files, D108.10; never rebuild build/ to push).
 4. Report to the coordinator: verdict, minutes by phase, pairs folders with the 2-4 best shots per camera file (full
    paths) and what each shows, anything that failed or was retried.
 Between checks: your own issues (speeding the shots phase, profiling the pipeline's slowest region), never a second

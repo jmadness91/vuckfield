@@ -125,3 +125,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D142.1** 2026-12-11: A strip of one paved piece along another joins it: what an opening by a 10 cm disc takes, moved in the rules' areas, cut 10 m past the region's edge
 - **D127.3** 2026-12-11: The paving is drawn by its pieces: footway asphalt, 450 mm concrete flags, an unsealed path; kerbs are drawn precast units, their UVs along the rim
 - **D108.9** 2026-12-11: A check's call names its launch time; check.py first; one waiter; mutate.py copies unreal/ code
+- **D108.10** 2026-12-13: Docs-only pushes gate in seconds; the daily -Full at a pause; lane-to-lane questions on the shared issue

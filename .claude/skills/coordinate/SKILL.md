@@ -23,11 +23,12 @@ the agent file's text pasted when the type is not loaded)
 You are the Vuckfield <lane> lane, worktree c:\source\vuckfield-<lane> (branch lane/<lane>). Session <n>.
 Goals, in order: <issue numbers with one line each: the done-when, the camera file to commit>.
 Known from other lanes since your last session: <relayed facts, pushes that move your base, answers from the owner>.
-Unreal: main verified up to <sha>; the next check is <tier> at about <time>; while UnrealEditor runs, no Blender,
-no full pytest, build with --jobs 1.
+Issues to watch: <#n: the shared issue where another lane asks or answers; read new comments before each step>.
+Unreal: main verified up to <sha>; the next check is <tier>, launching at <time>: from then start nothing heavy that
+would still run (no Blender, no full pytest, builds at --jobs 1).
 Rules you must keep (also in your agent file): never git stash (WIP on pushed wip/<lane>-* branches); scripts via
 the Write tool and python -I with the lane's venv; tests with VUCKFIELD_BLENDER=C:\nonexistent\blender.exe;
-docs-only pushes with VUCKFIELD_TEST_BUILD=0; decisions D<issue>.<n> (decisions.py next), append-only; a
+docs-only pushes: check.py + the two quick test files (D108.10); decisions D<issue>.<n> (decisions.py next), append-only; a
 pipeline-changing push through pushq.py; the reviewer agent before every visual or pipeline push; the camera file in
 the same commit; handoff at the end, when the context grows long, or after a pushed item past 2-3 h.
 Capture lessons as they happen; your final report and handoff include "what slowed me / what I'd change", with
@@ -44,12 +45,17 @@ Unreal check, an owner answer or another lane, and when you hand off.
   lane when you next resume it, in the brief's "Known from other lanes" form.
 - A cross-lane review (the change touches what another lane owns): ask the author to run the reviewer "as the <other>
   lane"; for anything large, resume the other lane with the diff range to review it itself.
+- Lane-to-lane questions go on the shared issue, not through you: name it under "Issues to watch" in both briefs
+  (D108.10). Relay by hand only what has no issue, or an answer a lane has not picked up by its next report.
 - The third time you relay the same kind of message by hand, write the lesson and propose a mechanism.
 
 ## Schedule the PC
 - **Unreal (one run at a time, the unreal lane only).** `-Quick` per batch: once one or more visual pushes with
   camera files have landed since the last check and no lane expects to push another within ~20 min (or a lane waits
-  on it). `-Full` when due (24 h after the last full: STATE.md says when), and after any change to `unreal/`. Resume
+  on it). `-Full` when due (24 h after the last full: STATE.md says when), and after any change to `unreal/`: **call
+  it at a pause, or first thing before the lanes start building** (D108.10: a mid-day full cost the lanes ~100 min on
+  2026-12-10; at 00:24 and at the pause on 2026-12-11 it cost them nothing); a full falling due mid-session waits for
+  the next pause unless an `unreal/` change needs checking before more pushes build on it. Resume
   the unreal lane with the tier and the shas it covers; it waits for running Blender renders to end, then runs.
   Before calling one, look at the push queue: a lane holding the turn cannot finish its gate while the editor runs
   (no full pytest), so call the check after that push lands, and let it carry it (2026-12-10: one -Quick carried

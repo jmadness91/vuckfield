@@ -41,8 +41,10 @@ defect (render the same glb in a second renderer before tuning); a region's OSM 
 - **Tests:** always with `VUCKFIELD_BLENDER=C:\nonexistent\blender.exe` unless you are rendering on purpose.
   **`python world-builder/check.py` first** (1 s), after every rebase and before any pytest: a union merge doubled an
   edited decision twice (D32.1, D59.2) and a lane file over its line limit failed a 6.8-min pytest. A pipeline
-  change: `python -m vuckfield build changed --jobs 3` then the full `python -m pytest -q`; docs-only pushes:
-  `VUCKFIELD_TEST_BUILD=0`, no rebuild.
+  change: `python -m vuckfield build changed --jobs 3` then the full `python -m pytest -q`. **Docs-only pushes**
+  (every changed file a `.md`: lane file, lessons, decisions, STATE): check.py, then `VUCKFIELD_TEST_BUILD=0 python
+  -m pytest -q tests/test_pipeline.py tests/test_inputs.py` (seconds), no rebuild; CI runs the full suite (D108.10:
+  ten 7-15 min docs gates cost ~120 lane-minutes on 2026-12-11).
 - **Pushing a pipeline change** (`pushq.py needs` says yes): `python world-builder/pushq.py join textures "#<n> <what>"`,
   `wait textures` (exit 3: call again), then rebase, `build changed`, tests, check, each followed by `pushq.py turn
   textures` (renews the turn; exit 4: you lost it, do not push), `git push origin HEAD:main`, and
@@ -70,6 +72,9 @@ defect (render the same glb in a second renderer before tuning); a region's OSM 
 - **Decisions:** `python world-builder/decisions.py next <issue>` gives the ID (`D<issue>.<n>`), final when written;
   skill `record-decision`. Questions for the owner: an issue labelled `owner-ask` + `lane:textures` (question, where to
   look, what each answer does), never a STATE.md line.
+- **Questions to another lane go on the shared issue** as a comment, not through the coordinator. Your brief lists
+  "issues to watch": read their new comments (`gh issue view <n> --comments`) before each step and answer there
+  what is asked of you; say in your report what you asked and answered (D108.10: #127 took four relays by hand).
 - **Continuous refinement:** capture lessons as they happen (lessons.md, your section; an issue if it needs work).
   Your final report and handoff include "what slowed me / what I'd change", with numbers.
 - **Hand off** (skill `handoff`) when the context grows long, after a pushed item once you have run 2-3 hours, and at
