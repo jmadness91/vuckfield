@@ -1,52 +1,50 @@
 # Lane: buildings
 
-Last updated: 2026-12-11
+Last updated: 2026-12-13
 Folder `c:\source\vuckfield-buildings`, branch `lane/buildings`. Owns building geometry: `pipeline/vuckfield/`
 roofs, wings, outlines, facades, doors (placement; textures are the textures lane's, D70) and front steps (`steps.py`,
 D80, D83), and the building parts of meshes (shared with care: build.py, meshes.py). Queue: `gh issue list --label
 lane:buildings`.
 
 ## Now
-- Session 19 parked #41 for the pause: a one-side trim behind an offset test on **`wip/buildings-41` (8224dda, base
-  main 4b6a85e), not pushed**. The review FAILed the first version; Paws N Claws' step is fixed on the branch, The Oast
-  House's lost kiln and the review's test gaps are open. D59.2 (`59-sawmill-close.json`) still UNVERIFIED in Unreal.
+- #41 is on main as **44e9bc0** (D41.2 one-side trims, D41.3 towers inside the footprint), **UNVERIFIED**: its camera
+  file `41-one-side-trims.json` (8 cameras) rides the next Unreal check (the coordinator's -Quick, ~16:30). Close #41
+  after it pairs. D59.2 is VERIFIED (the -Full on 18ef948; #59 commented). Next: #148.
 
-## Done this session (nineteenth buildings session, 2026-12-11)
-- **#41 on `wip/buildings-41`** (full write-up: #41's comment of 2026-12-11). `outlines._trim` (end of `check_all`):
-  a left outline (shared walls, rejected; not RUNS_ON) has one side moved in over open ground to the class's edge,
-  other sides exact, unless it is a shared wall, splits it, leaves under half, has a touching neighbour over the same
-  open ground in line, an offset of up to 10 m explains it (clear shift, or D49's vote widened to neighbours seen
-  where drawn or moved), or what is left stands on a neighbour's roof (Ashgrove).
-  - On the captures of all 56 left outlines: 8 trimmed (budletts 492854646; hempstead 464603929; new-town 454072680;
-    ringles-cross 460347873; town-centre 421838035, 424171399, 462396005, 548750613), Paws 441743636 refused in line,
-    25 offset (the ringles-cross row 484248781-785 and 471248309 among them), Ashgrove 488343698 a neighbour's roof,
-    19 no trim, 2 RUNS_ON.
-  - Built (before Paws was refused) against main's build: only those buildings, 4 neighbours' party walls, 1-2
-    trees each, town-centre paving +31.8 m^2 (Freeman Forman's yard) and footway +6.1; roofs better on 7 of 8.
-  - Camera file `world-builder/cameras/41-one-side-trims.json` on the branch (passes `cameras.py check`; drop
-    `trim-636`, Paws, before pushing). Blender pairs `buildings-s19\r41\after\pairs\`. My mutants 21/21 killed.
-- Review (FAIL, `reviewer-buildings-41\` in the scratchpad): Paws stepped 1.5 m out of line (fixed, 8224dda); The
-  Oast House loses its kiln (open); D41.2's text (fixed); test gaps (open). The draft D41.2 is in #41's comment.
-- Lessons: a side moved until a test passes stops at its tolerance; a run-on through other outlines reads a row as
-  one roof; fixtures caught by another rule first; a per-outline trim steps its row (D49 again); build HEAD before
-  asking for a review.
+## Done this session (twentieth buildings session, 2026-12-13)
+- **#41 pushed** (44e9bc0, one commit; gate: every region rebuilt on 621f7a8, 1816 passed, 7 skipped).
+  - The Oast House (town-centre 462396005): given the kiln's box, the cost takes it (0.618 of the single roof, ACCEPT
+    0.7); the search never offered it (`_sliver`: the kiln 1.6-2.0 m from both long walls). D41.3: after the ordinary
+    choice, where 6+ samples stand TOWER_RISE_M (1.5 m) over the chosen roof's top, towers inside the footprint
+    (`wings._tower_boxes`) are searched; a set replaces the choice only if it costs less, hides nothing and, refined,
+    keeps a tower that high. All 11 regions: 11 of 6,659 offered, only The Oast House changes (v2, gated on the single
+    roof's top: 124 offered, 14 changed, ledges up). The kiln: a hip, its top 10.8 m up (Blender pair trim-005).
+  - The review's test gaps R1, R7, R8, R9, R19 (6 of 6 mutants killed); the re-review's notes: the gate's tests (spies
+    on what is offered: a rough gable, a block above the single roof, an L; T10-T12, the rim mid-side T5/T6), a refined
+    set without its tower refused; 7 of 7 killed. D41.2's numbers from the built glbs; cameras re-aimed (646, 035, 399).
+  - Re-review PASS-WITH-NOTES: only the 8 trims change in the built glbs (5 neighbours' walls, Freeman Forman's yard
+    paving +31.8 m^2, Monks Walk footway +6.0, 14 terrain triangles, 4 trees); Monks Walk's gable becomes flat (LIDAR
+    flat at 5.5-6.4 m); Holy Cross untouched. #152 opened for the trim's 8 surviving mutants (p3).
+- Lessons (lessons.md, Buildings): s19's five on #41, and: a trim turns features into slivers (fit the known shape
+  first, D48); gate a new hypothesis on the choice that stands, with a margin; a direction test's candidates;
+  synthetic features on the cut grid both ways; a gate no test reaches (spy on what it offers).
 
 ## Next
-1. #41, The Oast House (462396005): fit the explicit kiln box (a hipped wing round the 11 m roundel, ~546963.5,
-   121107.5) on the trimmed outline, per D48's lesson: if the cost prefers it, the wing search is to blame (no box
-   lands on it once the outline is a plain rectangle): fix the search. Else an `owner-ask` with the trim-005 pair.
-2. #41, the review's test gaps: the offset test turned 23 degrees at E0, N0 (its R1); a cut from the frame's min-a side
-   (R19); a vote with exactly half (R9); a neighbour seen only where drawn (R8); a 1-2 m contact along the moved side
-   (R7). Specs in `reviewer-buildings-41\mut_rv41.py`, `mut_real.py`. Then rebase `wip/buildings-41` on main (after
-   textures' #127 materials: every region rebuilds), build HEAD, re-review, gate through the queue. Then #30.
-3. The next Unreal check pairs `59-sawmill-close.json`.
+1. #148: `meshes.is_shop` misses 36 town-centre businesses tagged by amenity on the building way (Greggs, Domino's,
+   Nationwide, The Grill at 188...): reuse `osm.SHOP_AMENITIES` (town's f923385, D147.1) on building ways. `frontages`
+   follow `is_shop`, so the pavement fills move too: tell town on #148 before pushing. A visual change: cameras on
+   the shopfronts gained, preview, review.
+2. #153 (p3, from town's #97 d16f957): the town-centre house at 547896/120762 counts a storey more on 0.15 m of
+   front ground (7 doors moved 0.14-0.18 m lower, one lost its step); a storey count must not flip on that little.
+   Questions to town on #153.
+3. #30; #152 (p3): fixtures for the trim's surviving mutants (S5 needs a decision first).
 
-Helpers in the session's scratchpad `buildings-s19\` (may be gone): `t41.py` (check_all on captures against main's,
-every left outline's `_trim` note; `t41e.pkl` the latest), `notes41.py`, `vote41.py`, `bridge41.py`, `why41.py`,
-`draw41.py` (plan views), `cams41.py`, `glbcmp41.py`, `cmpall.py`, `mdiff41.py`, `surf41.py`, `roof41.py`,
-`oast41.py`, `oast41b.py`, `mut41.py`; `bmain\` (main's build, code eadf811f234fbe95, with `world\`), `bnew1\` (60a5956's).
-Captures: `buildings-s18\cap41\cap_<region>.pkl` (pipeline unchanged since; recapture after #127's materials only if
-outlines' inputs change). The worktree's `build/` is 60a5956's: rebuild before trusting it.
+Helpers in the session's scratchpad `buildings-s20\` (may be gone): `tower_scan.py` (towers on/off per building, all
+regions; `tower_scan.pkl` v3, `tower_scan_v1.pkl` v2), `scan_cmp.py`, `tower_plan.py`, `kiln41.py` / `kiln41b.py`
+(explicit kiln boxes), `render41.py` (the camera file's cameras in Blender, `--build` and `--pair`), `mut_gaps41.py`,
+`mut_gate41.py`; `bmain\` (main 9223d56's build, code cb6137df84e178c5, with `world\`). The reviewer's
+`reviewer-buildings-41-s20\`: `rv_diff.py` (two builds compared glb by glb, triangle by triangle), `rv_rms.py`,
+`mut_tower.py`. The worktree's `build/` is 44e9bc0's (on 621f7a8).
 
 Lane venv: `pipeline\.venv\Scripts\python -I`. Blender befores: `--build <dir>` with `<dir>\regions\<id>\` and, for
 `--world` (world-level camera strings), `<dir>\world\`.

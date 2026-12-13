@@ -651,6 +651,9 @@ one run); "a D number is not yours until it is on main" (D108.1).
   win as a plain one. A spy on what the gate offers (nothing over a rough gable, a block standing above the single
   roof, an L) killed all of them in a second each. Test what a gate lets through, not only the case it was built for.
   Real-data tests skip in `mutate.py`'s copy (no `data/cache`): seed the `--work` folder with the region's cache.
+- 2026-12-13 (buildings, #41): the review needs HEAD's build, not its full pytest. I ran the full suite (16.5 min)
+  beside the reviewer, then its notes changed the code and town's f923385 landed: the gate's build (8 min) and pytest
+  (15.4 min) ran again in the push turn. Build HEAD for the review; run the full pytest once, in the turn.
 
 ## Textures
 
