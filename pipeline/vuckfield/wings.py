@@ -74,6 +74,8 @@ SPIRE_ASPECT = 1.3       # ... and about square ...
 SPIRE_RISE_M = 25.0      # ... rising at most this ...
 SPIRE_PITCH = math.tan(math.radians(80))  # ... at most this steep; offered on places of worship only
 WORSHIP = {"church", "chapel", "cathedral"}  # building=* (or amenity=place_of_worship) that may carry a spire
+TOWER_RISE_M = 1.5       # a tower inside the footprint (D41.3): the LIDAR stands this far over the roof chosen without
+TOWER_MIN_SAMPLES = 6    # ... towers, at this many samples at least, and a tower's box holds this many of them
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,7 @@ class _Box:
     n: int = 1          # gabled: this many equal gables side by side across the box (a double-pile or M roof)
     wall: bool = False  # it starts at a wall inside the footprint (_wall_boxes), and must draw no ledge (#55)
     turn: bool = False  # a run-on gable, or a lean-to drawn of one (_split): it must draw no ledge (#74)
+    tower: bool = False  # a tower inside the footprint (_tower_boxes): it must stand up through the roof (#41)
 
     def f(self, a, b):
         if self.shape == "flat":
@@ -349,6 +352,54 @@ def _runon_boxes(turns: list[tuple]) -> list[_Box]:
         lo, hi = min(s0, *sides), max(s1, *sides)
         box = (lo, hi, b0, b1) if axis == "a" else (a0, a1, lo, hi)
         out.append(_Box(*box, "b" if axis == "a" else "a", "runon", (s0 + s1) / 2, 0.0, 1.0, turn=True))
+    return out
+
+
+def _tower_boxes(cuts_ab: tuple[np.ndarray, np.ndarray], a, b, h, top: float, contains,
+                 spire: bool = False) -> list[_Box]:
+    """D41.3: a tower standing up through the roof inside the footprint: The Oast House's roundel (town-centre
+    462396005), its kiln 11 m up beside a 7.8 m ridge, once its outline is trimmed to the building, a 7.5 m-wide
+    rectangle with the roundel in its middle. Every other box reaches the footprint's sides, or stops a wing's width
+    short of them (_sliver), so a tower in the middle of a narrow roof was no hypothesis, and the roof was fitted as one
+    gable. Offered only where the LIDAR stands TOWER_RISE_M above the top of the roof found without towers (`top`: the
+    set of wings chosen, else the single roof) at TOWER_MIN_SAMPLES samples or more (any other roof is chosen as
+    before): a hip, and a spire where one may stand (`spire`), on every box between the cut lines (`cuts_ab`) that a
+    tower may be (_spire_box) which lies inside the footprint (`contains(a, b)`: its rim, 0.05 m in, every 0.5 m) and
+    holds TOWER_MIN_SAMPLES of those samples. Searched after that roof is chosen (_fit); fitted, and in the set that
+    replaces it, a tower's top stands TOWER_RISE_M above that roof's too. It may stand short of the outline, the roof
+    round it showing (a ledge to `ledges`): a tower's sides are walls up from that roof, and the samples there say what
+    it is (The Oast House's: lower than the gable beside the roundel)."""
+    peak = h >= top + TOWER_RISE_M
+    if np.count_nonzero(peak) < TOWER_MIN_SAMPLES:
+        return []
+    pa, pb = a[peak], b[peak]
+
+    def spans(cuts):  # every pair of cut lines a tower's side apart
+        return [(float(c0), float(c1)) for i, c0 in enumerate(cuts) for c1 in cuts[i + 1:]
+                if MIN_WING_M - 1e-6 <= c1 - c0 <= SPIRE_MAX_M + 1e-6]
+
+    def rim(a0, a1, b0, b1):
+        sa = np.linspace(a0 + 0.05, a1 - 0.05, max(2, int(math.ceil((a1 - a0) / 0.5)) + 1))
+        sb = np.linspace(b0 + 0.05, b1 - 0.05, max(2, int(math.ceil((b1 - b0) / 0.5)) + 1))
+        return (np.r_[sa, sa, np.full(len(sb), sa[0]), np.full(len(sb), sa[-1])],
+                np.r_[np.full(len(sa), sb[0]), np.full(len(sa), sb[-1]), sb, sb])
+
+    out = []
+    for a0, a1 in spans(cuts_ab[0]):
+        in_a = (pa >= a0 - 1e-9) & (pa <= a1 + 1e-9)
+        if np.count_nonzero(in_a) < TOWER_MIN_SAMPLES:
+            continue
+        for b0, b1 in spans(cuts_ab[1]):
+            if not _spire_box(a0, a1, b0, b1):
+                continue
+            if np.count_nonzero(in_a & (pb >= b0 - 1e-9) & (pb <= b1 + 1e-9)) < TOWER_MIN_SAMPLES:
+                continue
+            if not np.all(contains(*rim(a0, a1, b0, b1))):
+                continue
+            box = tuple(round(x, 4) for x in (a0, a1, b0, b1))
+            along = "a" if box[1] - box[0] >= box[3] - box[2] else "b"
+            out += [_Box(*box, along, shape, 0.0, 0.0, 1.0, tower=True) for shape in (("hipped", "spire") if spire
+                                                                                      else ("hipped",))]
     return out
 
 
@@ -885,7 +936,8 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
                                              frame.to_ab(turning[:, 0], turning[:, 1]))
     candidates = [w for bx in full for w in _shapes(*bx)]
     candidates += [w for bx, across, stop in projecting for w in _projecting_shapes(*bx, across, stop)]
-    if way.tags.get("building") in WORSHIP or way.tags.get("amenity") == "place_of_worship":  # a tower's spire
+    worship = way.tags.get("building") in WORSHIP or way.tags.get("amenity") == "place_of_worship"
+    if worship:  # a tower's spire
         towers = {bx for bx in [*full, *(bx for bx, _, _ in projecting)] if _spire_box(*bx)}
         candidates += [_Box(*bx, "a" if bx[1] - bx[0] >= bx[3] - bx[2] else "b", "spire", 0.0, 0.0, 1.0)
                        for bx in sorted(towers)]
@@ -911,7 +963,8 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
     if not candidates:
         return None  # narrower than a wing
     hyps, Z = _fit_all(candidates, a, b, h)
-    extra = np.zeros(len(hyps), int)  # extra options: 1, wings from a wall inside the footprint; 2, run-on gables
+    # extra options: 1, wings from a wall inside the footprint; 2, run-on gables; 3 (below), towers inside it
+    extra = np.zeros(len(hyps), int)
     for kind, more in ((1, ends), (2, _runon_boxes(turns))):
         if more:
             more, Z_more = _fit_all(more, a, b, h)
@@ -923,17 +976,21 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
                and not w.turn]
     if not singles:
         return None
-    single = min(_cost(w.z(a, b), h) for w in singles)
+    costs = [_cost(w.z(a, b), h) for w in singles]
+    single = min(costs)
+    high = singles[costs.index(single)].eave + singles[costs.index(single)].rise  # the single roof's top (#41)
     lam = min(max(PENALTY * single, PENALTY_MIN_M2), PENALTY_MAX_M2)
     A0, A1, B0, B1 = whole
     if ridge is not None:  # the single roof is a gable with its ridge off the middle, slopes free (#31)
-        single = min(single, _cost(ridge[1].z(b if ridge[0] == "a" else a), h))
+        off = _cost(ridge[1].z(b if ridge[0] == "a" else a), h)
+        single, high = (off, ridge[1].top) if off < single else (single, high)
 
     base = _Box(A0, A1, B0, B1, None, "flat", 0.0, float(max(np.percentile(h, 10), LOW_M)), 0.0)
     total = lambda bs: _cost(_envelope(bs, a, b), h) + sum(_penalty(w, lam) for w in bs[1:])
     # A wing that does not pay for itself over the base alone is left out of the search (it is the flat base's job)
+    flat_cost = _cost(np.full(len(h), base.eave), h)
     alone = np.minimum((np.maximum(Z, base.eave) - h[None, :]) ** 2, CLIP_M ** 2).sum(1)
-    useful = alone + np.array([_penalty(w, lam) for w in hyps]) < _cost(np.full(len(h), base.eave), h)
+    useful = alone + np.array([_penalty(w, lam) for w in hyps]) < flat_cost
     hyps, Z, extra = [w for w, u in zip(hyps, useful) if u], Z[useful], extra[useful]
     # The search without the extra options, then with each kind: a beam is not monotone (new boxes can crowd out the
     # sets that would have won), so they only ever add finalists: no building's chosen set costs more for them.
@@ -947,7 +1004,7 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
             finalists += [s for s in sets if (extra[list(s)] == kind).any()]
     best = None
 
-    def consider(picked, best, hide_ok=True):
+    def consider(picked, best, hide_ok=True, tower=False):
         boxes = _refine([base] + [hyps[k] for k in picked], a, b, h, whole, frame, poly, total)
         boxes = _without_clashes(boxes, a, b, h, frame, poly, total)
         if boxes is None or sum(w.n for w in boxes) < 2:
@@ -956,6 +1013,10 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
             return best  # not clearly better than one roof
         if _wall_ledge(boxes, frame, poly):
             return best  # a wing from a wall inside the footprint draws a ledge: another set stands (#55)
+        if any(w.tower and w.eave + w.rise < high + TOWER_RISE_M for w in boxes):
+            return best  # refitted, a tower no longer stands up through the roof found without it (D41.3)
+        if tower and not any(w.tower for w in boxes):
+            return best  # from the tower search, refined to no tower: no set the search before it chose (D41.3)
         if not hide_ok and _hides(boxes):
             return best
         t = total(boxes)
@@ -987,6 +1048,29 @@ def _fit(way: Way, dtm: Terrain, dsm: Terrain, frame: roofs.Frame,
             best_runon[0] < best[0]
             and _cost(_envelope(best_runon[1], a, b), h) < RUNON_GAIN * _cost(_envelope(best[1], a, b), h))):
         best = best_runon
+    # D41.3: towers inside the footprint, only where the LIDAR stands TOWER_RISE_M above the roof found without them
+    # (the set chosen, else the single roof), so every other roof is chosen as before: searched with the hypotheses as
+    # before them (D48), a set with one replaces the choice if it costs less, hides nothing and, refined, still has a
+    # tower standing that high
+    if best is not None:
+        high = max(w.eave + w.rise for w in best[1])
+    corners_ab = frame.to_ab(corners[:, 0], corners[:, 1])
+    raised = [w for w in _tower_boxes((_cuts(A0, A1, corners_ab[0]), _cuts(B0, B1, corners_ab[1])), a, b, h, high,
+                                      exact, worship)
+              if (w.a0, w.a1, w.b0, w.b1, w.along, w.shape, w.n) not in known]
+    if raised:
+        raised, Z_more = _fit_all(raised, a, b, h)
+        alone = np.minimum((np.maximum(Z_more, base.eave) - h[None, :]) ** 2, CLIP_M ** 2).sum(1)
+        up = [k for k, w in enumerate(raised)  # it stands up through that roof, and pays for itself as any wing must
+              if w.eave + w.rise >= high + TOWER_RISE_M and alone[k] + _penalty(w, lam) < flat_cost]
+        if up:
+            hyps, Z = hyps + [raised[k] for k in up], np.vstack([Z, Z_more[up]]) if len(Z) else Z_more[up]
+            extra = np.r_[extra, np.full(len(up), 3)]
+            use = np.flatnonzero((extra == 0) | (extra == 3))
+            for ks in _search([hyps[i] for i in use], Z[use], h, base, lam):
+                picked = tuple(sorted(int(use[k]) for k in ks))
+                if (extra[list(picked)] == 3).any():
+                    best = consider(picked, best, hide_ok=False, tower=True)
     if best is None:
         return None
     return [_to_wing(frame, p) for p in _run_on([p for w in best[1] for p in _split(w)], a, b, h, frame, poly)]

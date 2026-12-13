@@ -129,3 +129,5 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D147.1** 2026-12-13: Flags by a shop's trade tagged on its building way, and over a short sealed stretch between two shops' flags
 - **D97.1** 2026-12-13: No pavement band is drawn on a kept stretch where a bank stands on it; the shaping keeps its inputs
 - **D127.4** 2026-12-13: The flags are laid along their street: the drawn triangles cut where the nearest kerb changes, u along a chain of ways, v out from the kerb, whole flags at the 25 m grid
+- **D41.2** 2026-12-13: An outline left as OSM draws it is trimmed on one side where open ground shows it too big and no offset explains it
+- **D41.3** 2026-12-13: A tower standing up through the roof chosen without it is a wing hypothesis of its own

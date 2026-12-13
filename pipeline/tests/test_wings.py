@@ -589,6 +589,130 @@ def test_holy_cross_has_a_tower_and_a_spire():
     assert not roof_report.ledges(roof, church.polygon()) and roof_report.hidden(roof) == 0.0
 
 
+OAST = Polygon([(40, 40), (57, 40), (57, 48), (40, 48)])  # about The Oast House's trimmed outline (17.1 x 7.5 m)
+OAST_ROOF = [box_wing(44, 57, 40, 48, "gabled", 4.0, 3.8), box_wing(40, 44, 40, 48, "flat", 4.0, 0.0),
+             box_wing(40, 44, 42, 46, "hipped", 7.6, 3.2)]  # its kiln, 2 m in from either side
+
+
+@pytest.mark.parametrize("deg", [0.0, 23.0])
+def test_a_tower_in_the_middle_of_a_narrow_roof_is_found(deg, monkeypatch):
+    # #41: The Oast House (town-centre 462396005) on its trimmed outline: a 7.5 m-wide rectangle with the roundel's
+    # kiln, 11 m up, in the middle of its width. Every box reached the sides or stopped a wing short of them, so none
+    # landed on the kiln, though the cost prefers it (D48's lesson: the search was to blame), and the roof was one
+    # gable. A tower inside the footprint is now a hypothesis of its own. (The kiln here stands on the cut lines read
+    # from either side, so the fit can be exact whichever way the frame runs.)
+    poly, truth = _turned(OAST, OAST_ROOF, deg) if deg else (OAST, OAST_ROOF)
+    dtm, dsm = lidar_for(poly, truth)
+    roof = roofs.fit_roof(way_of(poly), dtm, dsm)
+    kiln = max(roof.wings, key=lambda w: w.ridge)
+    assert kiln.shape == "hipped" and 10.0 < kiln.ridge < 11.2
+    assert math.hypot(kiln.frame.cx - truth[2].frame.cx, kiln.frame.cy - truth[2].frame.cy) < 1.0
+    assert model_rms(roof, poly, truth) < 0.3
+    monkeypatch.setattr(wings, "_tower_boxes", lambda *args, **kw: [])
+    without = roofs.fit_roof(way_of(poly), dtm, dsm)
+    assert max(w.ridge for w in (without.wings or [without])) < 9.0  # the other boxes alone miss it
+    assert model_rms(without, poly, truth) > 1.0
+
+
+def test_a_set_from_the_tower_search_refined_to_no_tower_is_not_taken(monkeypatch):
+    # Review of D41.3: a set the tower search found replaces the choice only with its tower. Refined to none, it is a
+    # set of the kind the search before it weighed, and the choice stands. Here refining unflags every tower, so The
+    # Oast House's kiln set comes back as a plain one: refused, the roof is the one found without towers.
+    dtm, dsm = lidar_for(OAST, OAST_ROOF)
+    refine = wings._refine
+    monkeypatch.setattr(wings, "_refine", lambda *args: [wings._with(w, tower=False) for w in refine(*args)])
+    roof = roofs.fit_roof(way_of(OAST), dtm, dsm)
+    assert max(w.ridge for w in (roof.wings or [roof])) < 9.0
+
+
+TALL_END = Polygon([(40, 40), (60, 40), (60, 46), (40, 46)])
+TALL_END_ROOF = [box_wing(40, 54, 40, 46, "gabled", 4.0, 2.5), box_wing(54, 60, 40, 46, "hipped", 10.0, 3.0)]
+ROUGH = Polygon([(40, 40), (52, 40), (52, 48), (40, 48)])
+
+
+@pytest.mark.parametrize("name", ["rough", "tall_end", "l_plan"])
+def test_no_tower_is_offered_through_the_roof_chosen_without_one(name, monkeypatch):
+    # D41.3: towers are offered only where the LIDAR stands TOWER_RISE_M above the roof chosen without them: not over a
+    # gable's ridge where no set of wings is chosen (the gate is the single roof's top, not its eave: a gable read
+    # rough, up to 1 m either way, so that wings are searched and none taken), nor over a wing of the chosen set
+    # standing above the single roof (a block 6.5 m higher at one end: the gate is the set's top). Gated on the single
+    # roof's top, 124 buildings were offered towers and 13 complex roofs were reshuffled.
+    poly, truth = {"rough": (ROUGH, [box_wing(40, 52, 40, 48, "gabled", 5.0, 3.0)]),
+                   "tall_end": (TALL_END, TALL_END_ROOF), "l_plan": (L_PLAN, L_ROOF)}[name]
+    dtm, dsm = lidar_for(poly, truth)
+    if name == "rough":
+        noise = np.random.default_rng(41).uniform(-1.0, 1.0, dsm.h.shape)
+        dsm = Terrain(dsm.h + np.where(dsm.h > GROUND, noise, 0.0), west=dsm.west, north=dsm.north, res=dsm.res)
+    offered, tower_boxes = [], wings._tower_boxes
+    monkeypatch.setattr(wings, "_tower_boxes", lambda *args: offered.append(tower_boxes(*args)) or offered[-1])
+    roof = roofs.fit_roof(way_of(poly), dtm, dsm)
+    assert offered and not any(offered)
+    if name == "rough":
+        assert not roof.wings and roof.shape == "gabled"  # no set of wings chosen: the gate is the single roof's
+    if name == "tall_end":
+        assert max(w.ridge for w in roof.wings) > 12.5  # the block is a wing of the set chosen
+
+
+def test_towers_are_offered_only_up_through_the_roof_and_inside_the_footprint():
+    # D41.3: no tower is offered unless TOWER_MIN_SAMPLES samples stand TOWER_RISE_M above `top` (the roof chosen
+    # without towers); each box holds that many of them, is a wing's width at least, may be a tower (_spire_box) and
+    # lies inside the footprint (an L: none over its notch; none over a slot in the middle of a side); a spire too
+    # where one may stand.
+    a, b = (g.ravel() for g in np.meshgrid(np.arange(0.25, 12, 0.5), np.arange(0.25, 8, 0.5)))
+    cuts = (np.arange(0.0, 12.1, 1.0), np.arange(0.0, 8.1, 1.0))
+    notch = lambda a_, b_: (np.asarray(a_) > 8) & (np.asarray(b_) > 5)  # noqa: E731
+    inside = lambda a_, b_: (np.asarray(a_) >= 0) & (np.asarray(a_) <= 12) & (np.asarray(b_) >= 0) & (  # noqa: E731
+        np.asarray(b_) <= 8) & ~notch(a_, b_)
+    peak = (np.abs(a - 4) < 1.2) & (np.abs(b - 4) < 1.2)  # 16 samples
+    for rise in (0.0, wings.TOWER_RISE_M - 0.01):
+        assert wings._tower_boxes(cuts, a, b, np.where(peak, 6.0 + rise, 6.0), 6.0, inside) == []
+    few = peak & (a < 4) & (b < 4.5)  # 2 x 3 samples: just enough; one fewer is not
+    assert wings._tower_boxes(cuts, a, b, np.where(few, 8.0, 6.0), 6.0, inside)
+    assert wings._tower_boxes(cuts, a, b, np.where(few & ~((a == 3.75) & (b == 4.25)), 8.0, 6.0), 6.0, inside) == []
+    got = wings._tower_boxes(cuts, a, b, np.where(peak, 6.0 + wings.TOWER_RISE_M, 6.0), 6.0, inside)
+    assert got and all(w.tower and w.shape == "hipped" and wings._spire_box(w.a0, w.a1, w.b0, w.b1) for w in got)
+    assert any(w.a1 > 8 for w in got) and any(w.b1 > 5 for w in got)  # boxes reach either way past the notch's lines
+    for w in got:
+        assert np.count_nonzero(peak & w.inside(a, b)) >= wings.TOWER_MIN_SAMPLES
+        assert min(w.a1 - w.a0, w.b1 - w.b0) >= wings.MIN_WING_M - 1e-6, (w.a0, w.a1, w.b0, w.b1)
+        assert not (w.a1 > 8 and w.b1 > 5), (w.a0, w.a1, w.b0, w.b1)  # none over the notch
+    spires = wings._tower_boxes(cuts, a, b, np.where(peak, 8.0, 6.0), 6.0, inside, spire=True)
+    assert [w.shape for w in spires] == ["hipped", "spire"] * len(got)
+    # a slot 2 m wide into the middle of a side, its corners clear of every box's corners: the rim is read along it,
+    # on a side across either axis (into the top, b > 6; into the end, a > 10)
+    for (a0, a1, b0, b1), (ca, cb) in (((5, 7, 6, 9), (6, 4.5)), ((10, 13, 3, 5), (9, 4))):
+        slot = lambda a_, b_: ((np.asarray(a_) > a0) & (np.asarray(a_) < a1)  # noqa: E731
+                               & (np.asarray(b_) > b0) & (np.asarray(b_) < b1))
+        open_ = lambda a_, b_: (np.asarray(a_) >= 0) & (np.asarray(a_) <= 12) & (  # noqa: E731
+            np.asarray(b_) >= 0) & (np.asarray(b_) <= 8) & ~slot(a_, b_)
+        under = (np.abs(a - ca) < 1.2) & (np.abs(b - cb) < 1.2)
+        got = wings._tower_boxes(cuts, a, b, np.where(under & ~slot(a, b), 8.0, 6.0), 6.0, open_)
+        assert got  # boxes beside the slot
+        assert not [(w.a0, w.a1, w.b0, w.b1) for w in got if w.a0 < a1 and w.a1 > a0 and w.b0 < b1 and w.b1 > b0]
+
+
+@pytest.mark.skipif(not (REGION_CACHE.parent / "town-centre" / "dsm_lz_1m.tif").exists(),
+                    reason="needs town-centre LIDAR")
+def test_the_oast_house_keeps_its_kiln_on_its_trimmed_outline():
+    # #41: OSM draws The Oast House 3 m deep over open ground to the north; trimmed to the building (outlines._trim),
+    # its roof lost the roundel's kiln (review of D41.2): no box landed on it. The kiln stands 11 m up as a hip.
+    import importlib.util
+    from test_outlines import _need_classes
+    _need_classes("town-centre")
+    spec = importlib.util.spec_from_file_location("roof_report", Path(__file__).resolve().parents[1] / "tools"
+                                                  / "roof_report.py")
+    roof_report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(roof_report)
+    _, dtm, dsm, ways = roof_report.region_buildings("town-centre")
+    oast = next(w for w in ways if w.id == 462396005)
+    assert oast.polygon().area < 140.0  # trimmed (OSM's is 180 m^2)
+    roof = roofs.fit_roof(oast, dtm, dsm, oast.id not in roof_report.UNSEEN["town-centre"],
+                          roof_report.SHIFTS["town-centre"].get(oast.id, (0.0, 0.0)), roof_report.TOPS["town-centre"])
+    kiln = max(roof.wings, key=lambda w: w.ridge)
+    assert kiln.shape == "hipped" and 10.0 < kiln.ridge < 12.0 and max(kiln.frame.hl, kiln.frame.hw) <= 4.0
+    assert math.hypot(kiln.frame.cx - 546963.8, kiln.frame.cy - 121107.5) < 1.5  # the roundel's peak in the DSM
+
+
 @pytest.mark.skipif(not (REGION_CACHE.parent / "new-town" / "dsm_lz_1m.tif").exists(), reason="needs new-town LIDAR")
 def test_a_wall_box_drawing_a_ledge_is_refused_on_real_data():
     # #55: new-town 449581737's best set had a wing from a wall that stopped short of the outline at both ends, two

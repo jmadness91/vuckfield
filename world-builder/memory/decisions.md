@@ -4182,3 +4182,77 @@ Known:
 Consequences: roads.glb changes in 9 regions (the paving's UVs and its cut faces; footway and path UVs move by under
 a tile); `Streets` gains `guides` (town's dataclass: a new reader of `plan`'s roads). UNVERIFIED in Unreal:
 cameras `world-builder/cameras/127-flags.json`.
+## D41.2: An outline left as OSM draws it is trimmed on one side where open ground shows it too big and no offset explains it
+2026-12-13. #41. Refines D41.1. An outline D44 and D59 leave as OSM draws it (shared walls, a rejected redraw; not one
+standing in a larger building, RUNS_ON) has one side moved in over open ground, its other sides and its shared walls
+kept exactly (`outlines._trim`, verdict `redrawn`, why `one side trimmed`):
+- the side moves in 0.5 m steps, up to 6 m, until what is left passes D44's own test (OPEN ground deeper than 1 m
+  under its own evidence, at least 75 % BUILDING), one block of at least half the area; then on while each further
+  step cuts off open ground too, to the building class's edge. Open ground that would part it in two: that side is
+  refused (two buildings drawn as one);
+- what it cuts off is open ground: at most 20 % BUILDING (D59's limit for trimming a member) and at least half OPEN;
+- the side moved is no shared wall (along it, no other outline within 0.3 m); a wall shared across it is shortened;
+- refused where a neighbour it touches is drawn over the same open ground in line (its part of the band open ground
+  too): trimmed alone, the row would step (D49);
+- refused where an offset explains the open ground: a shift of up to 10 m puts the outline right as drawn (D49's
+  test, read in the outline's own frame) and leaves it clear of the other outlines as drawn, or its neighbours want
+  it too (D49's vote among those the point cloud sees where drawn or moved by it; half is enough);
+- refused where what is left stands on a neighbour's roof: the building class under it runs on, through no other
+  outline, 4 m^2 into an outline it does not touch.
+No slit test (D59's): a touching side is refused, and a neighbour 0.3 m off or more is left more than 1.2 m off.
+Why: D41.1 left 56 outlines as OSM draws them and kept #41 open for a one-side trim behind an offset test. Measured on
+every region's captured check inputs (main fb667af; pipeline unchanged since), at wip/buildings-41:
+- of the 56 left: 8 trimmed (budletts 492854646 Leslie Cars; hempstead 464603929; new-town 454072680;
+  ringles-cross 460347873 The Old Cottage; town-centre 421838035 Freeman Forman, 424171399 Monks Walk, 462396005
+  The Oast House, 548750613), 1 refused in line (441743636 Paws N Claws), 25 offset (17 by a clear shift, 8 by the
+  vote; 460995604's vote passed at its 54th shift of 247), 1 a neighbour's roof (488343698 Ashgrove), 19 no trim,
+  2 RUNS_ON. Without the offset test 12 of the 25 would be trimmed (reviewer);
+- the trimmed lose 23.5-40.6 % (25.4-97.8 m^2); nothing is added. Drawn roofs against the DSM over the trimmed
+  outline (built glbs, main's -> these): 6 of the 8 closer (e.g. hempstead 0.495 -> 0.406 m rms, The Old Cottage
+  1.534 -> 1.083, The Oast House 1.694 -> 1.297 with its kiln, D41.3); Freeman Forman 1.048 -> 1.127 and Monks Walk
+  0.746 -> 0.765 (both closer by mean |dz|). Monks Walk's gable becomes a flat roof: the LIDAR over what is left reads
+  flat at 5.5-6.4 m. Fitted (roof_report), The Oast House: 0.463 on OSM's outline, 0.529 trimmed, 0.413 with its kiln;
+- build (a951bc1 against main 9223d56's, every glb compared): buildings change only at the 8 trims and the walls
+  (never roofs) of 5 neighbours, redrawn where exposed (budletts 492854647; town-centre 421838017, 421838038,
+  421838039, 548750611); town-centre paving +31.8 m^2 (Freeman Forman's freed yard) and footway +6.0 m^2 with its kerb
+  (Monks Walk), 15 cm over the terrain as elsewhere; terrain moves only in Monks Walk's freed strip (14 triangles,
+  -8.3 to +2.7 cm); a tree beside a trim moves 1-3 m in budletts, new-town and town-centre, and in ringles-cross one
+  moves and one more (4.65 m) stands 1.1 m off The Old Cottage's old outline; six regions unchanged. At 60a5956:
+  doors on moved sides moved 0.5-3.7 m, same face; check_all +1.2 s in town-centre.
+Rejected: the least cut passing D44 (leaves its evidence allowance, a strip 2.5 m deep); the run-on read through
+every outline (548750613 read as Ashgrove); BUILDING-only strips (460347873's strip 23 % canopy); D49's vote alone
+(4 of the 8 voted offsets left unexplained).
+Consequences: the eight trimmed outlines are drawn smaller in the build; their pairs are
+`world-builder/cameras/41-one-side-trims.json`. UNVERIFIED in Unreal until the next check. The 25 offset outlines
+stay #43's. A trim narrows an outline, so its features can fall under the wing search's sliver rule: The Oast House's
+kiln did (D41.3). 8 of the review's 31 mutants of the trim change no outline today and survive its tests (#152).
+
+## D41.3: A tower standing up through the roof chosen without it is a wing hypothesis of its own
+2026-12-13. #41. Refines D48 and D65. Once a roof's wings are chosen (D48), and where at least 6 of its LIDAR samples
+stand 1.5 m (TOWER_RISE_M) above that roof's top (the single roof's where it has no wings), the search is offered
+towers inside the footprint (`wings._tower_boxes`): a hip (and a spire on a place of worship, D65) on every box
+between the cut lines that a tower may be (at most 8 m, about square, D65's), lying inside the footprint and holding 6
+of those samples, whose fitted top also stands 1.5 m above that top. The search is run again with them; a set with a
+tower replaces the choice only where it costs less, hides no wing (D62), and its tower, refined (slid along its ridge
+as any wing), still stands 1.5 m above that top. Unlike a wing from a wall (D63), a tower may stand short of the
+outline with the roof round it showing (a ledge to D50's count).
+Why: D41.2 trims The Oast House (town-centre 462396005) to the building, a 17.1 x 7.5 m rectangle with the roundel's
+kiln (11 m up, beside an 8 m ridge) in the middle of its width. On OSM's 10.5 m-wide outline the kiln was a hipped
+wing; on the trimmed one the roof was one gable (rms 0.463 -> 0.529). Given the kiln's box, the cost takes it: 0.618
+of the single roof's error (ACCEPT 0.7; a spire's shape 0.574). No hypothesis landed on it: every box reached the
+footprint's sides or stopped a wing (3 m) short of them (`_sliver`), and the kiln stands 1.6-2.0 m from either side.
+The search was to blame, as with The Highlands' gables (D48's lesson). With D41.3 the trimmed house's roof is a gable,
+the roundel's flat base and its kiln, a hip 4.6 x 4.0 m with its top 10.8 m up (rms 0.413).
+Rejected: ACCEPT or PENALTY looser (0.9 still gave a flat box, and moves every roof); towers gated on the single
+roof's top and searched with the other finalists (124 of 6,659 buildings offered towers and 14 roofs changed, 13 of
+them complex roofs reshuffled: ledges +2 in west-park 429376080 for 0.002 m rms, +3 in budletts 581343872); a tower
+must draw no ledge, as a wing from a wall must not (the kiln's set is refused: the gable stops at the roundel, the
+samples beside it read the lower roof, and the set over the gable's whole length costs more); a tower not slid along
+its ridge (the kiln is lost the same way); the peak 2.0 m above the top (The Oast House passes with 7 samples of 6;
+1.5 m gives 16); refusing The Oast House's trim (the strip is open ground, 3 m deep).
+Consequences: measured with roof_report's region_buildings on all 11 regions (worktree code, towers on and off), 11
+of 6,659 buildings are offered towers (town-centre 8, new-town 1, budletts 2) and one roof changes, The Oast House's
+(two ledges: the kiln stands 1.6-2.0 m in from either long wall). Holy Cross keeps D65's tower and spire.
+`_tower_boxes` counts the peak samples before any box, so only those 11 roofs are searched again. UNVERIFIED in
+Unreal until a check shoots trim-005 (`41-one-side-trims.json`). Revisit if a tower inside a footprint is missed with
+fewer than 6 samples 1.5 m over the roof (a slender spire), or a ridge-top lantern or plant room is drawn as one.

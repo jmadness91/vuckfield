@@ -626,6 +626,31 @@ one run); "a D number is not yours until it is on main" (D108.1).
   every changed building: the totals (7 of 8 roofs better) said nothing of either.
 - 2026-12-11 (buildings, #41): build HEAD before asking for a review. The worktree's build was an earlier commit's
   (identical outlines, another code hash), so the reviewer ran a 13-minute pytest in a scratch copy to test it.
+- **2026-12-13 (buildings, #41 D41.3): a trim that narrows an outline turns its features into slivers; fit the known
+  shape before blaming the cost (D48 again).** On its trimmed 7.5 m-wide outline The Oast House lost its kiln. Given
+  the kiln's box, the cost took it at 0.618 of the single roof's error (ACCEPT 0.7), but no hypothesis could land on
+  it: it stands 1.6-2.0 m from both long walls, and `_sliver` refuses a gap under 3 m. Fitting the explicit box
+  (`buildings-s20\kiln41.py`) answered in minutes what loosening ACCEPT (0.9 gave a flat box) could not.
+- 2026-12-13 (buildings, #41): a gate read against the wrong reference lets ordinary roofs in. Towers gated on the
+  single roof's top were offered on 124 of 6,659 buildings and changed 14 roofs, 13 of them complex roofs reshuffled
+  (ledges +2 in west-park for 0.002 m rms, +3 in budletts). Gated on the top of the roof chosen without them, and
+  searched after that choice, 11 were offered and only The Oast House changed. Gate a new hypothesis on what it adds
+  over the choice that stands, and calibrate it on its own case with a margin: at a 2.0 m rise The Oast House passed
+  with 7 samples of the 6 needed (its synthetic twin with 4: nothing offered); at 1.5 m it has 16.
+- 2026-12-13 (buildings, #41): a direction test must leave only candidates near the true shift. R1's first fixture
+  kept the neighbour on the building class: 172 candidate shifts, one of which a wrong rotation made clear, so the
+  mutant survived. With the neighbour off the class, the candidates stayed near the true shift and 6 of 6 mutants died.
+- 2026-12-13 (buildings, #41): a synthetic roof feature must sit on the cut grid read from either side. `_cuts` reads
+  1 m lines from the frame's min side, and a rotation flips the frame, so a kiln on the grid one way and off it the
+  other fitted at 0.58-0.89 m rms when turned. Give whole-metre widths and offsets from both sides.
+- 2026-12-13 (buildings, #41): settle the design on the one case and its synthetic twin before a town-wide scan.
+  Three scans restarted after mid-scan design changes (~25 min); the scan is the measure, not the probe.
+- **2026-12-13 (buildings, #41, review): a gate no test reaches is guarded by nothing.** D41.3's tests found the kiln
+  and checked `_tower_boxes` alone, but three one-line mutants of the gate in `_fit` (the single roof's top, its eave,
+  1 m spans) moved 10, 172 and 1 real roofs with every test green, and a tower-search set refined to no tower could
+  win as a plain one. A spy on what the gate offers (nothing over a rough gable, a block standing above the single
+  roof, an L) killed all of them in a second each. Test what a gate lets through, not only the case it was built for.
+  Real-data tests skip in `mutate.py`'s copy (no `data/cache`): seed the `--work` folder with the region's cache.
 
 ## Textures
 
