@@ -327,6 +327,8 @@ class Streets:
     paved_by: dict = field(default_factory=dict)  # `paved` by what it is made of (#127): SURFACES -> a partition
     guides: list = field(default_factory=list)  # each way paving can be laid along (#127 step 3, flags.chains): (line
                                                 # as `centrelines` takes it, half its width, `road` or `foot`)
+    ways: list = field(default_factory=list)    # each carriageway's (way, line as `guides` takes it, width): what
+                                                # markings.py reads (its tags: oneway, class, maxspeed; #127 step 4)
 
 
 SURFACES = ("footway", "paving", "path")  # Streets.paved_by's pieces (#127): what the paved surface is made of
@@ -769,7 +771,8 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
                   public_near=shapely.union_all(public) if public else shapely.GeometryCollection(),
                   centrelines=[c for c, _, _ in lines if not c.is_empty],
                   no_room=narrow, band_ends=ends, kerbed_near=kerbed_near,
-                  guides=[g for g in lines + foot_lines if not g[0].is_empty])
+                  guides=[g for g in lines + foot_lines if not g[0].is_empty],
+                  ways=[(w, g[0], width) for (w, _, width), g in zip(near_roads, lines) if not g[0].is_empty])
     for lid, ids in (landmark_ways or {}).items():
         mine = [bodies[i] for i in ids if i in bodies]
         if not mine:
@@ -1648,13 +1651,18 @@ def _compact(parts):
 def street_meshes(streets: Streets, region: Region, surface, roads: list[Way],
                   landmark_ways: dict[str, set[int]] | None = None,
                   beyond=None, kerb_ground=None) -> tuple[list[trimesh.Trimesh], dict[str, list]]:
-    """(meshes for roads.glb, {landmark id: meshes}): the merged surfaces, plus each deck's span as a ribbon
+    """(meshes for roads.glb, {landmark id: meshes}): the merged surfaces, the road markings painted on the tarmac and
+    the landmark roads (markings.marking_mesh, #127 step 4: in roads.glb), plus each deck's span as a ribbon
     over the deck with its slab (in the landmark's colour if it carries a landmark road), cut exactly on the
     region's edge; beyond (meshes.GroundBeyond): the ground under a span past the edge, as the neighbour has it;
     kerb_ground: the ground the pavements' kerb heights are read from (the ungraded ground, D58; default `beyond`)."""
+    from . import markings  # it reads this module's meshing
     tarmac = surface_mesh(streets.carriageway, region, surface, LIFT_CARRIAGEWAY_M, "tarmac")
     out = ([tarmac] if tarmac is not None else []) + paved_meshes(
         streets, region, surface, kerb_ground=kerb_ground if kerb_ground is not None else beyond)
+    marks = markings.marking_mesh(streets, region, surface)  # #127 step 4: on the tarmac and the landmark roads
+    if marks is not None:
+        out.append(marks)
     landmarks = {lid: [m] for lid, g in streets.landmarks.items()
                  if (m := surface_mesh(g, region, surface, LIFT_CARRIAGEWAY_M, "landmark")) is not None}
     by_id = {w.id: w for w in roads}
