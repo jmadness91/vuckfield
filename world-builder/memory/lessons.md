@@ -1045,3 +1045,9 @@ one run); "a D number is not yours until it is on main" (D108.1).
   `build_headless.ps1`'s new baseline-keep branch through a retyped script, so four mutants of the file survived.
   The test now reads the block by its markers and runs it with stubbed reporters (`test_a_full_whose_pin_failed_keeps
   _the_baseline`); reuse that harness for any other build_headless block.
+- 2026-12-13 (unreal, #155): mutate.py could not mutate check.py. Its copy held no world-builder/, CLAUDE.md, .claude/
+  or ignore files, so the baseline of a check.py rule's tests failed (check() raised on a missing agent file). It
+  now copies what check.py reads, and a root-relative mutant path may start `world-builder/` or be `.gitignore`.
+  Test a git rule on a throwaway repo of its own (`git init` in tmp_path): the copy is no checkout. Also, the lane
+  file sat at 81-83 lines for three minutes while the 15.7-min gate ran. `test_framework_check_passes` would have
+  failed had it run then. Edit check.py-checked docs before the gate starts or after it ends.
