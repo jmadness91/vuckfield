@@ -5,7 +5,9 @@ prove the Unreal API calls are right - only running in the editor does that.
 """
 import importlib
 import json
+import shutil
 import struct
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -1247,6 +1249,57 @@ def test_a_pin_that_raises_is_recorded_not_raised(tmp_path):
 
     u.SystemLibrary.execute_console_command = execute
     assert pin_with(u) == {"error": "RuntimeError: no console"}
+    assert ("warning", 'VUCKFIELD SCREEN_PERCENTAGE {"error": "RuntimeError: no console"}') in u.logs
+
+
+def test_every_variable_that_did_not_take_the_pin_is_named(tmp_path):
+    u, ran = fake_unreal(tmp_path), []
+    fake_cvars(u, ran, refuse=("r.Editor.Viewport.ScreenPercentageMode.RealTime", "r.Editor.Viewport.ScreenPercentage"))
+    assert pin_with(u)["error"] == ("not pinned: r.Editor.Viewport.ScreenPercentageMode.RealTime, "
+                                    "r.Editor.Viewport.ScreenPercentage")
+
+
+# build_headless.ps1's own baseline-keep block (#103, D128.1), read from the file and run with stubbed reporters: a
+# full whose pin failed must not become baseline-full (the reviewer's harness, 2026-12-13)
+PS_KEEP = r'''param([string]$Ps1, [string]$JsonPath, [int]$Diff)
+$lines = Get-Content $Ps1
+$start = ($lines | Select-String -SimpleMatch 'if ($plan.mode -eq "full" -and $tier -eq "full")').LineNumber
+$end = ($lines | Select-String -SimpleMatch '} elseif ($plan.mode -eq "quick")').LineNumber
+$block = ($lines[($start - 1)..($end - 2)] -join "`n") + "`n}"
+$s = Get-Content $JsonPath -Raw | ConvertFrom-Json
+$plan = [pscustomobject]@{ mode = "full"; commit = "abc1234" }
+$tier = "full"; $vf = "C:\nowhere\Vuckfield"; $reporter = "shots_report.py"
+$script:calls = @()
+$py = { param([Parameter(ValueFromRemainingArguments = $true)] $a)
+        $script:calls += ($a[1]); $global:LASTEXITCODE = $(if ($a[1] -eq "diff") { $Diff } else { 0 }) }
+Invoke-Expression $block
+Write-Host ("calls: {0}" -f ($script:calls -join ", "))
+Invoke-Expression ($lines | Select-String -SimpleMatch 'screen percentage (was, pinned)').Line  # the run log's line
+'''
+
+
+@pytest.mark.skipif(shutil.which("powershell") is None and shutil.which("pwsh") is None, reason="no PowerShell")
+@pytest.mark.parametrize("record, diff, calls, says", [
+    ({"screen_percentage": {"r.Editor.Viewport.ScreenPercentage": [72.9, 100.0]}}, 0, "diff, keep", None),
+    ({"screen_percentage": {"error": "not pinned: r.Editor.Viewport.ScreenPercentage"}}, 0, "diff",
+     "baseline-full kept as it was: the screen percentage was not pinned (not pinned: r.Editor.Viewport.ScreenPercentage)"),
+    ({"screen_percentage": {"error": "RuntimeError: no console"}}, 0, "diff", "was not pinned (RuntimeError: no console)"),
+    ({"verdict": "PASS"}, 0, "diff, keep", None),  # a summary from before D128.1
+    ({"screen_percentage": {"error": "x"}}, 1, "diff", "no diff report"),
+])
+def test_a_full_whose_pin_failed_keeps_the_baseline(tmp_path, record, diff, calls, says):
+    harness, summary = tmp_path / "keep.ps1", tmp_path / "automation.json"
+    harness.write_text(PS_KEEP, encoding="utf-8")
+    summary.write_text(json.dumps(record), encoding="utf-8")
+    shell = shutil.which("powershell") or shutil.which("pwsh")
+    r = subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(harness), "-Ps1",
+                        str(ROOT / "unreal" / "Scripts" / "build_headless.ps1"), "-JsonPath", str(summary),
+                        "-Diff", str(diff)], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    assert f"calls: {calls}" in r.stdout
+    assert (says is None and "WARNING" not in r.stdout) or (says is not None and says in r.stdout), r.stdout
+    # the run log says what the shots were taken at, whenever the summary has it
+    assert ('screen percentage (was, pinned): {"' in r.stdout) == ("screen_percentage" in record), r.stdout
 
 
 def test_a_streamed_run_pins_before_its_befores(tmp_path):

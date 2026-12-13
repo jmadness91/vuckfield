@@ -4351,5 +4351,10 @@ Consequences:
   viewport's realtime flag) is not readable from Python, so very likely the soft sessions shot through a realtime
   viewport.
 - Play-in-editor reads the pinned realtime mode too (`r.Editor.Viewport.OverridePIEScreenPercentage` 1,
-  `r.ScreenPercentage` 0). So the walks now draw at 100 % instead of 72.9 %, about 1.9x the pixels. Compare the
-  first pinned full's walks (`real_s`, verdicts) with 9223d56's.
+  `r.ScreenPercentage` 0). So the walks now draw at 100 % of the PIE pane instead of mode 1's share of it: 74-100 % on
+  this PC's 1920x1032 work area, so at most 1.8x the pixels and likely about 1.3x. Compare the first pinned full's
+  walks (`real_s`, verdicts) with 9223d56's.
+- The pin cannot land alone at the 2026-12-13 pause. Four visual changes since the last full (9223d56) had only
+  -Quick runs: #41 44e9bc0, #127 step 3 621f7a8, #97 d16f957, #147 f923385. Each has its camera pairs, judged on
+  31b95c1. The first pinned full's region diffs mix them with the pin, so that full cannot judge them; their pairs
+  stand. A -Full on main before the pin lands would separate them.

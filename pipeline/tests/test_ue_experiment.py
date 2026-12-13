@@ -80,9 +80,16 @@ def test_variant_names_make_safe_file_names(experiment):
 def test_an_experiment_pins_the_screen_percentage_as_a_check_does(experiment, tmp_path):
     u, ran = sys.modules["unreal"], []
     fake_cvars(u, ran)
-    u.register_slate_post_tick_callback = lambda cb: "handle"
+    ticks = []
+    u.register_slate_post_tick_callback = lambda cb: ticks.append(cb) or "handle"
+    u.unregister_slate_post_tick_callback = lambda h: None
+    u.SystemLibrary.quit_editor = lambda: None
+    experiment._steps = lambda spec, summary: iter(())
     spec = tmp_path / "spec.json"
     spec.write_text(json.dumps({"name": "t", "level": "world", "variants": ["base"], "viewpoints": [],
                                 "out_dir": str(tmp_path / "exp")}))
     experiment.run(str(spec))
     assert ran == PIN_COMMANDS  # D128.1: before its first step (the steps start on the first tick)
+    ticks[0](0.0)  # no steps: the experiment finishes and writes its summary
+    summary = json.loads((tmp_path / "exp" / "summary.json").read_text())
+    assert summary["screen_percentage"]["r.Editor.Viewport.ScreenPercentage"] == [100.0, 100.0]
