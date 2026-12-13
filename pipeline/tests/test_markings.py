@@ -1,10 +1,12 @@
 """Road markings (#127 step 4, markings.py): centre lines and give-way lines, TSRGD 2016's diagrams 1008 and 1003A."""
+import dataclasses
+
 import numpy as np
 import pytest
 import shapely
 from shapely.geometry import LineString, box
 
-from vuckfield import markings, meshes, streets
+from vuckfield import bridges, markings, meshes, streets
 from vuckfield.osm import Way
 from vuckfield.region import Region
 from vuckfield.terrain import Terrain
@@ -79,8 +81,11 @@ def _dashes(g):
 
 @pytest.mark.parametrize("reverse", [False, True])
 def test_centre_line_dashes_are_2_m_every_6_m_centred_where_the_road_crosses_the_regions_outline(reverse):
+    """The road runs from s = -199 to 199: the dashes nearest its ends are centred 0.46 m past them (outside the
+    crossings the period is not stretched: 109.46 + 15 x 6), so only part of each is drawn."""
     r = region()
-    w = way(1, [at(s) for s in (range(200, -201, -20) if reverse else range(-200, 201, 20))])
+    ss = [-199, *range(-180, 181, 20), 199]
+    w = way(1, [at(s) for s in (ss[::-1] if reverse else ss)])
     g = markings.marks([entry(w)], r)
     dashes = _dashes(g)
     lengths = np.array([b - a for a, b, _ in dashes])
@@ -88,7 +93,8 @@ def test_centre_line_dashes_are_2_m_every_6_m_centred_where_the_road_crosses_the
     assert np.allclose(widths, markings.CENTRE_W_M, atol=1e-6)
     inner = lengths[1:-1]
     assert np.allclose(inner, markings.CENTRE_MARK_M, atol=1e-6)
-    assert dashes[0][0] == pytest.approx(-200.0) and dashes[-1][1] == pytest.approx(200.0)  # part dashes at its ends
+    assert dashes[0][0] == pytest.approx(-199.0) and dashes[-1][1] == pytest.approx(199.0)  # part dashes at its ends
+    assert 0.0 < lengths[0] < 1.0 and 0.0 < lengths[-1] < 1.0  # each one's middle past the road's end
     # the road crosses the west and east edges; each crossing is the middle of a dash
     crossings = sorted(float(frame([p.coords[0]])[0][0]) for p in shapely.get_parts(
         w.line().intersection(box(r.min_e, r.min_n, r.max_e, r.max_n).exterior)))
@@ -240,6 +246,43 @@ def test_a_centre_line_stops_short_of_a_roundabout_it_runs_into_but_not_where_it
     assert alone.area == pytest.approx(sum(p.area for p in full), abs=1e-9)
 
 
+def test_a_centre_line_stops_only_at_its_own_end_on_a_road_it_meets():
+    """The main road ends at s = 0 across a residential road that loops back to cross it again at s = -100 (a
+    crossroads it runs through): its dashes stop clear of the road (half its width and STEM_CLEAR_M) at its end,
+    and run on as they were through the crossroads. Ending 2 m short of a road it does not meet, it runs to its end;
+    so it does where a way carries it on and turns there, whichever way that way runs."""
+    r = region()
+    main_end = way(1, [at(s) for s in range(-200, 1, 20)])
+    alone = markings.marks([entry(main_end)], r)
+    loop = Way(2, {"highway": "residential"}, [at(-100.0, -30.0), at(-100.0, 30.0), at(0.0, 30.0), at(0.0, -30.0)])
+    clear = meshes.road_width(loop) / 2 + markings.STEM_CLEAR_M
+    assert _dashes(alone)[-1][1] == pytest.approx(-0.4636, abs=1e-3)  # a dash within `clear` (3.25 m) of its end
+    g = markings.marks([entry(main_end), entry(loop)], r)
+    assert max(b for _, b, _ in _dashes(g)) <= -clear + 1e-6
+    window = LineString([at(-110.0), at(-90.0)]).buffer(1.0, cap_style="flat")
+    assert g.intersection(window).symmetric_difference(alone.intersection(window)).area < 1e-9
+    beyond = Way(3, {"highway": "residential"}, [at(2.0, -30.0), at(2.0, 30.0)])  # unjoined: 2 m past its end
+    assert markings.marks([entry(main_end), entry(beyond)], r).symmetric_difference(alone).area < 1e-9
+    for pts in ([at(60.0), at(0.0), at(0.0, -40.0)], [at(0.0, -40.0), at(0.0), at(60.0)]):
+        on = Way(4, {"highway": "residential"}, pts)  # carries the road on, and turns off it at its end
+        assert markings.marks([entry(main_end), entry(on)], r).symmetric_difference(alone).area < 1e-9
+
+
+def test_no_marks_on_a_bridge_deck():
+    """A deck carries the main road from s = -20 to 20. The deck draws its own ribbon (meshes.road_meshes, unmarked
+    until #163), so the marks stop at its abutments and run on either side of it."""
+    r = region()
+    surface = meshes.TerrainSurface(r, _Bumpy().terrain())
+    deck = bridges.Deck(MAIN.id, frozenset({MAIN.id}), MAIN.line(), 180.0, 220.0, 35.0, 35.0, H)
+    plan = streets.plan([MAIN], [], [deck], r)
+    m = markings.marking_mesh(plan, r, surface)
+    v = np.asarray(m.vertices)
+    tri = np.column_stack([v[:, 0] + r.origin_e, -v[:, 2] + r.origin_n])[np.asarray(m.faces)]
+    s, _ = frame(tri.mean(axis=1))
+    assert not ((s > -20.0) & (s < 20.0)).any()
+    assert (s < -20.0).any() and (s > 20.0).any()
+
+
 class _Bumpy:
     def __init__(self):
         e = 547150.5 + np.arange(300)
@@ -253,8 +296,9 @@ class _Bumpy:
 
 def test_marks_are_drawn_on_the_tarmacs_own_triangles_a_coat_of_paint_over_it():
     """The plan's carriageway, the marks clipped to it, conformed to the terrain's triangles and MARK_LIFT_M over the
-    tarmac's drawn surface wherever they lie (on ground nowhere flat)."""
-    r = region()
+    tarmac's drawn surface wherever they lie (on ground nowhere flat). The region's origin is off the paint tile's
+    grid, so UVs in the region's own phase would show."""
+    r = dataclasses.replace(region(), origin_e=547300.37, origin_n=121099.61)
     surface = meshes.TerrainSurface(r, _Bumpy().terrain())
     side = Way(2, {"highway": "residential"}, [at(0.0, 60.0), at(0.0, 30.0), at(0.0, 0.0)])
     plan = streets.plan([MAIN, side], [], [], r)
