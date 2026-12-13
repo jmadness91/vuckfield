@@ -8,7 +8,8 @@ The dimensions were pinned against those sources on #127 (2026-12-13).
 - **Give-way lines** (diagram 1003A: two lines GIVE_W_M wide, GIVE_GAP_M apart, GIVE_MARK_M marks and GIVE_SPACE_M
   gaps) across the mouth of a public road (GIVE_CLASSES) whose way ends on a road with a centre line: their near edge
   on that road's edge, over the minor road's own carriageway, to its centre (the approach side; UK traffic keeps
-  left), or across it where it is one-way or half of it is under GIVE_FULL_HALF_M.
+  left), or across it where it is one-way or half of it is under GIVE_FULL_HALF_M; none where a one-way road leads
+  away from the junction.
 
 The marks are clipped to the drawn tarmac and the landmark roads, conformed to the terrain's triangles as the tarmac
 is (streets.conform) and lifted MARK_LIFT_M over it: one mesh in M_marking (textures: worn white paint). Not on decks
@@ -174,13 +175,15 @@ def marks(ways: list[tuple[Way, object, float]], region: Region) -> object:
     chains = [c for c, _, _ in flags.chains([(line, 0.0, "centre") for _, line, _ in cen])]
     lines = [LineString(c) for c in chains]
     tree = shapely.STRtree(lines) if lines else None
-    halves = [(line, width / 2) for _, line, width in cen]
-    out, cuts = [], {}
+    out = []
     for w, line, width in ways:
         if w.tags.get("highway") not in GIVE_CLASSES or tree is None:
             continue
+        one = {"-1": 1, **dict.fromkeys(ONEWAY - {"-1", "reversible"}, 0)}.get(w.tags.get("oneway"))
         for part in _parts(line):
-            for end in (np.asarray(part.coords[0])[:2], np.asarray(part.coords[-1])[:2]):
+            for at_end, end in enumerate((np.asarray(part.coords[0])[:2], np.asarray(part.coords[-1])[:2])):
+                if one == at_end:
+                    continue  # a one-way road leading away from here: no traffic arrives to give way
                 j = Point(end)
                 for k in tree.query(j, predicate="dwithin", distance=ON_M):
                     major = lines[k]
@@ -190,7 +193,8 @@ def marks(ways: list[tuple[Way, object, float]], region: Region) -> object:
                     step = part.interpolate(2.0 if part.project(j) < part.length / 2 else part.length - 2.0)
                     if major.distance(step) < 0.1:
                         continue  # the minor way is the major chain itself, carrying on through
-                    half = min((h for l, h in halves if l.distance(j) < ON_M), default=None)
+                    # the major road's half width there: of its ways through here (not this one, a stem's own)
+                    half = min((wd / 2 for w2, l, wd in cen if w2 is not w and l.distance(j) < ON_M), default=None)
                     if half is None:
                         continue
                     full = not two_way(w) or width / 2 < GIVE_FULL_HALF_M - 1e-9
