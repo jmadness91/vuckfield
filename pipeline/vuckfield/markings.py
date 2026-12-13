@@ -195,17 +195,36 @@ def marks(ways: list[tuple[Way, object, float]], region: Region) -> object:
                         continue
                     full = not two_way(w) or width / 2 < GIVE_FULL_HALF_M - 1e-9
                     out += give_way(end, major, half, part, width / 2, full)
-                    if not centred(w, width):
-                        continue
-                    # a stem with a centre line of its own (a chain ending here, along this way) stops short of it
-                    cut = major.buffer(half + 2 * GIVE_W_M + GIVE_GAP_M + STEM_CLEAR_M).intersection(
-                        j.buffer(half + 20.0))
-                    for i, c in enumerate(chains):
-                        if min(np.linalg.norm(c[0] - end), np.linalg.norm(c[-1] - end)) < ON_M \
-                                and lines[i].distance(step) < 0.1:
-                            cuts[i] = cut if i not in cuts else cuts[i].union(cut)
-    out += centre_lines(chains, outline, cuts)
+    out += centre_lines(chains, outline, _stops(chains, ways))
     return shapely.union_all([g for g in out if not g.is_empty]) if out else shapely.GeometryCollection()
+
+
+def _stops(chains: list[np.ndarray], ways: list[tuple[Way, object, float]]) -> dict:
+    """{chain index: where its dashes stop}: a chain ending on another carriageway (a T-junction's stem, a road into
+    a roundabout) stops STEM_CLEAR_M short of its edge, or of its give-way line where that road has a centre line.
+    A way running within 45 deg of the chain's line at its end, either way (one of the chain's own ways; the road
+    carrying on as another class), is no such road."""
+    if not chains:
+        return {}
+    parts = [(p, width, w) for w, line, width in ways for p in _parts(line)]
+    tree = shapely.STRtree([p for p, _, _ in parts])
+    cos_max = math.cos(math.radians(45.0))
+    out = {}
+    for i, c in enumerate(chains):
+        for end, inward in ((c[0], c[1] - c[0]), (c[-1], c[-2] - c[-1])):
+            outward = -inward / np.linalg.norm(inward)
+            j = Point(end)
+            for k in tree.query(j, predicate="dwithin", distance=ON_M):
+                p, width, w = parts[k]
+                s = p.project(j)
+                ahead = [p.interpolate(min(s + 1.0, p.length)), p.interpolate(max(s - 1.0, 0.0))]
+                away = [a for a in (np.asarray(h.coords[0])[:2] - end for h in ahead) if np.linalg.norm(a) > 1e-6]
+                if not away or any(abs(a @ outward) / np.linalg.norm(a) > cos_max for a in away):
+                    continue  # along the chain's line: its own way, or the road carrying on
+                clear = width / 2 + STEM_CLEAR_M + (2 * GIVE_W_M + GIVE_GAP_M if centred(w, width) else 0.0)
+                cut = p.buffer(clear).intersection(j.buffer(width / 2 + 20.0))
+                out[i] = cut if i not in out else out[i].union(cut)
+    return out
 
 
 def marking_mesh(s: "streets.Streets", region: Region, surface) -> trimesh.Trimesh | None:
