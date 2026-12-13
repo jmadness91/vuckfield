@@ -1,0 +1,37 @@
+{
+  "issue": 147,
+  "lane": "town",
+  "what": "#147 (D147.1): the High Street's flags carry on past businesses tagged on their building ways (Greggs, The Grill) and over short stretches of frontages tagged as nothing between two shops; only the paving's material changes, not its shape",
+  "cameras": [
+    {
+      "id": "high-street-190",
+      "from": "547322.0,121366.0,2.5",
+      "look": "547327.5,121370.3,0.05",
+      "note": "town-centre, the pavement before 188-196 High Street (the -Full's 142-strips pair 02): asphalt -> 450 mm flags, as across the road"
+    },
+    {
+      "id": "high-street-air",
+      "from": "547300.0,121335.0,30",
+      "look": "547327.0,121392.0,0",
+      "note": "town-centre, the High Street north of Church Street from 30 m: flags on both sides from Hempstead Road to Bell Lane, not broken before untagged frontages"
+    },
+    {
+      "id": "high-street-greggs",
+      "from": "547284.0,121120.0,1.7",
+      "look": "547277.5,121145.8,0.3",
+      "note": "town-centre, before Greggs and Nationwide (businesses tagged on their building ways): flags, not asphalt"
+    },
+    {
+      "id": "highlands-corner",
+      "from": "547518.0,120004.0,1.7",
+      "look": "547535.0,120026.0,0.3",
+      "note": "nursery-lane, the pavement round The Highlands' west corner: flags now, as before a pub mapped as a point (D127.2 rule 2)"
+    },
+    {
+      "id": "framfield-kams",
+      "from": "547482.0,120703.0,1.7",
+      "look": "547497.0,120696.5,0.3",
+      "note": "new-town, Framfield Road before Kams Fish Bar: flags in a strip about 1 m wide along the pavement's back, where the takeaway's 8 m reach runs along the pavement, not across it (D127.2 rule 2's geometry, the follow-up issue)"
+    }
+  ]
+}

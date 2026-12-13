@@ -25,7 +25,7 @@ from shapely.geometry import Point, box
 from shapely.ops import substring
 
 from . import bridges, meshes, textures
-from .osm import Way
+from .osm import SHOP_AMENITIES, Way
 from .region import Region
 
 PAVEMENT_M = 2.0
@@ -308,6 +308,9 @@ RURAL_CLASSES = {"path", "footway", "bridleway"}  # untagged, these are unsealed
 RURAL_STEP_M = 10.0             # ...judged in equal pieces of each segment between two nodes, at most this long
 SHOP_REACH_M = SHOP_GAP_M + PAVEMENT_M  # paving this close to a shop is flags: its pavement, and the gap paved up to it
 SHOP_MITRE = 1.42               # ...its reach mitred at a square corner, bevelled at a sharper one (not 28 m out)
+FLAGS_GAP_M = 35.0              # a sealed stretch of the bands between two of flags, shorter than this (half its
+                                # outline), is flags too: the frontages tagged as nothing between a street's shops (#147)
+FLAGS_MEET_M = 0.5              # ...where it meets the flags along this much of its outline, at two places or more
 LABEL_GROW_M = 0.05             # each rule's area reaches this far past what it covers, so no piece's edge runs a
                                 # hair from `paved`'s own (a sliver GEOS can misread), and ...
 LABEL_GRID_M = 1e-3             # ...is cut on this grid, so no two of its vertices lie closer (slivers when meshed)
@@ -377,6 +380,7 @@ def paved_by(paved, foot_ways, bands, fills=None, shops=(), town=None, clip=None
     pieces are clipped to once tidied (`paved` reaching PIECES_REACH_M past it), or None. The first rule that holds:
     1. a footway's own tagged surface (surface_of), flags or sealed: a sidewalk mapped over a band keeps its own;
     2. within SHOP_REACH_M of a shop (mitred: the flags end square past the last one's wall), bands and fills: flags;
+       and so is a short stretch of them between two such (_flag_gaps, #147);
     3. the rest of the bands and fills: sealed (`footway`);
     4. a tagged unsealed footway: after the bands, so a gravel path ends at a pavement's back, not across it;
     5. within SHOP_REACH_M of a shop, anything else: flags;
@@ -405,9 +409,10 @@ def paved_by(paved, foot_ways, bands, fills=None, shops=(), town=None, clip=None
     shop = (shapely.union_all(list(shops)).buffer(SHOP_REACH_M, join_style="mitre", mitre_limit=SHOP_MITRE)
             if len(shops) else empty)
     banded = grown([*bands, fills])
+    gaps = _flag_gaps(_polygonal(banded.intersection(paved, grid_size=LABEL_GRID_M)), shop, clip)
     rules = [("paving", grown(tagged["paving"])), ("footway", grown(tagged["footway"])),
-             ("paving", banded.intersection(shop)), ("footway", banded), ("path", grown(tagged["path"])),
-             ("paving", shop), ("path", shapely.union_all(rural) if rural else empty)]
+             ("paving", banded.intersection(shop)), ("paving", gaps), ("footway", banded),
+             ("path", grown(tagged["path"])), ("paving", shop), ("path", shapely.union_all(rural) if rural else empty)]
     area = {k: [] for k in SURFACES}
     taken = empty
     for k, g in rules:
@@ -429,6 +434,32 @@ def paved_by(paved, foot_ways, bands, fills=None, shops=(), town=None, clip=None
     if clip is not None:
         pieces = {k: _polygonal(g.intersection(clip)) for k, g in pieces.items()}
     return pieces
+
+
+def _flag_gaps(banded, shop, clip=None):
+    """The parts of `banded` (the bands and fills as drawn) out of the shops' reach `shop` that meet the flags within
+    it at two places or more, each FLAGS_MEET_M of their outline, and are shorter than FLAGS_GAP_M (half their
+    outline): the pavement before frontages tagged as nothing between two shops' flags (#147). A part that touches or
+    crosses `clip`'s edge stays out: each region at a seam sees a different length of it, and both see it there (D22)."""
+    if shop.is_empty or banded.is_empty:
+        return shapely.Polygon()
+    flagged = _polygonal(banded.intersection(shop, grid_size=LABEL_GRID_M))
+    sealed = _polygonal(banded.difference(shop, grid_size=LABEL_GRID_M))
+    if flagged.is_empty or sealed.is_empty:
+        return shapely.Polygon()
+    edge = clip.boundary if clip is not None else None
+    out = []
+    for p in shapely.get_parts(sealed):
+        if p.length / 2 >= FLAGS_GAP_M or (edge is not None and p.intersects(edge)):
+            continue
+        # the outline the two share (cut on one grid, so exactly), as one line per place: GEOS hands an L back in two
+        # where the part's ring starts at its corner (west-park, Bell Lane)
+        lines = [g for g in shapely.get_parts(p.boundary.intersection(flagged))
+                 if g.geom_type == "LineString" and g.length > 0]
+        meets = shapely.get_parts(shapely.line_merge(shapely.MultiLineString(lines))) if lines else []
+        if sum(1 for m in meets if m.length >= FLAGS_MEET_M) >= 2:
+            out.append(p)
+    return shapely.union_all(out) if out else shapely.Polygon()
 
 
 def _cut(paved, flags, unsealed) -> dict:
@@ -554,7 +585,8 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
          landmark_ways: dict[str, set[int]] | None = None, width_of=meshes.road_width,
          frontages: list[Way] = (), floor_lines=(), town=None) -> Streets:
     """roads: drawn road ways (warped, D22); buildings: every building way near the region (owned or not, so
-    neighbours cut pavements alike); landmark_ways: landmark id -> way ids drawn in its own colour; frontages:
+    neighbours cut pavements alike; one whose way names a shop's trade is a shop to `paved_by`'s flags, #147);
+    landmark_ways: landmark id -> way ids drawn in its own colour; frontages:
     shops, which the pavement runs up to across a gap under SHOP_GAP_M; so does any building within
     FRONTAGE_GAP_M of the pavement of a main road (MAIN_CLASSES), as along the High Street; floor_lines: the kept
     floor lines the roads were moved onto (floors.stretches): where one leaves no room, no pavement band is drawn
@@ -710,8 +742,12 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
         out.landmarks[lid] = lg.intersection(bbox)
     out.carriageway = carriageway.intersection(bbox)
     out.paved = drawn.intersection(bbox)
+    # #147: a building whose own way names a shop's trade (an amenity of SHOP_AMENITIES, as a shop point inside it
+    # would) is a shop to the flags too; its frontage gap is paved only as any other building's (fronts, above)
+    trades = [b.polygon() for b in buildings if b.closed and b.tags.get("amenity") in SHOP_AMENITIES
+              and meshes.has_windows(b) and b.polygon().is_valid and b.polygon().intersects(reach)]
     out.paved_by = paved_by(drawn.intersection(bbox.buffer(PIECES_REACH_M, join_style="mitre")), foot_ways,
-                            drawn_bands, fills, shops_near, town, clip=bbox)
+                            drawn_bands, fills, shops_near + trades, town, clip=bbox)
     return out
 
 

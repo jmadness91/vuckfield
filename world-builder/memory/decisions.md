@@ -3915,3 +3915,104 @@ quick files catch a broken region or input in seconds); a lane-to-lane message c
 question, the answer and its history for the next session).
 Consequences: agent files regenerated while the lanes run; the running lanes were told by message at 12:50 (D108.8's
 "change agent files at a pause" bends here because the change only shortens a gate and adds a habit).
+
+## D147.1: Flags by a shop's trade tagged on its building way, and over a short sealed stretch between two shops' flags
+2026-12-13. #147, the town lane. Amends D127.2 rule 2. Review rv147: PASS-WITH-NOTES, notes fixed.
+
+**Context.**
+- **Seen.** The -Full on 18ef948 (pair `142-strips-18ef948\02_town-centre-high-street-flags.jpg`) showed the pavement
+  before 188-196 High Street (town-centre 547333/121378) in asphalt. It ran between flags north and south of it and
+  across the road.
+  - It was already `footway` under D127.2. It showed as flags before only because every piece was drawn in `paving`
+    until D127.3.
+  - D142.1 moved 0.42 m^2 in a 70 m box round it.
+- **The cause.** D127.2's shops (plan's frontages, `meshes.is_shop`) do not read a business tagged on the building way.
+  - A shop point inside a building counts. The same amenity on the way does not.
+  - Town-centre has 36 such buildings within its reach, nearly all on the High Street: Greggs, Domino's, Nationwide,
+    PizzaExpress, The Grill (188)...
+  - A row tagged as nothing between two shops (190, 194-196: `building=yes` and an address) lies more than SHOP_REACH_M
+    from any shop.
+
+**Decision** (`streets.py` only):
+1. **`plan` passes `paved_by` its frontages plus every building whose own way carries an amenity of
+   `osm.SHOP_AMENITIES`.** That is the set a shop point is read by. The building must have windows
+   (`meshes.has_windows`) and lie within reach (REACH_M, so a neighbour's trade near the seam counts too).
+   - Only the flags read them. The frontage gap is paved only as for any other building, because the fills shape the
+     ground.
+   - Shopfronts and `is_shop` belong to the buildings lane: #148.
+2. **`_flag_gaps`:** a part of the bands and fills as drawn (`banded` ∩ `paved`, on the 1 mm grid), out of the shops'
+   reach, is flags when all three hold:
+   - it meets the flags at two places or more, each at least FLAGS_MEET_M (0.5 m) of its outline;
+   - it is shorter than FLAGS_GAP_M (35 m) as half its outline;
+   - it neither touches nor crosses the region's edge.
+
+   It comes after rule 2 and before rule 3, so a tagged footway's surface (rule 1) still wins.
+3. **The meeting places** are the part's outline shared with the flags, read exactly (both are cut on one grid) and
+   merged into one line per place. GEOS hands an L round a corner back in two lines where the part's ring starts at
+   the corner. Without the merge, west-park's Bell Lane read one end as two meetings (12.8 m^2).
+4. **Measured as drawn.** `plan`'s frontage fill (a closing) spills into the carriageway, which `paved` cuts away
+   later. Judged with the spill, the stretch at 190 High Street read 46 m long, not its drawn 28 m.
+5. **A stretch at the region's edge stays sealed (D22).** Each region cuts its pieces PIECES_REACH_M past its edge.
+   One region may see a stretch across the seam whole while its neighbour sees it cut, and the two would then decide it
+   differently. Both see it touch or cross the seam.
+
+Why 35 m: across the 11 regions, the sealed stretches that meet flags at both ends measure 7.1-28.1 m as half their
+outline, then none until 43.5 m. Those from 43.5 m up are a block or more of other buildings (six in town-centre, such
+as 547292/121228 and 547304/120781).
+
+Rejected:
+- **`office=*` and `craft=*` too.** Offices add 16 in town-centre, mostly estate agents between shops, which the gaps
+  cover anyway. They would also add an industrial estate's offices on Bell Lane (west-park, +41 m^2). Crafts there are
+  workshops.
+- **Making `is_shop` read the way's amenity.** It is the buildings lane's (#148). It also moves the frontage fills, and
+  the ground near such buildings off main roads.
+- **A closing of the shops' reach.** A gap 20 m wide between two reaches, across a 12 m street from a third, needs a
+  disc of over 10 m to close, and that would also fill concave corners off the pavement.
+- **A row rule** (an attached row of main-road frontages with one shop is all flags). It would flag a whole terrace for
+  its corner shop.
+- **Deciding a seam stretch on a wider reach.** Each region's inputs (bands, shops) end REACH_M (30 m) past its edge,
+  and a 35 m stretch with its shops' 8 m reach can lie beyond that.
+- **Requiring the two meeting places to be far apart.** rv147 N7: a stretch meeting flags twice at one end (across the
+  band and along a fill) is filled. No filled stretch in the data is like this: their meeting places' centres lie
+  3.6-20.6 m apart.
+
+Consequences. Measured on the 11 regions' captured street inputs, and on the gate build against main's (the unreal
+lane's 18ef948 build, same pipeline code; rv147):
+- **Pieces.** Only footway -> flags, 1,797.1 m^2 in all:
+
+  | Region | Flags (m^2) | Gained |
+  |---|---|---|
+  | town-centre | 7,634 -> 9,007 | +1,373 |
+  | nursery-lane | | +144 |
+  | new-town | | +112 |
+  | budletts | | +76 |
+  | ringles-cross | | +63 |
+  | west-park | | +30 |
+
+  - Of that, the trades give 1,282 m^2 and the gaps 514.
+  - Forge-rise, harlands, hempstead, new-barn-lane and ridgewood are unchanged.
+  - The partition error is at most 1.4e-8 m^2, and the pieces match on every seam.
+- **Drawn.** Only `roads.glb` changes, in those six regions. The flags drawn gained equal the pieces' change (within
+  0.04 m^2). The paved tops' total, every skirt and the tarmac are as main's, and every other glb is byte for byte
+  the same.
+  - The exception is town-centre's `buildings.glb`: float noise, up to 1.2e-15 in UVs, through `steps.DrawnGround`
+    reading the re-cut tops.
+  - Re-cutting adds 12 sub-mm slits in town-centre and removes 10 (#145's family).
+  - The largest flags UV is 33.0.
+- **A lone business on a way now gets the flags a shop point gets.** A pub mapped as a point already had them.
+  - The Highlands: nursery-lane, 143.7 m^2 round its corner.
+  - Ringles Cross: 62.6.
+  - The Five Ash Down post office: 75.9.
+  - The Alma: 92.3 in new-town, 58.1 in town-centre, 42.3 of it across the street.
+  - The Golden Dragon takeaway at the end of a terrace: 149.7, 45.0 of it across a 5.5 m side street.
+- **Lengthwise splits.** Where a new trade's reach runs along a pavement, part of its width is flags (rule 2's
+  geometry). There are three new ones: Star of Bengal 30 m, Golden Dragon 29 m, Kams Fish Bar 23 m. Main has 51 such
+  runs over 4 m (695 m); #150.
+- **The seam.** Framfield Road's 23 m stretch across the new-town / town-centre seam (547602/120699) stays sealed between
+  flags (point 5).
+- **Mutants.** 20 of 20 killed: the lane's 15 and rv147's 5 survivors after the rotated, path, tagged-surface and
+  seam-trade tests.
+  - These survive and do not change today's data: `crosses` for `intersects`, FLAGS_GAP_M ± 0.1 (the test brackets
+    ± 0.2), and the outline without its holes.
+- **UNVERIFIED in Unreal.** Cameras: `world-builder/cameras/147-high-street-flags.json`. The Blender preview of the
+  -Full's view (`previews\147\after\pairs\`) shows flags before 188-196.

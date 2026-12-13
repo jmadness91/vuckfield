@@ -1679,6 +1679,194 @@ def test_a_shops_sharp_corner_reaches_no_further_than_a_square_one():
     assert _piece(plan, 100, BACK - 0.5) == "footway"           # a mitre unlimited reached 31 m out
 
 
+# --- #147: flags between two shops; a shop's trade tagged on its building way ---------------------------------------
+
+@pytest.mark.parametrize("between, flags", [(32.8, True), (33.2, False)])
+def test_a_short_stretch_of_pavement_between_two_shops_flags_is_flags_too(between, flags):
+    """#147: two shops on the north side, their reaches `between` m apart along the 2 m pavement: the sealed stretch
+    between them is flags while half its outline (between + 2 m) is under FLAGS_GAP_M, and sealed past it (High Street
+    190-196, untagged between The Grill and Balcombe Flooring). The pavement across the road, out of reach, stays."""
+    r = streets.SHOP_REACH_M
+    a = _shop(5, 20, 40)
+    x0 = 40 + r                                                 # where a's reach ends, square across the pavement
+    b = _shop(6, x0 + between + r, x0 + between + r + 20)       # b's starts `between` m on
+    plan = streets.plan([STREET], [a, b], [], region(), frontages=[a, b])
+    for x in (x0 + 0.2, x0 + between / 2, x0 + between - 0.2):
+        for y in (100 + HALF + 0.2, BACK - 0.2):
+            assert _piece(plan, x, y) == ("paving" if flags else "footway"), (x, y)
+    assert _piece(plan, x0 - 0.2, 100 + HALF + 1.0) == "paving"
+    assert _piece(plan, x0 + between / 2, 100 - HALF - 1.0) == "footway"
+
+
+def _turned(pts, deg, c=(100.123, 100.457)):
+    a = math.radians(deg)
+    return [(c[0] + (x - c[0]) * math.cos(a) - (y - c[1]) * math.sin(a),
+             c[1] + (x - c[0]) * math.sin(a) + (y - c[1]) * math.cos(a)) for x, y in pts]
+
+
+@pytest.mark.parametrize("deg", [17, 30, 45])
+def test_a_stretch_between_two_shops_flags_is_flags_at_any_angle_off_the_grid(deg):
+    """#147 (review rv147): the same 20 m stretch between two shops' flags, the street turned `deg` about a point off
+    the whole metre, so the pieces' edges fall between the 1 mm grid's lines: read on that grid, the stretch meets the
+    flags at both ends and is flags (read off it, or against the shops' reach, it met them nowhere)."""
+    y0, r = 100.457, streets.SHOP_REACH_M
+    street = Way(1, {"highway": "residential"}, _turned([(-60.3, y0), (260.3, y0)], deg))
+    half = meshes.road_width(street) / 2
+    back = y0 + half + streets.PAVEMENT_M
+
+    def shop(i, x0, x1):
+        return Way(i, {"building": "retail"}, _turned([(x0, back + 1), (x1, back + 1), (x1, back + 11),
+                                                       (x0, back + 11), (x0, back + 1)], deg))
+    x0 = 70.3 + r
+    a, b = shop(5, 50.3, 70.3), shop(6, x0 + 20 + r, x0 + 40 + r)
+    plan = streets.plan([street], [a, b], [], region(), frontages=[a, b])
+    for x in (x0 + 0.3, x0 + 10, x0 + 19.7):
+        (e, n), = _turned([(x, y0 + half + 1.0)], deg)
+        assert _piece(plan, e, n) == "paving", (x, e, n)
+
+
+def test_a_path_between_two_shops_reach_is_no_stretch_of_pavement():
+    """#147 (review rv147): an untagged footpath behind two shops, in their reach (rule 5) at both ends and sealed for
+    20 m between: only the bands and fills are laid in flags between shops, so the path stays sealed there. The
+    pavement in front, 20 m between the same two shops' flags, is flags."""
+    r = streets.SHOP_REACH_M
+    x0 = 40 + r
+    a, b = _shop(5, 20, 40), _shop(6, x0 + 20 + r, x0 + 40 + r)
+    path = foot(7, [(10, BACK + 15), (120, BACK + 15)])
+    plan = streets.plan([STREET, path], [a, b], [], region(), frontages=[a, b])
+    assert _piece(plan, 30, BACK + 15) == "paving"
+    assert _piece(plan, x0 + 10, BACK + 15) == "footway"
+    assert _piece(plan, x0 + 10, 100 + HALF + 1.0) == "paving"
+
+
+def test_a_footways_tagged_surface_wins_inside_a_stretch_between_shops():
+    """#147 (review rv147): a footway tagged asphalt across the pavement in the middle of a 20 m stretch between two
+    shops' flags keeps its own surface (rule 1); the rest of the stretch is flags."""
+    r = streets.SHOP_REACH_M
+    x0 = 40 + r
+    a, b = _shop(5, 20, 40), _shop(6, x0 + 20 + r, x0 + 40 + r)
+    cross = foot(7, [(x0 + 10, 100 + HALF - 0.5), (x0 + 10, BACK + 3)], surface="asphalt")
+    plan = streets.plan([STREET, cross], [a, b], [], region(), frontages=[a, b])
+    assert _piece(plan, x0 + 10, 100 + HALF + 1.0) == "footway"
+    for x in (x0 + 2, x0 + 18):
+        assert _piece(plan, x, 100 + HALF + 1.0) == "paving"
+
+
+def test_a_trade_beyond_the_seam_lays_its_flags_on_both_sides_of_it():
+    """#147 (D22, review rv147): a takeaway (its amenity on its way) owned by the east region, 2 m past the seam at
+    E 200: its reach crosses into the west region, which lays the pavement there in flags as the east one does."""
+    b = Region(id="u", name="u", min_e=200, min_n=0, max_e=400, max_n=200, origin_e=300, origin_n=100,
+               mesh_spacing_m=2.0)
+    street = road(1, [(-50, 100), (450, 100)])
+    takeaway = Way(5, {"building": "yes", "amenity": "fast_food"},
+                   [(202, BACK + 1), (215, BACK + 1), (215, BACK + 11), (202, BACK + 11), (202, BACK + 1)])
+    pa, pb = (streets.plan([street], [takeaway], [], reg) for reg in (region(), b))
+    for x in (195.0, 199.9):
+        assert _piece(pa, x, 100 + HALF + 1.0) == "paving"
+    assert _piece(pb, 200.1, 100 + HALF + 1.0) == "paving"
+
+
+def test_a_stretch_of_pavement_that_meets_flags_at_one_end_only_stays_sealed():
+    """#147: a short street's north pavement from a shop's flags to where the street ends: 22 m, but it meets the flags
+    at one end only (the other is the band's own end), so it stays sealed."""
+    street = road(1, [(20, 100), (80, 100)])
+    shop = _shop(5, 20, 50)
+    plan = streets.plan([street], [shop], [], region(), frontages=[shop])
+    x = 50 + streets.SHOP_REACH_M
+    assert _piece(plan, x - 0.5, 100 + HALF + 1.0) == "paving"
+    for e in (x + 0.5, 70, 79):
+        assert _piece(plan, e, 100 + HALF + 1.0) == "footway"
+
+
+@pytest.mark.parametrize("graze, flags", [(0.2, False), (0.3, True)])
+def test_a_stretch_whose_far_end_only_grazes_the_flags_meets_them_there_if_along_enough(graze, flags):
+    """#147: a 20 x 2 m pavement, flags across its west end (a shop's reach); at its east end a second shop's reach
+    takes only a `graze` m square from a corner, which meets the stretch along 2 x graze of its outline. 0.4 m is under
+    FLAGS_MEET_M: one meeting place, and the stretch stays sealed; 0.6 m is a second, and it is flags."""
+    paved = box(0, 0, 20, 2)
+    r = streets.SHOP_REACH_M
+    west = box(-10, -5, 6 - r, 10)                              # its reach ends at E 6, square across
+    east = box(20 - graze + r, 2 - graze + r, 40, 30)           # its reach's corner at (20 - graze, 2 - graze)
+    by = streets.paved_by(paved, [], [paved], shops=[west, east])
+    _whole(paved, by)
+    piece = _piece_at(by)
+    assert piece(3, 1) == "paving"
+    assert piece(12, 1) == ("paving" if flags else "footway")
+
+
+def test_a_stretch_meeting_flags_round_a_corner_at_one_end_meets_them_once():
+    """#147: a 20 x 2 m pavement with a frontage fill on its back at its west end; one shop's reach takes the
+    pavement's west 6 m, another's the whole fill. The stretch left meets the flags along an L round the fill's corner,
+    at its west end only: one meeting place, however the ring of its outline happens to start (GEOS starts it at the L's
+    corner and hands the L back in two lines, which west-park's Bell Lane read as two), so it stays sealed."""
+    band, fill = box(0, 0, 20, 2), box(0, 2, 8, 3)
+    paved = shapely.union_all([band, fill])
+    r = streets.SHOP_REACH_M
+    west, back = box(-20, -10, 6 - r, 10), box(0, 2 + r, 8, 20)   # reaches: E < 6; N > 2 over E -8..16
+    by = streets.paved_by(paved, [], [band], fill, shops=[west, back])
+    _whole(paved, by)
+    piece = _piece_at(by)
+    assert piece(3, 1) == "paving" and piece(7, 2.5) == "paving"
+    assert piece(15, 1) == "footway"
+
+
+def test_a_stretch_touching_flags_at_a_point_meets_them_nowhere_there():
+    """#147: a 20 x 2 m pavement with flags across its west end, and a second paved piece in flags touching its north-east
+    corner at a point (a meet of no length, which GEOS hands back as a point): one meeting place, so it stays sealed."""
+    band, corner = box(0, 0, 20, 2), box(20, 2, 30, 4)
+    paved = shapely.union_all([band, corner])
+    r = streets.SHOP_REACH_M
+    west, east = box(-20, -10, 6 - r, 10), box(20 + r, 2 + r, 40, 30)  # reaches: E < 6; E > 20 and N > 2
+    by = streets.paved_by(paved, [], [band, corner], shops=[west, east])
+    _whole(paved, by)
+    piece = _piece_at(by)
+    assert piece(3, 1) == "paving" and piece(25, 3) == "paving"
+    assert piece(15, 1) == "footway"
+
+
+def test_a_stretch_between_flags_is_measured_as_drawn_not_with_fill_spilled_past_the_paved_surface():
+    """#147: a frontage gap's fill can spill into the carriageway (`plan`'s closing), which `paved` then cuts away. The
+    18 m stretch between two shops' flags is judged as drawn (20 m, half its outline), not with the 20 m deep spill
+    beside it (40 m), so it is flags."""
+    paved = box(0, 0, 30, 2)
+    spill = box(0, -20, 30, 0)                                  # in the fills, not paved
+    r = streets.SHOP_REACH_M
+    west, east = box(-10, -30, 6 - r, 10), box(24 + r, -30, 40, 10)  # reaches across both, ending at E 6 and E 24
+    by = streets.paved_by(paved, [], [paved], spill, shops=[west, east])
+    _whole(paved, by)
+    assert _piece_at(by)(15, 1) == "paving"
+
+
+def test_neighbours_decide_a_stretch_between_flags_across_their_seam_alike():
+    """#147 (D22): flags either side of the seam at E 200 with an 18 m sealed stretch between them, 5 m into the west
+    region and 13 m into the east. The west region sees it cut PIECES_REACH_M past its edge, the east one whole: each
+    alone would decide it differently. A stretch crossing the region's edge stays sealed, in both."""
+    b = Region(id="u", name="u", min_e=200, min_n=0, max_e=400, max_n=200, origin_e=300, origin_n=100,
+               mesh_spacing_m=2.0)
+    street = road(1, [(-50, 100), (450, 100)])
+    r = streets.SHOP_REACH_M
+    west, east = _shop(5, 160, 195 - r), _shop(6, 213 + r, 260)
+    pa, pb = (streets.plan([street], [west, east], [], reg, frontages=[west, east]) for reg in (region(), b))
+    for y in (100 + HALF + 0.2, BACK - 0.2):
+        assert _piece(pa, 199.9, y) == _piece(pb, 200.1, y) == "footway"
+        assert _piece(pa, 194.8, y) == _piece(pb, 213.2, y) == "paving"
+
+
+@pytest.mark.parametrize("tags, flags", [({"building": "yes", "amenity": "fast_food"}, True),
+                                         ({"building": "house", "amenity": "pub"}, True),
+                                         ({"building": "yes", "office": "estate_agent"}, False),
+                                         ({"building": "yes", "amenity": "school"}, False),
+                                         ({"building": "garage", "amenity": "cafe"}, False)])
+def test_a_shops_trade_tagged_on_its_building_way_makes_its_pavement_flags(tags, flags):
+    """#147: an amenity of SHOP_AMENITIES on the building way itself is a shop to the flags, as a shop point inside it
+    is (`meshes.is_shop` reads only `shop`, a retail building or such a point): Greggs, The Grill. An office, a school
+    and a building with no windows are not. Not given as a frontage: the gap to it is paved only as for any other."""
+    b = Way(5, tags, [(40, BACK + 1), (60, BACK + 1), (60, BACK + 11), (40, BACK + 11), (40, BACK + 1)])
+    plan = streets.plan([STREET], [b], [], region())
+    assert _piece(plan, 50, 100 + HALF + 1.0) == ("paving" if flags else "footway")
+    assert _piece(plan, 50, BACK + 0.5) is None                 # the 1 m gap to it is not paved
+
+
 def test_what_beats_what_near_a_shop_and_in_the_country():
     shop = _shop(5, 140, 160)
     ways = [STREET, foot(3, [(150, BACK + 12), (150, BACK + 60)], surface="gravel"),  # tagged, up past the shop

@@ -376,6 +376,27 @@ one run); "a D number is not yours until it is on main" (D108.1).
   - Pair any 3D-gap measure with a coverage check (is `paved` covered by the top's faces there?) before naming a defect.
   - Read what makes a "new crack" before counting it: here it was `sliver_free` dropping thin earcut triangles where a
     new vertex lies nearly in line with an outline edge (main has them by the thousand: #145).
+- **2026-12-13 (town, #147): a rule whose pieces are all drawn alike is not checked by looking. Look at the whole
+  street when they first differ.**
+  - D127.2's flags rule (within 8 m of a shop) was built and reviewed while every piece was still drawn in `paving`.
+    The first pair to show the pieces apart had a whole High Street pavement in asphalt.
+  - It had been `footway` since D127.2. 36 High Street businesses (Greggs, Domino's, The Grill...) carry their
+    amenity on the building way, and `is_shop` reads one only as a point inside the outline.
+  - Plotting the pieces along the whole street with the buildings' tags (`town-s21\plotshops.py`) found both causes
+    in minutes: the businesses tagged on their ways, and the untagged rows between shops.
+  - When a tag can sit on a node or on the way (shop, amenity), read both wherever the tag is read.
+- 2026-12-13 (town, #147): editing the pipeline under a running `build changed` mixes versions again (lesson
+  2026-12-09). Each region's build is its own process and imports the code when it starts.
+  - A mutation survivor made me drop one line while the gate build ran town-centre. Stopping and restarting the build
+    cost about 7 min at one job.
+  - Run the mutation checks to the end before starting a build.
+  - Unreal-safe 1-job builds are still worth starting early (34 min, during the -Full), but only on code that is done.
+- 2026-12-13 (town, #147): GEOS returns a shared outline as one line per place, except where the part's ring starts
+  inside it. There the L round a fill's corner came back as two lines, and west-park read one end as two meetings.
+  - Merge lines (`line_merge`) before counting places.
+  - A synthetic L at that corner reproduced it in every rotation tried, so the mutant is testable.
+  - Find such cases by running the mutant's variant on the real captures, `scratchpad\town-s21\variant.py`
+    (+14.5 m^2 in town-centre).
 
 ## Buildings
 
