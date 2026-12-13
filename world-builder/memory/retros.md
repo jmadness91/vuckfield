@@ -1,6 +1,6 @@
 # Retros
 
-One entry per coordinator pause, newest first (D108.4): what went well, what slowed us with numbers, which lessons
+One entry per coordinator pause, oldest first (D108.4): what went well, what slowed us with numbers, which lessons
 repeated and where they were promoted, what is proposed. The process log behind each is in that session's scratchpad.
 
 ## 2026-12-10, coordinator session 1 (10:21-~19:30): framework batch #108, four lanes, 2 checks
@@ -145,3 +145,107 @@ rode check slots (#128 5 min, #136 3.5 min). Owner pairs sent for budletts, #101
    comments there before each step. Edit: the common block's Decisions line and the coordinate skill's brief template.
 5. `render_glb.py` refuses world-level `--camera` strings with several `--region`s (two lanes rendered 600 m off).
    Edit: pipeline/tools/render_glb.py, by the textures or buildings lane.
+
+## 2026-12-13, coordinator session 3 (12:43-23:00): the owner's direction (D22.1), M6 started, the river in, 4 checks
+
+**Delivered.** Pipeline pushes on main, each reviewed and gated through the queue:
+- town (21-25): #147 (D147.1, f923385: High Street shops' paving, +1,797 m^2), #97 (D97.1, d16f957: buried paving
+  29.3 -> 0 m^2 in hempstead), #143 (d7aadbb: outline edges keep their skirt), #145 (D145.1, 9f90dca: slits 3.5 km
+  -> 0.71 km), #156 step 2 (D156.2, 0aaa571: every water vertex carries its flow in COLOR_0). #158 hedges planned
+  (volumes from the 2020 point cloud's vegetation classes) and parked. Opened #148, #150, #164-#167.
+- textures (11-14): #127 step 3 (D127.4, 621f7a8: flags along the kerb), step 4 (D127.5, 0446547: centre and
+  give-way lines on the tarmac's own triangles). #158 step 1 (photo leaf cards) held back after its preview: conifers
+  better, broadleaves worse; parked on wip/textures-158.
+- buildings (20-22): #41 (D41.2/D41.3, 44e9bc0: the Oast House kiln), #148 (D148.1, d48cd65: 34 businesses get
+  shopfronts, 21 shops a door). #157 (parked cars, cars.json; D157.1 drafted): parked on wip/buildings-157 after
+  its own review's FAIL (fixed, 59/59 mutants) and town's review FAIL (#157 7680668177); nursery-lane places 12 cars on
+  9 drives, 3 at the kerb and 22 in Highlands Car Park.
+- unreal (19-23): #155 (D155.2, 480bec2: every Content folder but Python/ git-ignored for UE-only packs), #156's
+  Single Layer Water spike (D156.1) and M_Water (D156.3), #159's PCG grass prototype (8c51cdd, 6a1cb39), #128 found
+  (the editor viewport's screen percentage; D128.1 pin) and #149 (D149.1, prune stale imports on disk), landed
+  together at the pause (334731f, 6ca40b8, 2b2437b); #128, #149 closed.
+- coordinator: the uproject names UE 5.8 (28c77ba); D108.10 (9223d56; retro proposals 1, 3 and 4); the owner's
+  direction (c1045e6): D22.1 (a zombie survival game in the real Uckfield; the player drives), D155.1 (free UE-only
+  art allowed, never committed), D160.1 (unbranded right-hand-drive cars), roadmap M6 the lived-in look / M7 drive /
+  M8+ the game, the research report in memory/research/, issues #155-#162.
+Checks, all PASS: -Full 9223d56 37.5 min (pipeline 0.9, levels + world 10.1, shots 4.0, walks 21.9; #146 closed);
+-Quick 31b95c1 17.6 (#147, #97, #127 s3, #41; #41 closed); -Quick e29ad25 17.8 (#143, #145, #127 s4, #148; #148
+closed); the pause's -Full 2b2437b 36.4 min (pipeline 0.5, levels + world 9.6, shots 4.0, walks 21.9; #149 pruned
+54 folders, 2,157 MB, in 1.7 s; the pin's log line seen; M_Water in all 8 flowing regions; 7 of 144 views >1 %, each
+explained: M_Water, D97.1, D127.5, D148.1, D147.1). **Main verified up to 2b2437b.** Experiments: screenpct-128 3 min
+(#128 found), slw-156 10 min, pcg-159 + 159b 2 x 3.5 min, water-156 + 156b ~8 min. Owner shots sent: 17 (pairs from
+the quicks and the full, #128, the research report, the SLW sheet, PCG grass, #158's preview and redo, M_Water).
+
+**Went well.**
+- The owner's direction turned into decisions, issues and a roadmap 14 min after the answers (17:05-17:19), and into
+  working Unreal proof within hours: Single Layer Water on SM5 (10 min run), PCG grass (2 runs, 7 min), M_Water
+  (~25 min), each from a research recommendation.
+- The issue route for lane-to-lane questions (D108.10) carried #127 (town and textures, 13:55 and 14:47), #156 and
+  #157 without relays by me. It missed twice: textures missed unreal's #156 answer (posted while it worked), and
+  town s24 handed off before acking textures' #158 line.
+- The docs-only gate (D108.10) cut a docs push from 7-15 min to 66-92 s.
+- Textures held back a look regression rather than pushing it; the preview took 10 s in a GPU slot.
+- The pause: three lanes parked in ~25 min with nothing running; unreal's trial land in a scratch worktree found the
+  one conflict and its fix before the real land; the full ran alone in 36.4 min and closed #128 (open since 12-08)
+  and #149.
+- No red main, no rebuild under a running check, no lost work.
+
+**What slowed us (numbers).**
+- Looks found late, twice: town's #143 kerb regression ~38 min after a preview would have shown it; textures' #158
+  broadleaf plates after ~2 h of tests, review (FAIL, 45 + 40 min) and mutation runs (17.5 + 7.9 min).
+- Review rounds: FAILs on #149 r1 (a menu-built level), the #128 pin (an untested streamed path; 27 + 40 min),
+  #127 s4 r1 (tests: 19/31 mutants survived), #148 x2 (~1.5 h, 3 rebuilds of 11 min), #158 (10 findings; the seam
+  test failed only with the leaf sets in the cache).
+- Queue waits: textures 21, buildings 24 and 45 min; town held a turn 30 min analysing after its gate build.
+- Gates: full pytest 14-19 min with lanes loaded; 13.2 min on a quiet PC with its real-data tests (2088 tests), 7.3
+  with VUCKFIELD_TEST_BUILD=0 (1574): the "~7 min" in briefs is the latter. A pipeline gate 24-28 min (build 10 +
+  pytest 16).
+- Heavy jobs into a check's launch, twice more (5 in all): 16:30 (town's pytest, buildings' build: town-centre
+  806 s vs 741) and 20:05 (textures' mutate + pytest; smaller after lanes were asked to confirm).
+- Runs that end unseen: town s24's first run ended in plain text (~5 min to find); two lanes' reviewers reported to
+  me after their lane had stopped (relayed by hand).
+- Idle waiting: a lane waiting on a check or a review is forced to hand back each turn (~25 min of context).
+- Experiments with hidden caps: #159 run 1 measured neither density nor cost (the sampler's 50 cm extent, the
+  editor's 120 fps); M_Water run 1 built no material (a shadowed module name, a node's pin names): ~6 min each.
+- mutate.py copies have no build/ (unreal 3 times, 1-3.5 min each) and copy 285 MB of cache per mutant (buildings).
+- Slips: `gh issue comment --edit-last` overwrote textures' comment (the GitHub user is shared; restored in 22 s);
+  `gh issue view --comments --json` (3 lanes, 3+ times); `python -c` with a path (textures, twice); I double-booked
+  the GPU (unreal 20:58, textures 21:06; caught before either launched); I told the pause's full to expect nearly
+  every view flagged by #128's pin without checking the premise (the baseline was itself sharp: 7 flags, none the
+  pin; 10 s of sharpness.py would have said so); a `#156` commit subject stripped by cherry-pick (~2 min).
+- Refused by the permission system, not retried: wip branch deletes and two force-pushes (waiting on #118).
+- Context: 17 lane sessions (town 21-25, textures 11-14, buildings 20-22, unreal 19-23), 0.5-3.6 h each; three
+  compacted once (town 23, 24, unreal 19); four ended near 300-360k tokens (textures 13, buildings 22, unreal 22,
+  town 23). None lost work. The coordinator's context was summarised once (~20:47).
+- Owner: answered the uproject prompt, the retro proposals, the foliage/water/cars direction (14 min dialog) and the
+  water's murk (~70 min after the sheet). 22 owner asks open (#162 added).
+
+**Lessons that repeated, and where they went (D108.11; lessons.md Promoted 15-19).**
+- Looks found after tests and review (town #143, textures #158) -> "Look first" in the common block: render the drawn
+  object from the distances it is seen at before tests or review. Textures s14's CPU ray-caster of single crowns
+  judged two redos with no GPU slot (on wip/textures-158-scripts).
+- A review failed on what the quick tier catches (buildings' fixture, textures' seam test with the sets in the cache)
+  -> the common block: check.py and the quick tier on the change as it will land, before review.
+- Measure a planned input before coding a rule on it (12-09, today) -> the common block.
+- `--edit-last` on a shared GitHub user; `gh issue view --comments --json` -> the common block.
+- Reports that never arrive (plain text) and reviewers' verdicts arriving after their lane stopped (3) -> the common
+  block's report line; the coordinate skill (save and relay a verdict at once; a fresh lane's brief names the acks
+  and reviews it owes, since the issue route misses across a handoff, twice today).
+- Heavy jobs into a launch (5 in all) -> lanes confirm in their report (common block, coordinate skill).
+- mutate.py's missing build/ (3) and per-mutant cache copy -> #164 (comment), with its timeout.
+- Also: textures owns flags.py and markings.py (lane_agents.py); the docs gate's time corrected to ~70-90 s.
+- Seen once, logged: review a git-archive copy of the cited sha, never the live worktree (a 10.4 min run spoiled);
+  experiments' hidden caps (#159); new editor-side code under the fake unreal first (M_Water); a new file in the
+  shared data/cache is an input change for every lane (copy it in just before your gate); I double-booked the GPU.
+
+**Proposed, not made (the owner's call).**
+1. The docs-only gate deselects `test_textures_tile_seamlessly` (54 of its ~78 s; textures' photo seam test; a docs
+   push cannot change a texture, and CI runs it on every push). About 20 docs pushes a day: ~18 lane-minutes.
+   Edit: CLAUDE.md "Checks" item 1, the handoff skill step 4, the common block (`--deselect
+   tests/test_textures.py::test_textures_tile_seamlessly`).
+2. A fifth lane when M7 (drive) starts: the unreal lane ran 5 sessions today and carried #155, #156's spike and
+   M_Water, #159, #128/#149 and every check, and was each lane's last dependency. Split it into `unreal` (importer,
+   materials, checks) and `game` (vehicle, player, PCG, later the game itself), the editor shared by slots as Blender
+   is now. Cost: one more session at a time; the one-editor rule still serialises their runs.
+3-4. From 2026-12-10, still open: (2) --jobs 2 and the full pytest once a check's pipeline step has ended; (5)
+   render_glb.py refuses world-level --camera strings with several --region.
