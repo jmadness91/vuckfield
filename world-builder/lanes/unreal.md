@@ -1,6 +1,6 @@
 # Lane: unreal
 
-Last updated: 2026-12-13 (session 20: the -Quick on 31b95c1 PASS, four pairs as meant; #149 + pin still on wip)
+Last updated: 2026-12-13 (session 20: the -Quick on 31b95c1 PASS, four pairs as meant; the pin reviewed, on wip; #155 next)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
@@ -43,31 +43,34 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   9223d56's (#128 ratio 1.000). Pairs judged, all as meant: `pairs\127-flags-31b95c1\` (read at full size: courses
   with the kerb), `147-high-street-flags-31b95c1\`, `41-one-side-trims-31b95c1\` (the Oast House keeps its kiln;
   06 Monks Walk's roof went flat), `97-framfield-terrace-31b95c1\`. Verdicts on #147, #97, #127, #41 (#41 closed).
-- `wip/unreal-149` (#149 D149.1 + #128's pin D128.1, e8d40ab) untouched: lands at the pause with the -Full.
+- #128's pin reviewed twice: FAIL (the tiers' streamed path untested; D128.1's "was" claim), then PASS-WITH-NOTES,
+  notes fixed. `origin/wip/unreal-149` is now #149 (0c9aa2b..ad3c2bc) + the pin d60ccbe, e1606d6, f0f1605 on
+  d7aadbb: a probe and read-back, a log line when pinned, a failed pin keeps baseline-full, D128.1 corrected.
+  209 UE tests pass; mutants 17 of 17 (lane) and 9 of 9 (reviewer's) killed.
 
 ## Done earlier (sessions 4-19; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf)
 - Session 19: the -Full on 9223d56 PASS; #128 found (the viewport's screen percentage, D128.1 pin on the wip);
   #149 drafted and reviewed (D149.1, prune after record); #146 closed.
-- Session 18: the -Full on 18ef948 PASS; #128's textures ruled out; #136, #138, #139 closed; #146 written.
-- Session 17: the -Quick on 73a3168 PASS; #136 measured (D136.1); the s17 batch (#128's diagnostic, pick_cameras).
-- Session 16: the -Full on 8c759dc PASS (45.4 min); the -Quick on 07b7e03 PASS (#101); #139, #138 written.
-- Checks PASS from 20cd5dd to 9223d56. Tiers (D89), full-precision UVs (D90), pick_cameras.py, experiment.ps1, #16,
-  #38 (D55), #33, D57, #29 (D36), the map check, cameras.py, #121 (D121.1/2), #122 (D122.1), town-centre profiled.
+- Sessions 16-18: fulls on 8c759dc and 18ef948, quicks on 07b7e03 and 73a3168, all PASS; #136 (D136.1), #138, #139.
+- Checks PASS from 20cd5dd on. Tiers (D89), D90 UVs, pick_cameras, experiment.ps1, #16, #38, #33, D57, #29, #121, #122.
 
 ## Next
-1. Before the pause: run the reviewer on the pin (e8d40ab, D128.1) and rebase `wip/unreal-149` onto main; push only
-   the wip branch. Any further mid-session check is a -Quick on main as it stands, at the coordinator's call.
-2. **At the pause** (D108.10): land `wip/unreal-149`, which holds #149 and #128's pin, then run the -Full.
-   - Rebase it, then run check.py, `decisions.py check` and the UE tests (`test_ue_importer_flow`, `test_ue_check_plan`,
-     `test_ue_experiment`, `test_ue_settle`, `test_unreal_contract`).
-   - The reviewer's notes on the pin fixed (if not done in 1).
-   - Push it to main, then launch the -Full.
+1. **#155 first** (it unblocks the owner): the git-ignored folder(s) under `unreal/Content` where Fab content lands
+   (from Fab's docs, no editor), both .gitignore files, a check.py rule failing on any tracked file there (with its
+   test), sources.md's "Non-open art assets" columns; tell the coordinator the folder and the owner's steps. A .py
+   change: the full pytest gate. Read `world-builder/memory/research/2026-12-13-foliage-water-cars.md` first.
+2. **At the pause** (D108.10): land `wip/unreal-149` (#149 + #128's pin, reviewed), then run the -Full.
+   - Rebase it, then check.py, `decisions.py check`, the UE tests (`test_ue_importer_flow`, `test_ue_check_plan`,
+     `test_ue_experiment`, `test_ue_settle`, `test_unreal_contract`); push to main, then launch the -Full.
    - Expect nearly every view flagged: the pin sharpens every shot, and that full's shots become the baseline. The
-     run log's `screen percentage (was, pinned)` line tells what the session had.
+     run log's `screen percentage (was, pinned)` line tells what the session had. It cannot judge #41, #127 s3, #97,
+     #147 (pairs on 31b95c1 stand) nor #143 d7aadbb (D128.1): a -Full on main first would separate them.
+   - Compare its walks' `real_s` and verdicts with 9223d56's (PIE now draws at 100 %: at most 1.8x the pixels).
    - Verify #149 on the first full whose bytes changed: the run log's `pruned N earlier import folders` line, and
      no `Failed to load '/Game/Vuckfield/Regions/...` at the next editor start.
    - The wip worktree `scratchpad\unreal-s19\wt149` has a `build` junction: `cmd /c rmdir` it before removing it.
-3. Then the walks (21.9 min: 18 world walks 8.9 + 40 region walks 11.5), #54, #62.
+3. Then, in order: #156 (SLW under SM5 spike), #159 (PCG spike), #160 (driving prototype, after the owner claims
+   City Sample Vehicles), #161. stream-128 can retire (its question is answered: #128).
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.

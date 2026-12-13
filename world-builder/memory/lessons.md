@@ -1036,3 +1036,12 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-13 (unreal, -Quick on 31b95c1): jobs started before the launch time ran into the pipeline again. At the
   16:30 launch, town's full pytest (16:19) and buildings' town-centre build (16:21) were still running; two more began
   at 16:33 and 16:35. Town-centre took 806 s (741 on 73a3168). List `Win32_Process` at launch and record it.
+- **2026-12-13 (unreal, #128 review FAIL): test a new run step on the streamed path, the one every tier runs.**
+  `build_headless.ps1` starts -Quick, -Full and -Changed streamed. The pin's test drove the planned path, which only a
+  bare run takes, and a mutant that skipped the pin when streamed survived. This is the third time after #139 and #146.
+  Also, a decision's "the log will say" is a claim to check in the engine source before writing it: the "was" values
+  read the defaults in every session. Cost: two review rounds (15 and 12 min) and about 40 min of fixes.
+- 2026-12-13 (unreal, #128 re-review): test a PowerShell branch from the file, not a retyped copy. The lane drove
+  `build_headless.ps1`'s new baseline-keep branch through a retyped script, so four mutants of the file survived.
+  The test now reads the block by its markers and runs it with stubbed reporters (`test_a_full_whose_pin_failed_keeps
+  _the_baseline`); reuse that harness for any other build_headless block.
