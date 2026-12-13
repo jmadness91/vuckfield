@@ -919,3 +919,9 @@ one run); "a D number is not yours until it is on main" (D108.1).
   glbs fail there rather than skip, so the baseline failed (one rerun, ~3 min). Deselect them in the spec's TESTS
   (`--deselect tests/test_ue_importer_flow.py::<name>`; spec `scratchpad\unreal-s19\mut149_spec.py`). They still run
   in the checkout and in CI, which both have `build/`.
+- **2026-12-13 (unreal, #128): when every view differs by one factor, check the capture's resolution first.** Four
+  sessions of guesses (textures, eye adaptation, streaming) went to a far wood that looked sparse. The answer took one
+  5-minute experiment: the editor viewport's screen percentage, which each session chose for itself. Shots taken at
+  manual 100 % measured 7.99 against 4.56 at the session's default, in the same session (D128.1). Pin every setting the
+  capture path reads (the viewport's, not only the game's `r.ScreenPercentage`, which did nothing), and record what it
+  was before the pin.
