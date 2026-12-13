@@ -695,6 +695,11 @@ one run); "a D number is not yours until it is on main" (D108.1).
   start, while the PC is quiet; every later scan (#153's four) reads it.
 - 2026-12-13 (buildings, s21): one waiter at a time includes a foreground one. A second until-loop started while the
   first waited in the background, the harness moved it to the background too, and both polled one build.
+- 2026-12-13 (buildings, #148 push): `pushq.py` orders pipeline pushes only, so another lane's `unreal/`-and-docs
+  push can land inside your turn (8c51cdd, 19:49, after my 24-min gate): the push was rejected, and the rebase moved
+  #148 from 877fb74 to d48cd65 after the lane file named it. `git fetch` and `git log HEAD..origin/main` right
+  before the push; if what landed is not a pipeline input, rebase and run check.py and the tests it added (2 min)
+  rather than the gate again; write a SHA into the lane file only after the last rebase.
 
 ## Textures
 

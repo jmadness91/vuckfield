@@ -31,7 +31,8 @@ from the coordinator, 2026-12-13). Queue: `gh issue list --label lane:buildings`
 - #154 opened (shops set back from the street: a blank band, no door; 11 units).
 - Lessons (lessons.md, Buildings): a fallback redraws its whole class; captures are slow on a loaded PC; one
   waiter includes a foreground one; a predicate imitating the drawing (#148 review FAIL); an edited unpushed
-  decision doubles on rebase.
+  decision doubles on rebase; a non-pipeline push can land inside a pushq turn (fetch before pushing).
+  `wip/buildings-148` deleted (squashed into d48cd65); `wip/buildings-153` stays until #153 is ported.
 
 ## Next
 1. #157 parked cars: `cars.py`, `cars.json` per region; first slice Nursery Lane's drives and kerb and Highlands Car
