@@ -18,6 +18,11 @@ A variant is ops joined by '+', each undone before the next variant:
                          prop:HeightFog.fog_inscattering_luminance=0.5,0.6,0.7 (a colour or vector: 3 or 4 numbers);
                          prop:<label>.z=<cm> moves the actor itself. Set with editor notification so the renderer
                          sees it (the level is marked changed; nothing saves it)
+  mat:<text>=<material>  every slot of those components drawn with <material>: a name in MATERIALS (built here, in
+                         memory, never saved: #156's water candidates) or an asset path, e.g.
+                         mat:/water/StaticMeshes/=slw, mat:/water/StaticMeshes/=/Engine/EngineMaterials/WorldGridMaterial
+  plane:<x>,<y>,<z>,<size m>=<material>
+                         a flat square of that size (/Engine/BasicShapes/Plane) centred at x, y, z (cm), in <material>
 
 A settle sweep (spec "sweep": [[move_s, load_s], ...], #121) shoots no variants: at each view, the reference
 (spec "reference", REFERENCE) first and last and each pair between, every shot after a cut from the view a check
@@ -41,6 +46,10 @@ PRE_S = 6.0
 REFERENCE = (2.0, 10.0)
 
 
+_NUMBER = r"-?\d+(?:\.\d+)?"
+_MATERIAL = r"[A-Za-z0-9_]+|/[A-Za-z0-9_/.]+"
+
+
 def parse_variant(text):
     """'hide:crown_+cvar:r.X=0' -> [('hide', 'crown_'), ('cvar', 'r.X=0')]; 'base' -> []."""
     ops = []
@@ -48,12 +57,204 @@ def parse_variant(text):
         kind, _, arg = op.partition(":")
         if kind == "base" and not arg:
             continue
-        target, eq, _ = arg.partition("=")
-        if (kind not in ("hide", "noshadow", "nodf", "df", "cvar", "prop") or not arg or (kind in ("cvar", "prop") and not eq)
-                or (kind == "prop" and not re.fullmatch(r"[A-Za-z0-9_]+\.[a-z_]+", target))):
+        target, eq, value = arg.partition("=")
+        if (kind not in ("hide", "noshadow", "nodf", "df", "cvar", "prop", "mat", "plane") or not arg
+                or (kind in ("cvar", "prop") and not eq)
+                or (kind == "prop" and not re.fullmatch(r"[A-Za-z0-9_]+\.[a-z_]+", target))
+                or (kind in ("mat", "plane") and not re.fullmatch(_MATERIAL, value))  # also wants the "="
+                or (kind == "mat" and not target)
+                or (kind == "plane" and not re.fullmatch(",".join([_NUMBER] * 4), target))):
             raise ValueError(f"bad variant op {op!r} (see vuckfield_ue/experiment.py)")
         ops.append((kind, arg))
     return ops
+
+
+def materials_named(variants):
+    """The MATERIALS a list of parsed variants draws with, in first use order (built once, before any view)."""
+    out = []
+    for ops in variants:
+        for kind, arg in ops:
+            name = arg.partition("=")[2]
+            if kind in ("mat", "plane") and not name.startswith("/") and name not in out:
+                if name not in MATERIALS:
+                    raise ValueError(f"no experiment material {name!r} (has {sorted(MATERIALS)})")
+                out.append(name)
+    return out
+
+
+# #156's spike: water candidates, built in memory under MATERIAL_ROOT and never saved. Coefficients are per metre
+# here (Single Layer Water reads them per scene unit, cm: _water() divides by 100). A murky lowland river: a low
+# albedo (scattering / extinction), brown-green, and blue absorbed fastest.
+MATERIAL_ROOT = "/Game/VuckfieldExperiment"
+WATER_N = "/Engine/Functions/Engine_MaterialFunctions02/ExampleContent/Textures/water_n"
+MURKY_ALBEDO = (0.12, 0.11, 0.07)
+MURKY_COLOUR = (0.035, 0.032, 0.02)  # the opaque and translucent candidates' base colour
+MATERIALS = {
+    # name: (blend, shading, {settings}); "extinction" per metre (Single Layer Water), "ripples" a flowing normal
+    "slw": ("opaque", "water", {"extinction": (3.0, 3.0, 3.5), "ripples": True}),
+    "slw_murky": ("opaque", "water", {"extinction": (20.0, 20.0, 24.0), "ripples": True}),
+    "slw_flat": ("opaque", "water", {"extinction": (3.0, 3.0, 3.5), "ripples": False}),
+    "translucent": ("translucent", "lit", {"opacity": 0.85, "ripples": True}),
+    "opaque": ("opaque", "lit", {"ripples": True}),
+}
+
+
+def _new_material(name):
+    lib = unreal.EditorAssetLibrary
+    path = f"{MATERIAL_ROOT}/M_{name}"
+    if lib.does_asset_exist(path):
+        mat = lib.load_asset(path)
+        unreal.MaterialEditingLibrary.delete_all_material_expressions(mat)
+        return mat
+    return unreal.AssetToolsHelpers.get_asset_tools().create_asset(f"M_{name}", MATERIAL_ROOT, unreal.Material,
+                                                                   unreal.MaterialFactoryNew())
+
+
+def _node(mat, cls, x, y, **props):
+    n = unreal.MaterialEditingLibrary.create_material_expression(mat, cls, x, y)
+    for k, v in props.items():
+        n.set_editor_property(k, v)
+    return n
+
+
+def _link(a, a_out, b, b_in):
+    if not unreal.MaterialEditingLibrary.connect_material_expressions(a, a_out, b, b_in):
+        raise RuntimeError(f"could not connect {a.get_name()} {a_out or '(out)'} to {b.get_name()} {b_in or '(in)'}")
+
+
+def _out(node, out, prop):
+    if not unreal.MaterialEditingLibrary.connect_material_property(node, out, getattr(unreal.MaterialProperty, prop)):
+        raise RuntimeError(f"could not connect {node.get_name()} to {prop}")
+
+
+def _ripples(mat, tile_m=4.0, flow_m_s=(0.3, 0.0), cycle_s=2.0, strength=0.6):
+    """A flowing world-space normal (the water mesh has no UVs, so no tangents): the water normal map at world XY /
+    tile_m, in two phases half a cycle apart, each panned along flow_m_s and faded out as it jumps back (the flowmap
+    technique #156 plans, with one flow for the whole surface); strength flattens it towards straight up."""
+    m, X = unreal, -2400
+    tex = unreal.load_asset(WATER_N)
+    if tex is None:
+        raise RuntimeError(f"no {WATER_N}")
+    normal = tex.get_editor_property("compression_settings") == m.TextureCompressionSettings.TC_NORMALMAP
+    wp = _node(mat, m.MaterialExpressionWorldPosition, X, 0)
+    xy = _node(mat, m.MaterialExpressionComponentMask, X + 200, 0, r=True, g=True, b=False, a=False)
+    uv = _node(mat, m.MaterialExpressionMultiply, X + 400, 0, const_b=1.0 / (tile_m * 100.0))
+    t = _node(mat, m.MaterialExpressionTime, X, 300)
+    tc = _node(mat, m.MaterialExpressionMultiply, X + 200, 300, const_b=1.0 / cycle_s)
+    p0 = _node(mat, m.MaterialExpressionFrac, X + 400, 250)
+    half = _node(mat, m.MaterialExpressionAdd, X + 400, 350, const_b=0.5)
+    p1 = _node(mat, m.MaterialExpressionFrac, X + 600, 350)
+    per_cycle = _node(mat, m.MaterialExpressionConstant2Vector, X + 400, 500,
+                      r=flow_m_s[0] * cycle_s / tile_m, g=flow_m_s[1] * cycle_s / tile_m)
+    _link(wp, "", xy, "")
+    _link(xy, "", uv, "A")
+    _link(t, "", tc, "A")
+    _link(tc, "", p0, "")
+    _link(tc, "", half, "A")
+    _link(half, "", p1, "")
+    samples = []
+    for k, (phase, y) in enumerate(((p0, 0), (p1, 250))):
+        off = _node(mat, m.MaterialExpressionMultiply, X + 800, y + 100)
+        at = _node(mat, m.MaterialExpressionSubtract, X + 1000, y)
+        _link(per_cycle, "", off, "A")
+        _link(phase, "", off, "B")
+        _link(uv, "", at, "A")
+        _link(off, "", at, "B")
+        if k:  # the second phase samples elsewhere in the map, so the two never line up
+            shifted = _node(mat, m.MaterialExpressionAdd, X + 1100, y + 60, const_b=0.5)
+            _link(at, "", shifted, "A")
+            at = shifted
+        s = _node(mat, m.MaterialExpressionTextureSample, X + 1250, y, texture=tex,
+                  sampler_type=m.MaterialSamplerType.SAMPLERTYPE_NORMAL if normal else
+                  m.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        _link(at, "", s, "UVs")
+        samples.append(s)
+    twice = _node(mat, m.MaterialExpressionMultiply, X + 800, 600, const_b=2.0)
+    centred = _node(mat, m.MaterialExpressionSubtract, X + 1000, 600, const_b=1.0)
+    weight = _node(mat, m.MaterialExpressionAbs, X + 1200, 600)
+    _link(p0, "", twice, "A")
+    _link(twice, "", centred, "A")
+    _link(centred, "", weight, "")
+    mix = _node(mat, m.MaterialExpressionLinearInterpolate, X + 1500, 100)
+    _link(samples[0], "RGB", mix, "A")
+    _link(samples[1], "RGB", mix, "B")
+    _link(weight, "", mix, "Alpha")
+    if not normal:  # a colour-compressed map holds 0..1: unpack to -1..1
+        unpacked = _node(mat, m.MaterialExpressionMultiply, X + 1650, 100, const_b=2.0)
+        shifted = _node(mat, m.MaterialExpressionSubtract, X + 1800, 100, const_b=1.0)
+        _link(mix, "", unpacked, "A")
+        _link(unpacked, "", shifted, "A")
+        mix = shifted
+    up = _node(mat, m.MaterialExpressionConstant3Vector, X + 1800, 300, constant=m.LinearColor(0.0, 0.0, 1.0, 1.0))
+    flat = _node(mat, m.MaterialExpressionLinearInterpolate, X + 2000, 100, const_alpha=strength)
+    _link(up, "", flat, "A")
+    _link(mix, "", flat, "B")
+    mat.set_editor_property("tangent_space_normal", False)
+    _out(flat, "", "MP_NORMAL")
+    return {"normal_map": WATER_N, "normal_compressed": normal, "tile_m": tile_m, "flow_m_s": list(flow_m_s),
+            "cycle_s": cycle_s, "strength": strength}
+
+
+def water_coefficients(extinction_per_m, albedo=MURKY_ALBEDO):
+    """Single Layer Water's (scattering, absorption) per cm from an extinction per metre and an albedo (the share of
+    extinction that scatters): scattering + absorption = extinction."""
+    scattering = [a * e / 100.0 for a, e in zip(albedo, extinction_per_m)]
+    return scattering, [e / 100.0 - s for e, s in zip(extinction_per_m, scattering)]
+
+
+def _constant(mat, value, x, y):
+    if isinstance(value, (tuple, list)):
+        return _node(mat, unreal.MaterialExpressionConstant3Vector, x, y, constant=unreal.LinearColor(*value, 1.0))
+    return _node(mat, unreal.MaterialExpressionConstant, x, y, r=float(value))
+
+
+def build_material(name):
+    """MATERIALS[name], built in memory (never saved), compiled; returns (material, what it is, for the summary)."""
+    blend, shading, settings = MATERIALS[name]
+    m, mel = unreal, unreal.MaterialEditingLibrary
+    mat = _new_material(name)
+    info = {"name": name, "path": mat.get_path_name(), "blend": blend, "shading": shading}
+    mat.set_editor_property("blend_mode", m.BlendMode.BLEND_TRANSLUCENT if blend == "translucent" else
+                            m.BlendMode.BLEND_OPAQUE)
+    mat.set_editor_property("shading_model", m.MaterialShadingModel.MSM_SINGLE_LAYER_WATER if shading == "water" else
+                            m.MaterialShadingModel.MSM_DEFAULT_LIT)
+    _out(_constant(mat, 0.255, -300, 100), "", "MP_SPECULAR")  # F0 0.02, water's
+    _out(_constant(mat, 0.05, -300, 200), "", "MP_ROUGHNESS")
+    if shading == "water":
+        scattering, absorption = water_coefficients(settings["extinction"])
+        _out(_constant(mat, (0.0, 0.0, 0.0), -300, 0), "", "MP_BASE_COLOR")
+        _out(_constant(mat, 0.0, -300, 300), "", "MP_OPACITY")  # no top layer (foam): the water is all visible
+        water = _node(mat, m.MaterialExpressionSingleLayerWaterMaterialOutput, 300, 600)
+        _link(_constant(mat, tuple(scattering), 0, 500), "", water, "ScatteringCoefficients")
+        _link(_constant(mat, tuple(absorption), 0, 650), "", water, "AbsorptionCoefficients")
+        _link(_constant(mat, 0.1, 0, 800), "", water, "PhaseG")
+        info.update(scattering_per_cm=scattering, absorption_per_cm=absorption)
+    else:
+        _out(_constant(mat, MURKY_COLOUR, -300, 0), "", "MP_BASE_COLOR")
+        if blend == "translucent":
+            mat.set_editor_property("translucency_lighting_mode",
+                                    m.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+            mat.set_editor_property("allow_front_layer_translucency", True)
+            _out(_constant(mat, settings["opacity"], -300, 300), "", "MP_OPACITY")
+            info["opacity"] = settings["opacity"]
+    if settings.get("ripples"):
+        info["ripples"] = _ripples(mat)
+    info["compile_errors"] = [str(e) for e in mel.recompile_material(mat)]  # on the editor's shader platform
+    return mat, info
+
+
+def material_stats(mat):
+    """What the compiled material costs (0 instructions: it did not compile) and the shader types it holds (a water
+    material's base pass is its own), for the summary."""
+    mel = unreal.MaterialEditingLibrary
+    s = mel.get_statistics(mat)
+    out = {k: s.get_editor_property(k) for k in ("num_pixel_shader_instructions", "num_vertex_shader_instructions",
+                                                 "num_pixel_texture_samples")}
+    types = sorted({str(d.get_editor_property("shader_type_name")) for d in mel.list_shaders(mat)})
+    out["shaders"] = len(types)
+    out["water_shader_types"] = [t for t in types if "water" in t.lower()]
+    out["base_pass_types"] = [t for t in types if "basepass" in t.lower()][:12]
+    return out
 
 
 def slug(text):
@@ -129,10 +330,53 @@ def _prop(arg):
     return lambda: comp.set_editor_property(name, old)
 
 
+_BUILT = {}  # MATERIALS name -> material, built once a session (the level load's garbage collection is behind us)
+
+
+def _material(name):
+    if name.startswith("/"):
+        mat = unreal.load_asset(name)
+        if mat is None:
+            raise RuntimeError(f"no material {name}")
+        return mat
+    return _BUILT[name]
+
+
+def _mat(arg):
+    text, _, name = arg.partition("=")
+    mat = _material(name)
+    comps = _components(text)
+    old = [[c.get_material(i) for i in range(c.get_num_materials())] for c in comps]
+    for c, slots in zip(comps, old):
+        for i in range(len(slots)):
+            c.set_material(i, mat)
+    unreal.log(f"VUCKFIELD EXPERIMENT mat: {sum(map(len, old))} slots of {len(comps)} components on {name}")
+    return lambda: [c.set_material(i, m) for c, slots in zip(comps, old) for i, m in enumerate(slots)]
+
+
+def _plane(arg):
+    where, _, name = arg.partition("=")
+    x, y, z, size_m = (float(v) for v in where.split(","))
+    mesh = unreal.load_asset("/Engine/BasicShapes/Plane")  # 100 cm square, facing up
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    actor = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(x, y, z), unreal.Rotator(0, 0, 0))
+    comp = actor.get_editor_property("static_mesh_component")
+    comp.set_mobility(unreal.ComponentMobility.MOVABLE)
+    comp.set_static_mesh(mesh)
+    comp.set_material(0, _material(name))
+    actor.set_actor_scale3d(unreal.Vector(size_m, size_m, 1.0))
+    unreal.log(f"VUCKFIELD EXPERIMENT plane: {size_m} m at {x}, {y}, {z} in {name}")
+    return lambda: eas.destroy_actor(actor)
+
+
 def _apply(kind, arg):
     """Apply one op, through runtime setters where there are any (prop: the editor's own); return its undo."""
     if kind == "prop":
         return _prop(arg)
+    if kind == "mat":
+        return _mat(arg)
+    if kind == "plane":
+        return _plane(arg)
     if kind == "cvar":
         name, value = arg.split("=", 1)
         old = unreal.SystemLibrary.get_console_variable_float_value(name)
@@ -294,6 +538,7 @@ def _steps(spec, summary):
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
     variants = [(v, parse_variant(v)) for v in spec["variants"]]  # fail on a typo before anything loads
+    needed = materials_named([ops for _, ops in variants])
     if spec.get("sweep"):
         sweep_runs(spec["sweep"], spec.get("reference", REFERENCE))  # likewise
     if spec.get("passes"):
@@ -308,6 +553,26 @@ def _steps(spec, summary):
     les.editor_set_viewport_realtime(True)
     les.editor_set_game_view(True)
     yield _after(3.0)
+    if needed:  # after the level load: its garbage collection would take materials nothing saved or references
+        summary["materials"] = []
+        summary["cvars"] = {n: unreal.SystemLibrary.get_console_variable_int_value(n) for n in (
+            "r.Water.SingleLayer", "r.Water.SingleLayer.Reflection",
+            "r.Lumen.TranslucencyReflections.FrontLayer.Enable")}
+        for name in needed:
+            try:
+                _BUILT[name], info = build_material(name)
+            except Exception as exc:  # noqa: BLE001 - this material's variants are not shot (no _BUILT entry); the rest are
+                info = {"name": name, "error": f"{type(exc).__name__}: {exc}"}
+                unreal.log_error(f"VUCKFIELD EXPERIMENT material {name}: {traceback.format_exc()}")
+            summary["materials"].append(info)
+        unreal.AutomationLibrary.finish_loading_before_screenshot()  # compiles their shaders before any shot
+        for info in summary["materials"]:
+            if info["name"] in _BUILT:
+                try:
+                    info["stats"] = material_stats(_BUILT[info["name"]])
+                except Exception as exc:  # noqa: BLE001 - a statistic we could not read; the shots still answer
+                    info["stats_error"] = f"{type(exc).__name__}: {exc}"
+            unreal.log(f"VUCKFIELD EXPERIMENT material {info['name']}: {info}")
     if spec.get("sweep"):
         yield from _sweep(spec, summary, views, before, out_dir)
         return
@@ -330,6 +595,8 @@ def _steps(spec, summary):
                                              "error": f"{type(exc).__name__}: {exc}"})
                     unreal.log_error(f"VUCKFIELD EXPERIMENT {vid} [{i}] {name}: {exc}")
                     continue
+                if any(kind in ("mat", "plane") for kind, _ in ops):  # a new mesh and material pair: its shaders
+                    unreal.AutomationLibrary.finish_loading_before_screenshot()
                 yield _after(settle)
                 file = os.path.join(out_dir, f"{vid}--{i}-{slug(name)}.png")
                 since = time.time()

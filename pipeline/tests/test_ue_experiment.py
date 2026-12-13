@@ -37,6 +37,68 @@ def test_a_property_variant_names_an_actor_and_its_property(experiment):
         ("prop", "HeightFog.fog_inscattering_luminance=0.5,0.6,0.7")]
 
 
+def test_a_material_variant_names_meshes_and_a_material(experiment):
+    assert experiment.parse_variant("mat:/water/StaticMeshes/=slw") == [("mat", "/water/StaticMeshes/=slw")]
+    assert experiment.parse_variant("mat:/water/=/Engine/EngineMaterials/WorldGridMaterial") == [
+        ("mat", "/water/=/Engine/EngineMaterials/WorldGridMaterial")]
+    assert experiment.parse_variant("hide:/water/StaticMeshes/+plane:-14600,44600.5,1648,20=slw_murky") == [
+        ("hide", "/water/StaticMeshes/"), ("plane", "-14600,44600.5,1648,20=slw_murky")]
+    assert experiment.parse_variant("mat:/water/=translucent+cvar:r.Lumen.TranslucencyReflections.FrontLayer.Enable=1") == [
+        ("mat", "/water/=translucent"), ("cvar", "r.Lumen.TranslucencyReflections.FrontLayer.Enable=1")]
+
+
+@pytest.mark.parametrize("bad", ["mat:/water/", "mat:=slw", "mat:/water/=", "mat:/water/=sl w", "mat:/water/=slw!",
+                                 "plane:1,2,3=slw", "plane:1,2,3,x=slw", "plane:1,2,3,4,5=slw", "plane:1,2,3,4=",
+                                 "plane:1,2,3,4"])
+def test_a_typo_in_a_material_variant_is_refused(experiment, bad):
+    with pytest.raises(ValueError):
+        experiment.parse_variant(bad)
+
+
+def test_the_materials_a_run_draws_with_are_named_once_in_first_use_order(experiment):
+    ops = [experiment.parse_variant(v) for v in (
+        "base", "mat:/water/=/Engine/EngineMaterials/WorldGridMaterial", "mat:/water/=slw_murky",
+        "hide:/water/+plane:1,2,3,4=slw", "mat:/water/=slw_murky", "mat:/water/=opaque")]
+    assert experiment.materials_named(ops) == ["slw_murky", "slw", "opaque"]
+    assert experiment.materials_named([experiment.parse_variant("hide:crown_")]) == []
+    with pytest.raises(ValueError, match="no experiment material 'slw_typo'"):
+        experiment.materials_named([experiment.parse_variant("mat:/water/=slw_typo")])
+
+
+def test_water_coefficients_split_the_extinction_by_the_albedo_per_cm(experiment):
+    scattering, absorption = experiment.water_coefficients((3.0, 3.0, 3.5), albedo=(0.2, 0.1, 0.0))
+    assert scattering == pytest.approx([0.006, 0.003, 0.0])
+    assert absorption == pytest.approx([0.024, 0.027, 0.035])
+    for name, (_, shading, settings) in experiment.MATERIALS.items():  # every water candidate: a murky river
+        if shading == "water":
+            s, a = experiment.water_coefficients(settings["extinction"])
+            assert all(x > 0 for x in s + a), name
+            assert [x + y for x, y in zip(s, a)] == pytest.approx([e / 100 for e in settings["extinction"]])
+
+
+def test_a_material_variant_draws_every_slot_and_its_undo_puts_each_back(experiment, monkeypatch):
+    class Comp:
+        def __init__(self, *slots):
+            self.slots = list(slots)
+
+        def get_num_materials(self):
+            return len(self.slots)
+
+        def get_material(self, i):
+            return self.slots[i]
+
+        def set_material(self, i, m):
+            self.slots[i] = m
+
+    a, b = Comp("M_water"), Comp("M_a", "M_b")
+    monkeypatch.setattr(experiment, "_components", lambda text: [a, b] if text == "/water/" else [])
+    monkeypatch.setattr(experiment, "_BUILT", {"slw": "M_slw"})
+    undo = experiment._apply("mat", "/water/=slw")
+    assert (a.slots, b.slots) == (["M_slw"], ["M_slw", "M_slw"])
+    undo()
+    assert (a.slots, b.slots) == (["M_water"], ["M_a", "M_b"])
+
+
 @pytest.mark.parametrize("bad", ["hid:crown_", "hide:", "cvar:r.X", "base:x", "", "prop:HeightFog=1",
                                  "prop:HeightFog.fog_density", "prop:.fog_density=1"])
 def test_a_typo_in_a_variant_is_refused(experiment, bad):
