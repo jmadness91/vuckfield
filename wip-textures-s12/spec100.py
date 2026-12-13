@@ -1,0 +1,28 @@
+TESTS = ["tests/test_roof_covers.py", "-k", "not built_roofs"]
+R = "vuckfield/roofs.py"
+MUTANTS = [
+    ("M1 side 0", R, "CAP_SIDE_M = 0.03 ", "CAP_SIDE_M = 0.0 "),
+    ("M2 side half a mm", R, "CAP_SIDE_M = 0.03 ", "CAP_SIDE_M = 0.0005 "),
+    ("M3 one probe a segment", R, "CAP_STEP_M = 0.1 ", "CAP_STEP_M = 100.0 "),
+    ("M4 no left probe", R, "ok = ((_beside(slopes, mids + CAP_SIDE_M * left, pi) < z)", "ok = ((True)"),
+    ("M5 no right probe", R, "& (_beside(slopes, mids - CAP_SIDE_M * left, pj) < z))", "& True)"),
+    ("M6 tolerance sign", R, "z = _plane_z(pi, mids) - 1e-3", "z = _plane_z(pi, mids) + 1e-3"),
+    ("M7 past the outline never falls", R, "return np.where(np.isfinite(z), z, _plane_z(own, pts))",
+     "return np.where(np.isfinite(z), z, np.inf)"),
+    ("M8 short lines per slope", R, "if not any(frozenset((_key(a), _key(b))) in long_ for a, b in zip(c[:-1], c[1:])):",
+     "if np.linalg.norm(np.diff(c, axis=0), axis=1).sum() < CAP_MIN_LINE_M:"),
+    ("M9 no tiny segments", R, "CAP_TINY_M = 0.005 ", "CAP_TINY_M = 0.0 "),
+    ("M10 tiny piece's own width", R, "d[s] = float((o[s] - c[s]) @ nrm[s])", "d[s] = d[s]"),
+    ("M11 tiny pieces dropped", R, "if d[s] < CAP_TINY_M:", "if d[s] < 1e9:"),
+    ("M12 no step faces", R, "bottom = np.minimum(top, np.min(across, axis=0)) if across else top", "bottom = top"),
+    ("M13 line ends off the first segment", R,
+     "o[0], o[-1] = c[0] + normals[first] * d[first], c[-1] + normals[last] * d[last]",
+     "o[0], o[-1] = c[0] + normals[0] * d[0], c[-1] + normals[-1] * d[-1]"),
+    ("M14 previous long segment off by one", R, "p = max((s for s in long_ if s < i), default=None)",
+     "p = max((s for s in long_ if s < i - 1), default=None)"),
+    ("M15 next long segment off by one", R, "q = min((s for s in long_ if s >= i), default=None)",
+     "q = min((s for s in long_ if s > i), default=None)"),
+    ("M16 step faces everywhere", R, "if (top - bottom).max() < 1e-3:", "if False:"),
+    ("M17 lowest across", R, "bottom = np.minimum(top, np.min(across, axis=0)) if across else top",
+     "bottom = np.minimum(top, np.max(across, axis=0)) if across else top"),
+]
