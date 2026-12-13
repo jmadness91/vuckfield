@@ -31,6 +31,13 @@ the outline's vertices and its crossings of the terrain's lattice (grid lines an
 the mesh's outline vertices, read on the unclipped outline up to BANK_REACH_M past the region, so both sides of a
 seam hold their water down alike. Within a terrain triangle water and ground are both planar, so the bound holds
 along every edge, not only at vertices.
+
+Each vertex carries its flow in COLOR_0 (#156, D156.2), for a material that pans a normal map along it (Unreal's
+M_Water): the direction of the waterway that sets its level, downstream along its line (the line's chord CHORD_M either
+side of the vertex's nearest point, so the line's kinks do not crease the flow), at a speed typical of its kind
+(SPEED_MPS). Not from the level's fall: over the 50-100 m a region reads alike with its neighbour, the LIDAR's fall is
+noise (a third of the stations read the river rising), and the fitted level's is a staircase each region fits over its
+own reach. Ponds and water no waterway reaches stand still. flow_colours() gives the encoding.
 """
 from __future__ import annotations
 
@@ -58,6 +65,11 @@ BANK_TOL_M = 0.1         # the surface stands at most LIFT_M + this above the dr
 BANK_SLOPE = 0.25        # and rises at most this much per metre away from a bank
 BANK_REACH_M = 8.0       # banks further away hold nothing down
 WIDTH_M = {"river": 6.0, "canal": 6.0, "stream": 2.0, "ditch": 1.0, "drain": 1.0}
+# Flow (#156): a lowland river's and its brooks' ordinary flow, m/s (Unreal's spike panned the Uck at 0.3)
+SPEED_MPS = {"river": 0.4, "canal": 0.1, "stream": 0.3, "ditch": 0.15, "drain": 0.15}
+DEFAULT_SPEED_MPS = 0.2
+SPEED_SCALE_MPS = 1.0    # COLOR_0's blue is speed / this
+CHORD_M = 4.0            # a vertex flows along its line's chord this far either side of its nearest point
 AREA_TAGS = (("natural", "water"), ("waterway", "riverbank"), ("landuse", "reservoir"), ("landuse", "basin"))
 
 
@@ -73,6 +85,11 @@ def width(way: Way) -> float | None:
         except ValueError:
             pass
     return WIDTH_M.get(way.tags.get("waterway", ""))
+
+
+def speed(way: Way) -> float:
+    """A waterway's speed in m/s, by kind (#156)."""
+    return SPEED_MPS.get(way.tags.get("waterway", ""), DEFAULT_SPEED_MPS)
 
 
 def _fit(c: np.ndarray, z: np.ndarray, pins: list[tuple[float, float]]) -> tuple[np.ndarray, np.ndarray]:
@@ -111,10 +128,13 @@ class Profile:
     """Water level along one waterway, falling (never rising) in its direction of flow. edges: lines (the region's
     seams with its world neighbours) where the level is pinned so that the neighbour across meets it (#37)."""
 
-    def __init__(self, line: LineString, half_width: float, surface, edges=None, way_line: LineString | None = None):
+    def __init__(self, line: LineString, half_width: float, surface, edges=None, way_line: LineString | None = None,
+                 speed_mps: float = DEFAULT_SPEED_MPS):
         """way_line: the whole waterway `line` was cut from. Stations are placed every STEP_M from its start, not the
         piece's, so neighbours, whose pieces start in different places, read the same stations and fit the same
-        level between two pins (#50: 2.3 cm apart at the Uck and Framfield Stream confluence on E 547900)."""
+        level between two pins (#50: 2.3 cm apart at the Uck and Framfield Stream confluence on E 547900).
+        speed_mps: how fast it flows (speed())."""
+        self.speed = speed_mps
         start = way_line.project(Point(line.coords[0])) if way_line is not None else 0.0
         total = way_line.length if way_line is not None else line.length
         raw = self._raw(line, half_width, surface)
@@ -165,6 +185,14 @@ class Profile:
         c = shapely.line_locate_point(self.line, shapely.points(np.asarray(e, float), np.asarray(n, float)))
         return np.interp(c, self.c, self.z)
 
+    def direction(self, c) -> np.ndarray:
+        """(k, 2) unit vectors east, north at chainages c: downstream along the line's chord CHORD_M either side."""
+        c = np.asarray(c, float)  # shapely holds a distance past the end to the end, but counts a negative one from it
+        a = shapely.get_coordinates(shapely.line_interpolate_point(self.line, np.maximum(c - CHORD_M, 0.0)))
+        b = shapely.get_coordinates(shapely.line_interpolate_point(self.line, c + CHORD_M))
+        d = b - a
+        return d / np.maximum(np.linalg.norm(d, axis=1), 1e-12)[:, None]
+
 
 def build(region: Region, ways: list[Way], surface, beyond=None,
           seams=None) -> tuple[list[Polygon], list[Profile], list]:
@@ -181,7 +209,8 @@ def build(region: Region, ways: list[Way], surface, beyond=None,
         for part in getattr(line, "geoms", [line]):
             if isinstance(part, LineString) and part.length > 2 * STEP_M:
                 profiles.append(Profile(part, width(w) / 2, beyond if beyond is not None else surface,
-                                        edges=seams if beyond is not None else None, way_line=w.line()))
+                                        edges=seams if beyond is not None else None, way_line=w.line(),
+                                        speed_mps=speed(w)))
     flats = []  # (polygon, level): water areas no waterway runs through (ponds, reservoirs)
     for a in areas:
         poly = a.polygon()
@@ -266,20 +295,51 @@ def held_down(e: np.ndarray, n: np.ndarray, z: np.ndarray, bank: np.ndarray) -> 
     return np.minimum(z, lowest)
 
 
+def _nearest(e: np.ndarray, n: np.ndarray, profiles: list[Profile]) -> np.ndarray:
+    """Index into profiles of the waterway nearest each point within SEARCH_M (the first of equals; -1: none)."""
+    best, which = np.full(e.shape, np.inf), np.full(e.shape, -1)
+    pts = shapely.points(e, n)
+    for i, p in enumerate(profiles):
+        d = shapely.distance(p.line, pts)
+        use = (d < best) & (d < SEARCH_M)
+        which[use], best[use] = i, d[use]
+    return which
+
+
 def level(e: np.ndarray, n: np.ndarray, profiles: list[Profile], flats: list, surface) -> np.ndarray:
     e, n = np.asarray(e, float), np.asarray(n, float)
     z = np.asarray(surface.sample(e, n), float).copy()
-    best = np.full(e.shape, np.inf)
-    pts = shapely.points(e, n)
-    for p in profiles:  # nearest waterway within SEARCH_M sets the level
-        d = shapely.distance(p.line, pts)
-        use = (d < best) & (d < SEARCH_M)
-        if use.any():
+    which = _nearest(e, n, profiles)  # the nearest waterway within SEARCH_M sets the level
+    for i, p in enumerate(profiles):
+        if (use := which == i).any():
             z[use] = p.at(e[use], n[use])
-            best[use] = d[use]
     for poly, flat in flats:  # a pond keeps its own level even beside a river
         z[shapely.intersects_xy(poly, e, n)] = flat  # includes its outline: no lip of river level round the edge
     return z
+
+
+def flow(e: np.ndarray, n: np.ndarray, profiles: list[Profile], flats: list) -> np.ndarray:
+    """(k, 3) each point's flow: east and north (a unit vector; 0, 0 where it stands still) and speed in m/s. Water
+    flows as the waterway that sets its level (level()) runs there; ponds and water no waterway reaches stand still."""
+    e, n = np.asarray(e, float), np.asarray(n, float)
+    out = np.zeros((len(e), 3))
+    which = _nearest(e, n, profiles)
+    for i, p in enumerate(profiles):
+        if (use := which == i).any():
+            c = shapely.line_locate_point(p.line, shapely.points(e[use], n[use]))
+            out[use, :2], out[use, 2] = p.direction(c), p.speed
+    for poly, _ in flats:
+        out[shapely.intersects_xy(poly, e, n)] = 0.0
+    return out
+
+
+def flow_colours(f: np.ndarray) -> np.ndarray:
+    """(k, 4) uint8 COLOR_0 (glTF: linear, 0-255 for 0-1) of flows (flow()), in Unreal's axes (+X east, +Y south, as
+    the UVs' u and v): red 0.5 + 0.5 x east, green 0.5 + 0.5 x south, blue speed / SPEED_SCALE_MPS (at most 1),
+    alpha 1. Still water is (0.5, 0.5, 0, 1)."""
+    f = np.asarray(f, float).reshape(-1, 3)
+    c = np.column_stack([0.5 + 0.5 * f[:, 0], 0.5 - 0.5 * f[:, 1], f[:, 2] / SPEED_SCALE_MPS, np.ones(len(f))])
+    return np.round(np.clip(c, 0.0, 1.0) * 255).astype(np.uint8)
 
 
 def water_mesh(region: Region, pieces: list[Polygon], profiles: list[Profile], flats: list, surface,
@@ -302,7 +362,8 @@ def water_mesh(region: Region, pieces: list[Polygon], profiles: list[Profile], f
     f[n[:, 2] < 0] = f[n[:, 2] < 0][:, ::-1]  # face up
     m = trimesh.Trimesh(v3, f, process=False)
     m = trimesh.Trimesh(m.vertices, m.faces[sliver_free(m.triangles, m.area_faces)], process=False)
-    m = meshes._finish(m, "water", uv_m=np.column_stack([x, y]))
+    m = meshes._finish(m, "water", uv_m=np.column_stack([x, y]),
+                       colours=flow_colours(flow(v2[:, 0], v2[:, 1], profiles, flats)))  # #156
     # Water lies level and is lit as level: every vertex's normal points straight up (glTF +y). Averaged from its
     # faces, a fold where an edge is held down to its bank (two steep faces back to back, mostly under the ground)
     # turned vertex normals against their faces (43 in the world, up to 6.2 m^2; 16 more than 120 deg off, to dot -1).

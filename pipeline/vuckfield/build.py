@@ -315,8 +315,10 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     water_near = water.outline(ways, shapely.box(region.min_e, region.min_n, region.max_e, region.max_n).buffer(
         trees.SEARCH_PAST_M, join_style="mitre"))  # trunks keep out of it, a seam's too (#57)
     if water_mesh is not None:
-        # Flat-coloured (no texture) and no collision: the walker wades on the bed, not the surface.
-        files["water"] = {**_export([water_mesh], out / "water.glb", "Water"), "untextured": True, "collision": False}
+        # Flat-coloured (no texture) and no collision: the walker wades on the bed, not the surface. Its flow is in
+        # COLOR_0 (water.flow_colours, #156): blue is speed / speed_scale_mps.
+        files["water"] = {**_export([water_mesh], out / "water.glb", "Water"), "untextured": True, "collision": False,
+                          "flow": {"attribute": "COLOR_0", "speed_scale_mps": water.SPEED_SCALE_MPS}}
     rail_parts, rail_counts, rail_ground = rail.build(ways, region, surface, dsm, beyond)  # track, platforms (#10)
     if rail_parts:
         files["rail"] = _export(rail_parts, out / "rail.glb", "Rail")

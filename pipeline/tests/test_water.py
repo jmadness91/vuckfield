@@ -103,6 +103,7 @@ def test_town_centre_has_the_river_and_nursery_lane_none():
     nl = json.loads((ROOT / "build" / "regions" / "nursery-lane" / "manifest.json").read_text())
     w = tc["files"]["water"]
     assert w["untextured"] and not w["collision"] and 13 < w["bounds_local_m"]["z"][0] < 17
+    assert w["flow"] == {"attribute": "COLOR_0", "speed_scale_mps": water.SPEED_SCALE_MPS}  # #156: for M_Water
     assert "water" not in nl["files"]
 
 
@@ -241,3 +242,130 @@ def test_water_is_lit_as_level():
     assert np.allclose(m.vertex_normals, [0.0, 1.0, 0.0])
     up = m.face_normals[:, 1] >= 0  # and every face still faces up
     assert up.all()
+
+
+class Slope:
+    """A channel 6 m wide along n = 50 whose floor falls 1 m per km westward (20 m at e = 200) between banks at 25 m,
+    and a pond (e 20..40, n 75..90) whose floor is 12 m."""
+
+    def sample(self, e, n):
+        e, n = np.asarray(e, float), np.asarray(n, float)
+        z = np.where(np.abs(n - 50) < 3, 20.0 - 0.001 * (200.0 - e), 25.0)
+        z = np.where((e > 20) & (e < 40) & (n > 75) & (n < 90), 12.0, z)
+        return z if z.ndim else float(z)
+
+
+def test_water_flows_down_its_line_at_its_kinds_speed():
+    """#156: every vertex of the river carries its flow in COLOR_0: west (downstream along its line, here drawn that
+    way), at a river's speed; the pond beside it, within SEARCH_M of the river, stands still."""
+    r, surf = region(), Slope()
+    pieces, profiles, flats = water.build(r, [RIVER, POND], surf)
+    (p,) = profiles
+    v = water.SPEED_MPS["river"]
+    assert v == 0.4 and p.speed == v
+    m = water.water_mesh(r, pieces, profiles, flats, surf)
+    colour = m.visual.vertex_attributes["color"]
+    assert colour.shape == (len(m.vertices), 4) and colour.dtype == np.uint8
+    e, n = m.vertices[:, 0] + r.origin_e, -m.vertices[:, 2] + r.origin_n
+    river = np.abs(n - 50) < 3.01
+    pond = (e >= 20) & (e <= 40) & (n >= 75) & (n <= 90)
+    assert river.sum() > 100 and pond.sum() > 50 and (river | pond).all()
+    f = water.flow(e, n, profiles, flats)
+    assert f[river] == pytest.approx(np.tile([-1.0, 0.0, v], (river.sum(), 1)))
+    assert (colour[river] == [0, 128, 102, 255]).all()  # 0.4 m/s of SPEED_SCALE_MPS 1: 102 / 255
+    near = pond & (np.abs(n - 50) < water.SEARCH_M)  # the river's nearest-waterway rule reaches it; the pond wins
+    assert near.sum() > 10 and (f[pond] == 0).all() and (colour[pond] == [128, 128, 0, 255]).all()
+
+
+def test_a_line_drawn_against_the_flow_flows_downhill_at_its_kinds_speed():
+    """A stream OSM draws uphill (east, against the channel's fall) flows west, as its level falls; a stream runs at
+    a stream's speed, a kind with none of its own at DEFAULT_SPEED_MPS."""
+    stream = Way(8, {"waterway": "stream"}, [(0.0, 50.0), (200.0, 50.0)])
+    assert water.SPEED_MPS == {"river": 0.4, "canal": 0.1, "stream": 0.3, "ditch": 0.15, "drain": 0.15}  # D156.2
+    assert water.speed(stream) == water.SPEED_MPS["stream"]
+    assert water.speed(Way(9, {"waterway": "drain"}, [])) == 0.15
+    assert water.speed(Way(9, {"waterway": "weir"}, [])) == water.DEFAULT_SPEED_MPS == 0.2
+    r, surf = region(), Valley()  # 18 m east of the weir at e = 100, 15 m west of it
+    pieces, (p,), flats = water.build(r, [stream], surf)
+    assert p.speed == 0.3
+    e, n = np.array([20.0, 100.0, 180.0]), np.full(3, 50.0)
+    assert water.flow(e, n, [p], flats) == pytest.approx(np.tile([-1.0, 0.0, 0.3], (3, 1)))
+    still = water.flow(np.array([100.0]), np.array([50.0 + water.SEARCH_M + 1]), [p], flats)
+    assert (still == 0).all()  # past SEARCH_M no waterway sets its level or its flow
+
+
+def test_each_point_flows_with_the_waterway_nearest_it():
+    """Where a stream (south along e = 150, on level ground) joins the river (west along n = 50), each point flows
+    as the nearer of the two: the one that sets its level."""
+    stream = Way(10, {"waterway": "stream"}, [(150.0, 100.0), (150.0, 56.0)])
+    r = region()
+    _, profiles, flats = water.build(r, [RIVER, stream], Valley())
+    assert [p.speed for p in profiles] == [0.4, 0.3]
+    e, n = np.array([60.0, 150.0, 140.0, 120.0, 144.0]), np.array([50.0, 85.0, 70.0, 56.0, 56.0])
+    assert water.flow(e, n, profiles, flats) == pytest.approx(  # the last: 6 m from both, so the first (the river)
+        np.array([[-1.0, 0.0, 0.4], [0.0, -1.0, 0.3], [0.0, -1.0, 0.3], [-1.0, 0.0, 0.4], [-1.0, 0.0, 0.4]]))
+
+
+class Flat:
+    def sample(self, e, n):
+        return np.zeros(np.shape(e)) if np.ndim(e) else 0.0
+
+
+def test_flow_runs_along_the_lines_chord_so_a_kink_does_not_crease_it():
+    """A line east 10 m, then north 10 m: at its corner the flow runs between the two (the chord CHORD_M either
+    side), and on each leg past CHORD_M along that leg; at the ends, the chord is cut to the line."""
+    p = water.Profile(LineString([(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]), 1.0, Flat())
+    d = p.direction(np.array([0.0, 2.0, 10.0, 12.0, 15.0, 20.0]))
+    h = 0.5 ** 0.5
+    # c = 12: from (8, 0) to (10, 6)
+    assert d == pytest.approx(np.array([[1, 0], [1, 0], [h, h], [2 / 40 ** 0.5, 6 / 40 ** 0.5], [0, 1], [0, 1]]),
+                              abs=1e-9)
+    assert water.CHORD_M == 4.0
+
+
+@pytest.mark.parametrize("region_id", WORLD)
+def test_every_water_vertex_carries_a_flow_m_water_can_read(region_id):
+    """#156 on the built glbs: every vertex of water.glb has COLOR_0 with alpha 1. Moving water (blue over 0) runs at
+    one of the kinds' speeds, its red and green a unit direction (to 8 bits' rounding); still water is (0.5, 0.5).
+    And the flow is not turned upstream: over the faces whose vertices all move, the area-weighted mean of the water's
+    gradient along the flow is negative (-0.003 to -0.03 in the town; reversed, all 8 regions fail). A flow turned
+    90 degrees can still pass here (west-park reads -0.014 across its flow): the unit tests pin the direction."""
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    got = regions.water_vertices(region_id)
+    if got is None:
+        return
+    e, n, z, c, f = got
+    assert (c[:, 3] == 255).all()
+    moving = c[:, 2] > 0
+    speeds = {round(255 * s / water.SPEED_SCALE_MPS) for s in [*water.SPEED_MPS.values(), water.DEFAULT_SPEED_MPS]}
+    assert moving.any() and set(np.unique(c[moving, 2]).tolist()) <= speeds
+    d = np.column_stack([c[:, 0] / 255 * 2 - 1, -(c[:, 1] / 255 * 2 - 1)])  # east, north
+    assert np.abs(np.linalg.norm(d[moving], axis=1) - 1).max() < 0.01
+    assert (c[~moving, :2] == 128).all()
+    p = np.stack([e[f], n[f], z[f]], axis=2)
+    normal = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    ok = moving[f].all(axis=1) & (np.abs(normal[:, 2]) > 1e-9)
+    grad = -normal[ok, :2] / normal[ok, 2:3]
+    along = d[f[ok]].mean(axis=1)
+    along /= np.linalg.norm(along, axis=1)[:, None]
+    assert np.average((grad * along).sum(axis=1), weights=np.abs(normal[ok, 2])) < 0
+
+
+@regions.needs("town-centre", "west-park")
+def test_the_river_uck_flows_west_through_the_town():
+    """#156: the Uck runs west through town-centre and west-park, towards Isfield: every vertex at a river's speed
+    flows west (100 % of them; hempstead's, where the Uck comes south from Buxted, 76 %)."""
+    for rid in ("town-centre", "west-park"):
+        e, n, z, c, _ = regions.water_vertices(rid)
+        river = c[:, 2] == round(255 * water.SPEED_MPS["river"] / water.SPEED_SCALE_MPS)
+        assert river.sum() > 10000 and (c[river, 0] < 128).all(), rid
+
+
+def test_flow_colours_are_direction_east_south_and_speed_over_its_maximum():
+    """COLOR_0's encoding, which M_Water decodes (#156): red 0.5 + 0.5 east, green 0.5 + 0.5 south (Unreal's +X,
+    +Y), blue speed / SPEED_SCALE_MPS (held to 1), alpha 1; still water (0.5, 0.5, 0)."""
+    assert water.SPEED_SCALE_MPS == 1.0
+    f = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 1.0], [0.0, -1.0, 2.0], [0.28, 0.96, 0.25], [0.0, 0.0, 0.0]])
+    assert water.flow_colours(f).tolist() == [[255, 128, 128, 255], [128, 0, 255, 255], [128, 255, 255, 255],
+                                              [163, 5, 64, 255], [128, 128, 0, 255]]
