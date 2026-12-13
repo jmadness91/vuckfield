@@ -25,7 +25,7 @@ import traceback
 import unreal
 
 from . import _full, _load_manifest, _asset_name, _world_manifest, CONTENT_ROOT, available_regions, build_level
-from . import build_world, world_level_path, IMPORTED, IMPORTS, REUSE
+from . import build_world, world_level_path, IMPORTED, IMPORTS, REUSE, STALE_IMPORTS
 from . import _import_glb, _open_or_create_level, _prepare_mesh, _region_content, _regions_build_dir, FROM_RECORD
 from . import player, verify
 from . import walk as walk_mod
@@ -490,6 +490,7 @@ def _planned(plan, summary, ctx, screenshots, walks, pace, cameras=None):
     """The steps a check_plan.py plan asks for (D47, D57; #103's quick mode and afters)."""
     if not plan.get("why_full"):
         REUSE.update(plan["reuse"])
+    STALE_IMPORTS["defer"] = True  # #149: check_plan.py prune deletes earlier imports on disk once the run is recorded
     quick = plan.get("mode") == "quick"
     regions = ctx["regions"] = [] if quick else list(plan["recheck"])  # a quick run builds no region level
     in_world = frozenset(tuple(leg) for leg in plan["skip_walks"])

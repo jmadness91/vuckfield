@@ -222,6 +222,9 @@ if ($NoScreenshots -or $NoWalks) {
 }
 & $py $planner record
 if ($LASTEXITCODE -ne 0) { Write-Host "AUTOMATION: PASS ($($plan.mode)), NOT RECORDED (above): do not claim it"; exit 3 }
+# #149: the editor left earlier runs' import folders (deleting them there took 25-33 s a folder): gone on disk now
+& $py $planner prune
+if ($LASTEXITCODE -ne 0) { Write-Host "WARNING: earlier import folders not pruned (above): check_plan.py prune with no editor open, or the next full" }
 # The world's walks and viewpoints carried over (D57), named once the record holds them, so a check never claims
 # them silently (a failed or unrecorded run carries nothing: `begin` voided the world's record).
 if ($s.world -and $plan.world_carry) {

@@ -40,6 +40,9 @@ pipeline's venv; stdlib only.
                                   run that then fails (or is killed, or skips walks) leaves it unverified
     check_plan.py record          -> unreal/Saved/Vuckfield/verified.json, after a complete run that PASSed;
                                   camera files with an after of every camera -> cameras_done.json
+    check_plan.py prune           after record, with no editor open (#149): every import folder of a region the
+                                  recorded run built a level for, other than those the run placed, deleted on disk
+                                  (the run's editor left them: deleting them there took 25-33 s a folder)
 """
 from __future__ import annotations
 
@@ -49,6 +52,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -663,7 +667,7 @@ def record() -> int:
                             "regions": {r: p["regions"][r]["fingerprint"] for r in p["regions"]}}
         else:
             rec["world"] = world
-    rec["last_run"] = {"commit": commit, "mode": p["mode"], "started": a["started"],
+    rec["last_run"] = {"commit": commit, "mode": p["mode"], "started": a["started"], "plan_made": p["made"],
                        "finished": a.get("finished"), "recheck": p["recheck"], "carry": p["carry"],
                        "world_walks": p.get("world_walks", []), "world_shots": p.get("world_shots", [])}
     save(RECORD, rec)
@@ -692,6 +696,97 @@ def record_cameras(a: dict, commit: str, date: str, p: dict) -> list[str]:
     if out:
         save(CAMERAS_DONE, done)
     return out
+
+
+# --- prune (#149) --------------------------------------------------------------------------------------------------
+
+EDITOR_IMAGE = "UnrealEditor.exe"
+
+
+def editor_running() -> bool:
+    """Is an Unreal editor open on this PC (the owner's walking the world, or a run's not yet exited)? Unknown counts
+    as open: prune never deletes under an editor that may have these assets loaded."""
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EDITOR_IMAGE}", "/NH"], capture_output=True,
+                             text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return True
+    return EDITOR_IMAGE.lower() in out.lower()
+
+
+def _is_import_folder(name: str) -> bool:
+    """vuckfield_ue._import_folder's name: the file's SHA-1, 10 hex digits."""
+    return len(name) == 10 and all(c in "0123456789abcdef" for c in name)
+
+
+def _import_folders_on_disk(root: Path, depth: int = 3):
+    """The import folders under a region's content folder: <key>/<sha> and trees/<key>/<sha>; never inside one."""
+    for child in sorted(root.iterdir()) if root.is_dir() else []:
+        if not child.is_dir():
+            continue
+        if _is_import_folder(child.name):
+            yield child
+        elif depth > 1:
+            yield from _import_folders_on_disk(child, depth - 1)
+
+
+def _long(path: Path) -> str:
+    """Windows' extended-length form: Unreal's own paths under a deep folder pass 260 characters."""
+    return "\\\\?\\" + str(path.resolve()) if os.name == "nt" else str(path)
+
+
+def prune() -> int:
+    """#149: after the run of this plan is recorded and its editor has exited, delete on disk every import folder of
+    each region it built a level for, but those the run placed (automation.json's import_folders): that region's level
+    and the world level place only those now. The run's editor left them (vuckfield_ue.STALE_IMPORTS): deleting them
+    there took 25-33 s a buildings folder, 12.3 of 18ef948's 17.8 min of levels + world; here 0.6 s for every
+    region's imports. A quick run builds no region level, and the levels it did not rebuild may still place older
+    folders: nothing is pruned; nor the folders of a region the run did not re-check. Never with an editor open."""
+    p, a, rec = load(PLAN), load(OUT / "automation.json"), load(RECORD)
+    last = (rec or {}).get("last_run") or {}
+    if not (p and a and last.get("plan_made") == p["made"] and last.get("started") == a.get("started")):
+        print("not pruned: verified.json does not record this plan's run (check_plan.py record first)")
+        return 1
+    if p["mode"] not in ("full", "changed"):
+        print(f"pruned nothing: a {p['mode']} run builds no region level")
+        return 0
+    if p["world"] and not p.get("world_rebuilt"):  # never with a region re-checked; but if: L_<world> still places
+        print("pruned nothing: the run did not rebuild the world level, which may place earlier folders")  # them
+        return 0
+    if editor_running():
+        print("not pruned: an Unreal editor is open (it may have these assets loaded); run "
+              "`check_plan.py prune` once it has closed")
+        return 1
+    placed = set(a.get("import_folders") or {})
+    t0 = time.perf_counter()
+    gone, files, size, failed = {}, 0, 0, []
+    for r in p["recheck"]:
+        content = region_content(r)  # /Game/Vuckfield/Regions/<id>/
+        if not any(d.startswith(content) for d in placed):
+            print(f"  {r}: kept (the run recorded no import folder of it)")
+            continue
+        root = REPO / "unreal" / "Content" / content.removeprefix("/Game/")
+        for folder in list(_import_folders_on_disk(root)):
+            if content + folder.relative_to(root).as_posix() in placed:
+                continue
+            inside = [f for f in folder.rglob("*") if f.is_file()]
+            n, b = len(inside), sum(f.stat().st_size for f in inside)
+            try:
+                shutil.rmtree(_long(folder))
+            except OSError as exc:
+                failed.append(f"{folder}: {exc}")
+                continue
+            gone[r] = gone.get(r, 0) + 1
+            files, size = files + n, size + b
+    secs = time.perf_counter() - t0
+    if gone:
+        print(f"pruned {sum(gone.values())} earlier import folders ({files} files, {size / 1e6:.0f} MB) in {secs:.1f} s: "
+              + ", ".join(f"{r} {n}" for r, n in gone.items()))
+    else:
+        print("pruned: no earlier import folder")
+    for f in failed:
+        print(f"  NOT DELETED: {f}")
+    return 1 if failed else 0
 
 
 # --- prestart, go --------------------------------------------------------------------------------------------------
@@ -816,6 +911,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--abort")
     sub.add_parser("begin")
     sub.add_parser("record")
+    sub.add_parser("prune")
     a = ap.parse_args(argv)
     if a.cmd == "pipeline":
         return pipeline(a.regions, a.force, a.missing, a.jobs)
@@ -825,6 +921,8 @@ def main(argv: list[str] | None = None) -> int:
         return prestart(a.full, a.engine, a.quick)
     if a.cmd == "go":
         return go(a.abort)
+    if a.cmd == "prune":
+        return prune()
     return begin() if a.cmd == "begin" else record()
 
 

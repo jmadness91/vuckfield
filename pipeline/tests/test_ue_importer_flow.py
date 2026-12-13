@@ -470,9 +470,11 @@ def test_automation_survives_reentrant_ticks(tmp_path):
                 callbacks[0](0.0)
                 if any(m == "QUIT" for _, m in u.logs):
                     break
+            deferred = sys.modules["vuckfield_ue"].STALE_IMPORTS["defer"]
         finally:
             sys.path.remove(str(UE_PY))
     summary = json.loads((tmp_path / "Vuckfield" / "automation.json").read_text())
+    assert deferred is False  # #149: no plan, so no check_plan.py prune after it: earlier imports go in the editor
     assert summary["error"] is None, summary["error"]
     assert summary["verdict"] == "PASS" and summary["regions"]["nursery-lane"]["verdict"] == "PASS"
     assert [m for _, m in u.logs].count("QUIT") == 1
@@ -796,6 +798,33 @@ def test_reuse_is_by_the_meshes_a_passing_run_recorded_and_anything_else_is_impo
             sys.path.remove(str(UE_PY))
 
 
+@pytest.mark.parametrize("deferred", [False, True])
+def test_a_checks_build_leaves_earlier_import_folders_to_check_plan_prune(tmp_path, deferred):
+    """#149: deleting one buildings folder in the editor took 25-33 s, 12.3 of 18ef948's 17.8 min of levels + world.
+    A check's run (automation's plan) leaves them, and check_plan.py prune deletes them on disk once it is recorded;
+    any other build (the menu's) still deletes them here."""
+    u = fake_unreal(tmp_path)
+    deleted = []
+    lib = u.EditorAssetLibrary
+    lib.list_assets = lambda d, recursive=True, include_folder=False: [f"{d}/0123456789/", f"{d}/fakehash/"]
+    lib.does_directory_exist = lambda p: p.rsplit("/", 1)[-1] in ("0123456789", "fakehash")
+    lib.delete_directory = lambda p: deleted.append(p) or True
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        try:
+            ue = session(tmp_path, u)
+            assert ue.STALE_IMPORTS["defer"] is False  # by default: deleted in the editor, as before
+            ue.STALE_IMPORTS["defer"] = deferred
+            assert ue.build_level("nursery-lane") == "PASS"
+        finally:
+            sys.path.remove(str(UE_PY))
+    stale = json.loads((tmp_path / "Vuckfield" / "report_nursery-lane.json").read_text())["stale_imports"]
+    keys = len(MANIFEST["files"]) + len(MANIFEST.get("trees", {}).get("prototypes", {}))
+    if deferred:
+        assert deleted == [] and stale == {"removed": 0, "deferred": True}
+    else:  # each file's and tree prototype's earlier folder, never the one it placed
+        assert len(deleted) == keys == stale["removed"] and all(d.endswith("/0123456789") for d in deleted)
+
+
 def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_world(tmp_path):
     u = fake_unreal(tmp_path)
     u.Paths.project_dir = lambda: str(tmp_path / "unreal") + "/"  # its ../build/world, not this checkout's
@@ -837,10 +866,12 @@ def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_wor
                 if any(m == "QUIT" for _, m in u.logs):
                     break
             reused = dict(sys.modules["vuckfield_ue"].REUSE)
+            deferred = sys.modules["vuckfield_ue"].STALE_IMPORTS["defer"]
         finally:
             sys.path.remove(str(UE_PY))
     summary = json.loads((tmp_path / "Vuckfield" / "automation.json").read_text())
     assert summary["error"] is None and summary["verdict"] == "PASS", summary
+    assert deferred is True  # #149: a check's earlier import folders are check_plan.py prune's, after the run
     assert built == ["b", "world"]  # the plan's regions, not the ones asked for on the command line
     assert walked == [("b", ["own"]), ("world", ["w"])]
     assert summary["regions"]["b"]["walked_in_world"] == ["leg"]
