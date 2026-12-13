@@ -32,7 +32,7 @@ import traceback
 import unreal
 
 from . import _load_manifest, _world_manifest, world_level_path
-from .automation import (SHOT_RES, SHOT_TIMEOUT_S, _after, _level, _out_dir, _written)
+from .automation import (SHOT_RES, SHOT_TIMEOUT_S, _after, _level, _out_dir, _written, pin_screen_percentage)
 
 SETTLE_S = 8.0  # Lumen re-converges over a few seconds after lighting or visibility changes
 # A settle sweep (#121): each shot comes after a cut from the view a check shoots before it, settled there PRE_S as a
@@ -350,7 +350,8 @@ def run(spec_path):
     with open(spec_path, encoding="utf-8") as f:
         spec = json.load(f)
     spec.setdefault("out_dir", os.path.join(_out_dir(), "experiments", spec.get("name", "experiment")))
-    summary = {"spec": spec, "shots": [], "error": None}
+    summary = {"spec": spec, "shots": [], "error": None,
+               "screen_percentage": pin_screen_percentage()}  # D128.1: as a check shoots; a cvar: variant overrides
     # experiment.ps1 stops the editor timeout_min after starting it; the editor's own limit leaves it 2 for starting up
     limit_s = max(5.0, float(spec.get("timeout_min", 20)) - 2.0) * 60
     steps = _steps(spec, summary)

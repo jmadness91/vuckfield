@@ -4311,3 +4311,30 @@ level scan closes it).
 Consequences: UNVERIFIED in Unreal until the first check whose bytes changed. Read that run's prune line and the next
 editor start's log (no `Failed to load '/Game/Vuckfield/Regions/...`). Folders pile up between a failed or quick run
 and the next full or changed run that re-checks the region. The empty `<key>/` folder of a removed file stays.
+
+## D128.1: Every check and experiment pins the editor viewport's screen percentage to manual 100 % before any shot
+2026-12-13. #128. `automation.run` (and `experiment.run`) sets `r.Editor.Viewport.ScreenPercentageMode.RealTime` and
+`.NonRealTime` to 0 (manual) and `r.Editor.Viewport.ScreenPercentage` to 100 before anything is built or shot. It
+records each variable's value before and after in automation.json, and the run log prints them. A failed pin is
+recorded and the run goes on.
+Why: sessions came up in one of two sharpnesses, every view 1.55x apart on identical bytes. In one session
+(`experiments\screenpct-128`, 14:48), hempstead--aerial's Laplacian energy was:
+
+| variant | energy | state |
+|---|---|---|
+| default | 4.56 | soft |
+| realtime mode 1 | 4.56 | soft |
+| manual 50 % | 4.07 | softer |
+| manual 100 % | 7.99 | sharp |
+| realtime mode 2 | 7.99 | sharp |
+| `r.ScreenPercentage=100` | 4.55 | unchanged |
+| default again | 4.55 | soft |
+
+The soft and sharp references were 4.66 and 7.19. The shots go through the editor viewport, whose percentage the
+session chose. That is what three sessions chased as textures, streaming and eye adaptation.
+Rejected: setting the variables in DefaultEngine.ini (it would change the owner's editor too). Mode 2 (by DPI) drew
+the same as manual 100 % here, but it still depends on the display.
+Consequences: the first run with the pin differs from its baseline in nearly every view (sharper than both earlier
+states: 7.99 against 7.19), so that run's diff is the pin, not a change. Expect it, and let that full's shots become
+the baseline. UNVERIFIED over a whole check until then. Why some sessions came up sharp on their own (the viewport's
+realtime state, the display) stays unknown: the run log's "was" values will say.

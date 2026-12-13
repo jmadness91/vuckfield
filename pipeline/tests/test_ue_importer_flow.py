@@ -476,6 +476,9 @@ def test_automation_survives_reentrant_ticks(tmp_path):
     summary = json.loads((tmp_path / "Vuckfield" / "automation.json").read_text())
     assert deferred is False  # #149: no plan, so no check_plan.py prune after it: earlier imports go in the editor
     assert summary["error"] is None, summary["error"]
+    # D128.1: this fake has no console variables, so the pin failed: said, and the run went on
+    assert summary["screen_percentage"] == {"error": "AttributeError: 'types.SimpleNamespace' object has no attribute "
+                                                     "'get_console_variable_float_value'"}
     assert summary["verdict"] == "PASS" and summary["regions"]["nursery-lane"]["verdict"] == "PASS"
     assert [m for _, m in u.logs].count("QUIT") == 1
 
@@ -856,7 +859,18 @@ def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_wor
     u.AssetRegistryHelpers = types.SimpleNamespace(
         get_asset_registry=lambda: types.SimpleNamespace(is_loading_assets=lambda: False))
     u.SystemLibrary.quit_editor = lambda: u.logs.append(("info", "QUIT"))
-    built, walked = [], []
+    built, walked, ran = [], [], []
+    # D128.1: a soft session's viewport (realtime mode 1); the run pins manual 100 % before building or shooting
+    cvars = {"r.Editor.Viewport.ScreenPercentageMode.RealTime": 1.0,
+             "r.Editor.Viewport.ScreenPercentageMode.NonRealTime": 2.0, "r.Editor.Viewport.ScreenPercentage": 66.0}
+
+    def execute(world, cmd):
+        name, value = cmd.split(" ")
+        cvars[name] = float(value)
+        ran.append(cmd)
+
+    u.SystemLibrary.execute_console_command = execute
+    u.SystemLibrary.get_console_variable_float_value = lambda name: cvars.get(name, 0.0)
     manifest = {"walks": [{"id": "leg"}, {"id": "own"}], "viewpoints": []}
     reuse = {"/Game/Vuckfield/Regions/a/terrain/0123456789": ["/Game/x.x"]}
     plan = {"mode": "changed", "why_full": None, "commit": "c2", "recheck": ["b"], "carry": {"a": {"commit": "c1"}},
@@ -867,7 +881,7 @@ def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_wor
             for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
                 del sys.modules[m]
             automation = importlib.import_module("vuckfield_ue.automation")
-            automation.build_level = lambda region: built.append(region) or "PASS"
+            automation.build_level = lambda region: built.append(region) or ran.append(f"build {region}") or "PASS"
             automation.build_world = lambda: built.append("world") or "PASS"
             automation._world_manifest = lambda: {"world": "uckfield", "walks": [{"id": "w"}], "viewpoints": []}
             automation._load_manifest = lambda region: manifest
@@ -891,6 +905,12 @@ def test_a_planned_run_rechecks_only_its_regions_and_walks_world_legs_in_the_wor
     summary = json.loads((tmp_path / "Vuckfield" / "automation.json").read_text())
     assert summary["error"] is None and summary["verdict"] == "PASS", summary
     assert deferred is True  # #149: a check's earlier import folders are check_plan.py prune's, after the run
+    assert ran[:4] == ["r.Editor.Viewport.ScreenPercentageMode.RealTime 0",
+                       "r.Editor.Viewport.ScreenPercentageMode.NonRealTime 0", "r.Editor.Viewport.ScreenPercentage 100",
+                       "build b"]  # D128.1: pinned before anything is built or shot
+    assert summary["screen_percentage"] == {"r.Editor.Viewport.ScreenPercentageMode.RealTime": [1.0, 0.0],
+                                            "r.Editor.Viewport.ScreenPercentageMode.NonRealTime": [2.0, 0.0],
+                                            "r.Editor.Viewport.ScreenPercentage": [66.0, 100.0]}
     assert built == ["b", "world"]  # the plan's regions, not the ones asked for on the command line
     assert walked == [("b", ["own"]), ("world", ["w"])]
     assert summary["regions"]["b"]["walked_in_world"] == ["leg"]

@@ -65,6 +65,30 @@ QUIET_LEVEL = f"{CONTENT_ROOT}/Maps/L_empty"  # where the editor waits for the p
 # sparse session dense, streaming is the cause. A diagnostic: it never fails a run, and the variable is set back.
 STREAM_VIEW = "hempstead--aerial"
 STREAM_CVAR = "r.Streaming.FullyLoadUsedTextures"
+# D128.1: the two states are two screen percentages of the editor viewport the shots are taken through. On one
+# session's hempstead--aerial (experiments\screenpct-128, 2026-12-13; Laplacian energy, the soft and sharp sessions
+# 4.66 and 7.19), the default drew 4.56, realtime mode 1 (by display resolution) 4.56, manual 50 % 4.07, manual
+# 100 % 7.99, realtime mode 2 (by DPI) 7.99; r.ScreenPercentage (the game's) changed nothing. Every run pins manual
+# 100 % in both viewport modes before anything is shot, and records what each was (automation.json, the run log).
+SCREEN_PERCENTAGE = (("r.Editor.Viewport.ScreenPercentageMode.RealTime", 0),
+                     ("r.Editor.Viewport.ScreenPercentageMode.NonRealTime", 0),
+                     ("r.Editor.Viewport.ScreenPercentage", 100))
+
+
+def pin_screen_percentage():
+    """Set SCREEN_PERCENTAGE: {name: [was, now]}, or {"error": ...} (the shots then come in the session's own state,
+    which the run log says: a check is not failed for it)."""
+    lib = unreal.SystemLibrary
+    try:
+        world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+        out = {}
+        for name, value in SCREEN_PERCENTAGE:
+            was = lib.get_console_variable_float_value(name)
+            lib.execute_console_command(world, f"{name} {value}")
+            out[name] = [was, lib.get_console_variable_float_value(name)]
+        return out
+    except Exception as exc:  # noqa: BLE001 - never stop a run (or leave the editor up) for the shots' setting
+        return {"error": f"{type(exc).__name__}: {exc}"}
 
 
 def _out_dir():
@@ -592,6 +616,7 @@ def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None, st
                "engine_version": unreal.SystemLibrary.get_engine_version(),
                "regions": {}, "error": None, "imports": IMPORTS, "import_folders": IMPORTED,
                "screenshots": screenshots, "walks": walks}  # check_plan.py records only a run that did both
+    summary["screen_percentage"] = pin_screen_percentage()  # D128.1: before prestart's befores, every shot after
     if stream is not None:
         steps = _streamed(stream, summary, ctx, screenshots, walks, pace, parent)
     elif plan is not None:

@@ -210,6 +210,8 @@ if ($s.world -and (Test-Path $rw)) {
   Write-Host ("surround: {0}" -f $(if ($sur) { "$($sur.triangles) triangles, rings $($sur.rings -join ' / ') m" } else { "NONE (python -m vuckfield surround)" }))
 }
 if ($s.imports) { Write-Host ("imports: {0} imported, {1} reused" -f $s.imports.imported, $s.imports.reused) }
+# D128.1: the viewport's screen percentage the shots were taken at, and what this session had before the pin
+if ($s.screen_percentage) { Write-Host ("screen percentage (was, pinned): {0}" -f ($s.screen_percentage | ConvertTo-Json -Compress)) }
 $editorFrom = $editorStart
 Write-Host ("time: pipeline {0:N1} min, Unreal {1:N1} min{2}, total {3:N1} min" -f ($tPipeline - $t0).TotalMinutes,
   ($tUnreal - $editorFrom).TotalMinutes, $(if ($stream) { " (started with the pipeline)" } else { "" }), ($tUnreal - $t0).TotalMinutes)
