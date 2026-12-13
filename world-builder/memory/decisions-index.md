@@ -134,3 +134,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D22.1** 2026-12-13: Vuckfield becomes a zombie survival game in the real Uckfield; the player drives
 - **D155.1** 2026-12-13: Art assets may be free UE-only (Fab Standard) as well as open; never committed or seeded; an open fallback
 - **D160.1** 2026-12-13: Cars are realistic and unbranded, shaped on the UK's most common cars, with fictional plates
+- **D155.2** 2026-12-13: Every folder under unreal/Content but Python/ is git-ignored, whatever a pack names it; check.py proves it

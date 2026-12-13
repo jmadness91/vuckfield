@@ -10,9 +10,12 @@ The spec (any .py file, written with the Write tool) defines:
         ("M2 combine drops items", "unreal/Scripts/check_plan.py", "sorted(items.items()):", "sorted(items.items())[:1]:"),
     ]
 Each mutant replaces `old` (exactly once; CRLF and LF read alike) in a copy of this checkout (pipeline/ without its
-venv, regions/, world.json, and the Unreal side's code the ue tests load by path: unreal/Scripts, unreal/Content/Python;
-never the worktree), runs TESTS there with building and Blender off, and must make them fail. A path starting
-`unreal/` is the copy's unreal/ (the unreal lane staged it by hand twice, 2026-12-11); any other is under pipeline/.
+venv, regions/, world.json, what check.py reads (world-builder/, CLAUDE.md, .claude/agents and skills, both .gitignore
+files), and the Unreal side's code the ue tests load by path: unreal/Scripts, unreal/Content/Python; never the
+worktree), runs TESTS there with building and Blender off, and must make them fail. A path starting `unreal/` or
+`world-builder/`, or `.gitignore`, is the copy's (the unreal lane staged unreal/ by hand twice, 2026-12-11); any other
+is under pipeline/. The copy is no git checkout: check.py's git rules pass there unread, so test them on a repo of
+their own.
 A baseline run with no mutant must pass first. `--work DIR` may name an existing folder: the copy is refreshed in it.
 
 The copy imports its own `vuckfield` (PYTHONPATH and cwd set to it), and its conftest asserts so: a lane's editable
@@ -47,15 +50,16 @@ def python() -> str:
 
 
 UNREAL_CODE = ("unreal/Scripts", "unreal/Content/Python")
+ROOTED = ("unreal/", "world-builder/", ".gitignore")  # a mutant path starting so is the copy's, not under pipeline/
 
 
 def make_copy(work: Path) -> Path:
     skip = shutil.ignore_patterns(".venv", "__pycache__", "*.egg-info", ".pytest_cache")
     shutil.copytree(ROOT / "pipeline", work / "pipeline", ignore=skip, dirs_exist_ok=True)
-    for rel in ("regions", *UNREAL_CODE):
+    for rel in ("regions", "world-builder", ".claude/agents", ".claude/skills", *UNREAL_CODE):  # check.py reads all
         if (ROOT / rel).exists():
             shutil.copytree(ROOT / rel, work / rel, ignore=skip, dirs_exist_ok=True)
-    for f in ("world.json",):
+    for f in ("world.json", "CLAUDE.md", ".gitignore", "unreal/.gitignore"):  # the ignores: check.py's D155.2 rule
         if (ROOT / f).exists():
             shutil.copy2(ROOT / f, work / f)
     conftest = work / "pipeline" / "tests" / "conftest.py"
@@ -94,7 +98,7 @@ def main(argv: list[str]) -> int:
             return 2
         results = []
         for name, rel, old, new in mutants:
-            f = (work / rel) if rel.replace("\\", "/").startswith("unreal/") else (pipe / rel)
+            f = (work / rel) if rel.replace("\\", "/").startswith(ROOTED) else (pipe / rel)
             original = f.read_bytes()
             text = original.decode("utf-8").replace("\r\n", "\n")
             o, n = old.replace("\r\n", "\n"), new.replace("\r\n", "\n")

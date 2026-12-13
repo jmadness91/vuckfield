@@ -116,6 +116,7 @@ def check() -> list[str]:
                 errors.append(f"{manifest.relative_to(ROOT)}: landmark {lm['id']!r} not built; rebuild region")
 
     errors += check_build_not_tracked()
+    errors += check_unreal_content_not_tracked()
     errors += check_control_characters()
     return errors
 
@@ -129,6 +130,39 @@ def check_build_not_tracked() -> list[str]:
         return []  # not a git checkout (e.g. an exported copy): nothing to check
     return [f"{t}: generated output is tracked by git; `git rm --cached` it (D17)" for t in tracked[:5]] + (
         [f"... and {len(tracked) - 5} more"] if len(tracked) > 5 else [])
+
+
+UE_OURS = "unreal/Content/Python/"  # the importer: the one folder under unreal/Content that is committed
+# Where UE-only packs land (Fab's plugin, the launcher's "Add to project", old Bridge imports) and a name no pack has
+# yet: each must be ignored. Our own Python must not be.
+UE_PACK_PROBES = ["unreal/Content/Fab/Megascans/3D/tree/tree.uasset", "unreal/Content/Megascans/x.uasset",
+                  "unreal/Content/Megaplant_Library/x.uasset", "unreal/Content/Vehicle/x.uasset",
+                  "unreal/Content/AnyNewPack/Maps/x.umap", "unreal/Content/x.uasset"]
+UE_OURS_PROBE = UE_OURS + "vuckfield_ue/new_module.py"
+
+
+def check_unreal_content_not_tracked(root: Path = ROOT) -> list[str]:
+    """D155.1, D155.2: UE-only art (Fab packs) stays in the unreal lane's project, never committed or seeded (the repo
+    is public, D19): nothing under unreal/Content but our Python is tracked, and every pack folder is ignored."""
+    try:
+        tracked = subprocess.run(["git", "ls-files", "-z", "--", "unreal/Content"], cwd=root, capture_output=True,
+                                 text=True, check=True).stdout.split("\0")
+        probe = subprocess.run(["git", "check-ignore", "--no-index", "--", *UE_PACK_PROBES, UE_OURS_PROBE],
+                               cwd=root, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError):
+        return []  # not a git checkout (e.g. an exported copy): nothing to check
+    if probe.returncode not in (0, 1):
+        return [f"git check-ignore failed ({probe.returncode}): {probe.stderr.strip()}"]
+    stray = [t for t in tracked if t and not t.startswith(UE_OURS)]
+    errors = [f"{t}: tracked under unreal/Content outside Python/; UE-only art is never committed (D155.1): "
+              "`git rm --cached` it" for t in stray[:5]] + ([f"... and {len(stray) - 5} more"] if len(stray) > 5 else [])
+    ignored = set(probe.stdout.splitlines())
+    errors += [f"{p}: not git-ignored; .gitignore and unreal/.gitignore ignore unreal/Content/* but Python/ (D155.2)"
+               for p in UE_PACK_PROBES if p not in ignored]
+    if UE_OURS_PROBE in ignored:
+        errors.append(f"{UE_OURS_PROBE}: git-ignored, so a new importer file would not be committed; keep "
+                      "!unreal/Content/Python/ after unreal/Content/* (D155.2)")
+    return errors
 
 
 TEXT = ["CLAUDE.md", ".claude/**/*.md", "world-builder/**/*.md", "world-builder/**/*.py", "world-builder/**/*.json",

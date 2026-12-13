@@ -41,6 +41,89 @@ def test_framework_check_passes():
     assert out.returncode == 0, out.stdout
 
 
+def _wb_check():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("wb_check", REGIONS_DIR.parent / "world-builder" / "check.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _ue_repo(tmp_path, drop=(), add=True):
+    """A git repo with this checkout's two ignore files (less the lines in `drop`), our importer's file and two packs
+    as Fab and the launcher would add them, `git add -A`'d unless not `add`."""
+    import subprocess
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "unreal").mkdir()
+    for rel in (".gitignore", "unreal/.gitignore"):
+        lines = (REGIONS_DIR.parent / rel).read_text().splitlines()
+        (tmp_path / rel).write_text("\n".join(x for x in lines if (rel, x) not in drop) + "\n")
+    for rel in ("Python/vuckfield_ue/a.py", "Fab/Megascans/3D/oak/oak.uasset", "Vehicle/sedan/sedan.uasset",
+                "PythonExtra/x.uasset"):
+        p = tmp_path / "unreal" / "Content" / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x")
+    if add:
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True, capture_output=True)
+    return tmp_path
+
+
+def _git_ls(repo):
+    import subprocess
+    return subprocess.run(["git", "ls-files"], cwd=repo, capture_output=True, text=True, check=True).stdout.split()
+
+
+def test_ue_only_packs_stay_untracked_and_our_python_is_committed(tmp_path):
+    """D155.2: whatever folder a pack lands in under unreal/Content is ignored; the importer's Python is not."""
+    repo = _ue_repo(tmp_path)
+    assert [t for t in _git_ls(repo) if t.startswith("unreal/Content")] == ["unreal/Content/Python/vuckfield_ue/a.py"]
+    assert _wb_check().check_unreal_content_not_tracked(repo) == []
+
+
+@pytest.mark.parametrize("forced, expect", [
+    (["Fab/Megascans/3D/oak/oak.uasset"], ["unreal/Content/Fab/Megascans/3D/oak/oak.uasset"]),
+    (["PythonExtra/x.uasset"], ["unreal/Content/PythonExtra/x.uasset"]),  # Python/ is a folder, not a prefix
+    ([f"Vehicle/v{i}.uasset" for i in range(7)], [f"unreal/Content/Vehicle/v{i}.uasset" for i in range(5)]
+     + ["... and 2 more"]),
+])
+def test_a_tracked_pack_file_fails_the_check(tmp_path, forced, expect):
+    import subprocess
+    repo = _ue_repo(tmp_path)
+    for rel in forced:
+        p = repo / "unreal" / "Content" / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x")
+        subprocess.run(["git", "add", "-f", str(p)], cwd=repo, check=True, capture_output=True)
+    errors = _wb_check().check_unreal_content_not_tracked(repo)
+    assert [e.split(":")[0] for e in errors] == expect
+    assert all("D155.1" in e and "git rm --cached" in e for e in errors[:5])
+
+
+@pytest.mark.parametrize("drop, ok, ours_ignored", [
+    ([(".gitignore", "unreal/Content/*")], True, False),  # either file ignores the packs: the rule is git's answer
+    ([(".gitignore", "unreal/Content/*"), ("unreal/.gitignore", "Content/*")], False, False),
+    ([("unreal/.gitignore", "!Content/Python/")], True, True),  # the nearer file's Content/* wins over the root's !
+    ([(".gitignore", "!unreal/Content/Python/")], True, False),
+])
+def test_an_ignore_that_lets_a_pack_in_or_our_python_out_fails_the_check(tmp_path, drop, ok, ours_ignored):
+    wb = _wb_check()
+    errors = wb.check_unreal_content_not_tracked(_ue_repo(tmp_path, drop, add=False))  # the ignores alone
+    packs = [e.split(":")[0] for e in errors if "D155.2" in e and "not git-ignored" in e]
+    assert packs == ([] if ok else wb.UE_PACK_PROBES)
+    assert any(e.startswith(wb.UE_OURS_PROBE + ": git-ignored") for e in errors) == ours_ignored
+    assert len(errors) == len(packs) + ours_ignored
+
+
+def test_the_ue_content_rule_is_part_of_the_check_and_says_when_git_cannot_answer(tmp_path, monkeypatch):
+    wb = _wb_check()
+    assert wb.check_unreal_content_not_tracked(tmp_path) == []  # not a git checkout (an exported copy)
+    monkeypatch.setattr(wb, "UE_PACK_PROBES", ["../outside.uasset"])  # git check-ignore exits 128 on it
+    assert [e.split(" (")[0] for e in wb.check_unreal_content_not_tracked(_ue_repo(tmp_path))] == [
+        "git check-ignore failed"]
+    monkeypatch.setattr(wb, "check_unreal_content_not_tracked", lambda root=None: ["sentinel"])
+    assert "sentinel" in wb.check()
+
+
 def test_region_rejects_origin_outside_bbox():
     with pytest.raises(ValueError):
         make_region(origin_e=500).validate()

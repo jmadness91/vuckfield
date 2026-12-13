@@ -4294,3 +4294,22 @@ real plates never use).
 Why: real-brand models are sold under editorial licences that forbid use in games without the maker's
 permission; unbranded cars can be published.
 Rejected: real-brand replicas (licence), CC BY replicas (few, heavy, and CC BY does not license trademarks).
+
+## D155.2: Every folder under unreal/Content but Python/ is git-ignored, whatever a pack names it; check.py proves it
+2026-12-13. #155. UE-only packs (D155.1) land where their tool puts them: Fab's editor plugin picks the folder
+itself, and it cannot be set (Megascans likely under `Content/Fab/`, Megaplants under `Content/Megaplant_Library/`,
+Bridge's older imports under `Content/Megascans/`), and the launcher's "Add to project" copies a pack's own top
+folders (City Sample Vehicles likely `Content/Vehicle/`). So both `.gitignore` and `unreal/.gitignore` ignore
+`unreal/Content/*` except `Python/` (the importer, the only committed folder; `Content/Vuckfield/` is its output, D6).
+`world-builder/check.py` (`check_unreal_content_not_tracked`) fails if a file under unreal/Content outside Python/ is
+tracked, or if git does not answer "ignored" for six probe paths (Fab, Megascans, Megaplant_Library, Vehicle, a
+name no pack has yet, a file at Content's top), or answers "ignored" for a new importer file. Packs go only into the
+unreal lane's project, `c:\source\vuckfield-unreal\unreal\Vuckfield.uproject`.
+Why: no list of names can know the next pack's folder; the probes catch a dropped ignore line before a `git add -A`
+publishes a pack. The rule reads git's answer, so either file alone ignoring a pack passes (one stays a spare).
+Rejected: naming the known pack folders (misses the next pack); a content plugin of our own for packs (neither Fab
+nor the launcher writes there).
+Consequences: anything else committed under unreal/Content one day needs its own `!` line in both files and in
+check.py's `UE_OURS`. Re-creating the unreal worktree (`new_lane.ps1 unreal`) deletes the packs: move them out
+first. `world-builder/mutate.py` copies what check.py reads (world-builder/, CLAUDE.md, .claude/agents and skills,
+both ignore files), so its rules can be mutated.

@@ -48,10 +48,22 @@ when Overpass is down (ringles-cross, 2026-12-07); landmark positions are looked
 Free assets licensed for Unreal use only (Fab Standard License, Epic's UE-only content), allowed for art since
 2026-12-13; data stays open. Each is claimed by the owner on Fab, added only to the unreal lane's project under a
 git-ignored folder that check.py proves untracked (#155), never committed and never in the CI seed, and whatever
-uses it has an open fallback. None added yet.
+uses it has an open fallback. None added yet; the two rows below are planned.
 
-| Asset (Fab listing) | Pack folder under `unreal/Content/` | Used for | Licence | Claimed |
+The columns, one row per Fab listing:
+- **Asset:** the listing's title as Fab shows it, linked to the listing.
+- **Pack folder:** each top folder the claim made under `unreal/Content/`, read after "Add to project" with
+  `git status --short --ignored unreal/Content` (`!!` lines). Every such folder is git-ignored, whatever its name
+  (D155.2); a pack never goes under `Content/Python/` or `Content/Vuckfield/`.
+- **Used for:** the issue and what loads it, then its open fallback: what CI and the other worktrees draw without it.
+- **Licence:** as the listing names it (Fab Standard License; UE-Only Content), and the engine versions it lists.
+- **Claimed:** who claimed it on Fab (the owner's Epic account; agents cannot log in), the date, and the engine
+  version picked at "Add to project".
+
+| Asset (Fab listing) | Pack folder under `unreal/Content/` | Used for (open fallback) | Licence | Claimed |
 |---|---|---|---|---|
+| [City Sample Vehicles](https://www.fab.com/listings/2909157b-ddfa-4cef-a925-69dc2467021f) | not yet (likely `Vehicle/`) | #160's driving prototype (fallback: a box car) | UE-Only Content; lists UE 5.0-5.3 | not yet |
+| 3 Megascans trees (#161: e.g. European Beech, Hornbeam, Black Alder) | not yet (likely `Fab/`) | #161's spike beside our cards (fallback: our cards) | Fab Standard License | not yet |
 
 ## Candidates (not yet used)
 - Environment Agency survey tiles (OGL v3.0), by 5 km OS tile: POST a GeoJSON polygon (WGS84) to
