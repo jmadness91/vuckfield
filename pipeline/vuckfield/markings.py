@@ -98,8 +98,10 @@ def _outline_anchors(line: LineString, outline) -> np.ndarray:
 
 def centre_lines(chains: list[np.ndarray], outline, cuts: dict | None = None) -> list:
     """The centre line's dashes along each chain (polygons, BNG): CENTRE_MARK_M long, each centred on a whole
-    CENTRE_PERIOD_M of u (its chain's metres, anchored on the outline). cuts: chain index -> where its dashes are
-    not drawn (a stem's end at its give-way line)."""
+    CENTRE_PERIOD_M of u (its chain's metres, anchored on the outline). A chain wholly inside the region crosses no
+    outline: its dashes are phased from its first vertex, as flags.chains runs it (the same every build; it meets no
+    seam, so no neighbour has to agree). cuts: chain index -> where its dashes are not drawn (a stem's end at its
+    give-way line)."""
     out = []
     for i, p in enumerate(chains):
         cut = (cuts or {}).get(i)
@@ -240,7 +242,7 @@ def marking_mesh(s: "streets.Streets", region: Region, surface) -> trimesh.Trime
     geom = marks(s.ways, region).intersection(drawn)
     if geom.is_empty:
         return None
-    verts, faces = streets.conform(geom, region)
+    verts, faces = streets.conform(geom, region, cdt=True)  # no thin ears for _drawn to drop (#145)
     if not len(faces):
         return None
     z = np.asarray(surface.sample(verts[:, 0], verts[:, 1]), float) + streets.LIFT_CARRIAGEWAY_M + MARK_LIFT_M

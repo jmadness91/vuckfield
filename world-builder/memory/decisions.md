@@ -4393,3 +4393,32 @@ Consequences:
 - Flow comes in COLOR_0 (town).
 - Frame cost is UNVERIFIED until a check walks the world with M_Water.
 - How murky the river looks is the owner's call: 3/m and 20/m were shot.
+## D127.5: Road markings, first cut: centre lines (1008) and give-way lines (1003A), drawn by `markings.py` on the tarmac's own triangles in roads.glb
+2026-12-13. #127 step 4 (4a): the textures lane's code, called from town's `street_meshes` (town reviewed it, PASS,
+#127). Sizes from TSRGD 2016 and the Traffic Signs Manual, chapters 3 and 5 (OGL v3.0, sources.md).
+- **Centre lines** (diagram 1008: 2 m mark, 4 m gap, 100 mm): on two-way trunk, primary, secondary and tertiary
+  carriageways 5.5 m wide or more, at 40 mph or less (or no maxspeed; a bare number is km/h), not on a roundabout
+  (`junction=roundabout|circular`) and not where `lane_markings=no`. Estate roads (residential) have none.
+- **Phase** (seams, D22): the dashes run along `flags.chains` of those carriageways' lines (`Streets.ways`, as
+  `guides` takes them: off decks, out to REACH_M), u anchored where a chain crosses the region's own outline
+  (`flags._anchored`, module 6 m). Each dash is a whole 2 m centred on a whole period; the gaps take the stretch. A
+  dash on a seam is drawn half by each region. A chain wholly inside a region is phased from its first vertex.
+- **Stops:** a chain ending on another carriageway stops STEM_CLEAR_M (0.5 m) short of its edge, or of its
+  give-way line where that road has a centre line; a way within 45 deg of the chain's line at its end, either way
+  (its own; the road carrying on as another class) is no such road; the cut reaches 20 m past that road's edge.
+- **Give-way lines** (1003A: two lines 200 mm wide, 300 mm apart, 600 mm marks and 300 mm gaps): where the end of
+  a trunk-to-living-street road lies on a carriageway with a centre line (not its own chain), meeting it at more
+  than 17.5 deg (SHALLOW 0.3). Their near edge on that road's edge (its narrowest way through the node), across the
+  approach half (left of the arriving car: UK traffic keeps left), or the whole width with a mark centred where
+  the road is one-way into the junction (`yes` along the way, `-1` against it, or `reversible`) or half its width
+  is under 2.75 m; none where a one-way road leads away. The marks run to the kerb however obliquely it meets.
+- **Drawn:** clipped to the plan's tarmac and landmark roads (so off decks), `streets.conform(cdt=True)` to the
+  terrain's triangles (#145), MARK_LIFT_M (5 mm) over the tarmac's lift (`LIFT_CARRIAGEWAY_M`), one `M_marking`
+  mesh in roads.glb, UVs planar in world phase (the paint's 1 m tile). Built on main 9f90dca: 362.6 m^2 in 12,996
+  triangles over 9 regions (hempstead's B2102 is 60 mph: almost none; forge-rise and new-barn-lane have no centred
+  road), every other glb unchanged; CDT draws all but 53 cm^2 of the clipped marks (earcut: 95 cm^2).
+- **Left for 4b (#163):** roundabout entries' give-way lines, roads over 40 mph (1008's larger module), marks on
+  decks, warning lines (1004) before junctions, zebras, give-way triangles.
+
+UNVERIFIED in Unreal until a check shoots `127-markings.json` (how 5 mm of paint reads, on the red High Street too).
+Revisit if a mark is seen floating or sunk, or a seam's dash does not meet.

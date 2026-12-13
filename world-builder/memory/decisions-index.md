@@ -137,3 +137,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D155.2** 2026-12-13: Every folder under unreal/Content but Python/ is git-ignored, whatever a pack names it; check.py proves it
 - **D145.1** 2026-12-13: The street tops are cut by constrained Delaunay, and each cluster of vertices under 2 mm apart is welded to one, over the whole top
 - **D156.1** 2026-12-13: The river's material is Single Layer Water, generated in Python; opaque default-lit is its fallback
+- **D127.5** 2026-12-13: Road markings, first cut: centre lines (1008) and give-way lines (1003A), drawn by `markings.py` on the tarmac's own triangles in roads.glb

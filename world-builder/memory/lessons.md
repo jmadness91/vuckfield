@@ -876,6 +876,13 @@ one run); "a D number is not yours until it is on main" (D108.1).
   whole metre, on the paint's 1 m tile, so UVs in the region's own phase passed (L3). No road end fell part-way into
   a dash, so a dropped first dash passed (R4). Every centred road near a junction was the one met, so a 50 m width
   search passed (G8). Each took a fixture value chosen off the rule's grid, about 10 min each, in a third test round.
+- 2026-12-13 (textures, #127 step 4): a mutant the reviewer finds non-equivalent can point at the code itself. G5
+  (give-way reach without its 1 m slack) dropped marks at 18-39 deg; probing the code against a 10 m reach showed
+  the slack itself fell short at 17.5-18 deg. Bound such a rule by what it must cover (the mouth and its shift with
+  depth), then test the property (marks run to the kerb at every angle), not the constant.
+- 2026-12-13 (textures, #127 step 4): an "inside one terrain triangle" check at 1e-5 of a cell flags float32 glb
+  vertices on a diagonal (31 um at these coordinates): 222 triangles over 9 regions, under earcut and CDT alike.
+  Judge a built glb's geometry at float32's resolution there, not the plan's.
 - 2026-12-13 (textures, #100): never measure a rule with its own threshold. capm judged pitch breaks 3 cm from the
   crease, which is exactly `CAP_SIDE_M`, so "breaks 24.9 -> 0.1 m" was true by construction. At 8 cm the reviewer
   found 128.4 -> 70.6 m. Measure at the rule's offset and at least one other.
@@ -883,7 +890,7 @@ one run); "a D number is not yours until it is on main" (D108.1).
   within 5 mm to their mean moved bands off their slopes, and one-sided caps rose from 13.7 to 73.7 m. Mitring over
   the millimetre segment kept every point and closed the notches. Also: dedupe measured segments on plan coordinates,
   not 3D. Two halves 0.5 mm apart in height were counted twice.
-- 2026-12-13 (textures, session 12): I slipped on the rule again: one heredoc for code, two `python -c` edits and one
+- 2026-12-13 (textures, session 12): I slipped on the rule again: one heredoc for code, three `python -c` runs and one
   `sed -i` on a test file (it then needed a Read before the next Edit). Same as session 11; the Write and Edit tools
   have no exceptions.
 - 2026-12-13 (textures, session 12): where the time went, in minutes.
