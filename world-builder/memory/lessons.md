@@ -1147,3 +1147,11 @@ one run); "a D number is not yours until it is on main" (D108.1).
   Also, a full pytest under two other lanes' jobs (a `build changed --jobs 3` and a pytest) took 16.4 min, not
   ~7. Main moved during it, by textures' #127 step 4 (pipeline only). I pushed disjoint files on the UE tests
   rerun after the rebase (7 s), not a second full suite. CI runs the full suite on the push.
+- 2026-12-13 (unreal, #159): an experiment's numbers need a sanity read against what was asked before its shots are
+  judged. The first PCG run passed, but 4 and 16 a square metre drew the same 22,528 cards (1,024 a 32 m cell, a
+  round number): the Surface Sampler's default 50 cm point extent caps every density at 1 a square metre on an
+  exact grid (`PCGSurfaceSampler.cpp`). And every shot's settle took 937-960 frames in 8 s, base too: the editor
+  caps itself at 120 fps (`SmoothedFrameRateRange`), so a frame-count cost proxy needs `cvar:t.MaxFPS=1000`.
+  Both showed in the summary within a minute of the run; reading them before the slot ended let a fixed second
+  run (3.5 min) answer the question in the same slot instead of the next one. Even uncapped, two base shots of one
+  view differed by 21 fps with another lane's build running: a cost under ~15 % needs GPU time on a quiet PC.

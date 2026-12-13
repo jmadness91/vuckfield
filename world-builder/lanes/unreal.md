@@ -1,6 +1,6 @@
 # Lane: unreal
 
-Last updated: 2026-12-13 (session 21: #156's SLW spike (D156.1); #159's PCG tooling; the -Quick on e29ad25 PASS)
+Last updated: 2026-12-13 (session 22: #159's PCG prototype ran, works; its sampler fix on main, 6a1cb39)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
@@ -36,19 +36,14 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
 - Pushing docs only (D108.10): `check.py`, then `VUCKFIELD_TEST_BUILD=0 python -m pytest -q tests/test_pipeline.py
   tests/test_inputs.py` in `pipeline/` (66 s); never rebuild build/ to push.
 
-## Done this session (21)
-- #156 step 1, the Single Layer Water spike (18:48-18:58, `Saved\Vuckfield\experiments\slw-156\`, contact sheets
-  and water crops in its `sheets\`): **SLW renders under SM5 without Nanite** (D156.1). M_Water will be SLW (20/m
-  hides the 0.15 m bed); opaque the fallback; translucent rejected. experiment.py's `mat:`, `plane:` ops (18 of 18
-  mutants killed). Told textures on #156: the map goes in water.glb's own material, with world-phase UVs.
-- #159 designed from the 5.8 source (comment on #159): Python can build the PCG graph from nothing; each level needs
-  one saved PCGWorldActor; density comes from a UV channel. The prototype's tooling is on main (8c51cdd, not yet
-  run): experiment.py's `pcg:` op (22 of 22 mutants killed); its run is `scratchpad\unreal-s21\run_pcg.ps1`.
-- Answered buildings on #157: `cars.json` like `trees.json`, read by field name; the stand-ins are mine, after them.
-- **-Quick on e29ad25: PASS, QUICK-VERIFIED** (17.8 min; a soft session, #128): town's #143 and #145, textures'
-  #127 step 4, buildings' #148. Pairs judged in their captions (`pairs\*-e29ad25\`); verdicts on the four issues.
+## Done this session (22)
+- #159's PCG prototype ran (20:30-20:41, `Saved\Vuckfield\experiments\pcg-159\`, `pcg-159b\`): runtime grass
+  generates around the camera on our terrain in 0.6 s (4/m²) and 1.6 s (16/m²); cost lost in the fps noise. Run 1
+  found the sampler's 50 cm default extent capping every density at 1/m² in rows: fixed on main (6a1cb39, 6 of 6
+  mutants). `cvar:t.MaxFPS=1000` lifts the editor's 120 fps cap for settle_frames. Verdict and shots on #159.
 
-## Done earlier (sessions 4-20; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237)
+## Done earlier (sessions 4-21; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237, 064b070)
+- 21: #156's SLW spike (D156.1: M_Water is SLW); #159 designed and its `pcg:` op; the -Quick on e29ad25 PASS.
 - 20: the -Quick on 31b95c1 PASS; #128's pin reviewed (FAIL, then PASS-WITH-NOTES) on wip/unreal-149; #155 (D155.2).
 - 19: the -Full on 9223d56 PASS; #128 found (D128.1's pin on the wip); #149 (D149.1) on the wip; #146 closed. 16-18:
   fulls on 8c759dc, 18ef948, quicks on 07b7e03, 73a3168, PASS; #136 (D136.1), #138, #139. Checks PASS from 20cd5dd
@@ -68,9 +63,9 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
    - Verify #149 on the first full whose bytes changed: the run log's `pruned N earlier import folders` line, and
      no `Failed to load '/Game/Vuckfield/Regions/...` at the next editor start.
    - The wip worktree `scratchpad\unreal-s19\wt149` has a `build` junction: `cmd /c rmdir` it before removing it.
-3. Then, in order: #159's PCG prototype (an experiment slot: run_pcg.ps1, ~10 min), #157's car stand-ins (after
-   buildings' first slice lands; the plan is on #157), M_Water (#156 step 4, once town's flow and textures'
-   map land), #160 (driving, after the owner claims City Sample Vehicles), #161. stream-128 can retire.
+3. Then, in order: #157's car stand-ins (after buildings' first slice lands; the plan is on #157), M_Water (#156
+   step 4, MURKY (owner), once town's flow and textures' map land), #159's next slice (a real tuft, the density
+   channel: a -Full), #160 (driving, after the owner claims City Sample Vehicles), #161. stream-128 can retire.
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.
