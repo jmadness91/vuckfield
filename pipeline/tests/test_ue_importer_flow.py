@@ -376,6 +376,7 @@ def _water_unreal(tmp_path):
     u.MaterialEditingLibrary.set_material_instance_parent = parent
     u.MaterialEditingLibrary.set_material_instance_scalar_parameter_value = lambda mi, p, v: mi.scalars.update({p: v})
     u.MaterialEditingLibrary.update_material_instance = lambda mi: u.updated.append(mi)
+    u.MaterialEditingLibrary.get_material_instance_scalar_parameter_value = lambda mi, p: mi.scalars.get(p, 1.0)
     return u
 
 
@@ -417,6 +418,31 @@ def test_use_water_reparents_each_imported_instance_onto_m_water_once(tmp_path):
     u.MaterialEditingLibrary.set_material_instance_parent = lambda mi, m: None  # a re-parent that did not take
     with mock.patch.dict(sys.modules, {"unreal": u}):
         assert w.use_water([_slots(stuck)], FLOW, master=master) == {"slots": 1, "on_water": 0}
+
+
+def test_use_water_leaves_an_instance_already_on_m_water_at_its_scale(tmp_path):
+    """A reused import (D47) or the world level after the region levels: no second switch, recache or save."""
+    u = _water_unreal(tmp_path)
+    w = _water_module(u)
+    master = types.SimpleNamespace(get_path_name=lambda: w.PATH + ".M_Water")
+    done, rescaled = _MI("/Game/V/water/h/M_water", parent=master), _MI("/Game/V/water/h/M_pond", parent=master)
+    done.scalars[w.SPEED_SCALE], rescaled.scalars[w.SPEED_SCALE] = 1.5, 1.0
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        got = w.use_water([_slots(done, rescaled, done)], dict(FLOW, speed_scale_mps=1.5), master=master)
+    assert got == {"slots": 3, "on_water": 3}
+    assert u.updated == [rescaled] and u.saved == [rescaled] and rescaled.scalars == {w.SPEED_SCALE: 1.5}
+
+
+def test_use_water_builds_m_water_once_a_session(tmp_path):
+    u = _water_unreal(tmp_path)
+    w = _water_module(u)
+    built = []
+    master = types.SimpleNamespace(get_path_name=lambda: w.PATH + ".M_Water")
+    w.build = lambda: built.append(1) or (master, {})
+    a, b = _MI("/Game/V/r1/water/M_water"), _MI("/Game/V/r2/water/M_water")
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        assert w.use_water([_slots(a)], FLOW) == w.use_water([_slots(b)], FLOW) == {"slots": 1, "on_water": 1}
+    assert built == [1] and a.parent is master and b.parent is master
 
 
 def _glb(path, doc):

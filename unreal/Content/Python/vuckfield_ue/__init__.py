@@ -412,7 +412,7 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
         colours[key] = report.step(f"{prefix}{key} vertex colours", lambda: _colours_lost(meshes, path))
         if info.get("flow"):  # water flowing along its vertex colours (D156.2): drawn with M_Water (D156.3)
             waters[key] = report.step(f"{prefix}{key} on M_Water", lambda: water.use_water(meshes, info["flow"]))
-        folder =prefix + ("Landmarks" if key.startswith("landmark_") else key.capitalize())
+        folder = prefix + ("Landmarks" if key.startswith("landmark_") else key.capitalize())
         placed = report.step(f"{prefix}place {key}", lambda: [
             _spawn(actors, m, f"{prefix}{key}_{i}", folder, location=location) for i, m in enumerate(meshes)])
         if placed and not info.get("collision", True):  # e.g. water: walk on the river bed, not the surface

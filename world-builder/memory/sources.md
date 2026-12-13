@@ -49,7 +49,8 @@ when Overpass is down (ringles-cross, 2026-12-07); landmark positions are looked
 Free assets licensed for Unreal use only (Fab Standard License, Epic's UE-only content), allowed for art since
 2026-12-13; data stays open. Each is claimed by the owner on Fab, added only to the unreal lane's project under a
 git-ignored folder that check.py proves untracked (#155), never committed and never in the CI seed, and whatever
-uses it has an open fallback. None added yet; the two rows below are planned.
+uses it has an open fallback. Engine content a material of ours samples is listed too (the first row). No Fab pack
+added yet; the last two rows are planned.
 
 The columns, one row per Fab listing:
 - **Asset:** the listing's title as Fab shows it, linked to the listing.
@@ -63,6 +64,7 @@ The columns, one row per Fab listing:
 
 | Asset (Fab listing) | Pack folder under `unreal/Content/` | Used for (open fallback) | Licence | Claimed |
 |---|---|---|---|---|
+| Engine content: `water_n` (`/Engine/Functions/Engine_MaterialFunctions02/ExampleContent/Textures/water_n`) | none: it ships with the engine, never copied into the project | #156: M_Water's default `NormalTexture` (`vuckfield_ue/water.py`, `STAND_IN_NORMAL`), on every flowing water until water.glb carries textures' open `T_water_N`, which replaces it with no code change (fallback: `T_water_N`; until it exists, `Strength` 0, a flat surface) | Unreal Engine EULA (engine content, UE only) | none: installed with UE 5.8 |
 | [City Sample Vehicles](https://www.fab.com/listings/2909157b-ddfa-4cef-a925-69dc2467021f) | not yet (likely `Vehicle/`) | #160's driving prototype (fallback: a box car) | UE-Only Content; lists UE 5.0-5.3 | not yet |
 | 3 Megascans trees (#161: e.g. European Beech, Hornbeam, Black Alder) | not yet (likely `Fab/`) | #161's spike beside our cards (fallback: our cards) | Fab Standard License | not yet |
 

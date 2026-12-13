@@ -4654,6 +4654,7 @@ Consequences:
   -Quick runs: #41 44e9bc0, #127 step 3 621f7a8, #97 d16f957, #147 f923385. Each has its camera pairs, judged on
   31b95c1. The first pinned full's region diffs mix them with the pin, so that full cannot judge them; their pairs
   stand. A -Full on main before the pin lands would separate them.
+
 ## D156.3: M_Water is built by the importer and drawn by re-parenting the water glb's own material instance onto it; its ripples flow along COLOR_0
 2026-12-13. #156 step 4. `vuckfield_ue/water.py` builds `/Game/Vuckfield/Materials/M_Water` in Python each run, like M_Foliage.
 - **The look:** murky Single Layer Water, the owner's choice: an extinction of (20, 20, 24)/m and an albedo of

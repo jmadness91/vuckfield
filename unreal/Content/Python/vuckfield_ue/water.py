@@ -169,7 +169,9 @@ def use_water(meshes, flow, master=None):
     """Every material slot of a flowing-water file's meshes drawn with M_Water: the instance its glb material
     imported as is re-parented onto it (keeping its name and parameters: textures' normal map, once water.glb has
     one, is its NormalTexture) and given the manifest's flow scale. A slot that is no material instance is left as
-    it is and counted off M_Water. Returns {"slots", "on_water"} for the verifier."""
+    it is and counted off M_Water. An instance already on M_Water at this scale (a reused import, D47, or the world
+    level after the region levels) is left as it is: each switch recaches its shaders and saves it again (#156
+    review). Returns {"slots", "on_water"} for the verifier."""
     if flow.get("attribute") != "COLOR_0":
         raise RuntimeError(f"M_Water reads its flow from COLOR_0, not {flow.get('attribute')!r}")
     mel, lib = unreal.MaterialEditingLibrary, unreal.EditorAssetLibrary
@@ -188,6 +190,9 @@ def use_water(meshes, flow, master=None):
                 continue
             if mi.get_path_name() not in done:
                 done.add(mi.get_path_name())
+                if on_water(mi) and mel.get_material_instance_scalar_parameter_value(mi, SPEED_SCALE) == scale:
+                    on += 1
+                    continue
                 mel.set_material_instance_parent(mi, master)
                 mel.set_material_instance_scalar_parameter_value(mi, SPEED_SCALE, scale)
                 mel.update_material_instance(mi)
