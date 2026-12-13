@@ -1,0 +1,43 @@
+{
+  "issue": 127,
+  "lane": "textures",
+  "what": "Road markings (#127 step 4): centre lines (2 m marks, 4 m gaps) along two-way main roads, give-way lines (two dashed lines on the main road's edge) where side roads meet them, stems stopping short; white paint 5 mm over the tarmac",
+  "cameras": [
+    {
+      "id": "high-street-centre-eye",
+      "from": "547309.0,120722.0,1.7",
+      "look": "547303.0,120760.0,0.0",
+      "note": "town-centre, the High Street north at eye level from the carriageway: its centre line, the junction ahead"
+    },
+    {
+      "id": "high-street-junction-air",
+      "from": "547288.0,120724.0,15",
+      "look": "547306.0,120748.0,0",
+      "note": "town-centre, the High Street junction from 15 m: the High Street's centre line runs on; the side roads' give-way lines on its edges, the east road's centre line stopping short of its own"
+    },
+    {
+      "id": "side-road-give-way-eye",
+      "from": "547284.0,120748.5,1.7",
+      "look": "547303.0,120749.0,0.0",
+      "note": "town-centre, the west side road at eye level approaching the High Street: its give-way line across the left half"
+    },
+    {
+      "id": "new-town-crossroads-air",
+      "from": "547395.0,120365.0,18",
+      "look": "547414.0,120385.0,0",
+      "note": "new-town, a crossroads on New Town from 18 m: the main road's centre line through it, a give-way line on each side road's approach half"
+    },
+    {
+      "id": "new-town-centre-eye",
+      "from": "547484.0,120252.0,1.7",
+      "look": "547460.0,120310.0,0.0",
+      "note": "new-town, New Town north-west at eye level: the dashes along the road"
+    },
+    {
+      "id": "seam-centre-line",
+      "from": "547315.0,120718.0,1.7",
+      "look": "547311.0,120680.0,0.0",
+      "note": "town-centre into new-town across their seam at N 120700 at eye level: the dashes run on in step"
+    }
+  ]
+}
