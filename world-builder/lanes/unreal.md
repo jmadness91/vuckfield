@@ -1,6 +1,6 @@
 # Lane: unreal
 
-Last updated: 2026-12-13 (session 22 handoff: #159's prototype works (6a1cb39); M_Water on wip/unreal-156, unreviewed)
+Last updated: 2026-12-13 (session 23: M_Water reviewed, PASS-WITH-NOTES, fixed on wip/unreal-156; waits for the pause)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
@@ -32,19 +32,17 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
 - Pushing docs only (D108.10): `check.py`, then `VUCKFIELD_TEST_BUILD=0 python -m pytest -q tests/test_pipeline.py
   tests/test_inputs.py` in `pipeline/` (66 s); never rebuild build/ to push.
 
-## Done this session (22)
-- #159's PCG prototype ran (20:30-20:41, `Saved\Vuckfield\experiments\pcg-159\`, `pcg-159b\`): runtime grass
-  generates around the camera on our terrain in 0.6 s (4/m²) and 1.6 s (16/m²); cost lost in the fps noise. Run 1
-  found the sampler's 50 cm default extent capping every density at 1/m² in rows: fixed on main (6a1cb39, 6 of 6
-  mutants). `cvar:t.MaxFPS=1000` lifts the editor's 120 fps cap for settle_frames. Verdict and shots on #159.
-- #156: COLOR_0 reaches the material as written (5.8 source; the probe in `experiments\water-156b\`). **M_Water**
-  (D156.3, `vuckfield_ue/water.py`): murky SLW flowing along COLOR_0; the importer re-parents a flowing file's glTF
-  instance onto it (textures' NormalTexture drops in). On `wip/unreal-156`: 1ba607a (code, tests, D156.3, cameras
-  `156-m-water.json`; 31 of 31 mutants), then e50aed4 (docs, now on main: drop it when landing). NOT reviewed, NOT
-  on main. Experiment op `glb:<region>/<key>` swaps in a file of the current build. Shots on #156.
+## Done this session (23)
+- M_Water (`wip/unreal-156`) reviewed: PASS-WITH-NOTES (18.7 min; textures', town's, unreal's side). Fixed in
+  1e0711b: the graph tested by an evaluator (`tests/test_ue_water.py`; 49 of 55 mutants, all 12 graph ones; spec
+  `scratchpad\unreal-s23\mut156_spec.py`), an instance already on M_Water left alone, `water_n` in sources.md.
+  Kept as notes: measure water's materials after `use_water` once `T_water_N` lands (the reused path reads
+  `NormalTexture_TilingMethod` on M_Water); one "No inputs to Single Layer Water" compile line a build; the camera
+  file repeats two of town's views. Results on #156; #158 answered (`hedges` solid in cameras.py after the pause).
 - This worktree's build/ is at 7c5e172 (all 11 rebuilt 21:09, 10.0 min): a ready baseline.
 
 ## Done earlier (sessions 4-21; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237, 064b070)
+- 22: #159's PCG prototype works (6a1cb39, `pcg-159b`); #156: COLOR_0 reaches the material linear; M_Water (1ba607a).
 - 21: #156's SLW spike (D156.1: M_Water is SLW); #159 designed and its `pcg:` op; the -Quick on e29ad25 PASS.
 - 20: the -Quick on 31b95c1 PASS; #128's pin reviewed (FAIL, then PASS-WITH-NOTES) on wip/unreal-149; #155 (D155.2).
 - 19: the -Full on 9223d56 PASS; #128 found (D128.1's pin on the wip); #149 (D149.1) on the wip; #146 closed. 4-18:
@@ -54,13 +52,12 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
 1. After the owner adds Fab packs (#160, #161): `git status --short --ignored unreal/Content` names their folders;
    fill sources.md's rows (D155.2); commit or undo what the owner's editor changed in tracked files (the uproject,
    Config) before the next check's rebase. #155 closes when the rows are filled.
-2. **First: the reviewer on `wip/unreal-156`** (M_Water; from textures' and town's side: the re-parent onto M_Water,
-   NormalTexture, TileM, the verifier's check). Fixes stay on the wip branch. TileM waits on textures' tile (#156).
-3. **At the pause** (D108.10, the coordinator's call): land `wip/unreal-149` (#149 + #128's pin, reviewed) and
-   `wip/unreal-156` (1ba607a only) together, then ONE -Full covers all three.
-   - Scratch merge (git merge-tree, 2026-12-13 21:25): main + 149 is clean; + 1ba607a conflicts only in experiment.py's
-     imports. Keep both: `from . import _asset_name, _load_manifest, _regions_build_dir, _world_manifest, water,
-     world_level_path` and `from .automation import (..., _written, pin_screen_percentage)`.
+2. TileM waits on textures' tile (#156). After the pause: `hedges` into cameras.py's solid files (#158), with a test.
+3. **At the pause** (the coordinator resumes this lane): land `wip/unreal-149` (#149 + #128's pin) and from
+   `wip/unreal-156` 1ba607a + 1e0711b (not e50aed4), all reviewed, then ONE -Full covers them.
+   - Trial land on 649e3b9 (scratch `unreal-s23\wt156`): merge 149 clean; `git cherry-pick --cleanup=verbatim
+     1ba607a` (a `#156` subject is stripped as a comment otherwise) conflicts only in experiment.py's imports:
+     `scratchpad\unreal-s23\resolve_exp.py <file>` keeps both; then 1e0711b clean. check OK, UE tests 326 passed.
    - Then check.py, `decisions.py check`, the UE tests (`test_ue_importer_flow`, `test_ue_check_plan`,
      `test_ue_experiment`, `test_ue_settle`, `test_unreal_contract`); push to main, then launch the -Full.
    - In the -Full: `156-m-water.json` and town's `156-water-flow.json`; the report's "flowing water drawn with

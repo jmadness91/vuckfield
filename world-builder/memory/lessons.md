@@ -1255,3 +1255,10 @@ one run); "a D number is not yours until it is on main" (D108.1).
   names (`A > B`, `A < B`; MaterialGraphNode.cpp GetShortenPinName), not the property names. The first is a
   Python error a fake-unreal call would have raised in a second; the second needs the editor, but a grep of the
   engine source for the pin name, as for every new node type, takes one minute. The rerun (water-156b) passed.
+- 2026-12-13 (unreal, #156 review): a material built in Python needs a test of what its graph computes, not only
+  of the calls around it. M_Water's 31 mutants were all killed, yet all 8 of the reviewer's graph mutants survived:
+  the tests drove `use_water` and the verifier, and `flow_m_s`, a Python copy of the formula, was tied to nothing.
+  A still shot cannot show a flow's direction or speed, so no check could catch it either. The fix took ~15 min: a
+  fake `unreal` that records nodes and links, and a ~100-line evaluator of the node kinds (`tests/test_ue_water.py`),
+  with the engine's own defaults for unlinked inputs. It killed all 12 graph mutants. Write that test with the
+  graph. Also, `cherry-pick --continue` strips a `#156 ...` subject as a comment: use `--cleanup=verbatim`.
