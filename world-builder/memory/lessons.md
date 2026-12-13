@@ -423,6 +423,22 @@ one run); "a D number is not yours until it is on main" (D108.1).
     clusters as a bug.
   - Run measuring scripts that write to a file with `python -u`: a block-buffered output file stayed empty for
     8 min.
+- 2026-12-13 (town, #145): a count of the defect netted out a regression the preview showed at once.
+  - The first #145 build drew no kerb on 77 m of town-centre's outline: `paved_meshes` judged its rim at RIM_M
+    (0.1 mm) against the plan outline, and the weld had moved vertices up to 3.7 mm. The Blender pair showed a black
+    slot at the kerb; my slit counts did not, because the base had a key mismatch at the same place.
+  - When a change moves a top's vertices, grep every tolerance test that reads them against plan geometry (`dwithin`,
+    `RIM_M`), and measure skirt lengths per material against main's build (`town-s23\kerblen145.py`), not only the
+    defect's own count.
+  - Preview before the review: the reviewer's 45 min ran on a build I then had to redo.
+- 2026-12-13 (town, #145): never pipe `git rebase` into `tail`.
+  - The pipe hid the conflict's exit code; the chain went on and force-pushed the rebase's detached HEAD to the wip
+    branch. A branch stacked on a commit that was squashed or rebased needs `git rebase --onto <new base> <old base>`.
+- 2026-12-13 (town, #145): `mutate.py` has no per-mutant timeout.
+  - A mutant that hangs a loop (the turned-face guard keeping one corner) stalled the whole run for 4 min until I
+    stopped it. Leave such a mutant out and say so, or give mutate.py a timeout (#164; rv145 asked the same).
+- 2026-12-13 (town, #143): beside two other lanes' builds the full pytest took 19 min and `build changed` 12.7 min
+  (about 7 and 8.5 alone). Hold the push turn for no more than that: build and measure in an archive copy first.
 
 ## Buildings
 
