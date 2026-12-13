@@ -1,6 +1,6 @@
 # Lane: unreal
 
-Last updated: 2026-12-13 (session 20: the -Quick on 31b95c1 PASS, four pairs as meant; the pin reviewed, on wip; #155 next)
+Last updated: 2026-12-13 (session 20: the -Quick on 31b95c1 PASS, four pairs as meant; the pin reviewed, on wip; #155)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
@@ -8,10 +8,9 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
 
 ## Now
 - **Main is verified up to 9223d56** (full, 37.5 min) and **quick-verified up to 31b95c1** (16:30-16:48, 17.6 min).
-  Next full due by 13:05 on 2026-12-14,
-  called at a pause (D108.10), or sooner if `unreal/` changes (`check_plan.UNREAL_SIDE`: the uproject, Config, the
-  importer, build_headless, check_plan). The owner walks `L_uckfield` from this worktree's project between checks:
-  `tasklist` before any launch; never import or rebuild under the owner's editor.
+  Next full due by 13:05 on 2026-12-14, at a pause (D108.10), or sooner if `unreal/` changes (`check_plan.UNREAL_SIDE`).
+  The owner walks `L_uckfield` (and adds Fab packs, D155.2) in this worktree's project between checks: `tasklist`
+  before any launch; never import or rebuild under the owner's editor.
 - Check tiers (D89). Run as a background PowerShell command with a 7,200,000 ms timeout: `Push-Location <worktree>;
   & <worktree>\unreal\Scripts\build_headless.ps1 -Quick *>&1 | Tee-Object -FilePath <worktree>\unreal\Saved\Vuckfield\
   run-<sha>.log; Pop-Location`. One Monitor on the log; keep alive in the foreground with `waitfor.py LOG REGEX 160`
@@ -47,18 +46,19 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   notes fixed. `origin/wip/unreal-149` is now #149 (0c9aa2b..ad3c2bc) + the pin d60ccbe, e1606d6, f0f1605 on
   d7aadbb: a probe and read-back, a log line when pinned, a failed pin keeps baseline-full, D128.1 corrected.
   209 UE tests pass; mutants 17 of 17 (lane) and 9 of 9 (reviewer's) killed.
+- #155 (D155.2): both .gitignore files ignore every folder under `unreal/Content` but `Python/`; check.py's
+  `check_unreal_content_not_tracked` proves it; sources.md's columns rule and two planned rows (#160, #161);
+  mutate.py copies what check.py reads; mutants 10 of 10 killed.
 
 ## Done earlier (sessions 4-19; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf)
-- Session 19: the -Full on 9223d56 PASS; #128 found (the viewport's screen percentage, D128.1 pin on the wip);
-  #149 drafted and reviewed (D149.1, prune after record); #146 closed.
-- Sessions 16-18: fulls on 8c759dc and 18ef948, quicks on 07b7e03 and 73a3168, all PASS; #136 (D136.1), #138, #139.
-- Checks PASS from 20cd5dd on. Tiers (D89), D90 UVs, pick_cameras, experiment.ps1, #16, #38, #33, D57, #29, #121, #122.
+- 19: the -Full on 9223d56 PASS; #128 found (D128.1's pin on the wip); #149 (D149.1) on the wip; #146 closed. 16-18:
+  fulls on 8c759dc, 18ef948, quicks on 07b7e03, 73a3168, PASS; #136 (D136.1), #138, #139. Checks PASS from 20cd5dd
+  on. Tiers (D89), D90 UVs, pick_cameras, experiment.ps1, #16, #38, #33, D57, #29, #121, #122.
 
 ## Next
-1. **#155 first** (it unblocks the owner): the git-ignored folder(s) under `unreal/Content` where Fab content lands
-   (from Fab's docs, no editor), both .gitignore files, a check.py rule failing on any tracked file there (with its
-   test), sources.md's "Non-open art assets" columns; tell the coordinator the folder and the owner's steps. A .py
-   change: the full pytest gate. Read `world-builder/memory/research/2026-12-13-foliage-water-cars.md` first.
+1. After the owner adds Fab packs (#160, #161): `git status --short --ignored unreal/Content` names their folders;
+   fill sources.md's rows (D155.2); commit or undo what the owner's editor changed in tracked files (the uproject,
+   Config) before the next check's rebase. #155 closes when the rows are filled.
 2. **At the pause** (D108.10): land `wip/unreal-149` (#149 + #128's pin, reviewed), then run the -Full.
    - Rebase it, then check.py, `decisions.py check`, the UE tests (`test_ue_importer_flow`, `test_ue_check_plan`,
      `test_ue_experiment`, `test_ue_settle`, `test_unreal_contract`); push to main, then launch the -Full.
