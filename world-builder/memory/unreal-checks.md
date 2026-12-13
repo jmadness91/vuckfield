@@ -9,6 +9,36 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-13 16:30-16:48, -Quick on 31b95c1 (town's #147 f923385 D147.1 and #97 d16f957 D97.1, textures' #127 step 3 621f7a8 D127.4, buildings' #41 44e9bc0 D41.2 + D41.3; docs since 9223d56): AUTOMATION PASS, QUICK-VERIFIED
+- 17.6 min (18.6 on 73a3168): pipeline 14.1 (16:30:32-16:44:39; -Jobs 4, all 11 regions rebuilt for code, 13.5
+  min, then world, surround and plan; town-centre 806 s the critical path, against 741 on 73a3168 and 607 on 18ef948;
+  the others 27-285 s); befores 0.6 (23 cameras of four files, 16:31:04-16:31:40, as the editor came up) and 10
+  pre-imports during the pipeline (16:33:58-16:39:25); world 1.2 (16:44:40-16:45:52: town-centre's import, then the
+  level); shots 1.0 (42 world views); afters 0.5 (23 cameras); #128's diagnostic 0.05; smoke walk 0.2 (149 of 150 m);
+  quit, record and reports 0.2.
+- PC at launch (16:30, `Win32_Process`): town's full pytest (from 16:19), buildings' `vuckfield build town-centre`
+  (16:21, gone by 16:33), textures' scratch script (16:20) and a `-k` pytest (16:30:11). Started during the run:
+  buildings' scratch script (16:33:41), town's pytest of test_streets.py (16:35:35). No Blender, no other editor, the
+  queue empty. Likely most of town-centre's +65 s over 73a3168's.
+- New bytes (#146): budletts buildings, roads, trees.json; harlands roads; hempstead buildings, roads; new-town
+  buildings, roads, trees.json; nursery-lane roads; ridgewood roads; ringles-cross buildings, roads, trees.json;
+  town-centre buildings, roads, terrain, trees.json; west-park roads (133 files as then). forge-rise and new-barn-lane
+  drew as before and were not imported again. `imports: 15 imported, 195 reused`.
+- Diff `reports\quick-31b95c1\` against 9223d56's world shots: 1 of 42 over 1.0 %, world/hempstead--seam-west-
+  framfield-road 7.11 % (#97: the pavement band gone before the terrace); next harlands--seam-north-hospital 0.34 %,
+  the rest at most 0.04 %. A sharp session like 9223d56's (#128: Laplacian energy ratio median 1.000 over the 42
+  views, 0.995-1.044), so the diff and the pairs are like for like.
+- Pairs (`pairs\<file>-31b95c1\`), all as meant, captions judged. `97-framfield-terrace`: 01 grass from the road's
+  edge to 177-181, no sawtooth; 04 the north pavement stops for the terrace; 02 it ends square against the bank, a thin
+  dark line along the grass's road edge. `147-high-street-flags`: 01 the pavement before 188-196 High Street asphalt ->
+  flags; 02 flags on both sides from 30 m; 04 The Highlands' corner; 05 the 1 m strip before Kams reads as a patch
+  (the follow-up issue); 03 was flags already. `127-flags`: at full size the courses run with the kerb (01, 03), along
+  each kerb at the corner (02) and on across the seam (05); 04 and 06 nothing to read. `41-one-side-trims`: 8 of 8
+  trimmed as described; 07 The Oast House keeps its kiln; trees stand on freed ground (04, 08); roofs follow the
+  trimmed outline (06 Monks Walk pitched -> flat, 05's rear flat). Prestart moved 3 cameras and kept 3 NOT CLEAR as
+  given (#41 trim-873, -035, -399: a building 3-5 m short of the target); all shot and readable. Nothing failed or was
+  retried.
+
 ## 2026-12-13 13:05-13:43, -Full on 9223d56 (the coordinator's 28c77ba: the uproject names UE 5.8, so a full; since 18ef948 only docs, D108.9 and D108.10's framework, #146's new-bytes line): AUTOMATION PASS
 - 37.5 min (55.8 on 18ef948): pipeline 0.9 (nothing rebuilt: every region "as built"); befores none (no camera file
   due) and budletts pre-imported 13:05:40-13:06:26; levels + world 10.1 (17.8: 13:06:26-13:16:31, 139 imports in the

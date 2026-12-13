@@ -41,17 +41,16 @@ Run by the unreal lane only, at the coordinator's call, in tiers (D89): 1 the co
 `-Quick` per batch (world level only; QUICK-VERIFIED); 3 `-Full` daily (and whenever `unreal/` changes). Cameras
 for each visual change: `world-builder\cameras\<issue>-<slug>.json`, committed with it; the next check pairs them.
 Every run, with phase times and pair folders: `world-builder/memory/unreal-checks.md`.
-- Last run: 2026-12-13 13:05-13:43, **-Full on 9223d56** (the coordinator's 28c77ba: the uproject names UE 5.8;
-  since 18ef948 only docs, D108.9-D108.10 and #146's new-bytes line): **AUTOMATION PASS, VERIFIED**, 37.5 min:
-  pipeline 0.9 (nothing rebuilt), levels + world 10.1 (no earlier import folders to delete: #149), shots 4.0, walks
-  21.9 (58, none retried). `new bytes since 18ef948: none (152 files as then)`, as the import folders say: nothing
-  drawn changed. 3 of 144 views over 1.0 % (ringles-cross/overview, hempstead/manor-primary-school,
-  world/hempstead--aerial), render state on identical bytes: this session came up dense, 18ef948's sparse (#128:
-  every view 1.55x sharper here). No camera files due, no pairs.
-- Before it: 2026-12-11 06:21-07:17, **-Full on 18ef948** (#127 step 2, #142, D59.2, #139, #138, D136.1): **PASS**,
-  55.8 min.
-- **Main is verified up to 9223d56** (full). Next full due by 13:05 on 2026-12-14, called at a pause (D108.10), or
-  sooner if `unreal/` changes.
+- Last run: 2026-12-13 16:30-16:48, **-Quick on 31b95c1** (town's #147 f923385 D147.1 and #97 d16f957 D97.1,
+  textures' #127 step 3 621f7a8 D127.4, buildings' #41 44e9bc0 D41.2/D41.3): **AUTOMATION PASS, QUICK-VERIFIED**,
+  17.6 min: pipeline 14.1 (all 11 rebuilt; town-centre 806 s), befores 0.6 (23 cameras), world 1.2, shots 1.0,
+  afters 0.5, smoke walk 0.2. 1 of 42 world views over 1.0 %: hempstead--seam-west-framfield-road 7.1 % (#97). A
+  sharp session like 9223d56's (#128: energy ratio median 1.000), so the diff is like for like. Four pairs, all as
+  meant: `unreal\Saved\Vuckfield\pairs\{127-flags,147-high-street-flags,41-one-side-trims,97-framfield-terrace}-31b95c1\`.
+- Before it: 2026-12-13 13:05-13:43, **-Full on 9223d56** (the uproject names UE 5.8; docs since 18ef948):
+  **PASS**, 37.5 min.
+- **Main is verified up to 9223d56** (full) and **quick-verified up to 31b95c1**. Next full due by 13:05 on
+  2026-12-14, called at a pause (D108.10), or sooner if `unreal/` changes.
 
 ## Owner asks
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label

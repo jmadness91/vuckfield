@@ -1029,3 +1029,10 @@ one run); "a D number is not yours until it is on main" (D108.1).
   manual 100 % measured 7.99 against 4.56 at the session's default, in the same session (D128.1). Pin every setting the
   capture path reads (the viewport's, not only the game's `r.ScreenPercentage`, which did nothing), and record what it
   was before the pin.
+- 2026-12-13 (unreal, -Quick on 31b95c1): a pair's percentage under 1 % does not mean nothing changed. `127-flags`
+  01-04 read 0.11-0.50 % and "no visible change" at the pair jpgs' size, yet at full size the flags' courses had
+  turned to the kerb (joints are low contrast, under the diff's 24/255). Judge a pattern change on crops of the full
+  size before and after (`scratchpad\unreal-s20\cropab.py FILE VIEW OUT x0 y0 x1 y1`), and say where the crop was.
+- 2026-12-13 (unreal, -Quick on 31b95c1): jobs started before the launch time ran into the pipeline again. At the
+  16:30 launch, town's full pytest (16:19) and buildings' town-centre build (16:21) were still running; two more began
+  at 16:33 and 16:35. Town-centre took 806 s (741 on 73a3168). List `Win32_Process` at launch and record it.

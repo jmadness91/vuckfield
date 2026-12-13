@@ -1,13 +1,14 @@
 # Lane: unreal
 
-Last updated: 2026-12-13 (session 19: the -Full on 9223d56 PASS; #128 found: the viewport screen percentage; #149 + pin on wip)
+Last updated: 2026-12-13 (session 20: the -Quick on 31b95c1 PASS, four pairs as meant; #149 + pin still on wip)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
 Runs the Unreal check for every lane: the only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- **Main is verified up to 9223d56** (full, 2026-12-13 13:05-13:43, 37.5 min). Next full due by 13:05 on 2026-12-14,
+- **Main is verified up to 9223d56** (full, 37.5 min) and **quick-verified up to 31b95c1** (16:30-16:48, 17.6 min).
+  Next full due by 13:05 on 2026-12-14,
   called at a pause (D108.10), or sooner if `unreal/` changes (`check_plan.UNREAL_SIDE`: the uproject, Config, the
   importer, build_headless, check_plan). The owner walks `L_uckfield` from this worktree's project between checks:
   `tasklist` before any launch; never import or rebuild under the owner's editor.
@@ -16,7 +17,8 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   run-<sha>.log; Pop-Location`. One Monitor on the log; keep alive in the foreground with `waitfor.py LOG REGEX 160`
   (165 s chunks at most). Phases: `phases.py` on a copy of `Saved\Logs\Vuckfield.log`; the levels per step:
   `scratchpad\unreal-s19\levels_split.py`. List the PC's Python jobs (`Win32_Process` command lines) at launch.
-  - Tier 2 `-Quick`: world level only, viewpoints near the change, 150 m smoke walk. 18.6 min on 73a3168.
+  - Tier 2 `-Quick`: world level only, viewpoints near the change, 150 m smoke walk. 17.6 min on 31b95c1 (pipeline
+    14.1 of it, all 11 rebuilt).
   - Tier 3 `-Full`: 37.5 min on 9223d56 (nothing rebuilt): pipeline 0.9, levels + world 10.1, shots 4.0, walks 21.9.
     55.8 on 18ef948 (bytes changed): pipeline 10.7, levels + world 17.8 of which 12.3 deleting earlier import
     folders (#149).
@@ -35,22 +37,17 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
 - Pushing docs only (D108.10): `check.py`, then `VUCKFIELD_TEST_BUILD=0 python -m pytest -q tests/test_pipeline.py
   tests/test_inputs.py` in `pipeline/` (66 s); never rebuild build/ to push.
 
-## Done this session (19)
-- The overdue daily -Full on 9223d56 (the uproject's EngineAssociation 5.8, 28c77ba; docs and framework since
-  18ef948): **PASS**, 37.5 min, recorded, pushed c60a2f6 (STATE.md, unreal-checks.md, two lessons). Nothing drawn
-  changed: `new bytes since 18ef948: none (152 files as then)`; 3 of 144 views over 1.0 %, render state. #146 closed.
-- #128 found (`experiments\screenpct-128`, 14:48): the soft state is the editor viewport's screen percentage. On
-  hempstead--aerial, base drew 4.56 and realtime mode 1 4.56; manual 100 % drew 7.99 and mode 2 7.99; manual 50 %
-  drew 4.07; `r.ScreenPercentage` did nothing. The pin, D128.1 (manual 100 % in both modes before anything is shot,
-  "was" values in automation.json and the run log), is e8d40ab on `wip/unreal-149`; 6 of 6 mutants killed; NOT yet
-  reviewed.
-- #149 (12.3 of 18ef948's 17.8 min of levels + world was in-editor deletes of earlier import folders) is on
-  `origin/wip/unreal-149` (7bcbd7d, 018ad9f, f7289ff; D149.1). A check's run leaves earlier import folders,
-  and `check_plan.py prune` deletes them on disk after `record` (0.03 s per buildings folder, 0.6 s for all 2,317
-  files). It never deletes a folder any `.umap` under Content names. Reviewed twice (PASS-WITH-NOTES, notes fixed);
-  32 of 33 mutants killed.
+## Done this session (20)
+- The -Quick on 31b95c1 (town #147 f923385, #97 d16f957; textures #127 step 3 621f7a8; buildings #41 44e9bc0):
+  **PASS, QUICK-VERIFIED**, 17.6 min, recorded; 1 of 42 world views over 1.0 % (#97's, 7.1 %); a sharp session like
+  9223d56's (#128 ratio 1.000). Pairs judged, all as meant: `pairs\127-flags-31b95c1\` (read at full size: courses
+  with the kerb), `147-high-street-flags-31b95c1\`, `41-one-side-trims-31b95c1\` (the Oast House keeps its kiln;
+  06 Monks Walk's roof went flat), `97-framfield-terrace-31b95c1\`. Verdicts on #147, #97, #127, #41 (#41 closed).
+- `wip/unreal-149` (#149 D149.1 + #128's pin D128.1, e8d40ab) untouched: lands at the pause with the -Full.
 
-## Done earlier (sessions 4-18; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68)
+## Done earlier (sessions 4-19; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf)
+- Session 19: the -Full on 9223d56 PASS; #128 found (the viewport's screen percentage, D128.1 pin on the wip);
+  #149 drafted and reviewed (D149.1, prune after record); #146 closed.
 - Session 18: the -Full on 18ef948 PASS; #128's textures ruled out; #136, #138, #139 closed; #146 written.
 - Session 17: the -Quick on 73a3168 PASS; #136 measured (D136.1); the s17 batch (#128's diagnostic, pick_cameras).
 - Session 16: the -Full on 8c759dc PASS (45.4 min); the -Quick on 07b7e03 PASS (#101); #139, #138 written.
@@ -58,12 +55,12 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   #38 (D55), #33, D57, #29 (D36), the map check, cameras.py, #121 (D121.1/2), #122 (D122.1), town-centre profiled.
 
 ## Next
-1. The mid-session check is a **-Quick on main**, run from main as it stands; `wip/unreal-149` stays off main
-   until the pause. The coordinator calls it (f923385 plus whatever textures or buildings push).
+1. Before the pause: run the reviewer on the pin (e8d40ab, D128.1) and rebase `wip/unreal-149` onto main; push only
+   the wip branch. Any further mid-session check is a -Quick on main as it stands, at the coordinator's call.
 2. **At the pause** (D108.10): land `wip/unreal-149`, which holds #149 and #128's pin, then run the -Full.
    - Rebase it, then run check.py, `decisions.py check` and the UE tests (`test_ue_importer_flow`, `test_ue_check_plan`,
      `test_ue_experiment`, `test_ue_settle`, `test_unreal_contract`).
-   - Run the reviewer on the pin (e8d40ab).
+   - The reviewer's notes on the pin fixed (if not done in 1).
    - Push it to main, then launch the -Full.
    - Expect nearly every view flagged: the pin sharpens every shot, and that full's shots become the baseline. The
      run log's `screen percentage (was, pinned)` line tells what the session had.
