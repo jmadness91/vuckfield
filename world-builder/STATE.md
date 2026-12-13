@@ -41,18 +41,17 @@ Run by the unreal lane only, at the coordinator's call, in tiers (D89): 1 the co
 `-Quick` per batch (world level only; QUICK-VERIFIED); 3 `-Full` daily (and whenever `unreal/` changes). Cameras
 for each visual change: `world-builder\cameras\<issue>-<slug>.json`, committed with it; the next check pairs them.
 Every run, with phase times and pair folders: `world-builder/memory/unreal-checks.md`.
-- Last run: 2026-12-11 06:21-07:17, **-Full on 18ef948** (textures' #127 step 2 dffcd9a D127.3, town's #142 aab1252
-  D142.1, buildings' D59.2 2eb6607..e4192e0; the unreal lane's #139, #138 and the s17 batch 48b4f57 with D136.1):
-  **AUTOMATION PASS, VERIFIED**, 55.8 min: pipeline 10.7 (all 11 rebuilt), levels + world 17.8, shots 4.0 (12.6 on
-  8c759dc: D136.1's region shots 3.0 for 102), walks 21.9 (58, none retried). New bytes: every roads.glb and
-  buildings.glb, 9 street landmarks, town-centre's rail.glb. Pairs as meant: `127-paving` (asphalt footways, 450 mm
-  flags, gravel paths; the kerb's top edge clean at full size), `142-strips` (mixed with #127's materials),
-  `59-sawmill-close` (both houses two storeys under gables). D136.1 holds: each region view changed no more than its
-  world twin. #138: 0 meshes lost colour in 72 files. #128: a sparse session; forcing the textures loaded 833 MB and
-  changed the view 0.00 %.
-- Before it: 2026-12-11 03:33-03:52, **-Quick on 73a3168** (#59 D59.1, #106, #127 step 2 D127.2): **PASS,
-  QUICK-VERIFIED**, 18.6 min.
-- **Main is verified up to 18ef948** (full). Next full due by 06:21 on 2026-12-12, or sooner if `unreal/` changes.
+- Last run: 2026-12-13 13:05-13:43, **-Full on 9223d56** (the coordinator's 28c77ba: the uproject names UE 5.8;
+  since 18ef948 only docs, D108.9-D108.10 and #146's new-bytes line): **AUTOMATION PASS, VERIFIED**, 37.5 min:
+  pipeline 0.9 (nothing rebuilt), levels + world 10.1 (no earlier import folders to delete: #149), shots 4.0, walks
+  21.9 (58, none retried). `new bytes since 18ef948: none (152 files as then)`, as the import folders say: nothing
+  drawn changed. 3 of 144 views over 1.0 % (ringles-cross/overview, hempstead/manor-primary-school,
+  world/hempstead--aerial), render state on identical bytes: this session came up dense, 18ef948's sparse (#128:
+  every view 1.55x sharper here). No camera files due, no pairs.
+- Before it: 2026-12-11 06:21-07:17, **-Full on 18ef948** (#127 step 2, #142, D59.2, #139, #138, D136.1): **PASS**,
+  55.8 min.
+- **Main is verified up to 9223d56** (full). Next full due by 13:05 on 2026-12-14, called at a pause (D108.10), or
+  sooner if `unreal/` changes.
 
 ## Owner asks
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label

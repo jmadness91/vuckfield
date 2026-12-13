@@ -877,3 +877,14 @@ one run); "a D number is not yours until it is on main" (D108.1).
   plans, so plan.json could be a later run's that stopped: a false "none" (review FAIL, ~21 min). The fix compares
   plan.json with verified.json's level before storing. The same review found the quick tier's path untested, as
   #139's did: the second time "parametrize over the tiers" was missed; a candidate for the reviewer's checklist.
+- 2026-12-13 (unreal, #149): split per step, a phase's time was not its work. 12.3 of 18ef948's 17.8 min of "levels +
+  world" was `_remove_stale` deleting earlier runs' import folders (68 deletes, ~25-33 s per buildings folder), and
+  9223d56's full, with nothing to delete, took 10.1 with every import inside the phase. In the log the time sat under
+  `LogDatasmithContent`, the line before each gap; the work was the `Force Deleting` after it. Charge a gap to what
+  follows it, and read what a step deletes or saves, not only what it imports.
+- 2026-12-13 (unreal, #128): a symptom seen in one place can be a property of the whole frame. Three sessions chased
+  the far wood's sparse crowns (textures, eye adaptation, streaming); one number over every shot (Laplacian energy)
+  showed the sparse sessions 1.55x softer in all 42 world views and every region view, on identical bytes. Measure
+  the whole frame against a session of the other state before a variable aimed at the place. And keep the shots a
+  question needs: this run's keep replaced 18ef948's sparse baseline minutes after they were measured
+  (`experiments\states-128\` now holds a sparse and a dense session's world shots).

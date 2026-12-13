@@ -9,6 +9,26 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-13 13:05-13:43, -Full on 9223d56 (the coordinator's 28c77ba: the uproject names UE 5.8, so a full; since 18ef948 only docs, D108.9 and D108.10's framework, #146's new-bytes line): AUTOMATION PASS
+- 37.5 min (55.8 on 18ef948): pipeline 0.9 (nothing rebuilt: every region "as built"); befores none (no camera file
+  due) and budletts pre-imported 13:05:40-13:06:26; levels + world 10.1 (17.8: 13:06:26-13:16:31, 139 imports in the
+  phase, 0 stale import folders to delete, against 68 deletes taking 12.3 of 18ef948's 17.8: #149); shots 4.0 (102
+  region shots 3.0, 42 world shots 1.0) and #128's diagnostic 0.05; walks 21.9 (40 region walks 11.5, 18 world walks
+  8.9 + spawn, all at 5x, none retried); reports 0.3.
+- PC at launch (13:05, `Win32_Process`): textures' `cap127s3.py` (from 12:54) and buildings' `tower_scan.py` (from
+  13:04), single-process reads; no build, no pytest, no Blender, no other UnrealEditor; the queue empty.
+- New bytes: #146's first real line, `new bytes since 18ef948: none (152 files as then)`, agrees with the snapshot
+  way (`scratchpad\unreal-s18\bytes_read.py`: every region's files in the folders they had before the run, the import
+  folders identical before and after) and with the build: one glb newer than 18ef948's run, `build/world/surround.glb`,
+  rewritten by the run with the same bytes (a79bf3270d, its folder since 0e3a9b7). Nothing drawn changed. #146 closed.
+- Diff `reports\full-9223d56\` against 18ef948: 3 of 144 views over 1.0 % (ringles-cross/overview 1.50 %, the woods
+  denser; hempstead/manor-primary-school 1.24 %, fewer dark Lumen smudges on the school's wall; world/hempstead--aerial
+  1.22 %, the far wood), median 0.23 %. All render state on identical bytes: this session came up dense, 18ef948's
+  sparse. #128: the states are two sharpnesses, every view of this session 1.55x sharper (Laplacian energy, median;
+  42 of 42 world views, every region view). Baseline now 9223d56 (dense).
+- #128's diagnostic: a dense session; `r.Streaming.FullyLoadUsedTextures` (was 0, forced 1, set back 0) moved the
+  view 0.01 %. Camera files: none due, no pairs.
+
 ## 2026-12-11 06:21-07:17, -Full on 18ef948 (textures' #127 step 2 dffcd9a D127.3, town's #142 aab1252 D142.1, buildings' D59.2 2eb6607..e4192e0; the unreal lane's #139, #138, s17 batch 48b4f57 with D136.1): AUTOMATION PASS
 - 55.8 min (45.4 on 8c759dc): pipeline 10.7 (0.6; -Jobs 4, all 11 rebuilt for code and data, town-centre 607 s the
   critical path, the others 18-202 s); befores 0.3 (11 cameras of three files, during the editor's start) and 7
