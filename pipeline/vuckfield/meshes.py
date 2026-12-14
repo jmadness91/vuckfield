@@ -39,12 +39,12 @@ BUILDING_SINK_M = 0.5
 WALL_STEP_M = 1.0  # a building's base is the lowest ground along its walls, sampled this often
 
 
-# Untextured materials. Landmarks stay a flat, unmistakable red (region acceptance criterion).
+# Flat colours, no base colour map. Landmarks stay a flat, unmistakable red (region acceptance criterion); water has
+# a normal map (textures.NORMAL_ONLY, #156).
 COLOURS = {
     "landmark": (0.5225, 0.0272, 0.0134, 1.0),  # brick red, sRGB (0.75, 0.18, 0.12); glTF's factor is linear (#16)
     "water": (0.03, 0.07, 0.08, 1.0),  # dark: water shows the sky it reflects, not its own colour
 }
-ROUGHNESS = {"water": 0.03}
 ROAD_MATERIAL = {"road": "tarmac", "footway": "footway", "structure": "paving"}  # footway: as its approaches (#127)
 DECK_THICKNESS_M = 0.8
 
@@ -64,6 +64,10 @@ def _material(name: str) -> trimesh.visual.material.PBRMaterial:
             name=f"M_{name}", baseColorTexture=textures.image(name), baseColorFactor=(255, 255, 255, 255),
             metallicFactor=0.0, roughnessFactor=textures.SPECS[name].roughness,
             alphaMode="MASK", alphaCutoff=0.5, doubleSided=True)
+    if name in textures.NORMAL_ONLY:  # water (#156): its flat colour, rippled by its normal map (M_Water's in Unreal)
+        return trimesh.visual.material.PBRMaterial(
+            name=f"M_{name}", baseColorFactor=COLOURS[name], normalTexture=textures.maps(name)[1], metallicFactor=0.0,
+            roughnessFactor=textures.SPECS[name].roughness)
     if name in textures.SPECS:
         base, normal, orm = textures.maps(name)
         if normal is not None:  # photographic (D76): roughness and metal come from the ORM map, which factors scale
@@ -75,7 +79,7 @@ def _material(name: str) -> trimesh.visual.material.PBRMaterial:
             metallicFactor=0.0, roughnessFactor=textures.SPECS[name].roughness)
     return trimesh.visual.material.PBRMaterial(
         name=f"M_{name}", baseColorFactor=COLOURS[name], metallicFactor=0.0,
-        roughnessFactor=ROUGHNESS.get(name, 0.9))
+        roughnessFactor=0.9)
 
 
 def _tile(material: str) -> float:
@@ -1181,7 +1185,8 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                     street=None, roads=None, public=None, stats: dict | None = None,
                     seen: dict[int, aerial.Seen] | None = None,
                     choices: dict[int, tuple[str, str]] | None = None,
-                    walls: dict[int, str] | None = None, drawn=None) -> list[trimesh.Trimesh]:
+                    walls: dict[int, str] | None = None, drawn=None,
+                    doors: dict | None = None) -> list[trimesh.Trimesh]:
     """One mesh per material (walls incl. floors, roofs). `fitted` holds LIDAR roofs by way id;
     buildings without one get tag/default heights. `override` forces one material for walls and
     roof (landmarks: the whole building stays highlighted). street: the street and path surfaces, roads: the
@@ -1193,7 +1198,8 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
     way id (roof_choice). choices: roof materials by way id (roof_choices: semis matched, #63);
     a way not in it takes its own roof_choice. walls: wall kinds by way id (wall_choices: semis matched); a way not in
     it takes its own wall_material. drawn: the ground as drawn, streets on the terrain (steps.DrawnGround), which front
-    steps are planned on (#92; default `surface`)."""
+    steps are planned on (#92; default `surface`). doors: gets each drawn front door by way id, as (its foot: its sill's
+    two ends, (2, 2) BNG; its flight's footprint (BNG) or None), which parked cars keep clear of (cars.py, #157)."""
     fitted, seen, choices, walls = fitted or {}, seen or {}, choices or {}, walls or {}
     groups: dict[str, list[roofs.Part]] = {}
     if street is not None and not street.is_empty:
@@ -1335,6 +1341,8 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
             if stats is not None and len(g["door"].faces):
                 stats["front_doors"] = stats.get("front_doors", 0) + 1
             foot = g["door"].verts[:2, :2] + (ox, oy) if len(g["door"].faces) else None
+            if doors is not None and foot is not None:
+                doors[way.id] = (foot, None)
             if foot is not None and steps.needed(foot, floor_z, surface if drawn is None else drawn, outlines[k]):
                 if stats is not None:
                     stats["front_doors_over_ground"] = stats.get("front_doors_over_ground", 0) + 1
@@ -1361,6 +1369,10 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
             groups.setdefault(override or cap_material, []).append(roofs.ridge_caps(way.polygon(), roof, (ox, oy)))
     flights, trimmed, touching = steps.apart([f for f in flights if f is not None])
     groups.setdefault("paving", []).extend(steps.part(f, (ox, oy)) for f in flights if f.treads)
+    if doors is not None:
+        for f in flights:
+            if f.treads and f.way_id in doors:
+                doors[f.way_id] = (doors[f.way_id][0], f.footprint())
     if stats is not None:  # drawn; short of the ground; none (no room for even a doorstep, or a pavement at the sill)
         counts = {"front_steps": sum(bool(f.treads) for f in flights),
                   "front_steps_short": sum(bool(f.short and f.treads) for f in flights),

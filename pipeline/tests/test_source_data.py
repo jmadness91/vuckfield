@@ -76,3 +76,17 @@ def test_pack_carries_the_point_classes_where_made(tmp_path):
     assert f"data/cache/b/{sources.POINT_CLASSES_FILE}" in names and f"data/cache/a/{sources.POINT_CLASSES_FILE}" not in names
     assert sources.POINT_CLASSES_FILE in index["regions"]["b"]["sha256"]
     assert "point cloud 2020" in notice
+
+
+def test_pack_carries_the_vegetation_tops_where_made(tmp_path):
+    """#158: the vegetation's tops (hedges.py's input) go in the seed where made, attributed, as the point tops do."""
+    rdir, cdir = fake_repo(tmp_path)
+    (cdir / "a" / sources.VEG_TOPS_FILE).write_bytes(b"vegetation")
+    out = tmp_path / "seed.tar.gz"
+    index = pub.pack(out, cdir, rdir)
+    with tarfile.open(out) as tar:
+        names = set(tar.getnames())
+        notice = tar.extractfile("data/cache/NOTICE.txt").read().decode()
+    assert f"data/cache/a/{sources.VEG_TOPS_FILE}" in names and f"data/cache/b/{sources.VEG_TOPS_FILE}" not in names
+    assert sources.VEG_TOPS_FILE in index["regions"]["a"]["sha256"]
+    assert f"{sources.VEG_TOPS_FILE}, where present) per 0.5 m cell the highest return classed\nas vegetation" in notice

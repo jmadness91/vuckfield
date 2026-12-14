@@ -147,3 +147,7 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D156.3** 2026-12-13: M_Water is built by the importer and drawn by re-parenting the water glb's own material instance onto it; its ripples flow along COLOR_0
 - **D158.1** 2026-12-14: Crown cards carry CC0 photographed leaves laid at true size, in clumps, on prototypes by kind, crown radius and squat or tall
 - **D168.1** 2026-12-14: The testing tools are Python in the editor process: an overlay and fast travel in Play, never in a cooked game
+- **D157.1** 2026-12-13: Parked cars stand where there is room: drives in front gardens, Highway Code kerbs, bays along car parks' aisles
+- **D158.2** 2026-12-14: Hedges and shrubs are the 2020 survey's low vegetation drawn as volumes in hedges.glb, each cell read from the raster of the region whose box holds it
+- **D168.2** 2026-12-14: Each level carries the commit it was built at; the overlay reads that, and a report only for an older level
+- **D156.4** 2026-12-14: Water's ripples are our own normal map, T_water_N, 4 m a repeat, in water.glb; its UVs run east and south from the world's origin

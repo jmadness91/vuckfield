@@ -153,6 +153,28 @@ def test_a_line_through_the_house_to_its_target_is_blocked(scene):
     assert cameras.judge(scene, (547490.0, 120780.0, 41.0), (547540.0, 120780.0, 46.0))[0] is None
 
 
+def test_a_hedge_is_solid_to_the_sight_test(tmp_path):
+    """Town's hedges.glb (#158): a line through a hedge is blocked, and an eye inside one is moved out of it."""
+    d = tmp_path / "regions" / "h"
+    d.mkdir(parents=True)
+    g = [(x, y, 30.0) for y in (-100, 100) for x in (-100, 100)]
+    glb(d / "terrain.glb", [("M_grass", g, [[0, 1, 2], [1, 3, 2]])])
+    hv, hf = box(0, -5, 1.5, 5, 30.0, 32.5)  # 1.5 m thick, 10 m long (north-south), 2.5 m tall, 0-1.5 m east
+    glb(d / "hedges.glb", [("M_hedge", hv, hf)])
+    (d / "manifest.json").write_text(json.dumps({
+        "region": "h", "coordinates": {"origin_bng": {"e": 547500, "n": 120750},
+                                       "extent_local_m": {"x_east": [-100, 100], "y_north": [-100, 100]}}}))
+    scene = cameras.Scene(tmp_path)
+    over = {"id": "over", "from": (547480.0, 120750.0, 1.7, "ground"), "look": (547510.0, 120750.0, 1.0, "ground")}
+    out = cameras.place(scene, over, ORIGIN)  # 20 m west of the hedge, looking at the grass 9.5 m past it
+    assert out["moved"] and "the line meets h/hedges M_hedge at 20.0 m" in out["how"]
+    face = {"id": "face", "from": (547480.0, 120750.0, 1.7, "ground"), "look": (547500.0, 120750.0, 1.5, "ground")}
+    out = cameras.place(scene, face, ORIGIN)  # the hedge's own face: what the camera is for
+    assert not out["moved"] and out["how"] == "as given: meets h/hedges M_hedge at 20.0 m"
+    inside = {"id": "inside", "from": (547500.75, 120750.0, 1.7, "ground"), "look": (547530.0, 120750.0, 1.0, "ground")}
+    assert "MOVED (the eye is in a hedge)" in cameras.place(scene, inside, ORIGIN)["how"]
+
+
 def test_a_camera_with_no_target_aims_at_the_first_surface_on_its_axis(scene):
     cam = {"id": "b", "from": (547480.0, 120750.0, 1.7, "ground"), "bearing": 90.0, "pitch": 10.0}
     out = cameras.place(scene, cam, ORIGIN)  # level, it would meet the ground rising 0.1 m per m first

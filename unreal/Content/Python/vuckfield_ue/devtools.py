@@ -166,9 +166,26 @@ def load_world(repo):
     return place.World(wm, rms)
 
 
+def level_build(world):
+    """The commit and time the level in Play was built at, from the importer's stamp in the level itself (an actor
+    tagged place.BUILD_TAG): what this Play draws, whatever has happened to Saved/'s reports since. None for a level
+    built before the stamp (#168 follow-up), or if the engine cannot say."""
+    try:
+        actors = unreal.GameplayStatics.get_all_actors_with_tag(world, place.BUILD_TAG)
+        for a in actors or ():
+            got = place.build_from_tags(a.get_editor_property("tags"))
+            if got:
+                return got
+    except Exception:  # noqa: BLE001 - the overlay falls back to the report
+        pass
+    return None
+
+
 def build_info(level_name, folder):
     """The commit and time the level was built at: the importer's report for it (report_<world|region>.json in
-    Saved/Vuckfield), {"commit", "built"}; None if no report names the level."""
+    Saved/Vuckfield), {"commit", "built"}; None if no report names the level. Only for a level with no stamp
+    (level_build): a report is rewritten by the level's next build, even one that failed before saving it, and a
+    report from before #168 names no commit ("unknown", the overlay of 2026-12-13 22:23)."""
     name = re.sub(r"^UEDPIE_\d+_", "", level_name or "")
     try:
         files = sorted(f for f in os.listdir(folder) if f.startswith("report_") and f.endswith(".json"))
@@ -195,7 +212,8 @@ class Tools:
         self.level_region = None if place.is_world_level(self.level_name, self.data) else \
             place.level_region(self.level_name, self.data)
         self.frame = self.data.frame(self.level_region)
-        self.build = build_info(self.level_name, os.path.join(repo, "unreal", "Saved", "Vuckfield"))
+        self.build = (level_build(world)
+                      or build_info(self.level_name, os.path.join(repo, "unreal", "Saved", "Vuckfield")))
         self.show = True
         self.menu = None
         self.back = []
@@ -669,7 +687,8 @@ def selftest(world, out, shots_dir, settle_s=1.0, live=False):
     overlay. Then two jumps to street viewpoints read the overlay's numbers against the manifests' own: BNG within
     0.1 m of a viewpoint's from_bng (by `go`, then by the travel list's keys), its region, the ground within 0.5 m of
     its ground_m; the bearing and pitch against the yaw and pitch set; a camera-file view; back twice; a landmark
-    from the list, landed beside (not on its roof) and faced; the river, landed beside; a copy. Shoots the overlay
+    from the list, landed beside (not on its roof) and faced; the river, landed beside; a copy; the build line names
+    the commit the level itself carries (the importer's stamp, so every screenshot names its build). Shoots the overlay
     and the list for the owner. live (an experiment, never a check): the copy goes through the real clipboard (the
     owner's text is put back after), and F6, Tab and F7 are pressed for real (posted to this editor's own window).
     out["devtools"]: {"ok", "checks", "shots"}."""
@@ -824,6 +843,11 @@ def selftest(world, out, shots_dir, settle_s=1.0, live=False):
         _check(res, "copy: a camera-file entry of the view" + (" (the real clipboard)" if live else ""),
                ok, cam, "camera at the view, and its grid reference")
         _check(res, "the overlay drew", t.draws - draws > 10, t.draws - draws, "> 10 frames")
+        b = t.build or {}  # the overlay's build line: the commit the level itself says it was built at
+        stamps = len(unreal.GameplayStatics.get_all_actors_with_tag(world, place.BUILD_TAG) or ())  # one: no stale one
+        _check(res, "the overlay names the level's own build", stamps == 1 and b.get("from") == "level"
+               and bool(place.COMMIT.match(b.get("commit") or "")), {"build": b, "stamps": stamps},
+               "one stamp in the level, naming a commit")
         if live:  # the keys as the owner presses them: through Windows, Slate and the player's input
             unreal.WidgetLibrary.set_input_mode_game_only(t.pc)  # as the owner's click in the Play viewport
             unreal.WidgetLibrary.set_focus_to_game_viewport()

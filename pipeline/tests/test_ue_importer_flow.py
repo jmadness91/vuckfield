@@ -68,6 +68,16 @@ class FakeComponent:
         self.props["collision"] = value
 
 
+class FakeName:
+    """unreal.Name: no str itself (json.dump refuses it); str() gives its text."""
+
+    def __init__(self, text):
+        self.text = str(text)
+
+    def __str__(self):
+        return self.text
+
+
 class FakeActor:
     def __init__(self, label_src, location=None):
         self.src = label_src
@@ -111,7 +121,8 @@ def fake_unreal(saved_dir, fail_import=None):
     u.Vector, u.Rotator = Vec, lambda *a, **kw: (a, kw)
     u.LinearColor = lambda *a: a
     u.StaticMesh = type("StaticMesh", (), {})
-    for cls in ("DirectionalLight", "SkyAtmosphere", "SkyLight", "ExponentialHeightFog", "PlayerStart", "PostProcessVolume"):
+    for cls in ("DirectionalLight", "SkyAtmosphere", "SkyLight", "ExponentialHeightFog", "PlayerStart", "PostProcessVolume",
+                "Actor"):
         setattr(u, cls, type(cls, (), {}))
     u.ComponentMobility = types.SimpleNamespace(MOVABLE="movable")
     u.Paths = types.SimpleNamespace(project_dir=lambda: str(ROOT / "unreal") + "/",
@@ -223,11 +234,18 @@ def fake_unreal(saved_dir, fail_import=None):
     def spawn_obj(obj, loc, rot):
         return FakeActor(obj, loc)  # honours the location, so region offsets in the world are tested
 
+    u.spawned = []
+
     def spawn_cls(cls, loc, rot):
         a = FakeActor(None)
+        a.cls, a.props = cls, {}
         a.light_component = mock.MagicMock()
-        a.get_editor_property = lambda name: mock.MagicMock()  # e.g. the post-process volume's settings
-        a.set_editor_property = lambda name, value: None
+        # what was set reads back, tags as the engine gives them (Names, no str: the report's JSON needs their text);
+        # anything else as a struct to set (the volume's settings)
+        a.get_editor_property = lambda name: ([FakeName(t) for t in a.props[name]] if name == "tags" else a.props[name]) \
+            if name in a.props else mock.MagicMock()
+        a.set_editor_property = a.props.__setitem__
+        u.spawned.append(a)
         return a
 
     actors = types.SimpleNamespace(spawn_actor_from_object=spawn_obj, spawn_actor_from_class=spawn_cls,
@@ -265,9 +283,23 @@ def fake_unreal(saved_dir, fail_import=None):
     return u
 
 
+def skip_unless_the_build_is_the_fixtures():
+    """The repo's nursery-lane glbs stand behind the committed fixture (MANIFEST) only when they were built from
+    the inputs as they are now: after a rebase that refreshed the fixture, a stale build holds other files (8 crown
+    glbs named, 5 built: four tests failed, 2026-12-14), and a test that expects FAIL would pass for that reason.
+    Such a build, or none (a mutate.py copy), skips the test, saying why, as the real-data tests skip (regions.py)."""
+    from vuckfield import inputs
+    why = inputs.stale("nursery-lane")
+    if why:
+        pytest.skip(f"nursery-lane's build is not the fixture's ({', '.join(why)}): python -m vuckfield build changed")
+
+
 def run(tmp_path, unreal_module=None, build_dir=None, setup=None, **kw):
-    """build_dir: a build/regions stand-in holding nursery-lane's glbs (default: the repo's build/). setup(ue): a
-    last change to the freshly imported vuckfield_ue before it builds."""
+    """build_dir: a build/regions stand-in holding nursery-lane's glbs (default: the repo's build/, skipped unless it
+    was built from the inputs as they are). setup(ue): a last change to the freshly imported vuckfield_ue before it
+    builds."""
+    if build_dir is None:
+        skip_unless_the_build_is_the_fixtures()
     u = unreal_module or fake_unreal(tmp_path, **kw)
     with mock.patch.dict(sys.modules, {"unreal": u}):
         sys.path.insert(0, str(UE_PY))
@@ -291,6 +323,25 @@ def run(tmp_path, unreal_module=None, build_dir=None, setup=None, **kw):
             sys.path.remove(str(UE_PY))
     report = json.loads((tmp_path / "Vuckfield" / "report_nursery-lane.json").read_text())
     return verdict, report, u.logs
+
+
+def test_a_build_from_other_inputs_skips_the_tests_that_read_it(tmp_path, monkeypatch):
+    """The guard: the repo's nursery-lane built from other inputs, or not built, skips each run() that reads it, with
+    the reason and the command; a run on a build_dir of the test's own reads that and is never skipped."""
+    from vuckfield import inputs
+    for why in (["code", "data"], ["not built"]):
+        monkeypatch.setattr(inputs, "stale", lambda region, why=why: why if region == "nursery-lane" else [])
+        with pytest.raises(pytest.skip.Exception) as skipped:
+            run(tmp_path)
+        assert skipped.value.msg == (f"nursery-lane's build is not the fixture's ({', '.join(why)}): "
+                                     "python -m vuckfield build changed")
+    try:  # a skip here would skip this test, not fail it
+        verdict, _, _ = run(tmp_path, build_dir=tmp_path / "nothing-built")  # its own glbs (none): read, so it fails
+        monkeypatch.setattr(inputs, "stale", lambda region: [])
+        skip_unless_the_build_is_the_fixtures()  # built from the inputs as they are: the tests run
+    except pytest.skip.Exception as e:
+        pytest.fail(f"skipped: {e.msg}")
+    assert verdict == "FAIL"
 
 
 def test_successful_build_passes_and_writes_report(tmp_path):
@@ -437,7 +488,7 @@ def test_use_water_reparents_each_imported_instance_onto_m_water_once(tmp_path):
         got = w.use_water([_slots(shared, own), _slots(shared, plain)], dict(FLOW, speed_scale_mps=1.5), master=master)
     assert got == {"slots": 4, "on_water": 3}  # the plain material is no instance: left alone, counted off it
     assert shared.parent is master and own.parent is master
-    assert shared.scalars == own.scalars == {w.SPEED_SCALE: 1.5}
+    assert shared.scalars == own.scalars == {w.SPEED_SCALE: 1.5, w.TILE: w.DEFAULTS[w.TILE]}  # no tile: TileM's own
     assert u.updated == [shared, own] and u.saved == [shared, own]  # each instance once, however many slots
     with pytest.raises(RuntimeError, match="COLOR_0"):
         w.use_water([_slots(own)], {"attribute": "TEXCOORD_1"}, master=master)
@@ -453,11 +504,40 @@ def test_use_water_leaves_an_instance_already_on_m_water_at_its_scale(tmp_path):
     w = _water_module(u)
     master = types.SimpleNamespace(get_path_name=lambda: w.PATH + ".M_Water")
     done, rescaled = _MI("/Game/V/water/h/M_water", parent=master), _MI("/Game/V/water/h/M_pond", parent=master)
-    done.scalars[w.SPEED_SCALE], rescaled.scalars[w.SPEED_SCALE] = 1.5, 1.0
+    retiled = _MI("/Game/V/water/h/M_lake", parent=master)
+    done.scalars.update({w.SPEED_SCALE: 1.5, w.TILE: 2.5})
+    rescaled.scalars.update({w.SPEED_SCALE: 1.0, w.TILE: 2.5})
+    retiled.scalars.update({w.SPEED_SCALE: 1.5, w.TILE: 4.0})
     with mock.patch.dict(sys.modules, {"unreal": u}):
-        got = w.use_water([_slots(done, rescaled, done)], dict(FLOW, speed_scale_mps=1.5), master=master)
-    assert got == {"slots": 3, "on_water": 3}
-    assert u.updated == [rescaled] and u.saved == [rescaled] and rescaled.scalars == {w.SPEED_SCALE: 1.5}
+        got = w.use_water([_slots(done, rescaled, done, retiled)], dict(FLOW, speed_scale_mps=1.5, normal_tile_m=2.5),
+                          master=master)
+    assert got == {"slots": 4, "on_water": 4}
+    assert u.updated == [rescaled, retiled] and u.saved == [rescaled, retiled]
+    assert rescaled.scalars == retiled.scalars == {w.SPEED_SCALE: 1.5, w.TILE: 2.5}
+    # Unreal holds each scalar as float32: an instance set to 3.3 m reads back 3.2999999523..., and is still done
+    f32 = lambda x: struct.unpack("<f", struct.pack("<f", x))[0]  # noqa: E731
+    held = _MI("/Game/V/water/h/M_mere", parent=master)
+    held.scalars.update({w.SPEED_SCALE: f32(1.3), w.TILE: f32(3.3)})
+    assert f32(3.3) != 3.3
+    u.updated.clear()
+    u.saved.clear()
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        got = w.use_water([_slots(held)], dict(FLOW, speed_scale_mps=1.3, normal_tile_m=3.3), master=master)
+    assert got == {"slots": 1, "on_water": 1} and u.updated == [] and u.saved == []
+
+
+def test_use_water_repeats_the_normal_map_over_the_manifests_tile(tmp_path):
+    """textures' T_water_N (D156.4) covers files.water.flow.normal_tile_m metres a repeat: M_Water's TileM is that."""
+    u = _water_unreal(tmp_path)
+    w = _water_module(u)
+    master = types.SimpleNamespace(get_path_name=lambda: w.PATH + ".M_Water")
+    mi = _MI("/Game/V/water/h/M_water")
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        w.use_water([_slots(mi)], dict(FLOW, normal_tile_m=3.0), master=master)
+        assert mi.parent is master and mi.scalars == {w.SPEED_SCALE: 1.0, w.TILE: 3.0}
+        for bad in (0, -4.0):
+            with pytest.raises(RuntimeError, match="normal_tile_m"):
+                w.use_water([_slots(_MI("/Game/V/water/h/M_x"))], dict(FLOW, normal_tile_m=bad), master=master)
 
 
 def test_use_water_builds_m_water_once_a_session(tmp_path):
@@ -541,6 +621,52 @@ def test_the_glb_says_which_pbr_maps_each_material_must_use_and_how_it_tiles(tmp
     # a material Interchange renamed (it truncates long names) is not followed, so it is not vouched for
     assert ue._measure_materials([mesh], {"M_brick_and_more": maps["M_brick"]})["unmapped"] == 1
     assert ue._measure_materials([mesh])["unmapped"] == 0  # no maps in the glb: nothing to miss
+
+
+def test_a_material_with_only_a_normal_map_is_not_asked_for_a_base_colour(tmp_path):
+    """Textures' T_water_N (#156, D156.4): water.glb's M_water has a normal map and no base colour. It counts as
+    textured and is held to its normal map ("unmapped"), never asked for a T_water it does not have ("mismatched").
+    A material whose glb gives it a base colour map, or that the glb does not name, must still show its T_x."""
+    path = _glb(tmp_path / "water.glb", {
+        "asset": {"version": "2.0"},
+        "materials": [{"name": "M_water", "normalTexture": {"index": 0}},
+                      {"name": "M_render", "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}}}],
+        "textures": [{"source": 0}, {"source": 1}],
+        "images": [{"name": "T_water_N"}, {"name": "T_render"}]})
+    u = fake_unreal(tmp_path)
+    used = {"M_water": ["T_water_N"], "M_render": ["T_render_N"], "M_pond": ["T_water_N"]}
+    params = {("M_water", "NormalTexture"): "T_water_N"}
+    u.MaterialEditingLibrary.get_material_used_textures = lambda mi: [_texture(n) for n in used[mi.get_name()]]
+    u.MaterialEditingLibrary.get_material_instance_texture_parameter_value = lambda mi, p: (
+        _texture(params[(mi.get_name(), p)]) if (mi.get_name(), p) in params else None)
+    u.MaterialEditingLibrary.get_material_instance_vector_parameter_value = lambda mi, p: types.SimpleNamespace(
+        r=0.0, g=0.0, b=0.0, a=0.0)
+
+    def mesh(*names):
+        return types.SimpleNamespace(get_editor_property=lambda name: [
+            types.SimpleNamespace(get_editor_property=lambda n, mi=_texture(m): mi) for m in names])
+
+    ue = _import_ue(u)
+    maps = ue._glb_maps(path)
+    assert maps == {"M_water": {"NormalTexture": ("T_water_N", (0, 0))},
+                    "M_render": {"BaseColorTexture": ("T_render", (0, 0))}}
+    water = {"M_water": maps["M_water"]}
+    got = ue._measure_materials([mesh("M_water")], water)
+    assert (got["slots"], got["textured"], got["default"], got["mismatched"], got["unmapped"], got["untiled"]) == (
+        1, 1, 0, 0, 0, 0), got["problems"]
+    used["M_water"] = ["T_other_N"]  # a material that does not sample its normal map: unmapped, still not mismatched
+    got = ue._measure_materials([mesh("M_water")], water)
+    assert (got["mismatched"], got["unmapped"]) == (0, 1) and "M_water does not use T_water_N" in got["problems"][0]
+    # a base colour map in the glb: M_render must show T_render, not only some texture of ours
+    assert ue._measure_materials([mesh("M_render")], {"M_render": maps["M_render"]})["mismatched"] == 1
+    # a facade (textures' T_x, T_x_N): a base colour and a normal map, showing another material's colour
+    used["M_brick"] = ["T_render", "T_brick_N"]
+    params[("M_brick", "NormalTexture")] = "T_brick_N"
+    brick = {"M_brick": {"BaseColorTexture": ("T_brick", (0, 0)), "NormalTexture": ("T_brick_N", (0, 0))}}
+    got = ue._measure_materials([mesh("M_brick")], brick)
+    assert (got["mismatched"], got["unmapped"]) == (1, 0)
+    # a material the glb does not name is not vouched for: it is still asked for T_pond
+    assert ue._measure_materials([mesh("M_pond")], water)["mismatched"] == 1
 
 
 @pytest.mark.skipif(not list((ROOT / "build" / "regions").glob("*/*.glb")), reason="needs build/ (local, D17)")
@@ -944,6 +1070,95 @@ def test_a_mesh_that_should_be_coloured_and_is_not_is_lost(tmp_path, rows, meshe
     ue._glb_mesh_colours = lambda path: rows
     fakes = [types.SimpleNamespace(get_name=lambda n=n: n, colours=c) for n, c in meshes.items()]
     assert ue._colours_lost(fakes, "x.glb") == lost
+
+
+def test_each_level_carries_the_commit_it_was_built_at(tmp_path):
+    """#168 follow-up: the overlay of 2026-12-13 22:23 read "build unknown", its level built before the reports named a
+    commit. Each level now carries its own build (an actor tagged vuckfield_build, commit= and built=, in the folder
+    a rebuild clears), stamped before it is saved: every Play names it, whatever happens to Saved/'s reports."""
+    u = fake_unreal(tmp_path)
+    at_save, seen = [], [0]
+
+    def save():  # the stamps among the actors spawned since the last save
+        new, seen[0] = u.spawned[seen[0]:], len(u.spawned)
+        at_save.append([(a.label, a.folder, a.props.get("tags")) for a in new if a.cls is u.Actor])
+        return True
+
+    u.get_editor_subsystem(u.LevelEditorSubsystem).save_current_level = save
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        try:
+            ue = session(tmp_path, u)
+            ue._commit = lambda: "abc1234+"
+            assert ue.build_level("nursery-lane") == "PASS" and ue.build_world() == "PASS"
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert len(at_save) == 2
+    for name, stamps in zip(("nursery-lane", "world"), at_save):
+        report = json.loads((tmp_path / "Vuckfield" / f"report_{name}.json").read_text())
+        want = ["vuckfield_build", "commit=abc1234+", f"built={report['started']}"]
+        assert stamps == [("VuckfieldBuild", f"{ue.ACTOR_FOLDER}/Environment", want)], name
+        assert report["commit"] == "abc1234+" and report["build_stamp"] == want
+        assert ue.place.build_from_tags(want) == {"commit": "abc1234+", "from": "level",
+                                                  "built": report["started"].replace("T", " ")[:16]}
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="no git")
+def test_the_commit_is_named_even_where_git_cannot_run(tmp_path):
+    """An editor started without git on its PATH reads HEAD from the repository's files: a checkout, a worktree (its
+    branch in the common folder; its .git absolute or relative), packed refs, a symbolic ref, a detached HEAD; never
+    what is no commit. With git, "+" says tracked files have changed."""
+    def git(cwd, *a):
+        return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a],
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    repo, wt = tmp_path / "repo", tmp_path / "wt"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    (repo / "f.txt").write_text("a")
+    git(repo, "add", "f.txt")
+    git(repo, "commit", "-q", "-m", "one")
+    git(repo, "worktree", "add", "-q", "-b", "lane/x", str(wt))
+    (wt / "f.txt").write_text("b")
+    git(wt, "commit", "-q", "-am", "two")
+    sha, wsha = git(repo, "rev-parse", "HEAD"), git(wt, "rev-parse", "HEAD")
+    assert sha != wsha
+    ue = _import_ue(fake_unreal(tmp_path))
+
+    def commit(root, can_run_git=True):
+        ue._repo_root = lambda: str(root)
+        if can_run_git:
+            return ue._commit()
+        with mock.patch.object(ue.subprocess, "run", side_effect=FileNotFoundError("git")):
+            return ue._commit()
+
+    for root, full in ((repo, sha), (wt, wsha)):
+        assert commit(root) == git(root, "rev-parse", "--short", "HEAD")
+        assert commit(root, can_run_git=False) == full[:7]
+    (repo / "f.txt").write_text("changed")
+    assert commit(repo) == git(repo, "rev-parse", "--short", "HEAD") + "+"
+    assert commit(repo, can_run_git=False) == sha[:7]  # git alone can tell a changed file
+    git(repo, "checkout", "-q", "--", "f.txt")
+    branch = git(repo, "symbolic-ref", "HEAD")
+    git(repo, "tag", "-a", "v1", "-m", "v1", wsha)  # an annotated tag: a peeled "^<sha>" line in packed-refs
+    git(repo, "pack-refs", "--all")  # the branches move into packed-refs
+    assert not (repo / ".git" / "refs" / "heads" / "lane" / "x").exists()
+    assert "^" + wsha in (repo / ".git" / "packed-refs").read_text()
+    assert commit(repo, can_run_git=False) == sha[:7] and commit(wt, can_run_git=False) == wsha[:7]
+    (wt / ".git").unlink()  # git for Windows hides it, and a hidden file cannot be opened for writing
+    (wt / ".git").write_text("gitdir: ../repo/.git/worktrees/wt\n")  # git 2.48's relative paths
+    assert commit(wt) == wsha[:7] and commit(wt, can_run_git=False) == wsha[:7]
+    git(repo, "symbolic-ref", "refs/heads/alias", branch)  # HEAD -> alias -> the branch
+    git(repo, "symbolic-ref", "HEAD", "refs/heads/alias")
+    assert commit(repo) == sha[:7] and commit(repo, can_run_git=False) == sha[:7]
+    git(repo, "checkout", "-q", "--detach")
+    assert commit(repo, can_run_git=False) == sha[:7]
+    assert commit(tmp_path / "no-repo", can_run_git=False) is None
+    with mock.patch.object(ue.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 20)):
+        ue._repo_root = lambda: str(wt)
+        assert ue._commit() == wsha[:7]  # a git that hangs: the files
+    for head in ("ref: refs/heads/unborn", "not a commit"):  # what the files hold is no commit: none named
+        (repo / ".git" / "HEAD").write_text(head + "\n")
+        assert commit(repo, can_run_git=False) is None
 
 
 def test_the_world_reuses_what_the_region_levels_imported_in_the_same_session(tmp_path):

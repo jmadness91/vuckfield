@@ -12,7 +12,8 @@ REPO = r"c:\source\vuckfield-textures"
 HERE = Path(r"C:\Users\jnutk\AppData\Local\Temp\claude\e5e76f4691bb8aea\e2f3177e-4d84-411f-a96f-b7a40b7752b3\scratchpad\textures-s16")
 FILES = ["ripples.py", "prev156.py", "variants.sh", "strip.py", "smoke.py", "measure_map.py", "measure_band.py",
          "imgsize.py", "pv156.sh", "pvtest.sh", "whichvf.py", "mut_a.py", "mut_b.py", "mut_e.py", "save_scripts.py",
-         "docgate.sh", "lanecommit.sh"]
+         "docgate.sh", "lanecommit.sh", "look159.py", "measure159.py", "seam159.py",
+         "cmp159.py", "builtmut159.py", "mut_g.py", "which159.py", "tags159.py", "smoke159.py"]
 MSG = """WIP tools of textures session 16 (#156 step 3)
 
 ripples.py: ripple normal-map variants (band, power, rms) with a lit 2x2 tiling; prev156.py: re-texture a built
@@ -21,7 +22,10 @@ render each variant on town-centre's river cameras, paired with main; strip.py: 
 measure_map.py / measure_band.py: the map tests' measures (curl in the ripple band, band ends over the rounding
 noise, the slope spectrum's power law); pv156.sh: a preview build from a git archive (data/cache junction, the
 worktree's alignment.json files); pvtest.sh: pytest inside that copy; mut_a/b/e.py: the mutation specs;
-lanecommit.sh + docgate.sh: land the lane file alone on main while the lane branch holds pipeline WIP, gated in a copy.
+lanecommit.sh + docgate.sh: land the lane file alone on main while the lane branch holds pipeline WIP, gated in a copy;
+#159: look159.py (the grass channel as maps from above), measure159.py (grass under drawn triangles), seam159.py,
+cmp159.py (a build against the baseline, accessor by accessor), builtmut159.py (breaks a built copy: can the built
+tests fail?), mut_g.py, which159.py (OSM areas under a map pixel), tags159.py (land use read as countryside).
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 """

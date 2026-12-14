@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "region": "nursery-lane",
   "name": "Nursery Lane to The Highlands",
-  "built_at": "2026-12-14T03:04:45+00:00",
+  "built_at": "2026-12-14T05:06:02+00:00",
   "coordinates": {
     "units": "metres",
     "convention": "glTF y-up: +x east, +y up (metres above Ordnance Datum), +z south",
@@ -3698,6 +3698,152 @@
     "survey_leaf_off": true,
     "instance_scale": "x, y = crown_radius_m; z = height_m (prototypes are 1 m tall, 1 m crown radius)"
   },
+  "cars": {
+    "file": "cars.json",
+    "bytes": 1438,
+    "count": 37,
+    "bodies": [
+      {
+        "name": "city_car",
+        "length_m": 3.6,
+        "width_m": 1.65,
+        "height_m": 1.5
+      },
+      {
+        "name": "supermini",
+        "length_m": 4.05,
+        "width_m": 1.75,
+        "height_m": 1.47
+      },
+      {
+        "name": "family_hatch",
+        "length_m": 4.35,
+        "width_m": 1.8,
+        "height_m": 1.46
+      },
+      {
+        "name": "compact_suv",
+        "length_m": 4.4,
+        "width_m": 1.84,
+        "height_m": 1.62
+      },
+      {
+        "name": "executive_saloon",
+        "length_m": 4.7,
+        "width_m": 1.83,
+        "height_m": 1.44
+      },
+      {
+        "name": "estate",
+        "length_m": 4.7,
+        "width_m": 1.83,
+        "height_m": 1.48
+      },
+      {
+        "name": "mpv",
+        "length_m": 4.5,
+        "width_m": 1.82,
+        "height_m": 1.68
+      },
+      {
+        "name": "van",
+        "length_m": 5.0,
+        "width_m": 2.0,
+        "height_m": 1.95
+      }
+    ],
+    "palette": [
+      {
+        "name": "black",
+        "srgb": [
+          0.03,
+          0.03,
+          0.035
+        ]
+      },
+      {
+        "name": "silver",
+        "srgb": [
+          0.62,
+          0.63,
+          0.65
+        ]
+      },
+      {
+        "name": "blue",
+        "srgb": [
+          0.1,
+          0.18,
+          0.4
+        ]
+      },
+      {
+        "name": "grey",
+        "srgb": [
+          0.3,
+          0.31,
+          0.33
+        ]
+      },
+      {
+        "name": "white",
+        "srgb": [
+          0.9,
+          0.9,
+          0.89
+        ]
+      },
+      {
+        "name": "red",
+        "srgb": [
+          0.55,
+          0.05,
+          0.05
+        ]
+      },
+      {
+        "name": "green",
+        "srgb": [
+          0.1,
+          0.24,
+          0.15
+        ]
+      },
+      {
+        "name": "bronze",
+        "srgb": [
+          0.45,
+          0.3,
+          0.16
+        ]
+      }
+    ],
+    "where": [
+      "drive",
+      "kerb",
+      "park"
+    ],
+    "stats": {
+      "households": 11,
+      "household_cars": {
+        "0": 0,
+        "1": 6,
+        "2": 4,
+        "3": 1
+      },
+      "wanted": 17,
+      "drives": 9,
+      "drive_spots": 17,
+      "placed": {
+        "drive": 12,
+        "kerb": 3,
+        "park": 22
+      },
+      "kerb_none": 0,
+      "kerb_unplaced": 2,
+      "bays": 36
+    }
+  },
   "bridges": [],
   "bridges_past_edge": [],
   "files": {
@@ -3719,6 +3865,28 @@
           63.52
         ]
       }
+    },
+    "hedges": {
+      "file": "hedges.glb",
+      "triangles": 96955,
+      "bytes": 4458036,
+      "bounds_local_m": {
+        "x_east": [
+          -200.0,
+          200.0
+        ],
+        "y_north": [
+          -300.0,
+          350.0
+        ],
+        "z": [
+          30.84,
+          66.1
+        ]
+      },
+      "pieces": 776,
+      "area_m2": 10751.2,
+      "material": "M_hedge"
     },
     "landmark_the-highlands": {
       "file": "landmark_the-highlands.glb",

@@ -64,7 +64,7 @@ def geoms(d, name):
 
 
 class Window:
-    """Max height per 1 m cell (terrain, roads, rails, buildings, landmarks), the terrain alone, and the tree crowns
+    """Max height per 1 m cell (terrain, roads, rails, buildings, hedges, landmarks), the terrain alone, and the tree crowns
     round (e0, n0)."""
 
     def __init__(self, regs, e0, n0):
@@ -74,7 +74,7 @@ class Window:
         self.ground = np.full((size, size), -1e9)
         self.crowns = []
         for d, oe, on in regs:
-            names = ["terrain", "roads", "rail", "buildings"] + sorted(
+            names = ["terrain", "roads", "rail", "buildings", "hedges"] + sorted(
                 os.path.basename(f)[:-4] for f in glob.glob(os.path.join(d, "landmark_*.glb")))
             for name in names:
                 for g in geoms(d, name):

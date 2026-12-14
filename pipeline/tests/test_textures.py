@@ -4,6 +4,7 @@ import hashlib
 import json
 import struct
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -961,3 +962,154 @@ def test_road_markings_are_worn_white_paint():
     assert 0.05 < worn.mean() < 0.25
     assert abs(luma[~worn].mean() - np.mean(textures.MARKING_COLOUR)) < 6
     assert luma[worn].mean() < 0.75 * luma[~worn].mean()
+
+
+# --- water (#156, D156.4) ------------------------------------------------------------------------------------------
+
+WATER_TILE_M = 4.0  # M_Water's TileM (unreal/.../vuckfield_ue/water.py's DEFAULTS), its ripples' repeat in metres
+
+
+def _water_map() -> np.ndarray:
+    """The water's one map, its normal map, as bytes (glTF: 0..255 for -1..1)."""
+    base, normal, orm = textures.maps("water")
+    assert base is None and orm is None and normal.mode == "RGB"
+    return np.asarray(normal)
+
+
+def _water_slopes(a: np.ndarray):
+    """The water map's slopes dh/dE and dh/dS (east, and south: down the image's rows), read as glTF reads a normal map
+    (x east along u, y up the image, z out of the surface), and its wavenumbers along those axes (cycles a metre)."""
+    n = a.astype(float) / 255 * 2 - 1
+    k = np.fft.fftfreq(len(a), d=WATER_TILE_M / len(a))
+    ke, ks = np.meshgrid(k, k)
+    return -n[..., 0] / n[..., 2], n[..., 1] / n[..., 2], ke, ks
+
+
+def test_water_is_flat_coloured_with_a_normal_map_of_unit_normals_facing_up_the_same_every_build():
+    """#156: water keeps its colour (meshes.COLOURS) and gains one map, 512 px of normals over WATER_TILE_M (8 mm a
+    pixel), each a unit vector to 8 bits and leaning under 20 degrees, made alike every time."""
+    a = _water_map()
+    n = a.astype(float) / 255 * 2 - 1
+    assert a.shape == (512, 512, 3)
+    assert np.abs(np.linalg.norm(n, axis=-1) - 1).max() < 0.01
+    assert n[..., 2].min() > np.cos(np.radians(20))
+    assert textures.SPECS["water"].tile_m == WATER_TILE_M == meshes._tile("water")
+    textures.clear_caches()
+    assert np.array_equal(_water_map(), a)
+
+
+def test_water_ripples_are_the_slopes_of_one_height_field_as_gltf_reads_them():
+    """A normal map with green down the image (DirectX's way), red or the image flipped, or its axes swapped, leans
+    its ripples so that no surface has them: their slopes curl. In glTF's convention they are one height field's
+    (curl 0 to the 8 bits' rounding; flipped, 2). Interchange flips green for Unreal itself. Measured over the
+    ripples' wavenumbers: past them is only the rounding's white noise, which the curl weighs by wavenumber."""
+    ge, gs, ke, ks = _water_slopes(_water_map())
+    band = np.hypot(ke, ks) <= 10.0
+
+    def curl(e, s):
+        p, q = ks * np.fft.fft2(e), ke * np.fft.fft2(s)
+        return float((np.abs(p - q)[band] ** 2).sum() / ((np.abs(p)[band] ** 2).sum() + (np.abs(q)[band] ** 2).sum()))
+
+    assert curl(ge, gs) < 0.01
+    assert curl(ge, -gs) > 1.5 and curl(gs, ge) > 0.5  # the measure sees a flip and a swap
+
+
+def test_water_ripples_run_10_cm_to_a_third_of_the_tile_with_more_slope_in_the_longer():
+    """Ripples 0.1 m (12.8 px: no aliasing) to 4/3 m long, none longer (a ripple seen repeating every 4 m reads as
+    a pattern; 2 m waves did, in a lit preview), each a whole number of cycles over the tile; their slopes' rms 0.1 at
+    full strength (M_Water scales it), its power per wavenumber falling as k^-2: the longer ripples carry more of it
+    (k^-1 made sandpaper). The band's ends are its strongest and weakest modes over the 8 bits' rounding noise."""
+    ge, gs, ke, ks = _water_slopes(_water_map())
+    assert np.sqrt((ge ** 2 + gs ** 2).mean()) == pytest.approx(0.1, rel=0.02)
+    power = np.abs(np.fft.fft2(ge)) ** 2 + np.abs(np.fft.fft2(gs)) ** 2
+    k = np.hypot(ke, ks)
+    strong = power > 1000 * np.median(power[k > 20])  # the rounding's noise, far past the ripples
+    assert k[strong].min() == pytest.approx(0.75) and k[strong].max() == pytest.approx(10.0)
+    edges = np.geomspace(0.75, 10.0, 9)
+    per_k = [power[(k >= a) & (k < b)].sum() / (b - a) for a, b in zip(edges[:-1], edges[1:])]
+    assert -2.3 < np.polyfit(np.log(np.sqrt(edges[:-1] * edges[1:])), np.log(per_k), 1)[0] < -1.7
+
+
+def test_water_tile_is_m_waters():
+    """M_Water samples the map at world XY / TileM (its default until the importer reads the manifest's
+    normal_tile_m, which the build writes from WATER_TILE_M): one value, in two lanes' files. vuckfield_ue.water is
+    imported under test_ue_water's fake unreal."""
+    import importlib
+    import sys
+    from unittest import mock
+
+    from test_ue_water import UE_PY, fake_unreal
+    with mock.patch.dict(sys.modules, {"unreal": fake_unreal()}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+                del sys.modules[m]
+            w = importlib.import_module("vuckfield_ue.water")
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert w.DEFAULTS[w.TILE] == textures.WATER_TILE_M == WATER_TILE_M
+
+
+def test_water_material_keeps_its_colour_and_gains_the_ripples_as_t_water_n():
+    """#156: M_water as the glb stores it: its colour and roughness factors as before (0.03: a mirror's), no base
+    colour, ORM or other map, the normal map named T_water_N (the facades' _N, which Unreal's map check follows) and
+    tiled (glTF's default sampler: REPEAT, so no sampler at all), as the PNG trimesh writes (it is not photographic)."""
+    m = meshes._material("water")
+    assert m.baseColorTexture is None and m.metallicRoughnessTexture is None and m.occlusionTexture is None
+    assert m.normalTexture is textures.maps("water")[1]
+    assert m.roughnessFactor == 0.03 and m.metallicFactor == 0.0
+    mesh = trimesh.Trimesh([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]], process=False)
+    mesh = meshes._finish(mesh, "water", uv_m=np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]))
+    data = glb.name_images(trimesh.Scene(mesh).export(file_type="glb"))
+    doc = json.loads(data[20:20 + struct.unpack("<I", data[12:16])[0]])
+    (mat,) = doc["materials"]
+    assert mat["name"] == "M_water" and set(mat) == {"name", "pbrMetallicRoughness", "normalTexture", "doubleSided"}
+    assert mat["doubleSided"] is False
+    pbr = mat["pbrMetallicRoughness"]
+    assert set(pbr) == {"baseColorFactor", "roughnessFactor", "metallicFactor"}
+    assert pbr["baseColorFactor"] == pytest.approx([round(c * 255) / 255 for c in meshes.COLOURS["water"]])
+    assert pbr["roughnessFactor"] == pytest.approx(0.03)
+    tex = doc["textures"][mat["normalTexture"]["index"]]
+    assert "sampler" not in tex and doc["images"][tex["source"]]["name"] == "T_water_N"
+    assert doc["images"][tex["source"]]["mimeType"] == "image/png"
+
+
+def _water_glb(region: str):
+    """A built water.glb's positions (glTF: x east, y up, z south, local metres), TEXCOORD_0, and its document."""
+    import regions
+    data = (regions.path(region) / "water.glb").read_bytes()
+    jl = struct.unpack("<I", data[12:16])[0]
+    doc, blob = json.loads(data[20:20 + jl]), data[20 + jl + 8:]
+
+    def acc(i, width):
+        a = doc["accessors"][i]
+        v = doc["bufferViews"][a["bufferView"]]
+        assert a["componentType"] == 5126 and v.get("byteStride", 4 * width) == 4 * width
+        return np.frombuffer(blob, np.float32, a["count"] * width,
+                             v.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, width).astype(float)
+    assert all("matrix" not in n and "translation" not in n for n in doc.get("nodes", []))
+    prims = [p for mesh in doc["meshes"] for p in mesh["primitives"]]
+    return (np.vstack([acc(p["attributes"]["POSITION"], 3) for p in prims]),
+            np.vstack([acc(p["attributes"]["TEXCOORD_0"], 2) for p in prims]), doc)
+
+
+@pytest.mark.parametrize("region", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))  # every region, as defined
+def test_built_water_ripples_in_the_worlds_phase(region):
+    """#156 on the built glbs: every water.glb's M_water has T_water_N, its manifest the tile M_Water must sample it
+    at, and every vertex's UV, in whole repeats of that tile, is where the world's origin (world.json) puts it: east
+    and south of it, as M_Water reads world X and Y, so the ripples meet in phase across every seam."""
+    import regions
+    if not regions.built(region):
+        pytest.skip(f"{region} not built")
+    m = regions.manifest(region)
+    if "water" not in m["files"]:
+        return
+    assert m["files"]["water"]["flow"]["normal_tile_m"] == WATER_TILE_M and m["files"]["water"]["untextured"]
+    pos, uv, doc = _water_glb(region)
+    (mat,) = doc["materials"]
+    assert doc["images"][doc["textures"][mat["normalTexture"]["index"]]["source"]]["name"] == "T_water_N"
+    world = json.loads((Path(__file__).resolve().parents[2] / "world.json").read_text())["origin_bng"]
+    o = m["coordinates"]["origin_bng"]
+    want = np.column_stack([pos[:, 0] + o["e"] - world["e"], world["n"] - (o["n"] - pos[:, 2])]) / WATER_TILE_M
+    off = (uv - want + 0.5) % 1.0 - 0.5  # in repeats, whole ones aside (compact_uv)
+    assert np.abs(off).max() < 1e-3

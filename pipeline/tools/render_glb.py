@@ -10,8 +10,10 @@ from pipeline/ (it starts Blender, whose own Python runs tools/render_glb_blende
   python tools/render_glb.py --region town-centre --from 547300,121000,1.7 --look 547350,121060 --out ../previews/x
   # 3. an experiment.ps1 spec.json: its level (a region or the world), its viewpoints and cameras
   python tools/render_glb.py --cameras-from ...\\experiments\\before-x\\spec.json --out ../previews/x
-  # experiment.ps1-style cameras too: id=x,y,z,pitch,yaw (cm, degrees, in the level's frame)
+  # experiment.ps1-style cameras too: id=x,y,z,pitch,yaw (cm, degrees, in the level's frame: the world level's with
+  # --world, the region's with one --region; with several, say which: --camera-level world or --camera-level <region>)
   python tools/render_glb.py --world --camera "eaves=12000,-3400,5200,-5,130" --out ../previews/x
+  python tools/render_glb.py --region nursery-lane,harlands --camera-level world --camera "e=1200,-340,520,-5,0" --out x
 
 `previews/` (repo root) is git-ignored. A before/after of your own change: render on main's build to
 ../previews/before, rebuild with the change, render again with --pair ../previews/before.
@@ -25,7 +27,8 @@ agrees).
 
 Each region goes where Unreal puts it: its BNG offset from the world origin (world.json, D2), so a region alone
 and the same region in the world render alike. The camera is Unreal's level viewport: 90 degrees across, at any
-aspect. Writes DIR/<id>.png, DIR/render.json (cameras in BNG and as experiment.ps1 -Camera strings, timings).
+aspect. A viewpoint is read in its own level's frame (its region's, or the world's with --world). Writes DIR/<id>.png,
+DIR/render.json (cameras in BNG and as experiment.ps1 -Camera strings in the cameras' level, timings).
 """
 from __future__ import annotations
 
@@ -210,6 +213,9 @@ def parser() -> argparse.ArgumentParser:
     cams.add_argument("--look", action="append", default=[], help="E,N[,h|haod]: what the matching --from looks at")
     cams.add_argument("--name", action="append", default=[], help="file names for the --from cameras, in order")
     cams.add_argument("--camera", action="append", default=[], help="id=x,y,z,pitch,yaw (cm, deg; level frame)")
+    cams.add_argument("--camera-level", metavar="LEVEL",
+                      help="the level whose frame --camera's x,y,z are in: 'world' (L_uckfield) or a loaded region's "
+                           "id; needed with --camera and several --region (default: the one region's, or the world's)")
     cams.add_argument("--cameras-from", type=Path, help="an experiment.ps1 spec.json")
     out = ap.add_argument_group("output")
     out.add_argument("--out", type=Path, required=True, help="folder for the PNGs (created)")
@@ -304,6 +310,11 @@ def plan(a: argparse.Namespace) -> dict:
         raise Problem("--world loads every region already; drop --region")
     if not a.world and not regions:
         raise Problem("say what to load: --region <id>[,<id>...], --world, or --cameras-from <spec.json>")
+    if spec and a.camera_level and a.camera_level != spec["level"]:
+        raise Problem(f"--cameras-from's cameras are in {spec['level']}'s frame (its 'level'); drop --camera-level")
+    if a.camera and not a.world and len(regions) > 1 and not a.camera_level:  # two lanes rendered 600 m off (D108.12)
+        raise Problem("--camera with several --region: name the level its x,y,z are in, --camera-level world "
+                      f"(L_uckfield's frame) or --camera-level <region> (one of {', '.join(regions)})")
     if len(a.frm) != len(a.look):
         raise Problem(f"{len(a.frm)} --from but {len(a.look)} --look: one --look for each --from")
     if a.name and len(a.name) != len(a.frm):
@@ -331,22 +342,32 @@ def plan(a: argparse.Namespace) -> dict:
                 raise Problem(f"build/world/manifest.json puts {rid} at {off}, its origin at {want}: "
                               "python -m vuckfield world")
 
-    # the level the cameras' Unreal coordinates are in: the world level, or the first region's own level
+    def region_origin(rid):
+        o = manifests[rid]["coordinates"]["origin_bng"]
+        return float(o["e"]), float(o["n"])
+
+    # the level the cameras' Unreal coordinates are in: --camera-level's, else the world level, else the first
+    # region's own level; each viewpoint is in its own level's frame (the world's, or its region's)
     if a.world:
         level, level_origin = "world", origin
-        known = {v["id"]: v for v in wm.get("viewpoints", [])}
+        known = {v["id"]: (v, "world", origin) for v in wm.get("viewpoints", [])}
     else:
         level = regions[0]
-        o = manifests[level]["coordinates"]["origin_bng"]
-        level_origin = (float(o["e"]), float(o["n"]))
+        level_origin = region_origin(level)
         known = {}
         for rid in reversed(regions):  # the first region that has an id wins
-            known.update({v["id"]: v for v in manifests[rid].get("viewpoints", [])})
+            known.update({v["id"]: (v, rid, region_origin(rid)) for v in manifests[rid].get("viewpoints", [])})
+    if a.camera_level == "world":
+        level, level_origin = "world", origin
+    elif a.camera_level:
+        if a.camera_level not in manifests:
+            raise Problem(f"--camera-level {a.camera_level!r}: 'world' or a region loaded ({', '.join(regions)})")
+        level, level_origin = a.camera_level, region_origin(a.camera_level)
 
     cams = []
 
-    def from_unreal(cid, location_cm, pitch, yaw, source):
-        e, n, h = unreal_to_bng(location_cm, level_origin)
+    def from_unreal(cid, location_cm, pitch, yaw, source, frame=None):
+        e, n, h = unreal_to_bng(location_cm, level_origin if frame is None else frame)
         x, y = to_scene(e, n, origin)
         cams.append({"id": cid, "location": [x, y, h], "forward": list(unreal_forward(pitch, yaw)),
                      "bng": [round(e, 2), round(n, 2), round(h, 2)], "pitch": pitch, "yaw": yaw, "source": source})
@@ -356,10 +377,11 @@ def plan(a: argparse.Namespace) -> dict:
         wanted += sorted(known) if v == "all" else [v]
     for vid in wanted:
         if vid not in known:
-            raise Problem(f"{level} has no viewpoint {vid!r}; it has: {', '.join(sorted(known))}")
-        vp = known[vid]
+            where = "world" if a.world else ", ".join(regions)
+            raise Problem(f"{where} has no viewpoint {vid!r}; it has: {', '.join(sorted(known))}")
+        vp, owner, frame = known[vid]
         r = vp["rotation_deg"]
-        from_unreal(vid, vp["location_cm"], r["pitch"], r["yaw"], f"viewpoint of {level}")
+        from_unreal(vid, vp["location_cm"], r["pitch"], r["yaw"], f"viewpoint of {owner}", frame)
     for c in (spec["cameras"] if spec else []) + [parse_camera(t) for t in a.camera]:
         from_unreal(c["id"], c["location_cm"], c["pitch"], c["yaw"], f"camera in {level}'s frame")
     for i, (f, lk) in enumerate(zip(a.frm, a.look)):

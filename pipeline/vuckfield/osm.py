@@ -96,6 +96,16 @@ def read_shop_points(path: Path) -> list[tuple[float, float]]:
     return out
 
 
+def read_points(path: Path, want) -> list[tuple[float, float, dict[str, str]]]:
+    """BNG positions and tags of the OSM nodes whose tags `want` accepts (crossings and bus stops: cars.py)."""
+    out = []
+    for n in ET.parse(path).getroot().iter("node"):
+        tags = {t.get("k"): t.get("v") for t in n.iter("tag")}
+        if tags and want(tags):
+            out.append((*lonlat_to_bng(float(n.get("lon")), float(n.get("lat"))), tags))
+    return out
+
+
 def roads(ways: list[Way]) -> list[Way]:
     return [w for w in ways if "highway" in w.tags and w.tags.get("area") != "yes"]
 

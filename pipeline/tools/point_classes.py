@@ -11,6 +11,9 @@ Building outlines are checked against it (vuckfield/outlines.py, D44). And besid
 point_tops_2020.tif (uint16): per cell, the highest return of a pulse that came back more than once (the laser saw
 through something there: scaffolding, rails, branches, wires), in cm above the region's DTM, 0 where there is none.
 A 2020 shell's deck (walls up, no roof) is told from a flat roof by the scaffold rails standing on it (#59).
+And veg_tops_2020.tif (uint16, the same grid): per cell, the highest return the survey classed as vegetation (low,
+medium or high: classes 3, 4 and 5), in cm above the region's DTM, 0 where there is none. Hedges and shrubs are drawn
+from it (vuckfield/hedges.py, #158): vegetation only, so roof edges, fences and cars beside them drop out.
 
 The point cloud is published as one LAZ of ~250-280 MB per 5 km OS tile (flown 2020-01-20, ~2.2-2.5 points/m^2),
 and reading LAZ needs laspy[lazrs], which the pipeline does not. So this is a one-off per region, like
@@ -45,6 +48,7 @@ PRODUCT, YEAR = "national_lidar_programme_point_cloud", "2020"
 RES_M = 0.5
 MARGIN_M = sources.DTM_MARGIN_M  # the same reach as the LIDAR rasters
 BANDS = {"building": (6,), "low": (2, 3, 4), "high_vegetation": (5,), "unclassified": (1,)}
+VEGETATION = (3, 4, 5)  # low, medium and high vegetation (veg_tops_2020.tif)
 CHUNK = 5_000_000
 
 
@@ -96,13 +100,26 @@ def bin_tops(x: np.ndarray, y: np.ndarray, h: np.ndarray, returns: np.ndarray, w
     """Raise the (rows, cols) tops of the grid over (west .. north) to the points (BNG x, y; h, m above the DTM) of
     pulses that returned more than once (`returns`, the pulse's number of returns, > 1), in cm (uint16, 1..65535);
     0 where no such point stands above the DTM. Rows run north to south; points past the grid's edge are left out."""
+    return _raise(x, y, h, np.asarray(returns) > 1, west, south, east, north, res, out)
+
+
+def bin_vegetation(x: np.ndarray, y: np.ndarray, h: np.ndarray, cls: np.ndarray, west: float, south: float,
+                   east: float, north: float, res: float = RES_M, out: np.ndarray | None = None) -> np.ndarray:
+    """As bin_tops, for the points the survey classed as vegetation (`cls` in VEGETATION), whatever their pulse: per
+    cell the highest vegetation return over the DTM, in cm (#158)."""
+    return _raise(x, y, h, np.isin(cls, VEGETATION), west, south, east, north, res, out)
+
+
+def _raise(x, y, h, keep, west, south, east, north, res, out) -> np.ndarray:
+    """Raise the (rows, cols) uint16 grid over (west .. north) to the points `keep` picks that stand above the DTM
+    (h, m), in cm (1..65535); rows run north to south, points past the grid's edge are left out."""
     rows, cols = int(round((north - south) / res)), int(round((east - west) / res))
     if out is None:
         out = np.zeros((rows, cols), np.uint16)
     col = np.floor((x - west) / res).astype(np.int64)
     row = np.floor((north - y) / res).astype(np.int64)
     cm = np.clip(np.round(np.asarray(h) * 100.0), 1, 65535).astype(np.int64)
-    m = (col >= 0) & (col < cols) & (row >= 0) & (row < rows) & (np.asarray(returns) > 1) & (np.asarray(h) > 0)
+    m = (col >= 0) & (col < cols) & (row >= 0) & (row < rows) & keep & (np.asarray(h) > 0)
     flat = out.reshape(-1)
     top = flat.astype(np.int64)
     np.maximum.at(top, row[m] * cols + col[m], cm[m])
@@ -110,18 +127,28 @@ def bin_tops(x: np.ndarray, y: np.ndarray, h: np.ndarray, returns: np.ndarray, w
     return out
 
 
-def write_tops(tops: np.ndarray, west: float, north: float, out: Path, res: float = RES_M) -> None:
+# What each tops raster holds: its band's name and the tag that says what a cell is.
+TOPS = {
+    "see_through": ("see_through_top_cm", "per cell, the highest return of a pulse with more than one return, in cm "
+                                          "above the region's DTM (dtm_1m.tif); 0: none"),
+    "vegetation": ("vegetation_top_cm", "per cell, the highest return classed as vegetation (classes 3, 4 and 5), in "
+                                        "cm above the region's DTM (dtm_1m.tif); 0: none"),
+}
+
+
+def write_tops(tops: np.ndarray, west: float, north: float, out: Path, res: float = RES_M,
+               kind: str = "see_through") -> None:
     import rasterio
     from rasterio.transform import from_origin
+    name, band = TOPS[kind]
     out.parent.mkdir(parents=True, exist_ok=True)
     with rasterio.open(out, "w", driver="GTiff", width=tops.shape[1], height=tops.shape[0], count=1,
                        dtype="uint16", crs="EPSG:27700", transform=from_origin(west, north, res, res),
                        compress="deflate", predictor=2, tiled=True, blockxsize=256, blockysize=256) as ds:
         ds.write(tops, 1)
-        ds.descriptions = ("see_through_top_cm",)
+        ds.descriptions = (name,)
         ds.update_tags(source="Environment Agency National LIDAR Programme point cloud 2020, flown 2020-01-20",
-                       band="per cell, the highest return of a pulse with more than one return, in cm above the "
-                            "region's DTM (dtm_1m.tif); 0: none")
+                       band=band)
 
 
 def write(counts: np.ndarray, west: float, north: float, out: Path, res: float = RES_M) -> None:
@@ -138,28 +165,30 @@ def write(counts: np.ndarray, west: float, north: float, out: Path, res: float =
                        bands="points per cell: " + "; ".join(f"{k} = class {v}" for k, v in BANDS.items()))
 
 
-def make(region: Region, lazs: list[Path], out: Path, tops_out: Path, dtm: Terrain) -> int:
-    """Bin every point of `lazs` inside the region (+ margin) and write both rasters (the tops' heights over `dtm`,
-    the region's DTM); returns the points binned."""
+def make(region: Region, lazs: list[Path], out: Path, tops_out: Path, dtm: Terrain, veg_out: Path) -> int:
+    """Bin every point of `lazs` inside the region (+ margin) and write the three rasters (the tops' heights over
+    `dtm`, the region's DTM); returns the points binned."""
     import laspy
     west, south, east, north = extent(region)
-    counts, tops, n = None, None, 0
+    counts, tops, veg, n = None, None, None, 0
     for laz in lazs:
         with laspy.open(laz) as reader:
             for pts in reader.chunk_iterator(CHUNK):
                 x, y = np.asarray(pts.x), np.asarray(pts.y)
                 m = (x >= west) & (x < east) & (y > south) & (y <= north)
                 if m.any():
-                    counts = bin_points(x[m], y[m], np.asarray(pts.classification)[m], west, south, east, north,
-                                        out=counts)
+                    cls = np.asarray(pts.classification)[m]
+                    counts = bin_points(x[m], y[m], cls, west, south, east, north, out=counts)
                     h = np.asarray(pts.z)[m] - dtm.sample(x[m], y[m])
                     tops = bin_tops(x[m], y[m], h, np.asarray(pts.number_of_returns)[m], west, south, east, north,
                                     out=tops)
+                    veg = bin_vegetation(x[m], y[m], h, cls, west, south, east, north, out=veg)
                     n += int(m.sum())
     if counts is None:
         return 0
     write(counts, west, north, out)
     write_tops(tops, west, north, tops_out)
+    write_tops(veg, west, north, veg_out, kind="vegetation")
     return n
 
 
@@ -183,10 +212,12 @@ def main() -> int:
             lazs.append(laz)
         where = region.cache_dir if args.out is None else args.out / rid
         out, tops_out = where / sources.POINT_CLASSES_FILE, where / sources.POINT_TOPS_FILE
+        veg_out = where / sources.VEG_TOPS_FILE
         dtm = Terrain.from_geotiff(region.cache_dir / "dtm_1m.tif")  # as the build reads it (sources.fetch_dtm)
-        n = make(region, lazs, out, tops_out, dtm)
-        print(f"{rid}: {out} ({out.stat().st_size / 1e6:.1f} MB) and {tops_out.name} "
-              f"({tops_out.stat().st_size / 1e6:.1f} MB), {n:,} points, from {[p.name for p in lazs]}")
+        n = make(region, lazs, out, tops_out, dtm, veg_out)
+        print(f"{rid}: {out} ({out.stat().st_size / 1e6:.1f} MB), {tops_out.name} "
+              f"({tops_out.stat().st_size / 1e6:.1f} MB) and {veg_out.name} ({veg_out.stat().st_size / 1e6:.1f} MB), "
+              f"{n:,} points, from {[p.name for p in lazs]}")
     return 0
 
 

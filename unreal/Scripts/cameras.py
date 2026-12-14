@@ -18,10 +18,10 @@ north, 90 east) [+ "pitch", degrees, negative down]. World cm: x = (E - origin E
 z = AOD m * 100; yaw 0 east, 90 south (world.json's origin).
 
 The sight test (the lesson of 2026-12-09: of ~60 cameras given as coordinates, one stood in a house, four had the eye
-in a crown): the eye in a tree crown or under a roof, and the line to the target ("look", or else the first surface on
+in a crown): the eye in a tree crown, under a roof or in a hedge, and the line to the target ("look", or else the first surface on
 the view axis) blocked by a mesh or a crown short of it. A blocked camera swings round its target (10-45 degrees
 either way) at the same height over the ground, then 1 m higher; it is kept as given if nothing is clear. The drawn
-ground is terrain, roads (paving, kerbs) and rail; solid things are buildings and landmarks; crowns are ellipsoids
+ground is terrain, roads (paving, kerbs) and rail; solid things are buildings, hedges and landmarks; crowns are ellipsoids
 from trees.json, each as wide and as tall as its prototype's cards (tree_crown_<k>.glb, scaled as Unreal scales it).
 """
 from __future__ import annotations
@@ -45,6 +45,7 @@ REGISTRY = REPO / "world-builder" / "cameras"
 EYE_M = 1.7
 ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 GROUND = ("terrain", "roads", "rail")
+SOLID = ("buildings", "hedges")  # with the landmarks (landmark_*.glb); a region without one skips it
 DEFAULT_CROWN = (0.24, 1.0, 1.2)  # (base, top) in tree heights, half-width in crown radii, if a prototype is missing
 AXIS_REACH_M = 400.0  # how far the view axis is followed for a target when none is given
 SWINGS = (10, -10, 20, -20, 30, -30, 45, -45)
@@ -183,7 +184,7 @@ def hits(T: np.ndarray, O: np.ndarray, d: np.ndarray) -> np.ndarray:
 
 class Scene:
     """build/'s regions as triangles in BNG metres (east, north, up), loaded per region on first use, by kind:
-    "ground" (terrain, roads, rail), "solid" (buildings, landmarks); and the tree crowns."""
+    "ground" (terrain, roads, rail), "solid" (buildings, hedges, landmarks); and the tree crowns."""
 
     def __init__(self, build: Path):
         self.regions = []
@@ -199,7 +200,7 @@ class Scene:
 
     def _load(self, r) -> None:
         parts = []
-        files = [(k, r["dir"] / f"{k}.glb") for k in GROUND + ("buildings",)]
+        files = [(k, r["dir"] / f"{k}.glb") for k in GROUND + SOLID]
         files += [("landmark", Path(p)) for p in sorted(glob.glob(str(r["dir"] / "landmark_*.glb")))]
         for kind, path in files:
             if not path.exists():
@@ -290,8 +291,10 @@ def judge(scene: Scene, eye, target) -> tuple[str | None, str]:
     w = scene.window(np.minimum(eye[:2], target[:2]), np.maximum(eye[:2], target[:2]))
     if in_crown(w["crowns"], eye):
         return "the eye is in a tree crown", ""
-    if any(hits(p["T"], eye, np.array([0.0, 0.0, 1.0])).size for p in w["parts"] if p["kind"] == "solid"):
-        return "the eye is under a roof", ""
+    over = next((p for p in w["parts"] if p["kind"] == "solid" and hits(p["T"], eye, np.array([0.0, 0.0, 1.0])).size),
+                None)
+    if over is not None:
+        return ("the eye is in a hedge" if over["glb"].endswith("/hedges") else "the eye is under a roof"), ""
     d = target - eye
     dist = float(np.linalg.norm(d))
     d = d / dist

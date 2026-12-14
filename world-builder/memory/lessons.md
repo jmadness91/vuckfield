@@ -486,6 +486,31 @@ one run); "a D number is not yours until it is on main" (D108.1).
   background while I worked on the same session. The brief named the rules comment and the other lane's list of
   differences. It came back FAIL with town-wide numbers, e.g. 1,100 m of bends left open, which I would not have
   measured inline.
+- 2026-12-14 (town, #158): a seam test over every pair of neighbours has to run on every pair before review. I
+  built 3-4 regions, so 19 of the 20 pairs had never run; the reviewer built all 11 (11.9 min) and town-centre |
+  ringles-cross failed on the test itself: it told walls from tops by the normal (|n_z| > 0.5), and a steep top facet
+  (n_z 0.46) read as a wall. Tell a mesh's parts apart by how they are built (a wall has a vertex straight over
+  another), not by a threshold on what they look like.
+- 2026-12-14 (town, #158): two regions' unions and buffers of the same cells differ by ~1e-7 m, so a corner on a
+  seam can survive one region's cut and not the other's (a 0.1 m slit), and "does the hedge carry on past the
+  seam" read from the raw pieces said yes where the neighbour's simplifying had dropped a 5.8 cm sliver (an open
+  0.45 m edge). Ask what the neighbour draws (run its cut on the same pieces), not what the data holds; snap points
+  within a tolerance onto the seam before cutting.
+- 2026-12-14 (town, #158): a decision renamed on a WIP branch (D158.1 -> D158.2, after textures took D158.1) came
+  back doubled from the rebase: the union merge kept both headings (the third time after D32.1 and D59.2).
+  check.py caught it. Rename a clashing ID after the rebase onto the other lane's, not before.
+  It came back again at the next rebase: the WIP commit that added the old heading is replayed each time. Squash a
+  branch whose history renamed a decision before rebasing it again (one commit, `git reset --soft <base>`).
+- 2026-12-14 (town, #158): squashing at the gate with `git reset --soft origin/main` read a ref that had moved during
+  the 13-min build (buildings' handoff 6280f56 had been fetched). The commit would have reverted their lane file
+  and lessons. It also left out the fixture I had copied but not staged. Name the commit you rebased onto (`git reset
+  --soft <sha>`), `git add` everything first, and read `git diff --stat <sha> HEAD` before going on. Also,
+  `git rebase --continue` with an editor strips a subject that starts with `#` as a comment: re-commit with `-F`.
+- 2026-12-14 (town, #158): a new solid moved existing cameras. With hedges counted as solid in the sight test,
+  front-hedges would have been swung 20 degrees and seam-hedge was NOT CLEAR, because each target lay past the
+  hedge the camera was for. Put `look` on the subject's face, on the same line (0.5 m past the first hit), so the
+  view does not change. Run the other lane's new `cameras.py` from its WIP branch with `--build` on a build that
+  draws the new layer.
 
 ## Buildings
 
@@ -761,6 +786,42 @@ one run); "a D number is not yours until it is on main" (D108.1).
   start at the pavement's back, where the streets grade the ground down to it: 12-31 % under the drive cars against
   1-8 % in the DTM. Measure the slope under anything placed (corners, not only the middle) before proposing a level
   stand-in.
+- **2026-12-14 (buildings, #157): tick a review's findings one by one, each against a test that fails without its fix,
+  before writing "all fixed".** s22's handoff said every finding of town's FAIL was fixed; its 2(a) (curves read at
+  half their turn: chords either side of a point give the turn over 10 m, not 20) had only 2(b)'s fix (corners between
+  two ways) and a sharp-corner test, which both readings pass. Found reading the code at s23's start, not in a second
+  FAIL. A synthetic arc either side of the threshold (radius 30 and 45 m) separates the two readings.
+- 2026-12-14 (buildings, #157): a margin for a grid reading is only tested with the feature off the grid. The corner
+  at 80.6 m let a half-step margin live (a car 20.1 m off); at 80.2 m the same mutant leaves one at 19.7 m. Work out
+  the worst offset (here step - 0.13 m for a 90-degree corner read on 1 m chords) and put the test's corner there.
+  `mutate.py --only` takes its names in one go (`--only B2 B5`): a second `--only` replaces the first, and B2 never
+  ran in my first re-run.
+- **2026-12-14 (buildings, #157 re-review FAIL): answer a review's mutation finding with that reviewer's own spec.**
+  Town's must-fix 3 named its reviewer's survivors (`rv157\spec_kerbs.py`); my spec held s22's reviewer's R1-R20 and
+  my own, all killed, and I wrote "70 of 70". The re-review ran town's spec: the line-end bound, a stop on the pavement
+  and the half-open box still survived, and the first moved two real kerb cars when broken. Merge every earlier
+  reviewer's spec into the round's spec (`buildings-s23\make_spec_c.py`) before claiming a finding fixed. Cost: one
+  16-min review round.
+- **2026-12-14 (buildings, #157): a model of what another lane draws holds only for the shapes it was fitted on; read
+  the drawing where the rule says "as drawn".** `_rounded` models `streets._fillet` (4 / tan(a / 2) along each
+  kerb) and was right on every Nursery Lane junction. The reviews' sweeps over the town found 51, then 50, of 2,048
+  stretches short: the fillet's closing also merges nearby service ways; a side road bending within 8 m of the node
+  defeats every reading along it (`buildings-s23\probe_bent.py`: 1, 5 and 20 m are each short somewhere); the inside
+  of a curving street turns the kerb towards the side road. Probe the model against the drawn edge over shapes it
+  does not assume (bends either side, asymmetric angles, through-ways, merged ways) before choosing it over reading
+  `plan.roads_near`: the third review found the inside curve and a symmetric vee my own new cases had missed.
+- 2026-12-14 (buildings): a commit subject starting with `#` (`#157 (D157.1): ...`) is dropped as a comment whenever
+  git opens an editor on it: `rebase --continue` after a conflict did, and the squashed commit lost its subject.
+  Restore it with `git commit --amend --cleanup=verbatim -F <msg>` (detached, then cherry-pick the rest), or continue
+  with `git -c core.commentChar=';' rebase --continue`. Cost: 3 min, caught only by reading `git log`.
+- 2026-12-14 (buildings, #157 gate): a borrowed baseline's code hash is per region. I checked the unreal lane's
+  nursery-lane `inputs.json` (main's hash) and took all eleven as main's. The lane had rebuilt only nursery-lane, so
+  ten were from before textures' #158 and every tree crown differed. I first posted "every region compared against
+  main's build" on #157, then corrected it; an archive build of two small regions (4 min) settled it. Read every
+  region's `inputs.json` `parts.code` before calling a build like for like.
+- 2026-12-14 (buildings, #157): give every mutant a name unique across the merged specs. `--only D1` ran both my new
+  D1 and s22's D1 (both killed, so it went unseen until the log listed two), and the reviewer hit the same with K14
+  and K23. Prefix each round's mutants with a fresh letter.
 
 ## Textures
 
@@ -1038,6 +1099,31 @@ one run); "a D number is not yours until it is on main" (D108.1).
   of the drawing should stay visible. Pulling the procedural needle strip to the pinned mean would have made the
   reviewer's mutants of its colours (stem red, needles warmer) equivalent; retuning the strip's needle colour (one
   bisection, 2 s) to the mean keeps them killed by the mean test.
+- **2026-12-14 (textures, #156 review FAIL): test what the file stores, not what the mesh holds.** trimesh's glb
+  export writes `1 - v`, so the water's v, given as metres south, ran north in every built water.glb. My unit test
+  read `mesh.visual.uv` before export and pinned the wrong sign; the mutant that fixed it ("v north") was "killed".
+  My Blender preview wrote the glb's UVs itself and so looked right. The built test I had written caught it in all 8
+  regions, but I never ran it: it skips in mutate.py's copy (and with `VUCKFIELD_TEST_BUILD=0`); with building on it
+  reads whatever build is there, stale or not, and my one-region preview build sat finished beside it. Before asking for review, run the new built tests on a one-region build of the change (about
+  5 min); a test of UVs, normals or colours reads the exported glb.
+- 2026-12-14 (textures, #156 review FAIL): a new kind of material is a new case for every check that names
+  materials, in every lane. A normal-only `M_water` (T_water_N, no T_water) reads as "mismatched" in the importer's
+  `_measure_materials`, which wants `T_x` from any `M_x` with a texture of ours; the contract test checks only base
+  colour names, so tier 1 could not see it. Grep the consumers of a glb convention (`T_" + name`, `_N`) on the Unreal
+  side before introducing a material shape, and ask the owning lane early.
+- **2026-12-14 (textures, #159 review FAIL): test what the consumer reads, not what the file stores.** The grass
+  channel was 0 at every terrain vertex within 1 m of a road, and the built test checked those vertices. But the
+  engine's ray reads the value interpolated across the 2.83 m triangle it hits, so a footpath narrower than a
+  triangle took grass from corners on either side: u > 0 on 30.6 % of west-park's paths. Before choosing a rule for a
+  per-vertex value, write down how the consumer samples it (interpolated? clamped? at which LOD?) and test the
+  sampled value over the area it governs.
+- 2026-12-14 (textures, #159 review FAIL): a WIP review needs every region built from the commit. I built two
+  regions; the worktree's real-data tests all skipped, because another lane's new cache file made every build stale
+  by "data". The reviewer's 11-region build found 5 vertices under front steps in 4 regions (25 min). Build them all
+  (`build changed --jobs 3` in an archive copy, about 15 min) before asking, when the change is in every region.
+- 2026-12-14 (textures): rewriting a pushed `wip/` branch (a force-push after squashing) was refused by the
+  permission classifier. Squash locally just before the push to main, and leave the wip branch's history as it is
+  (or push the squash under a new name).
 
 ## Unreal
 
@@ -1210,7 +1296,8 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-13 (unreal, #149): `mutate.py`'s copy has no `build/`, and four importer-flow tests that read the repo's
   glbs fail there rather than skip, so the baseline failed (one rerun, ~3 min). Deselect them in the spec's TESTS
   (`--deselect tests/test_ue_importer_flow.py::<name>`; spec `scratchpad\unreal-s19\mut149_spec.py`). They still run
-  in the checkout and in CI, which both have `build/`.
+  in the checkout and in CI, which both have `build/`. (Since 2f324e3 they skip, saying why, unless nursery-lane was
+  built from the inputs as they are: no deselect needed.)
 - **2026-12-13 (unreal, #128): when every view differs by one factor, check the capture's resolution first.** Four
   sessions of guesses (textures, eye adaptation, streaming) went to a far wood that looked sparse. The answer took one
   5-minute experiment: the editor viewport's screen percentage, which each session chose for itself. Shots taken at
@@ -1307,3 +1394,21 @@ one run); "a D number is not yours until it is on main" (D108.1).
     UE files (12 s) cleared them; diagnosing cost ~5 min.
   - When a rebase brings a change to `tests/fixtures/nursery-lane.manifest.json`, rebuild nursery-lane before the
     gate. A mutation copy has no build/: name the flow file's tests by node id.
+- 2026-12-14 (unreal, #168 D168.2 review): a fake that hands back what was set hides the type the engine returns.
+  The importer-flow fake gave actor tags back as the strs written, and Unreal gives `unreal.Name`s, which `json.dump`
+  refuses. A mutant that dropped `str()` survived, though in Unreal it would have made `build_level` raise in its
+  `finally`. Give a fake the engine's shapes (Names, structs) for anything that reaches JSON or a comparison.
+  - The same review: a fallback that reads git's own files must check that what it read is a commit id. A symbolic
+    ref gave `ref: re` as the commit. Real layouts to test: a relative worktree `.git`, packed refs with peeled lines,
+    a symbolic ref, an unborn branch.
+  - On Windows, git hides a worktree's `.git` file, and Python cannot open a hidden file for writing
+    (PermissionError). Unlink it first.
+- 2026-12-14 (unreal, s25): develop the next item in a `git archive` copy while your own gate runs. The full pytest
+  took 17 min, under three lanes' builds and a pytest. The lesson of 12-14 forbids edits under one's own gate, so I
+  wrote #168's follow-up in `scratchpad\unreal-s25\dev` (`git archive HEAD pipeline unreal/Content/Python
+  unreal/Scripts world-builder regions world.json`). I ran its UE tests there with `PYTHONPATH=<copy>/pipeline
+  VUCKFIELD_TEST_BUILD=0`, and its mutation spec with the copy's own `world-builder/mutate.py` (17 of 17, 1.4 min).
+  I copied the five files back after the push. The gate's wait became ~15 min of work. Copy back only files the
+  rebase did not touch (`git diff --stat <archived> HEAD -- <files>` empty).
+  - A heredoc for a 6-line Python edit slipped through once this session (no backslashes, so no harm). The rule has
+    no exceptions: use the Write tool, then `python -I`.

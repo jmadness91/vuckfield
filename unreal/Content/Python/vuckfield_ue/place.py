@@ -295,6 +295,25 @@ def face(from_xy, to_xy):
 
 # --- what the overlay says, and what the copy key copies -------------------------------------------------------------
 
+BUILD_TAG = "vuckfield_build"  # the actor each level carries its own build on (vuckfield_ue._stamp_build)
+COMMIT = re.compile(r"^[0-9a-f]{7,40}\+?$")  # a commit as vuckfield_ue._commit gives it: "+" for changed files
+
+
+def build_tags(commit, started):
+    """The stamp's tags: BUILD_TAG, `commit=<sha>` ("unknown" if git could not tell) and `built=<ISO time>`."""
+    return [BUILD_TAG, f"commit={commit or 'unknown'}", f"built={started}"]
+
+
+def build_from_tags(tags):
+    """{"commit", "built", "from": "level"} from a stamp's tags (build_tags'); None if they are no stamp."""
+    tags = [str(t) for t in tags or ()]
+    if BUILD_TAG not in tags:
+        return None
+    kv = dict(t.split("=", 1) for t in tags if "=" in t)
+    return {"commit": kv.get("commit") or "unknown", "built": kv.get("built", "").replace("T", " ")[:16],
+            "from": "level"}
+
+
 def readout(world, frame, level_name, cam_cm, rot, ground_z_cm, build):
     """Every number the overlay shows, from the view (camera location cm; rot (pitch, yaw)), the ground's height under
     it (cm or None) and the build ({"commit", "built"} or None)."""

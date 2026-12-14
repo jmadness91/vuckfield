@@ -10,13 +10,14 @@ import hashlib
 import json
 import math
 import os
+import re
 import struct
 import subprocess
 import traceback
 
 import unreal
 
-from . import player, verify, water
+from . import place, player, verify, water
 
 MANIFEST_VERSION = 2
 CONTENT_ROOT = "/Game/Vuckfield"
@@ -33,6 +34,7 @@ FOLIAGE_MATERIAL = f"{CONTENT_ROOT}/Materials/M_Foliage"
 SURROUND_CONTENT = f"{CONTENT_ROOT}/World/surround"
 SURROUND_VERSION = 3  # pipeline/vuckfield/surround.py: rings with holes and skirts, under the regions' aprons
 SUBSURFACE_TINT = (0.7, 1.0, 0.45)  # sunlight through a leaf comes out a yellower green than the leaf
+SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")  # a commit id, SHA-1 or SHA-256, as git's files hold it
 
 
 def _full(path):
@@ -50,7 +52,8 @@ def _regions_build_dir():
 
 def _commit():
     """The commit the repository is at (short), "+" when files git tracks have changed: what a level was built from
-    (the dev tools' overlay reads it from the report, #168). None if git cannot tell."""
+    (its stamp and report, which the dev tools' overlay reads, #168). An editor that cannot run git (none on its
+    PATH) reads HEAD from the repository's files instead, with no "+": only git can tell. None if neither can."""
     try:
         def git(*args):
             # --no-optional-locks: `status` never takes the index lock from a git command running beside it
@@ -58,12 +61,59 @@ def _commit():
                                   text=True, timeout=20,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         head = git("rev-parse", "--short", "HEAD")
-        if head.returncode:
-            return None
-        dirty = git("status", "--porcelain", "--untracked-files=no").stdout.strip()
-        return head.stdout.strip() + ("+" if dirty else "")
+        if not head.returncode:
+            dirty = git("status", "--porcelain", "--untracked-files=no").stdout.strip()
+            return head.stdout.strip() + ("+" if dirty else "")
     except (OSError, subprocess.SubprocessError):
-        return None
+        pass
+    sha = _git_head(_repo_root())
+    return sha[:7] if sha else None
+
+
+def _git_head(root):
+    """HEAD's commit read from the repository's own files: a checkout's .git folder, or a worktree's .git file naming
+    its folder (absolute or relative), whose branches live in the common one (a loose ref, else packed-refs; a
+    symbolic ref followed). None if it cannot be read, or what it reads is no commit (an unborn branch, a reftable)."""
+    try:
+        dot = os.path.join(root, ".git")
+        if os.path.isfile(dot):
+            with open(dot, encoding="utf-8") as f:
+                gitdir = os.path.normpath(os.path.join(root, f.read().split("gitdir:", 1)[1].strip()))
+        else:
+            gitdir = dot
+        common = gitdir
+        if os.path.isfile(os.path.join(gitdir, "commondir")):
+            with open(os.path.join(gitdir, "commondir"), encoding="utf-8") as f:
+                common = os.path.normpath(os.path.join(gitdir, f.read().strip()))
+        with open(os.path.join(gitdir, "HEAD"), encoding="utf-8") as f:
+            value = f.read().strip()
+        for _ in range(5):  # HEAD -> a branch -> (a symbolic ref's) branch ...
+            if not value.startswith("ref:"):
+                break
+            ref, value = value[4:].strip(), ""
+            for d in (gitdir, common):
+                p = os.path.join(d, *ref.split("/"))
+                if os.path.isfile(p):
+                    with open(p, encoding="utf-8") as f:
+                        value = f.read().strip()
+                    break
+            else:
+                with open(os.path.join(common, "packed-refs"), encoding="utf-8") as f:
+                    value = next((parts[0] for parts in map(str.split, f) if len(parts) == 2 and parts[1] == ref), "")
+        if SHA.match(value):
+            return value
+    except (OSError, IndexError):
+        pass
+    return None
+
+
+def _stamp_build(actors, data):
+    """The level's own record of its build, for the dev tools' overlay (#168, D168.2): an actor tagged place.BUILD_TAG,
+    `commit=` and `built=` (the report's). The level carries it into every Play, so a screenshot names its build
+    whatever has happened to Saved/'s reports since. Returns the tags read back."""
+    a = _spawn(actors, unreal.Actor, "VuckfieldBuild", "Environment")
+    a.set_editor_property("tags", place.build_tags(data.get("commit"), data["started"]))
+    return [str(t) for t in a.get_editor_property("tags")]
 
 
 def available_regions():
@@ -377,6 +427,7 @@ def _build(region_id, report):
 
         task.enter_progress_frame(1, "Lighting")
         report.step("lighting", lambda: _spawn_environment(actors))
+        report.data["build_stamp"] = report.step("build stamp", lambda: _stamp_build(actors, report.data))
 
         task.enter_progress_frame(1, "Camera")
         report.step("camera and player start",
@@ -537,6 +588,7 @@ def _build_world(report):
         report.data["surround"] = report.step("surround", lambda: _place_surround(actors, wm))
         task.enter_progress_frame(1, "Lighting")
         report.step("lighting", lambda: _spawn_environment(actors))
+        report.data["build_stamp"] = report.step("build stamp", lambda: _stamp_build(actors, report.data))
         task.enter_progress_frame(1, "Player start")
         report.step("player start", lambda: _place_world_start(actors, wm.get("player_start")))
         task.enter_progress_frame(1, "Saving")
@@ -815,7 +867,8 @@ def _glb_maps(path):
 def _measure_materials(meshes, maps=None):
     """Material slots of one file's meshes: how many show a texture imported with it, how many fell
     back to an engine material (a glb material Interchange did not bring in), how many textured
-    materials M_x do not show their own texture T_x (the pipeline names images after materials), and, from the
+    materials M_x do not show their own texture T_x (the pipeline names images after materials; not asked of one
+    whose glb material has no base colour map, such as water's normal-only M_water, #156), and, from the
     glb's own materials (`maps`, _glb_maps's):
     - "unmapped": a normal, metallic-roughness or occlusion map (the textures lane's T_x_N, T_x_ORM) that the
       Unreal material does not sample or does not hold in that map's parameter, or a glb material with one that
@@ -839,7 +892,10 @@ def _measure_materials(meshes, maps=None):
             seen.add(name)
             if ours:
                 textured += 1
-                if name.startswith("M_") and "T_" + name[2:] not in ours:
+                # M_x shows T_x where it has a base colour map; one the glb gives only other maps (M_water's T_water_N,
+                # #156) is held to those under "unmapped". A material the glb does not name is still asked for T_x.
+                wants_base = name not in maps or "BaseColorTexture" in maps[name]
+                if name.startswith("M_") and wants_base and "T_" + name[2:] not in ours:
                     mismatched += 1
             lost = []  # sampled (used textures) and in its own slot (one ORM image fills two)
             for p, (image, _) in maps.get(name, {}).items():

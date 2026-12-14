@@ -14,33 +14,37 @@ buildings reviews changes to them. The crown prototypes (trees.py from `_radial_
 `world-builder/cameras/<issue>-<slug>.json`, committed with the change (D89); check them with `unreal\Scripts\cameras.py check <file>`.
 
 ## Now
-- **#156 step 3 (D156.4) is ready on `wip/textures-156` (79f20cf + 862e105), NOT pushed: it waits for unreal.**
-  `T_water_N` (512 px over 4 m, ripples 0.1-4/3 m, k^-2.5, slopes rms 0.1, glTF convention) as `M_water`'s
-  `normalTexture`; `water.uv_m` east/south of world.json's origin as stored (trimesh writes 1 - v);
-  `files.water.flow.normal_tile_m` 4.0. Camera file `156-water-ripples.json` (4 views, passes check).
-  - Review rv156s3 FAIL (both fixed in 862e105 except the 2nd): (1) v ran north in the glb; (2) **unreal's
-    `_measure_materials` counts M_water (T_water_N, no T_water) as mismatched**: the next check would fail
-    "materials imported" in 8 regions. Asked unreal on #156 (comment 7687490896): want `T_x` only where the glb
-    material has a base colour map. **Push only after that lands on main.** Re-review of 862e105 was running at handoff.
-  - #156 comments: 7686922843 (the map, for unreal and town), 7687490896 (the ask). Unreal's `TileM` from the
-    manifest is on `wip/unreal-hedges-tilem` (4bd2018); then the AST/fake-unreal tie test may go.
+- **#156 step 3 on main: 31f65af (D156.4), `T_water_N`.** UNVERIFIED until a check shoots `156-water-ripples.json`
+  (4 views, town-centre's Uck); M_Water's Strength 0.6 to rejudge on it (unreal). #156 comment 7689329808.
+- **#159 (D159.1, drafted) on `wip/textures-159` (8f0e836, based before 31f65af): review rv159 FAIL**, to rework:
+  1. **The ray reads u interpolated over the 2.83 m triangle**, so the vertex rule (0 within `BARE_M` 1 m) leaves
+     u > 0 on 30.6 % of west-park's paths. Plan (a): zero every corner of each terrain triangle that touches drawn
+     ground (`Ground.grass(e, n, faces, drawn)`; costs 10-14 % of open ground's grass); asked unreal on #159
+     (7689330136) whether it would rather drop points whose unfiltered first hit is not the ground (b).
+  2. Front-step flights into the bare set: main's c1f122e gives `flight.footprint()`; the terrain export must then
+     follow `building_meshes` (keep `files` order: reserve the `terrain` key first). 3. Parked cars (#157) on full
+     grass: their footprints too. 4. Pin GRASS/PASTURE as literals in the tests (R3, R4 survived). 5. D159.1 text
+     (seams: rv159 found 4 seams identical incl. town-centre|hempstead; fresh imports, never reimports).
+  - Also in that push (town's #156 note): `origin_bng` into `inputs.py`'s fingerprint, a `CHANGES` row in test_inputs.
+  - Tools: `look159.py` (grass maps from above), `measure159.py`, `seam159.py`, `cmp159.py`, `builtmut159.py`
+    (breaks a built copy), `mut_g.py` (14/14) in s16 scratch; rv159's `under.py`/`fix_sim.py` in scratch `rv159\`.
+- #171 (new): `landuse=recreation_ground` (12 ha, West Park's) drawn as countryside: colour, long grass, paths.
 - **#158 step 1 on main: 302ce38 (D158.1).** UNVERIFIED until the -Quick that shoots `158-leaf-cards.json`.
-- Tools: `origin/wip/textures-s16-scripts` (`wip-textures-s16/`: ripples.py, prev156.py + variants.sh (re-texture a
-  built water.glb, render, ~15 s), pv156.sh (preview build from an archive), pvtest.sh, measure_*.py, mut_*.py);
-  s15's on `wip/textures-s15-scripts`. Previews: s16 scratch `r\built\pairs\` (the built water), `r\strip-bridge.jpg`.
+- Tools: `origin/wip/textures-s16-scripts` (`wip-textures-s16/`); s15's on `wip/textures-s15-scripts`. The 156 wip
+  branch is merged (squashed into 31f65af): delete `wip/textures-156`.
 
 ## Done this session (16)
-- #156 step 3: look first (4 spectra in Blender, ~15 s each by re-texturing a built glb), code, tests (convention by
-  the slopes' curl, band ends over the 8-bit noise, power law; UVs in the exported glb), mutants 16/17 + 11/11 + 6/6
-  (A15 equivalent), gate build of 79f20cf (14.7 min, now stale), review FAIL, fixes, one-region rebuild (built test
-  passes), re-review. Two lessons (test what the file stores; a new material shape is a case for every lane's checks).
+- #156 step 3: look first (4 spectra in Blender, ~15 s each), code, tests, mutants 16/17 + 11/11 + 6/6, review FAIL
+  (v north as stored; unreal's map check), fixes, re-review PASS-WITH-NOTES, town's review PASS-WITH-NOTES; gate
+  (11 regions 15.5 min, pytest 2410 passed in 17.8 min), pushed 31f65af. #159 drafted, reviewed (FAIL above).
+  Lessons: test what the file stores; then what the consumer reads; a new material shape is a case for every lane;
+  a WIP review needs every region built; squash locally (a force-push to a wip branch is refused).
 
 ## Next
-1. #156 step 3: on unreal's `_measure_materials` fix (and a re-review PASS): queue, rebase, `build changed` (every
-   region: town's #158 adds a cache file), full pytest, check, push; tell unreal and town on #156.
-2. #159: `TEXCOORD_1` on terrain.glb (u density, v length) from ground.py's cover (design: #159 comment by textures
-   s13; trimesh writes one UV set, so the second likely goes in through glb.py). Then #100 (ask buildings again on
-   comment 7676762562), #93; town's rv143 notes (grass normal cache key; `kerb_uv`'s loop branch).
+1. #159 rework (above), then rebase onto main (c1f122e's flights, cars.json), build every region in an archive copy
+   before review, re-review (unreal's and town's view), queue, push; tell unreal on #159.
+2. #171 (town reviews: paths in the town). Then #100 (ask buildings again on comment 7676762562), #93; town's rv143
+   notes (grass normal cache key; `kerb_uv`'s loop branch).
 - Review town's `M_hedge` stand-in when town asks on #158 (it rebases onto 302ce38's textures.py).
 - #127 step 4: read the -Quick's `127-markings-<sha>` pairs (5 mm paint, the red High Street) when they land.
 - Scratch files in the session scratchpad's `textures-s<n>\` (D108.6); candidate sets there too, never in data/cache.

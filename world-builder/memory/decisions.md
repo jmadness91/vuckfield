@@ -4899,3 +4899,213 @@ Consequences:
   street viewpoint, or the drawn ground drifts more than 0.5 m from a viewpoint's `ground_m`, the check fails, and
   its printed line names the step.
 - A packaged game, if one is ever wanted (M7 on), needs these tools again in C++. Revisit then.
+## D157.1: Parked cars stand where there is room: drives in front gardens, Highway Code kerbs, bays along car parks' aisles
+2026-12-13. #157. The first slice (`cars.FIRST_SLICE`): nursery-lane's households on Nursery Lane, and Highlands Car
+Park (416461234). `cars.place` writes `cars.json` in the format unreal gave on #157 (rows read by `fields`, trees.json's
+frame, `yaw_deg` = (bearing - 90) mod 360) and a top-level manifest `cars` entry (bodies, palette in sRGB, where,
+stats), never under `files`.
+1. **Households.** A building of `cars.HOUSES` with a drawn front door (`building_meshes`' new `doors` out-parameter)
+   is a household, on the street its door faces. Its cars: 0-3 by Census 2021 TS045's shares over Uckfield's four wards
+   (13.0, 39.5, 34.2, 13.3 %); each car's body (the eight of D160.1, mostly superminis and hatches) and colour (DVLA
+   via RAC) by share. All seeded by way id (blake2b), so a rebuild parks the same car in the same place.
+2. **Drives, by room.** A 2.6 x 5.5 m spot square to the street, from the back of the street surfaces in, 0.3 m clear
+   of every building, off the door's path (1.2 m wide: straight out to the street ahead, and the shortest way to any
+   street surface) and its flight, off street surfaces, trunks and earlier drives; in the house's own plot (nearer its
+   walls than another building's), with no carriageway between its door and it, and within 12 m of the door along the
+   street. The nearest to the door's path first, then one beside it, then one behind.
+3. **Kerbs, by the Highway Code (rule 243).** Cars a household's drive does not hold stand 0.25 m off a kerb of a
+   residential, unclassified or living street, with the traffic, a metre apart, wholly on the carriageway drawn and
+   off paving; never within 10 m of a junction's mouth as drawn (from where the other carriageway's edges meet the
+   kerb on as far as each corner's 4 m kerb radius, `streets.FILLET_M`, reaches along it: 4 / tan(a / 2) in a corner
+   of a, within the fillet's 16 m disk; of a way through the node, its branch nearest that corner; opposite it too on
+   a street under 7.5 m), of a dead end, within 15 m of a
+   crossing or bus stop, across a drive's or path's mouth (1 m either side; a path mapped to the kerb without a node
+   counts), or on a bend (the whole 20 m over which the line turns more than 30 degrees, its
+   tangents 20 m apart: a curve of radius under 38 m; read every metre, refusing a metre more; and through a corner
+   where two ways meet end to end). A street under 7.5 m keeps one side: the one with more room once its drives'
+   mouths are out (a tie: its right). Own street first, then any kerb within 50 m of the door. Every household's first
+   car takes its place before any household's second (its drive's cars counted).
+4. **Car parks.** 2.4 x 4.8 m bays square to each mapped aisle (a service way through the car park), both sides,
+   wholly inside it, off buildings, trunks and street surfaces, side by side; filled to its access's occupancy
+   (customers 60 %, private 75 %, else 70 %), at most `capacity` bays; no van in a bay.
+Why: room is what every region has; the alternatives are not there. The 2009 aerial photo covers 13 % of nursery-lane
+(neither Nursery Lane nor the car park) and 0-15 % of seven of the eleven regions; the EA's 2020 nDSM at 1 m shows no
+reliable cars. As built (nursery-lane, 0.5 s): 11 households want 17 cars; 12 on 9 drives (17 spots), 3 at the kerb,
+2 unplaced (the turning head's: its kerbs are all forbidden, and the free kerb in reach is taken); 22 cars in 36 bays.
+Rejected: drives read off the photo (no cover here; kept for calibrating the rule town-wide where it covers); the
+kerb side with more front doors (Nursery Lane's west: its drives' mouths leave room for 1 of 5 cars); kerbs only
+within 30 m (the turning head's houses are 33-48 m from the nearest open kerb); a bend as the stretch read alone (a car
+4 m from a 90-degree corner); a bend read as the angle between the chords 10 m either side of a point (a curve's turn
+over 10 m: town's review found 1,100 m of the town's sharper curves left open, Roman Way's 64 degrees among them); a
+junction closed a right angle's 4 m past its edges whatever the corner (the review: 44 of the town's 1,345 corners on
+kerb streets 2 m or more short, Knights Meadow's and Keld Drive's about 10 m).
+Consequences: drive cars stand on the terrain until town draws each drive's hard standing (#157, town's answer):
+`cars.place(drives=)` hands over the drives in BNG as Polygons (each household's spots as one slab, with a car on it
+or not: the wedge between spots side by side round a curve, gaps under 0.5 m, and the strip between the spots and
+the street's surfaces, a spot standing up to 0.15 m behind them, paved over, down to the street with no ground left
+between, and all still off the street and what a drive keeps clear of), for town's step after #158 (not wired yet).
+They are known only after
+`building_meshes` (the doors) and `trees.detect` (the trunks), which read the shaped ground and the drawn streets: a
+layer drawn from them comes after those and cannot reshape the ground under them without moving what was placed on
+it. That ground is the streets' grading down to the pavement (D58, D66): it falls 12-31 % under nursery-lane's drive
+cars (the DTM under them 1-8 %), and a level stand-in buries or floats a drive car's ends by up to 0.67 m: hence
+pitch and roll from the ground as drawn (asked of unreal on #157). A mapped driveway
+is drawn as a carriageway, so no drive spot lies on one (124 in the town; none on Nursery Lane); its mouth is closed a
+metre past its edges, not past its drawn corners' fillets. With the town-wide step (town's review notes): one-way
+streets; a street's ways chained through the nodes where two meet (a split can keep opposite sides, the gap between
+cars is lost across it, and a corner one short way further on, past a straight way under 20 m, is not read); car parks
+seeded by bay position; kerbs and car parks across a seam (a drive car is its house's region's; a kerb or car park
+car the region's holding its middle, half-open box), tested drawn once over every seam; `building=yes` and
+`residential` houses (1,467 of the 4,952 buildings within 25 m of a kerb street), whose drives' mouths nothing keeps
+clear yet; a junction's mouth read off the drawn edge (`plan.roads_near`) rather than modelled. The reviews' sweeps
+of the town's 2,048 junction stretches find the model 50 more than 0.3 m short and 13 more than 3 m (51 and 14 before
+each corner read its own branch), for three causes: `_fillet`'s closing merges nearby service ways and aisles into the
+mouth (Bolton Close, Mallard Drive, Brookside); a side road bends within 8 m of the node (no one reading along it is
+right: bent 50 degrees 4 m out, 7.9 m closed past the drawn mouth); and the inside of a curving street, where the kerb
+turns towards the side road past the node (17 of the 50 and part of 9: Shelduck Avenue 2.56 m short, Campbell Close
+1.5, Farriers Way 1.3; synthetic, a side road 60 degrees off the inside of a 40 / 60 / 100 m curve: 6.4 / 7.9 / 9.0 m
+closed past its mouth). A mouth within 10 m of a split carries onto the next way's kerb (Harlands Mews). The model's
+16 m disk copies `_fillet`'s (town's to name, #169). None of these is on Nursery Lane (its junctions closed 10.06-10.2
+m past the drawn mouth). UNVERIFIED in Unreal until the importer's stand-ins draw it.
+
+## D158.2: Hedges and shrubs are the 2020 survey's low vegetation drawn as volumes in hedges.glb, each cell read from the raster of the region whose box holds it
+2026-12-14. #158. Town. `pipeline/vuckfield/hedges.py`; the input `veg_tops_2020.tif` (tools/point_classes.py: per
+0.5 m cell the highest return classed as vegetation, 3-5, in cm over the region's DTM; in the CI seed).
+- **Where** (on a window 20 m past the box): veg = the highest of each 2 x 2 cells, on a grid of blocks centred on the
+  cells' corners (nothing shifts); low vegetation is veg from 0.8 m with no block over 3.5 m within 1.5 m (a crown's
+  edge, which trees.py draws), or veg 0.5-3.5 m within 1.5 m of an OSM `barrier=hedge` (a trimmed hedge). Traced;
+  closed by 0.35 m, shrunk by the maximum's growth (0.25 m), opened by 0.35 m (strips under ~0.6 m and lone blocks
+  go); less what is kept clear (0.5 m round a building, 0.2 m round what trunks keep off: drawn roads + 0.5 m, street
+  surfaces, decks, water, rail), opened by 0.15 m (the cut's slivers); pieces under 4 m^2 dropped.
+- **Each cell from the raster of the region whose box holds it** (the region's own past the world's edge). Neighbours'
+  rasters disagree near their edges (each binned its points over its own DTM, whose gaps fill differently by where
+  the raster ends): 0-118 cells within 25 m of a seam, up to 1.07 m (budletts | ringles-cross); nursery-lane's DTM
+  reaches only 10 m past its box, so 14-60 % of its margin's cells are wrong. Read by owner, a seam's two regions see
+  one value.
+- **What is drawn:** each piece cut at the region's box, taking every corner the piece has within 1e-6 m of the box,
+  moved onto it (two neighbours' pieces differ by rounding: a corner one cut kept and the other lost left a rim edge
+  half shared, half walled, a 0.1 m slit at nursery-lane | ridgewood); then simplified (Douglas-Peucker 0.1 m) between
+  the points where its outline meets the box, which stay. The top at the drawn ground + the piece's height (veg in
+  it, carried to the nearest of its blocks past it, blurred a cell) on the terrain's triangles (`streets.conform`);
+  walls from the top's outline to 0.3 m under the ground (`streets._skirt`), none along the box where the neighbour
+  draws the hedge on past it (`hedges.beyond`: each region cuts the same pieces at its neighbours' boxes too, so it
+  knows). A piece's own edge on a seam (the blocks, shrunk, put edges on whole half metres), a piece reaching past it
+  too little for the neighbour to draw (5.8 cm, nursery-lane | harlands) and the world's edge are walled. A wall goes
+  in the tile of the top face it bounds.
+- **Material `M_hedge`** (`textures.SPECS["hedge"]`, opaque, 1 m tile): town's stand-in `textures._hedge` (textures'
+  leaves laid five times over a dark leaf-shadow green) until textures' photographed set (agreed on #158). UVs: the
+  top planar in metres in the world's phase (`streets._planar_uv`), the walls metres along the outline and up from
+  their foot.
+- **Manifest:** `files.hedges` = `_export`'s keys + `pieces`, `area_m2`, `material: "M_hedge"`; no `collision` key, so
+  collision is on (unreal, #158 comment 21:56); one node `Hedges_<k>` per 100 m tile of the BNG grid. No entry where a
+  region draws none.
+
+Why:
+- The first-return band (#158, session 24's probe) was a third crown halos, roof edges and cars; the survey's own
+  vegetation classes drop roof edges and fences, and on the 2009 photo ~15 of 24 sampled pieces in new-town were
+  shrubs or boundary hedges, 4 of the 6 on hard ground cleared by street surfaces.
+- Volumes from the cells: a hedge is as long, wide and tall as the survey saw it, and shrubs come with no second rule.
+- Every step is local (a few metres) but the area test and Douglas-Peucker, which read a whole piece or line: a piece
+  the window cuts runs 20 m past the box, far over 4 m^2; the outline is simplified only between its fixed points on
+  the box. So two regions draw a hedge across their seam to meet (test_hedges: synthetic and the built neighbours).
+- The keep-out is cut from the smoothed pieces (not from the cells first): one rule, exact to the centimetre, and the
+  heights near a street read the hedge's own cells.
+
+Rejected:
+- **Strips of the first-return band** (thin connected pieces): 1.35 km in nursery-lane, most of it gaps in woods.
+- **Cards along OSM hedge lines (instances):** a hedge varies in width and height; OSM maps 0.5 km in nursery-lane, the
+  survey sees ~14 km of outline.
+- **Simplifying the whole outline, then cutting:** Douglas-Peucker on a ring reads the whole ring and its start; two
+  windows give two outlines at the seam.
+- **Each region's own raster everywhere:** up to 1.07 m apart near seams (above).
+- **The 2 x 2 maximum on the cells' own grid:** it grows every piece half a cell south-east.
+- **No wall where the piece carries on past the box:** a piece whose own edge lies on the seam, or which reaches past
+  it by less than the neighbour's simplifying keeps, was left open there.
+
+Consequences:
+- The world: 1.91 M hedge triangles (24 % over the rest of the world's 7.97 M; walls 64 %: split where the outline
+  crosses the 2 m terrain triangles, as the top is), ~87 MB of glb, 821 meshes (one a tile holding a top). town-centre 462k triangles and 21 MB;
+  nursery-lane 776 pieces, 1.08 ha, 97k; harlands 207k; ridgewood 96k; new-town 149k; ~5-15 s a region. Tops without
+  the terrain's triangles on narrow pieces would roughly halve that: a follow-up if Unreal's frame time asks.
+- A new input file in every region's cache: every lane's regions rebuild once.
+- Back gardens fill with shrub masses (the Highlands estate from above): what the survey saw; how it looks is the
+  owner's. Hedges are not kept off front steps (25 places, 3.85 m^2) nor door aprons (~317 of 12,163 doors have one
+  0.3-0.8 m in front), and the closing fills a gap under ~1 m (a gate): #170.
+- `unreal/Scripts/cameras.py` and `pick_cameras.py` do not load hedges yet (unreal, #158).
+- The 2009 photo dates the check, not the hedges: the 2020 survey is what is drawn.
+- **UNVERIFIED** in Unreal; how it looks is the owner's.
+## D168.2: Each level carries the commit it was built at; the overlay reads that, and a report only for an older level
+2026-12-14. #168. The overlay in the session 24 screenshot (`experiments\devtools-168\overlay-new-town.png`) read
+"build unknown 2026-12-13 22:23". The cause: that world level was built at 22:23 by the -Full on 2b2437b. That was
+before 6a5f2db added `commit` to the importer's report, so the report the overlay read named no commit.
+- **The stamp:** `build_level` and `build_world` spawn an actor `VuckfieldBuild` before they save the level. It is
+  in the folder a rebuild clears, and is tagged `vuckfield_build`, `commit=<sha>[+]` and `built=<ISO time>` (the
+  report's). `report_<region|world>.json` records the tags read back (`build_stamp`).
+- **The overlay** (`devtools.level_build`) reads the stamp in Play with `get_all_actors_with_tag`. It falls back to
+  the report only for a level built before the stamp.
+- **The selftest** checks that the level holds exactly one stamp and that the build line names a commit from it (7-40
+  hex, optionally `+`). A report's commit does not count. So every check proves it in Unreal: every tier builds
+  the world level before its walks, and the Play reloads the saved level.
+- **`_commit()`** reads HEAD from the repository's own files when git cannot run (not on the editor's PATH, failed,
+  or hung):
+  - a checkout's `.git` folder, or a worktree's `.git` file (absolute or relative) and its common folder;
+  - a loose ref, then `packed-refs`, a symbolic ref followed, or a detached HEAD;
+  - only a full commit id counts (an unborn branch or a reftable repository names none).
+  It gives no `+` that way, because only git can tell whether files changed.
+- UNVERIFIED in Unreal until the next check's selftest. Its 36th check is this one. Until then, an experiment's Play
+  on today's `L_uckfield` (built before the stamp) fails that check.
+
+Why:
+- A report is a file beside the level, not the level. Each build of that level rewrites it, even a build that fails
+  before saving. It is gone when `Saved/` is cleaned, and before #168 it named no commit. The level itself is what the
+  Play draws.
+- Alternatives:
+  - **Matching a report's time to the check that built it** (`verified.json`'s `last_run`) matches by clocks. The
+    lane does not do that (lessons, 2026-12-10), and it would only ever help levels built before this change.
+  - **A level-wide setting** (WorldSettings) is one more engine type to fake. An actor's tags are plain, cost
+    nothing to draw, and are found by tag in Play.
+- The owner's editor may be started without git on its PATH (from the launcher). A screenshot from it should still
+  name its commit.
+- Levels built before this change keep the report's line until the next check rebuilds them. A -Quick rebuilds
+  `L_uckfield`; a -Full rebuilds every level.
+
+## D156.4: Water's ripples are our own normal map, T_water_N, 4 m a repeat, in water.glb; its UVs run east and south from the world's origin
+2026-12-14. #156 step 3. `textures.py` generates the water's one map, a normal map (`NORMAL_ONLY`, `_ripples`), and
+`meshes._material` gives `M_water` it as `normalTexture`, keeping its flat colour and roughness (0.03).
+- **The map:** 512 px over `WATER_TILE_M` (4 m, M_Water's `TileM`), glTF's convention (green up the image: north).
+  A height field of ripples 0.1 m to 4/3 m long (`WATER_RIPPLE_M`), each a whole number of cycles over the tile, so it
+  wraps exactly; amplitude ~ k^-2.5 (`WATER_RIPPLE_POWER`), so the slope's power falls as k^-2 and the longer ripples
+  carry more of it; slopes rms 0.1 (`WATER_SLOPE_RMS`) at full strength, differentiated spectrally, seeded. A PNG of
+  about 140 KB in each water.glb, named `T_water_N` by `glb.name_images`, REPEAT.
+- **The UVs** (`water.uv_m`): metres east and south of world.json's `origin_bng` over the tile, as the glb stores them
+  (trimesh's export writes 1 - v, so `uv_m` gives v north); `compact_uv` moves each piece by whole repeats. M_Water
+  reads the world level's X and Y, not UVs: these are for every other renderer, in that phase. (A region level puts
+  its region's origin at the level's; 6 of the 8 regions with water are 2 m off the 4 m grid there. Nothing shows.)
+- **The manifest:** `files.water.flow.normal_tile_m` (4.0), for the importer to set `TileM` from. `untextured: true`
+  stays: the water still has no base colour map.
+
+Why:
+- **Unreal's M_Water samples whatever normalTexture the glb carries** (D156.3), so the engine's `water_n`, not open
+  (D155.1), becomes a fallback only. A map made by our code needs no licence.
+- **The spectrum was chosen by looking** (Blender, town-centre's three river cameras and one from the air, s16
+  `textures-s16\r\`): k^-2 amplitude (equal slope per octave) read as sandpaper; waves up to 2 m (two cycles a tile)
+  showed the 4 m repeat in a lit tiling; ripples to 4/3 m at k^-2.5 read as a slow river's, with no repeat seen from
+  35 m.
+- **World phase, east and south:** the world level's frame is world.json's origin, and its north (120750) is 2 m off
+  the 4 m grid, so BNG's phase or a region's would put the map half a tile from M_Water's. The review found the
+  first cut's v running north in the glb (trimesh flips it on export; a test of the UVs before export pinned the
+  wrong sign): the tests now read the exported glb.
+
+Rejected:
+- **The engine's water_n kept:** UE-only content, and nothing in the glb for other renderers.
+- **JPEG:** the map is small as a PNG and keeps its 8-bit normals exact.
+- **A photographic CC0 water set:** a photograph of water is a lit surface, not a ripple field; the generated map wraps
+  exactly at any tile.
+
+Consequences:
+- **UNVERIFIED** in Unreal until a check shoots `156-water-ripples.json` (4 cameras). M_Water's `Strength` (0.6) was
+  tuned on water_n; the unreal lane may retune it on this map, and can read `normal_tile_m` into `TileM`.
+- The importer's map check (`vuckfield_ue._measure_materials`) wanted `T_x` from any `M_x` with a texture of ours, so
+  it counted `M_water` (T_water_N only) as mismatched (review): this lands only after the unreal lane's change that
+  asks for `T_x` only where the glb material has a base colour map.
+- Every water.glb grows by about 140 KB. Revisit the spectrum if the owner finds the ripples too busy or too calm.

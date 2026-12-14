@@ -1,0 +1,31 @@
+{
+  "issue": 158,
+  "lane": "town",
+  "what": "#158 hedges (D158.2): the low vegetation the 2020 survey saw (its vegetation classes, from 0.8 m, off tree crowns' edges, buildings and street surfaces; OSM hedges bring in trimmed ones) drawn as volumes in each region's new hedges.glb, M_hedge (town's stand-in texture until textures' photographed set), collision on. A hedge along a path, garden boundaries seen from above, and hedges across two seams, drawn by both regions and meeting there",
+  "cameras": [
+    {
+      "id": "front-hedges",
+      "from": "547664,119606,1.7",
+      "look": "547653.05,119605.36,1.82",
+      "note": "nursery-lane: along a path to the garden hedge 10.5 m ahead on its left (the target on the hedge, on the line to 547630,119604,1.0, so the sight test sees the hedge as what the camera is for)"
+    },
+    {
+      "id": "garden-hedges-above",
+      "from": "547560,119890,30",
+      "look": "547625,119830,0",
+      "note": "nursery-lane: the Highlands estate's back gardens from 30 m up, their boundary hedges and shrubs between the houses"
+    },
+    {
+      "id": "seam-hedge",
+      "from": "547797.7,119983.9,1.7",
+      "look": "547798.82,119989.29,0.38",
+      "note": "nursery-lane | harlands: a hedge running east across their seam (E 547800) a few metres north of the road: one hedge, no wall or step at the seam (the target on its face, on the line to 547800,119995,1.0)"
+    },
+    {
+      "id": "seam-hedge-south",
+      "from": "547709.6,119514.0,1.7",
+      "look": "547708.5,119500,1.0",
+      "note": "nursery-lane | ridgewood: hedges across their seam (N 119500) 10-14 m south of the path, drawn by both"
+    }
+  ]
+}

@@ -4,7 +4,8 @@ Each texture covers `tile_m` metres of surface (or (u, v) metres); meshes write 
 Walls, roofs, the ground's grass and the roads' tarmac are photographic where their CC0 set is in data/cache/textures
 (D76, D87, the ground batch, #127; photos.py): base colour, normal map and occlusion-roughness-metallic, made by `maps`.
 Everything else, and all of these in a build without the sets (CI), is procedural: a 256 px base colour generated
-here, no licence questions, no binary assets in git. The ground's colour and the tarmac's wear are per vertex
+here, no licence questions, no binary assets in git. Water is flat-coloured with a generated normal map (its ripples,
+NORMAL_ONLY). The ground's colour and the tarmac's wear are per vertex
 (ground.py); `compact_uv` keeps every glb's UVs near 0. A build keeps the photographic maps it makes in DISK_CACHE.
 """
 from __future__ import annotations
@@ -98,6 +99,18 @@ DRAWN = {"kerb": "paving"}  # a drawn material -> the photographic kind it keeps
 # repeat, UVs planar in world phase like the tarmac under them (worn paint shows no direction at a few metres).
 MARKING_TILE_M = 1.0
 MARKING_COLOUR = (214, 214, 206)
+# Water (#156, D156.4): flat-coloured (meshes.COLOURS) and rippled: its one map is a normal map, T_water_N (NORMAL_ONLY).
+# M_Water (Unreal) pans it along each vertex's flow (COLOR_0) at world XY / its TileM, reading no UVs: WATER_TILE_M
+# is that repeat (the manifest's files.water.flow.normal_tile_m), and water.py writes UVs in the same world phase for
+# every other renderer. The map is a height field of ripples WATER_RIPPLE_M long (none longer than a third of the
+# tile, so no one ripple is seen repeating), amplitude ~ wavenumber^-WATER_RIPPLE_POWER (the longer carry the slope),
+# slopes WATER_SLOPE_RMS (rms tangent) at full strength; every wave whole over the tile, so it wraps exactly.
+WATER_TILE_M = 4.0
+WATER_PX = 512
+WATER_RIPPLE_M = (0.1, WATER_TILE_M / 3)
+WATER_RIPPLE_POWER = 2.5
+WATER_SLOPE_RMS = 0.1
+NORMAL_ONLY = frozenset({"water"})
 # Foliage (#158): the crown cards' textures, RGBA (the alpha is the cut-out: ALPHA). With the leaf sets in the cache they
 # are laid from photographed leaves (photos.cutouts), each at its own size, so a card's texture is made for the size of
 # card it goes on:
@@ -152,6 +165,7 @@ SPECS = {
     "path": Spec(PATH_TILE_M, 0.95),
     "kerb": Spec((KERB_UNITS * KERB_UNIT_M, KERB_V_M), 0.85),
     "marking": Spec(MARKING_TILE_M, 0.6),
+    "water": Spec(WATER_TILE_M, 0.03),  # smooth: it shows the sky it reflects (its normal map alone: NORMAL_ONLY)
     # Plain walls (gables, walls without windows): one bay by one storey, the tile the facades are painted on.
     **{w: Spec((BAY_M, STOREY_M), WALL_ROUGHNESS[w]) for w in WALLS},
     **{r: Spec(t, ROOF_ROUGHNESS[r]) for r, t in ROOF_TILE.items()},
@@ -161,6 +175,9 @@ SPECS = {
     **{k: Spec(1.0, 0.8) for k in LEAVES},
     NEEDLES: Spec(1.0, 0.85),
     "bark": Spec(1.0, 0.95),
+    # Hedges and shrubs (#158, hedges.py): opaque (their volumes' walls and tops), u along a wall and v up it, the top
+    # planar. Town's stand-in (_hedge) until a photographed set.
+    "hedge": Spec(1.0, 0.9),
     # Railways (#10, rail.py): the track bed is one tile across (3.25 m) with 5 concrete sleepers along it.
     "track": Spec(3.25, 0.95),
     "ballast": Spec(1.0, 0.95),
@@ -408,6 +425,8 @@ def _make(name: str) -> np.ndarray:
         return _leaves()
     if name == NEEDLES:
         return _needles()
+    if name == "hedge":
+        return _hedge()
     if name.startswith("facade_"):
         return _facade(name[len("facade_"):])
     if name.startswith("shopfront_"):
@@ -468,6 +487,26 @@ def _platform_wall() -> np.ndarray:
     a = np.flipud(_courses(int(round(tile / 0.075)), 11, 2, (104, 66, 56), (92, 88, 82), 171)).copy()
     _paint(a, (0.0, tile), (0.0, 0.12), (184, 181, 172), (tile, tile))
     return np.flipud(a)
+
+
+def _ripples() -> np.ndarray:
+    """Water's normal map (NORMAL_ONLY): (WATER_PX, WATER_PX, 3) unit normals of a ripple height field one tile
+    (WATER_TILE_M) across, in glTF's convention: x east (along u), y up the image (north: rows run south, along v), z
+    out of the water. Waves WATER_RIPPLE_M long, each a whole number of cycles over the tile (so the map wraps
+    exactly), amplitude ~ wavenumber^-WATER_RIPPLE_POWER, random phases (seeded: the same map every build), slopes
+    differentiated exactly (spectrally) and scaled to WATER_SLOPE_RMS."""
+    px = WATER_PX
+    k = np.fft.fftfreq(px, d=WATER_TILE_M / px)  # cycles per metre
+    kx, ks = np.meshgrid(k, k)  # along the columns (east), along the rows (south)
+    kk = np.hypot(kx, ks)
+    band = (kk >= 1 / WATER_RIPPLE_M[1] - 1e-9) & (kk <= 1 / WATER_RIPPLE_M[0] + 1e-9)
+    spec = np.where(band, np.maximum(kk, 1e-9) ** -WATER_RIPPLE_POWER, 0.0) * np.exp(
+        2j * np.pi * np.random.default_rng(1564).random((px, px)))
+    ge = np.fft.ifft2(2j * np.pi * kx * spec).real  # the height's slope east
+    gs = np.fft.ifft2(2j * np.pi * ks * spec).real  # and south
+    scale = WATER_SLOPE_RMS / np.sqrt((ge ** 2 + gs ** 2).mean())
+    n = np.stack([-ge * scale, gs * scale, np.ones_like(ge)], axis=-1)  # its north part is -dh/dN = +dh/dS
+    return n / np.linalg.norm(n, axis=-1, keepdims=True)
 
 
 def _wave_noise(u: np.ndarray, v: np.ndarray, period_u: float, seed: int, scales=(0.3, 0.1, 0.03)) -> np.ndarray:
@@ -680,6 +719,18 @@ def _leaves() -> np.ndarray:
         a[inside, :3] = np.clip(colour[inside], 0, 255)
         a[inside, 3] = 255
     return a
+
+
+def _hedge() -> np.ndarray:
+    """A hedge's foliage, opaque (#158; town's stand-in until a photographed set): _leaves' sprays laid five times,
+    each turned and moved round the tile, over a dark leaf-shadow green. np.roll wraps, and every spray is moved off
+    the tile's corner, so its own image's edges lie inside the tile and the tile still repeats seamlessly."""
+    out = _colour((30, 44, 22), _fbm(161, octaves=(8, 32, 64), gains=(0.4, 0.35, 0.25)), 0.5)
+    leaves = _leaves()
+    for k, (dy, dx) in enumerate(((0.5, 0.5), (0.25, 0.75), (0.75, 0.25), (0.125, 0.375), (0.625, 0.875))):
+        spray = np.roll(np.rot90(leaves, k), (int(dy * SIZE), int(dx * SIZE)), axis=(0, 1))
+        out = np.where(spray[..., 3:] > 0, spray[..., :3], out)
+    return out
 
 
 def _needles() -> np.ndarray:
@@ -1108,9 +1159,10 @@ def _photo_arrays(name: str) -> list[np.ndarray]:
 
 
 @lru_cache(maxsize=None)
-def maps(name: str) -> tuple[Image.Image, Image.Image | None, Image.Image | None]:
+def maps(name: str) -> tuple[Image.Image | None, Image.Image | None, Image.Image | None]:
     """(base colour, normal map or None, occlusion-roughness-metallic or None) for a material: photographic for a
-    wall whose sets are in the cache, else the procedural base colour alone. With DISK_CACHE, a photographic
+    wall whose sets are in the cache, else the procedural base colour alone; water's normal map alone (NORMAL_ONLY,
+    base colour None). With DISK_CACHE, a photographic
     material's maps are read back from the JPEGs kept there (as the glb stores them: glb.name_images puts `encoded`'s
     bytes in place of what trimesh writes from these); a foliage card's one map from its PNG."""
     if DISK_CACHE is not None and is_photo(name):
@@ -1131,8 +1183,10 @@ def _decoded(data: bytes) -> Image.Image:
 
 
 @lru_cache(maxsize=None)
-def _made(name: str) -> tuple[Image.Image, Image.Image | None, Image.Image | None]:
+def _made(name: str) -> tuple[Image.Image | None, Image.Image | None, Image.Image | None]:
     """maps(name), made here."""
+    if name in NORMAL_ONLY:  # water: no base colour map (its colour is a factor) nor ORM, the normal map alone
+        return None, Image.fromarray(np.round((_ripples() + 1) / 2 * 255).astype(np.uint8), "RGB"), None
     if not is_photo(name):
         a = _make(name).astype(np.uint8)
         return Image.fromarray(a, "RGBA" if a.shape[-1] == 4 else "RGB"), None, None
@@ -1253,8 +1307,8 @@ def encoded(name: str, role: str) -> bytes | None:
     return path.read_bytes()
 
 
-def image(name: str) -> Image.Image:
-    """A material's base colour."""
+def image(name: str) -> Image.Image | None:
+    """A material's base colour (None for NORMAL_ONLY's: their colour is a factor)."""
     return maps(name)[0]
 
 

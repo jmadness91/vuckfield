@@ -43,8 +43,9 @@ right. Open Government Licence v3.0.
 
 Environment Agency National LIDAR Programme point cloud 2020 (point_classes_2020.tif, where present): points per
 0.5 m cell by the survey's classification (building; ground and low vegetation; high vegetation;
-unclassified); and (point_tops_2020.tif, where present) per 0.5 m cell the highest return of a pulse with more than
-one return, in cm above the DTM. Contains
+unclassified); (point_tops_2020.tif, where present) per 0.5 m cell the highest return of a pulse with more than
+one return, in cm above the DTM; and (veg_tops_2020.tif, where present) per 0.5 m cell the highest return classed
+as vegetation, in cm above the DTM. Contains
 Environment Agency information (c) Environment Agency and database right. Open Government Licence v3.0.
 """
 

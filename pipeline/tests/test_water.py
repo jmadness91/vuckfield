@@ -6,7 +6,7 @@ import pytest
 import shapely
 from shapely.geometry import LineString
 
-from vuckfield import water
+from vuckfield import textures, water, world
 from vuckfield.meshes import TerrainSurface
 from vuckfield.osm import Way
 from vuckfield.region import Region
@@ -91,6 +91,47 @@ def test_mesh_sits_just_above_the_water_level_faces_up_and_stays_in_the_outline(
     assert v[river, 1] == pytest.approx(18.0 + water.LIFT_M, abs=0.06)
 
 
+def test_water_uvs_in_the_glb_run_east_and_south_from_the_worlds_origin(tmp_path, monkeypatch):
+    """#156 (D156.4): M_Water samples its ripples at the world level's X and Y (east, south) over its tile and reads
+    no UVs; the glb's are in the same phase for every other renderer: metres east and south of world.json's origin,
+    over textures.WATER_TILE_M, as stored (trimesh's export stores 1 - v: the review found v running north). That
+    origin and the regions' are off the 4 m grid (as the real world's north is: 120750 is 4 x 30187.5), so UVs in
+    BNG's phase or a region's fail; compact_uv (the export) moves them by whole repeats only, and does move them."""
+    from vuckfield import build
+    (tmp_path / "world.json").write_text(json.dumps({"origin_bng": {"e": 1.3, "n": 2.9}, "regions": []}))
+    monkeypatch.setattr(world, "WORLD_FILE", tmp_path / "world.json")
+    tile = textures.WATER_TILE_M
+    for origin in ((100.0, 50.0), (101.7, 49.1)):
+        r = Region(id="t", name="t", min_e=0, min_n=0, max_e=200, max_n=100, origin_e=origin[0], origin_n=origin[1],
+                   mesh_spacing_m=2.0)
+        surf = Valley()
+        pieces, profiles, flats = water.build(r, [RIVER, POND], surf)
+        build._export([water.water_mesh(r, pieces, profiles, flats, surf)], tmp_path / "water.glb", "Water")
+        pos, uv = _glb_positions_and_uvs(tmp_path / "water.glb")
+        e, n = pos[:, 0] + r.origin_e, -pos[:, 2] + r.origin_n
+        off = (uv - np.column_stack([e - 1.3, 2.9 - n]) / tile + 0.5) % 1.0 - 0.5  # whole repeats aside
+        assert len(uv) > 100 and np.abs(off).max() < 1e-4
+        assert np.abs(uv).max() < 0.6 * 200 / tile  # compacted: 200 m of river is 50 repeats
+
+
+def _glb_positions_and_uvs(path):
+    """POSITION and TEXCOORD_0 of a glb's primitives, as stored."""
+    import struct
+    data = path.read_bytes()
+    jl = struct.unpack("<I", data[12:16])[0]
+    doc, blob = json.loads(data[20:20 + jl]), data[20 + jl + 8:]
+
+    def acc(i, width):
+        a = doc["accessors"][i]
+        v = doc["bufferViews"][a["bufferView"]]
+        assert a["componentType"] == 5126 and v.get("byteStride", 4 * width) == 4 * width
+        return np.frombuffer(blob, np.float32, a["count"] * width,
+                             v.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, width).astype(float)
+    prims = [p for m in doc["meshes"] for p in m["primitives"]]
+    return (np.vstack([acc(p["attributes"]["POSITION"], 3) for p in prims]),
+            np.vstack([acc(p["attributes"]["TEXCOORD_0"], 2) for p in prims]))
+
+
 def test_waterway_widths_come_from_tags_or_kind():
     assert water.width(Way(4, {"waterway": "stream", "width": "3.5"}, [])) == 3.5
     assert water.width(Way(5, {"waterway": "stream"}, [])) == water.WIDTH_M["stream"]
@@ -103,7 +144,8 @@ def test_town_centre_has_the_river_and_nursery_lane_none():
     nl = json.loads((ROOT / "build" / "regions" / "nursery-lane" / "manifest.json").read_text())
     w = tc["files"]["water"]
     assert w["untextured"] and not w["collision"] and 13 < w["bounds_local_m"]["z"][0] < 17
-    assert w["flow"] == {"attribute": "COLOR_0", "speed_scale_mps": water.SPEED_SCALE_MPS}  # #156: for M_Water
+    assert w["flow"] == {"attribute": "COLOR_0", "speed_scale_mps": water.SPEED_SCALE_MPS,  # #156: for M_Water
+                         "normal_tile_m": textures.WATER_TILE_M}
     assert "water" not in nl["files"]
 
 

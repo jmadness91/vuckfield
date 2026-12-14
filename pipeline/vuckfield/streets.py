@@ -1534,11 +1534,11 @@ def _rim(top: trimesh.Trimesh, region: Region) -> tuple[np.ndarray, np.ndarray]:
     return rim[~on_edge], row[~on_edge] // 3
 
 
-def _skirt(tv: np.ndarray, rim: np.ndarray, region: Region, surface
+def _skirt(tv: np.ndarray, rim: np.ndarray, region: Region, surface, below: float = SKIRT_BELOW_M
            ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(vertices, faces, uv in metres) of the skirt from the rim's edges down into the ground; faces j and
-    j + len(rim) are rim edge j's quad. uv: metres along the rim's top from where its chain starts, and down from
-    the top (textures.kerb_uv: a kerb's units and joints run along it, #127)."""
+    """(vertices, faces, uv in metres) of the skirt from the rim's edges down to `below` under the ground; faces j
+    and j + len(rim) are rim edge j's quad. uv: metres along the rim's top from where its chain starts, and down from
+    the top (textures.kerb_uv: a kerb's units and joints run along it, #127). hedges.py's walls are skirts too."""
     # One top and one bottom vertex per rim vertex, shared by the skirt quads either side of it, so a kerb
     # shades smoothly round a bend; but where the rim turns more than SKIRT_CREASE_DEG, or other than two rim
     # edges meet, each quad keeps its own: at a hairpin (a spike in the outline) two quads face opposite ways,
@@ -1560,7 +1560,7 @@ def _skirt(tv: np.ndarray, rim: np.ndarray, region: Region, surface
     upper = tv[ids]
     lower = upper.copy()
     lower[:, 2] = np.minimum(np.asarray(surface.sample(upper[:, 0] + region.origin_e,
-                                                       upper[:, 1] + region.origin_n), dtype=float) - SKIRT_BELOW_M,
+                                                       upper[:, 1] + region.origin_n), dtype=float) - below,
                              upper[:, 2])  # under a bank that covers the pavement: none (dropped as slivers)
     k = len(ids)
     ia, ib = local[:, 0], local[:, 1]

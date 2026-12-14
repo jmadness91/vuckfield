@@ -236,18 +236,62 @@ def test_materials_and_maps_are_named_as_the_map_check_follows_them(part):
             assert im["name"] and NAME.match(im["name"]), (part, name, im)
             assert named.setdefault(im["name"], im["index"]) == im["index"], (part, name, f"two images {im['name']}")
         for m in s["materials"]:
-            maps = m["maps"]
-            for key, suffix in MAPS.items():
-                if key in maps:
-                    image = maps[key]["image"]
-                    want = f"T_{m['name'][2:]}" if key == "baseColorTexture" else None
-                    ok = (image == want) if want else (image.startswith("T_") and image.endswith(suffix))
-                    assert ok, (part, name, m["name"], key, image)
-            if "metallicRoughnessTexture" in maps and "occlusionTexture" in maps:
-                assert maps["metallicRoughnessTexture"]["source"] == maps["occlusionTexture"]["source"], (part, name)
-            assert len({v["wrap"] for v in maps.values()}) <= 1, (part, name, m["name"], "maps tile differently")
-            if maps:
-                assert m["name"].startswith("M_"), (part, name, m["name"])
+            assert not map_faults(m), (part, name, m["name"], map_faults(m))
+
+
+def map_faults(m: dict) -> list[str]:
+    """What the map check (_measure_materials) could not follow in one of summary()'s materials: a base colour map
+    that is not M_x's own T_x (a material with none, such as water's M_water with textures' T_water_N, #156, is asked
+    for no T_x), a normal map not T_*_N, occlusion and metallic-roughness not one T_*_ORM image, maps tiling
+    differently, or maps on a material not named M_*."""
+    maps, out = m["maps"], []
+    for key, suffix in MAPS.items():
+        if key in maps:
+            image = maps[key]["image"]
+            want = f"T_{m['name'][2:]}" if key == "baseColorTexture" else None
+            if not ((image == want) if want else (image.startswith("T_") and image.endswith(suffix))):
+                out.append(f"{key} {image}")
+    if "metallicRoughnessTexture" in maps and "occlusionTexture" in maps and \
+            maps["metallicRoughnessTexture"]["source"] != maps["occlusionTexture"]["source"]:
+        out.append("occlusion and metallic-roughness from two images")
+    if len({v["wrap"] for v in maps.values()}) > 1:
+        out.append("maps tile differently")
+    if maps and not m["name"].startswith("M_"):
+        out.append("maps on a material not named M_*")
+    return out
+
+
+def test_a_normal_only_material_is_named_as_the_map_check_follows_it(tmp_path):
+    """#156: textures' water.glb gives M_water a normal map and no base colour. Written as the pipeline writes it
+    (glb.name_images), its map is T_water_N and nothing asks for a T_water; a base colour still has to be T_x."""
+    import trimesh
+    from PIL import Image
+
+    from vuckfield import glb
+    flat = Image.new("RGB", (4, 4), (128, 128, 255))
+    parts = []
+    for name, maps in (("M_water", {"normalTexture": flat}), ("M_brick", {"baseColorTexture": flat})):
+        m = trimesh.creation.box()
+        m.visual = trimesh.visual.TextureVisuals(uv=np.zeros((len(m.vertices), 2)),
+                                                 material=trimesh.visual.material.PBRMaterial(name=name, **maps))
+        parts.append(m)
+    path = tmp_path / "water.glb"
+    path.write_bytes(glb.name_images(trimesh.Scene(parts).export(file_type="glb")))
+    got = {m["name"]: m for m in summary.__wrapped__(path)["materials"]}
+    assert {k: v["image"] for k, v in got["M_water"]["maps"].items()} == {"normalTexture": "T_water_N"}
+    assert map_faults(got["M_water"]) == [] and map_faults(got["M_brick"]) == []
+    renamed = {**got["M_brick"], "name": "M_render"}  # M_render showing T_brick: the check would count it mismatched
+    assert map_faults(renamed) == ["baseColorTexture T_brick"]
+    bad = {**got["M_water"], "maps": {"normalTexture": {**got["M_water"]["maps"]["normalTexture"], "image": "T_water"}}}
+    assert map_faults(bad) == ["normalTexture T_water"]
+    assert map_faults({**got["M_water"], "name": "water"}) == ["maps on a material not named M_*"]
+    orm = {"image": "T_brick_ORM", "source": 2, "wrap": (REPEAT, REPEAT)}
+    walls = {"name": "M_brick", "maps": {"metallicRoughnessTexture": orm, "occlusionTexture": orm}}
+    assert map_faults(walls) == []
+    assert map_faults({**walls, "maps": {**walls["maps"], "occlusionTexture": {**orm, "source": 3}}}) == [
+        "occlusion and metallic-roughness from two images"]
+    assert map_faults({**walls, "maps": {**walls["maps"], "occlusionTexture": {**orm, "wrap": (REPEAT, 33648)}}}) == [
+        "maps tile differently"]  # a facade mirrored in v in one map only: a seam every two storeys (D70)
 
 
 @needs_build
@@ -396,6 +440,7 @@ foreach ($phase in "pipeline", "unreal", "end") {
   Write-Host "exit code after ${phase}: $LASTEXITCODE"
 }
 $script:calls | ForEach-Object { Write-Host "python: $_" }
+Write-Host "pid: $PID"
 """
 
 
@@ -456,8 +501,10 @@ def test_each_step_calls_pushq_check_and_keeps_the_exit_code(tmp_path, switch, r
     out = _powershell(tmp_path, PS_HELPER, "-Ps1", str(HEADLESS), "-Switch", switch, "-RegionList", regions,
                       "-Git", git, "-Python", python)
     pushq = r"C:\repo\world-builder\pushq.py"
+    (pid,) = [l.split(": ")[1] for l in out.splitlines() if l.startswith("pid: ")]
+    assert int(pid) > 0  # the script's own process: pushq.py status calls a record stale once it has gone (D108.12)
     assert [l for l in out.splitlines() if l.startswith("python: ")] == [
-        f"python: -I {pushq} check pipeline --tier {tier} --sha {sha}",
+        f"python: -I {pushq} check pipeline --tier {tier} --sha {sha} --pid {pid}",
         f"python: -I {pushq} check unreal",
         f"python: -I {pushq} check end"]
     for phase in ("pipeline", "unreal", "end"):  # a failed record is said, and never changes the run's exit code
