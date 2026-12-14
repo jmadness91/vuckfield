@@ -844,8 +844,10 @@ def selftest(world, out, shots_dir, settle_s=1.0, live=False):
                ok, cam, "camera at the view, and its grid reference")
         _check(res, "the overlay drew", t.draws - draws > 10, t.draws - draws, "> 10 frames")
         b = t.build or {}  # the overlay's build line: the commit the level itself says it was built at
-        _check(res, "the overlay names the level's own build", b.get("from") == "level"
-               and bool(place.COMMIT.match(b.get("commit") or "")), b, "a commit, from the level's stamp")
+        stamps = len(unreal.GameplayStatics.get_all_actors_with_tag(world, place.BUILD_TAG) or ())  # one: no stale one
+        _check(res, "the overlay names the level's own build", stamps == 1 and b.get("from") == "level"
+               and bool(place.COMMIT.match(b.get("commit") or "")), {"build": b, "stamps": stamps},
+               "one stamp in the level, naming a commit")
         if live:  # the keys as the owner presses them: through Windows, Slate and the player's input
             unreal.WidgetLibrary.set_input_mode_game_only(t.pc)  # as the owner's click in the Play viewport
             unreal.WidgetLibrary.set_focus_to_game_viewport()

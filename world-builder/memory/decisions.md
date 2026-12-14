@@ -4974,16 +4974,20 @@ m past the drawn mouth). UNVERIFIED in Unreal until the importer's stand-ins dra
 before 6a5f2db added `commit` to the importer's report, so the report the overlay read named no commit.
 - **The stamp:** `build_level` and `build_world` spawn an actor `VuckfieldBuild` before they save the level. It is
   in the folder a rebuild clears, and is tagged `vuckfield_build`, `commit=<sha>[+]` and `built=<ISO time>` (the
-  report's). `report_<level>.json` records the tags read back (`build_stamp`).
+  report's). `report_<region|world>.json` records the tags read back (`build_stamp`).
 - **The overlay** (`devtools.level_build`) reads the stamp in Play with `get_all_actors_with_tag`. It falls back to
   the report only for a level built before the stamp.
-- **The selftest** checks that the build line names a commit (7-40 hex, optionally `+`) from the level's own stamp. A
-  report's commit does not count. So every check proves it in Unreal.
+- **The selftest** checks that the level holds exactly one stamp and that the build line names a commit from it (7-40
+  hex, optionally `+`). A report's commit does not count. So every check proves it in Unreal: every tier builds
+  the world level before its walks, and the Play reloads the saved level.
 - **`_commit()`** reads HEAD from the repository's own files when git cannot run (not on the editor's PATH, failed,
   or hung):
-  - a checkout's `.git` folder, or a worktree's `.git` file and its common folder;
-  - a loose ref, then `packed-refs`, then a detached HEAD.
+  - a checkout's `.git` folder, or a worktree's `.git` file (absolute or relative) and its common folder;
+  - a loose ref, then `packed-refs`, a symbolic ref followed, or a detached HEAD;
+  - only a full commit id counts (an unborn branch or a reftable repository names none).
   It gives no `+` that way, because only git can tell whether files changed.
+- UNVERIFIED in Unreal until the next check's selftest. Its 36th check is this one. Until then, an experiment's Play
+  on today's `L_uckfield` (built before the stamp) fails that check.
 
 Why:
 - A report is a file beside the level, not the level. Each build of that level rewrites it, even a build that fails

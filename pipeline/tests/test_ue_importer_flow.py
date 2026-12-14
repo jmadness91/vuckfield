@@ -68,6 +68,16 @@ class FakeComponent:
         self.props["collision"] = value
 
 
+class FakeName:
+    """unreal.Name: no str itself (json.dump refuses it); str() gives its text."""
+
+    def __init__(self, text):
+        self.text = str(text)
+
+    def __str__(self):
+        return self.text
+
+
 class FakeActor:
     def __init__(self, label_src, location=None):
         self.src = label_src
@@ -230,8 +240,10 @@ def fake_unreal(saved_dir, fail_import=None):
         a = FakeActor(None)
         a.cls, a.props = cls, {}
         a.light_component = mock.MagicMock()
-        # what was set reads back (the build stamp's tags); anything else as a struct to set (the volume's settings)
-        a.get_editor_property = lambda name: a.props[name] if name in a.props else mock.MagicMock()
+        # what was set reads back, tags as the engine gives them (Names, no str: the report's JSON needs their text);
+        # anything else as a struct to set (the volume's settings)
+        a.get_editor_property = lambda name: ([FakeName(t) for t in a.props[name]] if name == "tags" else a.props[name]) \
+            if name in a.props else mock.MagicMock()
         a.set_editor_property = a.props.__setitem__
         u.spawned.append(a)
         return a
@@ -1093,7 +1105,8 @@ def test_each_level_carries_the_commit_it_was_built_at(tmp_path):
 @pytest.mark.skipif(shutil.which("git") is None, reason="no git")
 def test_the_commit_is_named_even_where_git_cannot_run(tmp_path):
     """An editor started without git on its PATH reads HEAD from the repository's files: a checkout, a worktree (its
-    branch in the common folder), packed refs, a detached HEAD. With git, "+" says tracked files have changed."""
+    branch in the common folder; its .git absolute or relative), packed refs, a symbolic ref, a detached HEAD; never
+    what is no commit. With git, "+" says tracked files have changed."""
     def git(cwd, *a):
         return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a],
                               capture_output=True, text=True, check=True).stdout.strip()
@@ -1125,15 +1138,27 @@ def test_the_commit_is_named_even_where_git_cannot_run(tmp_path):
     assert commit(repo) == git(repo, "rev-parse", "--short", "HEAD") + "+"
     assert commit(repo, can_run_git=False) == sha[:7]  # git alone can tell a changed file
     git(repo, "checkout", "-q", "--", "f.txt")
+    branch = git(repo, "symbolic-ref", "HEAD")
+    git(repo, "tag", "-a", "v1", "-m", "v1", wsha)  # an annotated tag: a peeled "^<sha>" line in packed-refs
     git(repo, "pack-refs", "--all")  # the branches move into packed-refs
     assert not (repo / ".git" / "refs" / "heads" / "lane" / "x").exists()
+    assert "^" + wsha in (repo / ".git" / "packed-refs").read_text()
     assert commit(repo, can_run_git=False) == sha[:7] and commit(wt, can_run_git=False) == wsha[:7]
+    (wt / ".git").unlink()  # git for Windows hides it, and a hidden file cannot be opened for writing
+    (wt / ".git").write_text("gitdir: ../repo/.git/worktrees/wt\n")  # git 2.48's relative paths
+    assert commit(wt) == wsha[:7] and commit(wt, can_run_git=False) == wsha[:7]
+    git(repo, "symbolic-ref", "refs/heads/alias", branch)  # HEAD -> alias -> the branch
+    git(repo, "symbolic-ref", "HEAD", "refs/heads/alias")
+    assert commit(repo) == sha[:7] and commit(repo, can_run_git=False) == sha[:7]
     git(repo, "checkout", "-q", "--detach")
     assert commit(repo, can_run_git=False) == sha[:7]
     assert commit(tmp_path / "no-repo", can_run_git=False) is None
     with mock.patch.object(ue.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 20)):
         ue._repo_root = lambda: str(wt)
         assert ue._commit() == wsha[:7]  # a git that hangs: the files
+    for head in ("ref: refs/heads/unborn", "not a commit"):  # what the files hold is no commit: none named
+        (repo / ".git" / "HEAD").write_text(head + "\n")
+        assert commit(repo, can_run_git=False) is None
 
 
 def test_the_world_reuses_what_the_region_levels_imported_in_the_same_session(tmp_path):
