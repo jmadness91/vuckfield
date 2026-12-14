@@ -128,13 +128,16 @@ class TerrainSurface:
         return np.where(fx >= fy, lower, upper)
 
 
-def terrain_mesh(region: Region, surface: TerrainSurface, apron: tuple | None = None, ground=None) -> trimesh.Trimesh:
+def terrain_mesh(region: Region, surface: TerrainSurface, apron: tuple | None = None, ground=None,
+                 drawn=None) -> trimesh.Trimesh:
     """The region's grid, and with `apron` = (grid, cells) (apron_cells) those cells of the wider grid past its
     edge too, with a skirt APRON_SKIRT_M deep round the apron's open edge (in the world level the surround's coarse
     ring lies under it, metres lower in places). Vertices: the region's grid first, row-major south -> north, then
     the apron's own, then the skirt's; an apron cell on the edge uses the region's edge vertices, so the two are one
     surface with no crack. UVs are BNG metres (a seam's two sides agree; the glb keeps them small, build._export);
-    ground (ground.Ground): each vertex's colour, which tints the grass (the skirt's, its top's)."""
+    ground (ground.Ground): each vertex's colour, which tints the grass, and the grass grown on it (#159: its
+    density and length, vertex attribute GRASS_ATTRIBUTE, TEXCOORD_1 in the glb), none by `drawn` (a BNG geometry:
+    what is drawn over the ground); the skirt's, its top's."""
     x, y = region.to_local(surface.E, surface.N)
     verts = np.column_stack([x.ravel(), y.ravel(), surface.Z.ravel()])
     bng = np.column_stack([surface.E.ravel(), surface.N.ravel()])
@@ -177,12 +180,18 @@ def terrain_mesh(region: Region, surface: TerrainSurface, apron: tuple | None = 
         skirt = verts[n0:]
         uv = np.vstack([bng, np.column_stack([skirt[:, 0] + skirt[:, 1], skirt[:, 2]])])
         skirt_of = np.concatenate([rim.ravel(), rim.ravel()])  # each skirt vertex's top on the apron
-    colours = None
+    colours, grown = None, {}
     if ground is not None:
         colours = ground.colours(bng[:, 0], bng[:, 1])
+        grass = ground.grass(bng[:, 0], bng[:, 1], drawn)
         if skirt_of is not None:
-            colours = np.vstack([colours, colours[skirt_of]])
-    return _finish(trimesh.Trimesh(verts, faces, process=False), "grass", uv_m=uv, colours=colours)
+            colours, grass = np.vstack([colours, colours[skirt_of]]), np.vstack([grass, grass[skirt_of]])
+        grown = {GRASS_ATTRIBUTE: grass}
+    return _finish(trimesh.Trimesh(verts, faces, process=False, vertex_attributes=grown), "grass", uv_m=uv,
+                   colours=colours)
+
+
+GRASS_ATTRIBUTE = "grass"  # trimesh writes it as "_grass"; glb.name_images makes it TEXCOORD_1 (glb.ATTRIBUTES)
 
 
 APRON_PAD_M = 2.0    # ground drawn this far round the part of a building past the world's edge

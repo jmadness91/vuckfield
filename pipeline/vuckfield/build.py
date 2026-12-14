@@ -308,8 +308,14 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     # Ground past the world's edge under this region's buildings that hang over it (#20); at a seam the neighbour's.
     footprints = {w.id: shapely.make_valid(w.polygon()) for w in buildings}
     apron = meshes.apron_cells(beyond.grid, list(footprints.values()), world_area, limit=beyond.extent())
-    files["terrain"] = _export([meshes.terrain_mesh(region, surface, (beyond.grid, apron), ground_cover)],
-                               out / "terrain.glb", "Terrain")
+    rail_parts, rail_counts, rail_ground = rail.build(ways, region, surface, dsm, beyond)  # track, platforms (#10)
+    # No grass grows under what is drawn over the ground (#159): streets, buildings, water, decks, the railway
+    bare = shapely.union_all([g for g in (street_plan.roads_near, street_plan.paved_near, house_area, water_and_decks,
+                                          rail_ground) if g is not None])
+    files["terrain"] = {**_export([meshes.terrain_mesh(region, surface, (beyond.grid, apron), ground_cover, bare)],
+                                  out / "terrain.glb", "Terrain"),
+                        # TEXCOORD_1 (ground.Ground.grass): u the grass's density, v its length, 0 .. 1 each
+                        "grass": {"attribute": "TEXCOORD_1", "density": "u", "length": "v"}}
     pieces, profiles, flats = water.build(region, ways, surface, beyond, seams=world.seams(region))
     water_mesh = water.water_mesh(region, pieces, profiles, flats, surface, water.banks(region, ways, beyond))
     water_near = water.outline(ways, shapely.box(region.min_e, region.min_n, region.max_e, region.max_n).buffer(
@@ -319,7 +325,6 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         # COLOR_0 (water.flow_colours, #156): blue is speed / speed_scale_mps.
         files["water"] = {**_export([water_mesh], out / "water.glb", "Water"), "untextured": True, "collision": False,
                           "flow": {"attribute": "COLOR_0", "speed_scale_mps": water.SPEED_SCALE_MPS}}
-    rail_parts, rail_counts, rail_ground = rail.build(ways, region, surface, dsm, beyond)  # track, platforms (#10)
     if rail_parts:
         files["rail"] = _export(rail_parts, out / "rail.glb", "Rail")
 

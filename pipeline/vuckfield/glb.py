@@ -13,6 +13,20 @@ PNG = b"\x89PNG\r\n\x1a\n"  # a PNG's first bytes (textures.encoded gives a foli
 # (where the texture reference sits, its key, the image name's suffix, textures.encoded's role)
 SLOTS = (("pbr", "baseColorTexture", "", "base"), ("material", "normalTexture", "_N", "normal"),
          ("pbr", "metallicRoughnessTexture", "_ORM", "orm"), ("material", "occlusionTexture", "_ORM", "orm"))
+# Vertex attributes trimesh writes as its own ("_" + the mesh's vertex_attributes key) that are glTF's: the terrain's
+# grass (#159, meshes.GRASS_ATTRIBUTE: float VEC2, a second UV set the engine imports as UV channel 1)
+ATTRIBUTES = {"_grass": "TEXCOORD_1"}
+
+
+def _rename_attributes(doc: dict) -> None:
+    for mesh in doc.get("meshes", []):
+        for p in mesh.get("primitives", []):
+            att = p.get("attributes", {})
+            for old, new in ATTRIBUTES.items():
+                if old in att:
+                    if new in att:
+                        raise ValueError(f"{mesh.get('name')}: both {old} and {new}")
+                    att[new] = att.pop(old)
 
 
 def wrap(x: str) -> tuple[int, int]:
@@ -41,12 +55,14 @@ def name_images(glb: bytes) -> bytes:
     several times larger for a photograph; a photographic foliage card's as the PNG it gives, #158); normal and ORM maps with the same bytes and sampler are stored once (the
     four door colours of a wall share its normal map), named after the first material by name that uses them, but a
     base colour never is (the in-editor check wants M_x to show its own T_x); and each texture takes its material's
-    wrap (`wrap`: a MIRROR_V material's mirrored in v, a ONE_TILE axis clamped)."""
+    wrap (`wrap`: a MIRROR_V material's mirrored in v, a ONE_TILE axis clamped). And trimesh's own vertex attributes
+    that are glTF's take their names (ATTRIBUTES: the terrain's grass is TEXCOORD_1, #159)."""
     magic, version, _ = struct.unpack("<4sII", glb[:12])
     json_len, json_type = struct.unpack("<II", glb[12:20])
     if magic != b"glTF" or json_type != JSON_CHUNK:
         raise ValueError("not a glb with a JSON first chunk")
     doc = json.loads(glb[20:20 + json_len])
+    _rename_attributes(doc)
     rest = glb[20 + json_len:]
     if not doc.get("images"):  # nothing to name: the JSON re-serialised as before, the binary as it was
         body = _pad(json.dumps(doc, separators=(",", ":")).encode(), b" ")

@@ -285,20 +285,23 @@ def test_two_regions_colour_their_seam_alike_and_their_uvs_agree_there():
     assert np.allclose(np.mod(out["a"][2] - out["b"][2] + 0.5, 1.0), 0.5, atol=1e-6)
 
 
-def test_an_aprons_skirt_takes_the_colour_of_its_top():
+def test_an_aprons_skirt_takes_the_colour_and_the_grass_of_its_top():
     r = _square("a", 1000, 1000)
     beyond = meshes.TerrainSurface(r, _Flat(), margin_m=20.0)
     cells = np.zeros((len(beyond.ns) - 1, len(beyond.es) - 1), bool)
     cells[30:40, :4] = True  # a patch past the west edge
     g = ground.Ground([WOOD], (r.min_e, r.min_n, r.max_e, r.max_n))
-    m = meshes.terrain_mesh(r, meshes.TerrainSurface(r, _Flat()), (beyond, cells), g)
+    road = shapely.LineString([(980, 1000), (980, 1200)]).buffer(2.0)  # across the apron: its grass varies
+    m = meshes.terrain_mesh(r, meshes.TerrainSurface(r, _Flat()), (beyond, cells), g, road)
     c = m.visual.vertex_attributes["color"]
-    assert len(c) == len(m.vertices)
+    grass = m.vertex_attributes[meshes.GRASS_ATTRIBUTE]
+    assert len(c) == len(grass) == len(m.vertices)
     v = np.round(m.vertices, 4)
     first = {}
-    for p, col in zip(map(tuple, v[:, [0, 2]]), c):  # (x, z): a skirt vertex and its top share them
-        first.setdefault(p, col)
-        assert np.array_equal(first[p], col)
+    for p, col, gr in zip(map(tuple, v[:, [0, 2]]), c, grass):  # (x, z): a skirt vertex and its top share them
+        first.setdefault(p, (col, gr))
+        assert np.array_equal(first[p][0], col) and np.array_equal(first[p][1], gr)
+    assert len({tuple(gr) for _, gr in first.values()}) > 2
 
 
 def test_compact_uv_moves_each_piece_by_whole_repeats_only():
@@ -330,8 +333,9 @@ def test_a_mirrored_axis_moves_by_twos(monkeypatch):
     assert np.abs(out[:, 1]).max() < 2
 
 
-def _glb_uvs_and_colours(path):
-    """Each primitive's (material name, TEXCOORD_0 (k, 2), COLOR_0 or None) read from the glb itself."""
+def _glb_uvs_and_colours(path, grass=False):
+    """Each primitive's (material name, TEXCOORD_0 (k, 2), COLOR_0 or None) read from the glb itself; with `grass`,
+    its TEXCOORD_1 (k, 2) or None too (#159)."""
     data = path.read_bytes()
     jl = struct.unpack("<I", data[12:16])[0]
     doc = json.loads(data[20:20 + jl])
@@ -349,8 +353,9 @@ def _glb_uvs_and_colours(path):
         for p in mesh["primitives"]:
             att = p["attributes"]
             name = doc["materials"][p["material"]]["name"] if "material" in p else ""
-            out.append((name, acc(att["TEXCOORD_0"]) if "TEXCOORD_0" in att else None,
-                        acc(att["COLOR_0"]) if "COLOR_0" in att else None))
+            got = (name, acc(att["TEXCOORD_0"]) if "TEXCOORD_0" in att else None,
+                   acc(att["COLOR_0"]) if "COLOR_0" in att else None)
+            out.append((*got, acc(att["TEXCOORD_1"]) if "TEXCOORD_1" in att else None) if grass else got)
     return out
 
 
@@ -368,6 +373,81 @@ def test_an_exported_glb_has_small_uvs_and_the_mesh_keeps_its_own(tmp_path):
     stored = np.column_stack([uv[:, 0], 1 - uv[:, 1]])  # trimesh writes v flipped
     d = np.mod(stored - before + 0.5, 1.0) - 0.5
     assert np.abs(d).max() < 1e-3  # the same place in the texture (to float32's rounding of the old values)
+
+
+# --- the grass near the player (#159) -----------------------------------------------------------------------------
+
+def test_grass_is_dense_and_short_on_a_lawn_long_in_a_meadow_thinner_in_scrub_and_sparse_on_a_woods_floor():
+    """#159: TEXCOORD_1 (u density, v length) by the covers the ground's colour reads, where each is whole: the
+    town's lawn (mown); the wood's leaf litter under its canopy and its clearing's rough grass; the meadow; the
+    countryside (grazed pasture to meadow, by its fields); a lone crown's shade in a garden (thinner)."""
+    def canopy(e, n):
+        e = np.asarray(e)
+        return np.where(((e >= 1000) & (e < 1050)) | (np.abs(e - 950) < 3), 12.0, 0.3)
+    g = ground.Ground([WOOD, MEADOW, TOWN, HOUSE], (900, 900, 1300, 1200), canopy)
+    e = np.array([970.0, 1025.0, 1080.0, 1150.0, 1250.0, 1270.0, 950.0])
+    n = np.full(len(e), 1050.0)
+    got = g.grass(e, n)
+    assert got.dtype == np.float32 and got.shape == (len(e), 2)
+    lawn, wood, scrub, meadow = (np.array(ground.GRASS[c]) for c in ("lawn", "wood", "scrub", "meadow"))
+    assert np.allclose(got[0], lawn, atol=0.02)
+    assert np.allclose(got[1], wood, atol=0.02)
+    assert np.allclose(got[2], scrub, atol=0.02)
+    assert np.allclose(got[3], meadow, atol=1e-3)
+    t = ground.field(e[4:6], n[4:6])
+    assert np.allclose(got[4:6], np.array(ground.PASTURE) * (1 - t[:, None]) + meadow * t[:, None], atol=1e-3)
+    shade = g.raw_shares(e[6:], n[6:])[0, -2]
+    assert shade > 0.3 and got[6, 0] == pytest.approx(1 - ground.CROWN_THIN * shade, abs=0.02)
+    assert got[6, 1] == pytest.approx(lawn[1], abs=0.02)
+    # as #159 planned them: a lawn and a meadow dense, the one short, the other long; scrub thinner; litter sparse
+    assert lawn[0] == meadow[0] == 1 and lawn[1] < 0.3 and meadow[1] == 1 and ground.PASTURE[1] < meadow[1]
+    assert 0.3 < scrub[0] < 0.8 and wood[0] <= 0.15 and 0 < ground.CROWN_THIN < 1
+
+
+def test_no_grass_grows_within_a_metre_of_what_is_drawn_over_the_ground():
+    """#159: the terrain runs on under roads, paving, buildings, water and the railway, and the grass scatter's rays
+    reach it there; within BARE_M of them its density (and length) is 0, past it the cover's."""
+    g = ground.Ground([MEADOW], (900, 900, 1300, 1200))
+    road = shapely.LineString([(1060, 1050), (1190, 1050)]).buffer(3.0)  # its north edge at N 1053
+    n = 1053.0 + np.array([-3.0, 0.0, ground.BARE_M - 0.05, ground.BARE_M + 0.05, 7.0])
+    e = np.full(len(n), 1150.0)
+    got = g.grass(e, n, road)
+    assert (got[:3] == 0).all()
+    assert np.array_equal(got[3:], g.grass(e[3:], n[3:])) and (got[3:, 0] == 1).all()
+    assert np.array_equal(g.grass(e, n, shapely.Polygon()), g.grass(e, n))
+    assert ground.BARE_M == 1.0
+
+
+def test_two_regions_grow_the_same_grass_on_their_seam_and_none_by_a_road_across_it():
+    """Seams (#159): the grass of each vertex on a shared edge, drawn by both regions, a road crossing it."""
+    a, b = _square("a", 1000, 1000), _square("b", 1200, 1000)
+    areas = [WOOD, _area({"landuse": "meadow"}, (1150, 1020), (1290, 1020), (1290, 1150), (1150, 1150), wid=3)]
+    road = shapely.LineString([(1100, 1080), (1300, 1120)]).buffer(2.5)
+    out = {}
+    for r in (a, b):
+        g = ground.Ground(areas, (r.min_e, r.min_n, r.max_e, r.max_n))
+        m = meshes.terrain_mesh(r, meshes.TerrainSurface(r, _Flat()), None, g, road)
+        x, y = m.vertices[:, 0] + r.origin_e, -m.vertices[:, 2] + r.origin_n
+        grass = m.vertex_attributes[meshes.GRASS_ATTRIBUTE]
+        assert len(grass) == len(m.vertices)
+        assert np.array_equal(grass, g.grass(x, y, road))
+        on = np.isclose(x, 1200.0)
+        order = np.argsort(y[on])
+        out[r.id] = (np.round(y[on][order], 3), grass[on][order])
+    assert np.array_equal(out["a"][0], out["b"][0]) and len(out["a"][0]) == 101
+    assert np.array_equal(out["a"][1], out["b"][1])
+    assert (out["a"][1][:, 0] == 0).sum() >= 3 and (out["a"][1][:, 0] > 0.5).sum() > 80
+
+
+def test_the_terrain_glb_carries_its_grass_as_texcoord_1(tmp_path):
+    r = _square("a", 546000, 120000)
+    g = ground.Ground([WOOD], (r.min_e, r.min_n, r.max_e, r.max_n))
+    road = shapely.LineString([(546000, 120100), (546200, 120100)]).buffer(3.0)
+    m = meshes.terrain_mesh(r, meshes.TerrainSurface(r, _Flat()), None, g, road)
+    build._export([m], tmp_path / "t.glb", "T")
+    (name, _, _, grass), = _glb_uvs_and_colours(tmp_path / "t.glb", grass=True)
+    assert name == "M_grass" and np.array_equal(grass, m.vertex_attributes[meshes.GRASS_ATTRIBUTE])
+    assert (grass[:, 0] == 0).any() and (grass[:, 0] > 0).any()
 
 
 REGIONS = [Region("west", "w", 547400.0, 119500.0, 547600.0, 119700.0, 547500.0, 119600.0, 2.0),
@@ -473,9 +553,45 @@ def test_built_buildings_uvs_survive_16_bit_floats():
     assert max(worst.values()) < 0.025, worst
 
 
-def test_seams_share_their_ground_colour():
+GRASS_UNDER = ("roads.glb", "water.glb", "rail.glb", "buildings.glb", "landmark_*.glb")  # what the grass keeps off
+
+
+@pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
+def test_built_terrain_grows_grass_and_none_under_what_is_drawn_over_it(region_id):
+    """#159: terrain.glb's TEXCOORD_1 (the manifest names it), 0 .. 1, and no grass at any terrain vertex under a
+    triangle of the streets, water, railway, buildings or landmarks as drawn (seen from above)."""
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    d = regions.path(region_id)
+    files = json.loads((d / "manifest.json").read_text())["files"]
+    assert files["terrain"]["grass"] == {"attribute": "TEXCOORD_1", "density": "u", "length": "v"}
+    (name, uv, _, grass), = _glb_uvs_and_colours(d / "terrain.glb", grass=True)
+    assert name == "M_grass" and grass is not None and len(grass) == len(uv)
+    assert grass.min() >= 0 and grass.max() <= 1
+    assert 0.02 < (grass[:, 0] == 0).mean() < 0.9 and grass[:, 0].std() > 0.1 and grass[grass[:, 0] > 0, 1].std() > 0.05
+    r = Region.load(region_id)
+    v = trimesh.load(d / "terrain.glb", force="mesh", process=False).vertices
+    points = shapely.points(v[:, 0] + r.origin_e, -v[:, 2] + r.origin_n)
+    tris = []
+    for f in sorted({p for pattern in GRASS_UNDER for p in d.glob(pattern)}):
+        for m in trimesh.load(f, force="scene", process=False).dump():
+            t = m.vertices[m.faces][..., [0, 2]] * [1, -1] + [r.origin_e, r.origin_n]  # (k, 3, 2) BNG
+            a, b = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+            area = np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]) / 2
+            tris.append(t[area > 1e-3])
+    tris = np.concatenate(tris)
+    assert len(tris) > 1000
+    under = np.unique(shapely.STRtree(shapely.polygons(np.concatenate([tris, tris[:, :1]], axis=1))).query(
+        points, predicate="intersects")[0])
+    assert len(under) > 1000
+    green = under[grass[under, 0] > 0]
+    assert not len(green), [(round(p.x, 1), round(p.y, 1)) for p in points[green[:5]]]
+
+
+def test_seams_share_their_ground_colour_and_grass():
     """Every seam of the world: the two regions' terrain vertices on the line carry one colour (the raw OSM both
-    read, the same noise). A polygon one region's download lacks shows as a mismatch here."""
+    read, the same noise) and one grass (#159: the covers', none by what either draws over the ground). A polygon one
+    region's download lacks shows as a mismatch here."""
     defn = world.load_definition()
     built = {rid for rid in defn["regions"] if regions.built(rid)}
     checked = 0
@@ -492,20 +608,26 @@ def test_seams_share_their_ground_colour():
         pytest.skip("no two neighbouring regions built")
     bad = []
     for a, b, line in pairs:
-        cols = {}
+        cols, grown = {}, {}
         for r in (a, b):
-            prims = _glb_uvs_and_colours(regions.path(r.id) / "terrain.glb")
+            prims = _glb_uvs_and_colours(regions.path(r.id) / "terrain.glb", grass=True)
             if prims[0][2] is None:
                 pytest.skip(f"{r.id} built before the ground batch")
+            assert prims[0][3] is not None, f"{r.id}: no grass (TEXCOORD_1): rebuild"
             v = trimesh.load(regions.path(r.id) / "terrain.glb", force="mesh", process=False).vertices
             e, n = v[:, 0] + r.origin_e, -v[:, 2] + r.origin_n
             on = shapely.contains_xy(line.buffer(1e-3), e, n)
-            cols[r.id] = {(round(x, 2), round(y, 2)): c for x, y, c in zip(e[on], n[on], prims[0][2][on])}
+            keys = [(round(x, 2), round(y, 2)) for x, y in zip(e[on], n[on])]
+            cols[r.id] = dict(zip(keys, prims[0][2][on]))
+            grown[r.id] = dict(zip(keys, prims[0][3][on]))
         common = set(cols[a.id]) & set(cols[b.id])
         checked += len(common)
         diff = [k for k in common if np.abs(cols[a.id][k].astype(int) - cols[b.id][k].astype(int)).max() > 1]
         if diff:
-            bad.append((a.id, b.id, len(diff), len(common)))
+            bad.append((a.id, b.id, "colour", len(diff), len(common)))
+        diff = [k for k in common if not np.array_equal(grown[a.id][k], grown[b.id][k])]
+        if diff:
+            bad.append((a.id, b.id, "grass", len(diff), len(common), sorted(diff)[:3]))
     assert checked > 0
     assert not bad, bad
 
