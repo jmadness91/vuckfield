@@ -357,7 +357,9 @@ function Next($a) {  # the statement after $a in its own block
 $facts = @{
   top = @($ast.EndBlock.Statements | ForEach-Object { (Span $_) + @{ text = $_.Extent.Text } })
   tries = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.TryStatementAst] }, $true) | ForEach-Object {
-    @{ body = (Span $_.Body); finally = $(if ($_.Finally) { Span $_.Finally } else { $null }) } })
+    @{ body = (Span $_.Body); catches = $_.CatchClauses.Count
+       finally = $(if ($_.Finally) { Span $_.Finally } else { $null })
+       finally_statements = @($(if ($_.Finally) { $_.Finally.Statements | ForEach-Object { $_.Extent.Text } })) } })
   calls = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object {
     (Span $_) + @{ name = $_.GetCommandName(); text = $_.Extent.Text; func = (InFunction $_) } })
   exits = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.ExitStatementAst] }, $true) | ForEach-Object {
@@ -368,8 +370,11 @@ $facts = @{
 $facts | ConvertTo-Json -Depth 8 -Compress
 """
 
-# The helper and what it reads, from the file, run with stubs: python records its arguments and fails (exit 5).
-PS_HELPER = r"""param([string]$Ps1, [string]$Switch)
+# The helper and what it reads, from the file, run with stubs: python records its arguments, then exits 5 or throws
+# (as PS 5.1 does when pushq.py writes to stderr under the lane's `*>&1 | Tee-Object`); git answers, says nothing or
+# throws. Join-Path is stubbed: on Linux (CI) the real one refuses a C: drive. "none" stands for an empty value
+# (PowerShell -File drops an empty argument).
+PS_HELPER = r"""param([string]$Ps1, [string]$Switch, [string]$RegionList, [string]$Git, [string]$Python)
 $ErrorActionPreference = "Stop"
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($Ps1, [ref]$tokens, [ref]$errors)
@@ -377,11 +382,13 @@ $top = @($ast.EndBlock.Statements)
 $from = @($top | Where-Object { $_.Extent.Text -like '$pushq = *' })[0]
 $to = @($top | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -eq "Set-CheckStep" })[0]
 $block = ($top[[array]::IndexOf($top, $from)..[array]::IndexOf($top, $to)] | ForEach-Object { $_.Extent.Text }) -join "`n"
-$repo = "C:\repo"; $Regions = @()
+$repo = "C:\repo"; $Regions = @($RegionList -split "," | Where-Object { $_ -ne "none" })
 $Quick = $Switch -eq "Quick"; $Full = $Switch -eq "Full"; $Changed = $Switch -eq "Changed"; $Rebuild = $Switch -eq "Rebuild"
-function git { "abc1234" }
+function Join-Path($Path, $ChildPath) { "$Path\$ChildPath" }
+function git { if ($Git -eq "throw") { throw "fatal: not a git repository" } elseif ($Git -ne "none") { $Git } }
 $script:calls = @()
-$py = { $script:calls += ,($args -join " "); $global:LASTEXITCODE = 5 }
+$py = { $script:calls += ,($args -join " "); if ($Python -eq "throws") { throw "Traceback from pushq" }
+        $global:LASTEXITCODE = $(if ($Python -eq "ok") { 0 } else { 5 }) }
 Invoke-Expression $block
 foreach ($phase in "pipeline", "unreal", "end") {
   $global:LASTEXITCODE = 3
@@ -413,6 +420,8 @@ def test_a_check_records_its_steps_and_ends_them_on_every_way_out(tmp_path):
     end = next(c for c in steps if c["text"] == "Set-CheckStep end")
     (outer,) = [t for t in f["tries"] if _inside(end, t["finally"])]
     assert not _inside(end, outer["body"]) and end["func"] is None
+    # unconditionally, and no catch beside it: an error still fails the run (exit 1) after the record ends
+    assert outer["finally_statements"] == ["Set-CheckStep end"] and outer["catches"] == 0
     # the pipeline step is recorded right before the try whose finally ends it: nothing can leave in between
     i = next(k for k, s in enumerate(f["top"]) if s["start"] <= outer["body"]["start"] < s["end"])
     assert f["top"][i - 1]["text"] == "Set-CheckStep pipeline"
@@ -431,15 +440,30 @@ def test_a_check_records_its_steps_and_ends_them_on_every_way_out(tmp_path):
 
 
 @needs_powershell
-@pytest.mark.parametrize("switch, tier", [("Quick", "Quick"), ("Full", "Full"), ("Changed", "Changed"),
-                                          ("Rebuild", "Rebuild"), ("", "Plain")])
-def test_each_step_calls_pushq_check_and_keeps_the_exit_code(tmp_path, switch, tier):
-    out = _powershell(tmp_path, PS_HELPER, "-Ps1", str(HEADLESS), "-Switch", switch)
+@pytest.mark.parametrize("switch, regions, git, python, tier, sha", [
+    ("Quick", "none", "abc1234", "exit5", "Quick", "abc1234"),
+    ("Full", "none", "abc1234", "exit5", "Full", "abc1234"),
+    ("Changed", "none", "abc1234", "exit5", "Changed", "abc1234"),
+    ("Rebuild", "town-centre", "abc1234", "exit5", "Rebuild", "abc1234"),
+    ("none", "town-centre,harlands", "abc1234", "exit5", "Regions", "abc1234"),
+    ("none", "none", "abc1234", "exit5", "Plain", "abc1234"),
+    ("Quick", "none", "none", "exit5", "Quick", "unknown"),  # git said nothing
+    ("Full", "none", "throw", "exit5", "Full", "unknown"),   # git failed
+    ("Full", "none", "abc1234", "throws", "Full", "abc1234"),  # pushq.py wrote to stderr (PS 5.1 under *>&1) or failed
+    ("Quick", "none", "abc1234", "ok", "Quick", "abc1234"),    # recorded: nothing said, the run's code kept
+])
+def test_each_step_calls_pushq_check_and_keeps_the_exit_code(tmp_path, switch, regions, git, python, tier, sha):
+    out = _powershell(tmp_path, PS_HELPER, "-Ps1", str(HEADLESS), "-Switch", switch, "-RegionList", regions,
+                      "-Git", git, "-Python", python)
     pushq = r"C:\repo\world-builder\pushq.py"
-    out = out.replace("C:\\repo/world-builder", "C:\\repo\\world-builder")  # Join-Path on Linux (CI) joins with /
     assert [l for l in out.splitlines() if l.startswith("python: ")] == [
-        f"python: -I {pushq} check pipeline --tier {tier} --sha abc1234",
+        f"python: -I {pushq} check pipeline --tier {tier} --sha {sha}",
         f"python: -I {pushq} check unreal",
         f"python: -I {pushq} check end"]
     for phase in ("pipeline", "unreal", "end"):  # a failed record is said, and never changes the run's exit code
-        assert f"exit code after {phase}: 3" in out and f"WARNING: pushq.py check {phase} said 5" in out
+        assert f"exit code after {phase}: 3" in out, out
+        if python == "ok":
+            assert "WARNING" not in out, out
+        else:
+            assert (f"WARNING: pushq.py check {phase} failed: Traceback from pushq" if python == "throws"
+                    else f"WARNING: pushq.py check {phase} said 5") in out, out
