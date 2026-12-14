@@ -21,7 +21,10 @@ buildings reviews changes to them. The crown prototypes (trees.py from `_radial_
   - Review rv156s3 FAIL (both fixed in 862e105 except the 2nd): (1) v ran north in the glb; (2) **unreal's
     `_measure_materials` counts M_water (T_water_N, no T_water) as mismatched**: the next check would fail
     "materials imported" in 8 regions. Asked unreal on #156 (comment 7687490896): want `T_x` only where the glb
-    material has a base colour map. **Push only after that lands on main.** Re-review of 862e105 was running at handoff.
+    material has a base colour map (+ a normal-only case in `test_ue_importer_flow`, the same rule in
+    `test_unreal_contract.py:241`). **Push only after that lands on main.** Re-review of 862e105: **PASS-WITH-NOTES**
+    (7/7 mutants killed; its one note, a lesson's wording, fixed); its push condition: the gate's
+    `test_built_water_ripples_in_the_worlds_phase` passes in all 8 water regions (only town-centre was built).
   - #156 comments: 7686922843 (the map, for unreal and town), 7687490896 (the ask). Unreal's `TileM` from the
     manifest is on `wip/unreal-hedges-tilem` (4bd2018); then the AST/fake-unreal tie test may go.
 - **#158 step 1 on main: 302ce38 (D158.1).** UNVERIFIED until the -Quick that shoots `158-leaf-cards.json`.
