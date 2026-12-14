@@ -556,6 +556,10 @@ one run); "a D number is not yours until it is on main" (D108.1).
   cell behind the pavement (the grading keeps it under a pavement drawn at kerb + 0.15). Profile the survey, the drawn
   ground and the drawn surface along the surface's own axis (`town-s28\driveraw.py`, seconds) to see whose kink it is
   before answering who fixes it.
+- 2026-12-14 (town, feffef9's gate): I ran the gate's full pytest with `VUCKFIELD_TEST_BUILD=0` (the docs-only
+  recipe's flag), which skips the Unreal contract's build-gated tests: 83 skipped against the last gate's 17. Caught
+  by the count; the 93 tests of `test_unreal_contract.py` and `test_surround.py` then ran on the fresh build (40 s).
+  A pipeline gate runs `python -m pytest -q` without that flag; compare the skip count with the last gate's.
 
 ## Buildings
 
