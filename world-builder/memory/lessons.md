@@ -789,6 +789,14 @@ one run); "a D number is not yours until it is on main" (D108.1).
   git opens an editor on it: `rebase --continue` after a conflict did, and the squashed commit lost its subject.
   Restore it with `git commit --amend --cleanup=verbatim -F <msg>` (detached, then cherry-pick the rest), or continue
   with `git -c core.commentChar=';' rebase --continue`. Cost: 3 min, caught only by reading `git log`.
+- 2026-12-14 (buildings, #157 gate): a borrowed baseline's code hash is per region. I checked the unreal lane's
+  nursery-lane `inputs.json` (main's hash) and took all eleven as main's. The lane had rebuilt only nursery-lane, so
+  ten were from before textures' #158 and every tree crown differed. I first posted "every region compared against
+  main's build" on #157, then corrected it; an archive build of two small regions (4 min) settled it. Read every
+  region's `inputs.json` `parts.code` before calling a build like for like.
+- 2026-12-14 (buildings, #157): give every mutant a name unique across the merged specs. `--only D1` ran both my new
+  D1 and s22's D1 (both killed, so it went unseen until the log listed two), and the reviewer hit the same with K14
+  and K23. Prefix each round's mutants with a fresh letter.
 
 ## Textures
 
