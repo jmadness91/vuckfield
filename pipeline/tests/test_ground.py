@@ -140,6 +140,24 @@ def test_a_point_is_in_the_town_on_its_lawn_not_in_a_wood_a_meadow_or_the_countr
     assert pickle.loads(pickle.dumps(g.in_town))(e, n).tolist() == g.in_town(e, n).tolist()  # captures pickle it
 
 
+def test_cover_at_names_each_points_largest_cover_and_gives_the_canopy_over_it():
+    """#158: town's tree context reads this. The wood (1000-1100, the canopy's west half), the meadow, the town and its
+    garden round a house in the country, the country; a lone crown in the town; and either side of the wood's edge,
+    the larger share there (inside it, its edge's rough grass, #107)."""
+    def canopy(e, n):
+        e = np.asarray(e)
+        return np.where(((e >= 1000) & (e < 1050)) | (np.abs(e - 950) < 3), 12.0, 0.3)
+    g = ground.Ground([WOOD, MEADOW, TOWN, HOUSE], (900, 900, 1300, 1200), canopy)
+    e = np.array([970.0, 1025.0, 1080.0, 1150.0, 1250.0, 1245.0, 950.0, 998.3, 1001.7])
+    n = np.array([1050.0, 1050.0, 1050.0, 1050.0, 1050.0, 1120.0, 1050.0, 1050.0, 1050.0])
+    names, canopy_share = g.cover_at(e, n)
+    assert names.tolist() == ["lawn", "wood", "scrub", "meadow", "countryside", "lawn", "lawn", "lawn", "scrub"]
+    raw = g.raw_shares(e, n)
+    assert np.array_equal(canopy_share, raw[:, len(ground.COVER_NAMES)])
+    assert canopy_share[1] > 0.9 and canopy_share[4] == 0 and canopy_share[6] > 0.3
+    assert ground.COVER_NAMES == ("lawn", *ground.PRIORITY, "countryside")
+
+
 def test_a_woods_floor_is_leaf_litter_under_its_canopy_and_rough_grass_in_its_clearings():
     """The LIDAR's canopy: the wood (1000-1100) has trees in its west half only; an unmapped copse stands at
     1200-1260 (in the meadow); a lone crown in the town at 950."""

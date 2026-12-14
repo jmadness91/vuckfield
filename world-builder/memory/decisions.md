@@ -4721,3 +4721,98 @@ Consequences:
   town's (D156.2's staircase), not M_Water's.
 - Strength 0.6 and the 4 m tile are first guesses, for the owner to judge. They are parameters, so an instance can
   change them.
+
+## D158.1: Crown cards carry CC0 photographed leaves laid at true size, in clumps, on prototypes by kind, crown radius and squat or tall
+2026-12-14. #158 step 1. A crown card's texture is composed in `textures.py` from photographed leaves and stored as a
+PNG, its cut-out in the alpha:
+- **Broadleaf cards** (`leaves_s`, `leaves_m`, `leaves_l`) use ambientCG LeafSet024's beech leaves, cut out by its
+  opacity map (`photos.cutouts`). `_spray` lays them in clumps of sprays on twigs:
+  - limbs run from the card's foot to each clump;
+  - each clump is `CLUMP_R` 0.05-0.15 card widths across;
+  - clumps overlap in the middle and keep sky between them towards the rim (`CLUMP_CLEAR` -0.6 to 0.2);
+  - all of it stays inside the card's circle.
+- **Conifer cards** (`needles`) use LeafSet019's cypress sprays, laid along branchlets on a stem that repeats along v
+  (`_branch`).
+
+Every leaf is drawn at its own size: 7.5-10.5 cm for a beech leaf, 20-32 cm for a spray. Each card is pulled to its
+kind's mean colour where opaque, in linear light: `LEAVES_MEAN` and `NEEDLES_MEAN`, the procedural cards' means on main
+before #158. So a crown's colour from afar does not move. Without the sets, the procedural needle strip keeps that
+mean too, through `NEEDLE_COLOUR`. `test_foliage.py` names both values itself.
+
+Crowns get eight prototypes (`trees.PROTOTYPES`, chosen by `crown_variant(conifer, radius, height)` in `detect`; town
+agreed the line, #158):
+- broadleaf: radius bands with edges at 2.6 and 4.2 m, each squat or tall (h/r from 3.2);
+- conifer: radius bands with an edge at 3.3 m.
+
+Their typical sizes are geometric means over the 11 regions' 32,379 trees: the radius per band, the h/r per prototype.
+
+Each prototype's cards come out about one texture wide on a tree of its typical size:
+- broadleaf cards are 1.4, 2.55 or 3.9 m, square in the world (an iterated squash undoes the instance's stretch);
+- conifer cards are 0.9 m wide (`NEEDLE_SEG_M`), more of them round a bigger tree, the texture repeating along each
+  card in metres.
+
+The texture's sampling and the envelope:
+- A leaf card's texture never wraps, and a needle card's wraps only along v: `ONE_TILE` takes the axes, and `glb.wrap`
+  clamps each one named.
+- Conifer card corners reach 1.06 crown radii (was 1.25), because the needle strip fills each card to its corners. The
+  needles reach 1.054-1.059 radii. Broadleaves keep 1.18.
+
+Without the leaf sets (CI, `VUCKFIELD_PHOTOS=0`), the cards stay procedural. The needle card is then a strip repeating
+along v as well. Refines D25 (procedural sprays, 3 + 2 variants by seed).
+
+Why:
+- **Leaves must stay one size.** An instance is scaled (crown radius, crown radius, height), and broadleaf crown radii
+  run 1.7-7.0 m (5th-95th percentile). On one prototype, a leaf on a card would come out 4 times larger on a big tree
+  than on a garden one. Procedural blobs hid that; photographed leaves do not.
+- **Squat and tall need their own prototypes.** Broadleaf h/r falls into two groups: geometric means 2.3 under 3.2,
+  and 3.75-5.3 from it. A card made for one is stretched about 2:1 on the other. Broadleaf cards more than 1.25 times
+  off their shape fall from 21.1 % of trees to 1.5 % (the re-review's count over the 11 regions, rv158b).
+- **Clumps, because a card that is one spray reads as a plate.** At 10-40 m a card is 80-300 px on screen and is drawn
+  from its 64-256 px mips, which merge leaves of 2-10 px.
+  - s13's sprays filled the card's circle: one piece with 0-4 holes in the 64 px mip. In Blender they read as flat
+    plates and, from below, as stacked paper cut-outs.
+  - The clumps cover 0.32-0.38 of a card and keep 12-37 pieces and 43-52 holes in the 128 px mip. The test asks at
+    least 10 and 15.
+  - Overlapping in the middle, a crown is as dense inside its outline as main's: 0.82-0.90 of it opaque, against
+    main's 0.83-0.94, in s15's CPU renders of single crowns (`crownview.py`, six views at 10-40 m and from below).
+  - It draws 0.82-0.99 of main's crown pixels. The rest is the outline: the leaves stop at the LIDAR radius, where
+    main's reached the card corners.
+- **The library has no tree sprays.** LeafSet024 is nine single leaves on a 40 cm atlas, and LeafSet019 is the only
+  needle set. So the sprays have to be composed.
+
+Rejected:
+- **The leaf atlas as the card's texture, tiled.** It shows nine leaves in a grid at 40 cm, unlike any tree.
+- **One spray filling each card** (s13): plates at 10-40 m (above).
+- **More cards per crown instead of denser clumps** (100 against 76): no denser inside the outline (0.82-0.90), for
+  31 % more broadleaf triangles.
+- **One prototype per kind with the card size fixed in the world.** The instance scale is the importer's, and changing
+  it is unreal's change for every tree.
+- **A seed-picked layout within a band (D25's 3 broadleaf variants).** Variety now comes from size and shape; each
+  tree's own yaw still turns its layout.
+- **JPEG for the card.** glTF's base colour keeps the cut-out only in its alpha.
+- **Free UE-only foliage.** The pipeline's sets stay CC0 (D155.1).
+
+Consequences:
+- **Prototypes per region:** 8 crown prototypes (was 5). Each glb carries its own PNG: about 0.75-0.84 MB for leaves,
+  2.0 MB for needles (was 34 KB). So a region holds 8 crown textures, 4 of them distinct: about 8.8 MB a region, 97 MB
+  over the 11 (main about 0.27 MB a region). Unreal may dedupe them later.
+- **Triangles per prototype:** 152 for each broadleaf (unchanged); 242 and 516 for the conifers (was 140).
+- **Over all 32,379 trees, against main:**
+  - card area (what is shaded, overdraw) x1.23;
+  - opaque leaf area x0.94: broadleaves x0.90, conifers x1.50;
+  - instanced crown triangles x1.13 (4.89 M to 5.51 M).
+- **The cache:** sets `ambientcg-LeafSet024` and `ambientcg-LeafSet019`, Color and Opacity only; sources.md rows.
+  Fetching them makes every worktree's regions stale.
+- `ground.Ground.cover_at(e, n)` is for town's tree context field. Step 2 puts context prototypes on that field.
+- **Limits:**
+  - The small tall band spreads widest (h/r 3.4-9.3): a fifth of its trees are over 1.5 times off their cards' shape.
+  - The large band has no upper edge. 331 of its trees (3.0 % of 11,037) draw their leaves over 1.5 times as laid,
+    at most 1.88 times (r 10.0 m).
+  - Conifers: 10.5 % are stretched over 1.25 times off their cards' shape (main 8.5 %), and 1.8 % over 1.5 times
+    (main 1.2 %). The prototypes' typical h/r is 2.8 and 2.3.
+  - A needle card ends in a straight cut across its strip.
+- UNVERIFIED in Unreal until a check shoots `158-leaf-cards.json` (5 cameras). M_Foliage reads base colour and alpha
+  as before; the glbs' CLAMP_TO_EDGE samplers likely do nothing there (M_Foliage's sampler ignores them), which is
+  harmless since every card's rim is clear.
+- Revisit if the owner finds one layout per band too regular, the needle cards' ends or the PNGs' import cost
+  too much, or the small tall band too stretched (#158).

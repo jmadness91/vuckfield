@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "region": "nursery-lane",
   "name": "Nursery Lane to The Highlands",
-  "built_at": "2026-12-10T16:27:06+00:00",
+  "built_at": "2026-12-14T03:04:45+00:00",
   "coordinates": {
     "units": "metres",
     "convention": "glTF y-up: +x east, +y up (metres above Ordnance Datum), +z south",
@@ -128,7 +128,15 @@
     "facade_render_cream": "ambientcg:PaintedPlaster017",
     "facade_tile_hung": "polyhaven:roof_3+ambientcg:Bricks085",
     "facade_weatherboard": "ambientcg:WoodSiding009+ambientcg:Bricks085",
+    "footway": "ambientcg:Asphalt031",
     "grass": "ambientcg:Grass004",
+    "kerb": "drawn",
+    "leaves_l": "ambientcg:LeafSet024",
+    "leaves_m": "ambientcg:LeafSet024",
+    "leaves_s": "ambientcg:LeafSet024",
+    "needles": "ambientcg:LeafSet019",
+    "path": "polyhaven:gravel_ground_01",
+    "paving": "polyhaven:concrete_pavement_02",
     "render": "ambientcg:PaintedPlaster017",
     "render_cream": "ambientcg:PaintedPlaster017",
     "roof_clay": "polyhaven:ceramic_roof_01",
@@ -137,6 +145,7 @@
     "roof_ridge_clay": "drawn",
     "roof_ridge_slate": "drawn",
     "roof_slate": "polyhaven:roof_slates_03",
+    "tarmac": "ambientcg:Asphalt015",
     "tile_hung": "polyhaven:roof_3",
     "weatherboard": "ambientcg:WoodSiding009"
   },
@@ -153,11 +162,12 @@
     "buildings_past_world_edge": 0,
     "unnamed_buildings": 368,
     "buildings_from_relations": 0,
-    "shopfronts": 3,
+    "shopfronts": 1,
     "with_windows": 371,
-    "front_doors": 367,
+    "front_doors": 369,
     "front_doors_moved": 20,
     "front_doors_walled": 0,
+    "front_doors_rebayed": 0,
     "doors_on_terrain": 0,
     "front_doors_over_ground": 58,
     "front_steps": 57,
@@ -165,6 +175,12 @@
     "front_steps_none": 1,
     "front_steps_trimmed": 0,
     "front_steps_touching": 0,
+    "paved_m2": {
+      "footway": 13503.8,
+      "paving": 296.8,
+      "path": 178.0
+    },
+    "paved_by_error_m2": 1.3e-09,
     "wall_materials": {
       "brick_buff": 65,
       "brick_red": 148,
@@ -180,6 +196,12 @@
       "mismatched": 0
     },
     "building_heights_from_lidar": 370,
+    "roof_shells": {
+      "not_seen": 0,
+      "scaffolded": 0,
+      "replaced": 0,
+      "point_tops": true
+    },
     "roof_shapes": {
       "flat": 6,
       "gabled": 134,
@@ -3623,36 +3645,54 @@
       },
       "crown_0": {
         "file": "tree_crown_0.glb",
-        "bytes": 34092,
+        "bytes": 784528,
         "triangles": 152
       },
       "crown_1": {
         "file": "tree_crown_1.glb",
-        "bytes": 34092,
+        "bytes": 784532,
         "triangles": 152
       },
       "crown_2": {
         "file": "tree_crown_2.glb",
-        "bytes": 34088,
+        "bytes": 748732,
         "triangles": 152
       },
       "crown_3": {
         "file": "tree_crown_3.glb",
-        "bytes": 32836,
-        "triangles": 140
+        "bytes": 748732,
+        "triangles": 152
       },
       "crown_4": {
         "file": "tree_crown_4.glb",
-        "bytes": 32836,
-        "triangles": 140
+        "bytes": 836056,
+        "triangles": 152
+      },
+      "crown_5": {
+        "file": "tree_crown_5.glb",
+        "bytes": 836056,
+        "triangles": 152
+      },
+      "crown_6": {
+        "file": "tree_crown_6.glb",
+        "bytes": 2037096,
+        "triangles": 242
+      },
+      "crown_7": {
+        "file": "tree_crown_7.glb",
+        "bytes": 2057924,
+        "triangles": 516
       }
     },
     "crown_kinds": {
       "crown_0": "broadleaf",
       "crown_1": "broadleaf",
       "crown_2": "broadleaf",
-      "crown_3": "conifer",
-      "crown_4": "conifer"
+      "crown_3": "broadleaf",
+      "crown_4": "broadleaf",
+      "crown_5": "broadleaf",
+      "crown_6": "conifer",
+      "crown_7": "conifer"
     },
     "conifers": 103,
     "survey_leaf_off": true,
@@ -3701,8 +3741,8 @@
     },
     "landmark_nursery-lane": {
       "file": "landmark_nursery-lane.glb",
-      "triangles": 1356,
-      "bytes": 55636,
+      "triangles": 1369,
+      "bytes": 55664,
       "bounds_local_m": {
         "x_east": [
           -6.7,
@@ -3720,8 +3760,8 @@
     },
     "roads": {
       "file": "roads.glb",
-      "triangles": 112704,
-      "bytes": 4776740,
+      "triangles": 114984,
+      "bytes": 9967224,
       "bounds_local_m": {
         "x_east": [
           -200.0,
@@ -3739,8 +3779,8 @@
     },
     "buildings": {
       "file": "buildings.glb",
-      "triangles": 47848,
-      "bytes": 19540424,
+      "triangles": 47888,
+      "bytes": 20612984,
       "bounds_local_m": {
         "x_east": [
           -207.17,

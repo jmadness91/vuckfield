@@ -18,7 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from . import photos
 
@@ -98,6 +98,40 @@ DRAWN = {"kerb": "paving"}  # a drawn material -> the photographic kind it keeps
 # repeat, UVs planar in world phase like the tarmac under them (worn paint shows no direction at a few metres).
 MARKING_TILE_M = 1.0
 MARKING_COLOUR = (214, 214, 206)
+# Foliage (#158): the crown cards' textures, RGBA (the alpha is the cut-out: ALPHA). With the leaf sets in the cache they
+# are laid from photographed leaves (photos.cutouts), each at its own size, so a card's texture is made for the size of
+# card it goes on:
+# - a broadleaf card (trees.broadleaf_crown) is one spray of beech leaves on twigs, fanning out from the middle of the
+#   card's foot and inside its circle (no leaf is cut by the card's edge); LEAVES gives each such texture's width in
+#   metres, one per band of crown radius (trees.BROADLEAF_RADII: a card is a share of its crown's radius across);
+# - a conifer card (trees.conifer_crown) is a stretch of branch from the trunk out, cypress sprays either side of its
+#   stem, repeating along it: v is metres / NEEDLE_SEG_M along the card, u 0..1 across (the texture is NEEDLE_SEG_M
+#   square, the sprays inside its width).
+# Each is pulled to its kind's mean colour where opaque, in linear light (LEAVES_MEAN, NEEDLES_MEAN: the procedural
+# cards' before #158, what the Unreal checks have judged since #0024); without the sets, the procedural cards (the
+# needle card a strip repeating along v as well, pulled to NEEDLES_MEAN too). A leaf card's texture never wraps, a
+# needle card's only along v (ONE_TILE).
+LEAVES = {"leaves_s": 1.4, "leaves_m": 2.55, "leaves_l": 3.9}
+LEAVES_MEAN = (0.036164, 0.104376, 0.015618)
+NEEDLES_MEAN = (0.013687, 0.040613, 0.022266)
+NEEDLE_COLOUR = (22.6, 58.6, 42.4)  # the procedural strip's needles (_needles), sRGB: its mean is NEEDLES_MEAN
+NEEDLES = "needles"
+NEEDLE_SEG_M = 0.9
+FOLIAGE = {**{k: "beech" for k in LEAVES}, NEEDLES: "cypress"}  # material -> the leaf kind it is laid from
+FOLIAGE_PX = 1024
+BEECH_LEAF_M = (0.075, 0.105)    # a beech leaf's length, its stalk included (the photographed ones: about 0.12 m)
+CYPRESS_SPRAY_M = (0.2, 0.32)    # a cypress spray's
+TWIG_COLOUR = (66, 52, 38)
+# A broadleaf card's spray is clumped (s13's preview: leaves filling the card's circle read at 10-40 m as one flat plate,
+# since its mips, 64-256 px there, merge leaves of 2-10 px): limbs from the card's foot carry clumps of sprays, each
+# CLUMP_R (in card widths) from its middle, with CLUMP_CLEAR of their reaches summed kept clear between two, so the sky
+# shows between them in every mip. Overlapping more in the middle, a crown is as dense inside its outline as main's
+# procedural crowns (s15's look-first renders: 0.82-0.90 of the outline opaque, main's 0.83-0.94; sparser clumps
+# 0.74-0.80).
+CLUMP_R = (0.05, 0.15)
+CLUMP_CLEAR = (-0.6, 0.2)
+CLUMP_TRIES = 1000
+CLUMP_SPRAY_M = 0.25
 
 
 def ridge_of(covering: str) -> str | None:
@@ -122,9 +156,10 @@ SPECS = {
     **{w: Spec((BAY_M, STOREY_M), WALL_ROUGHNESS[w]) for w in WALLS},
     **{r: Spec(t, ROOF_ROUGHNESS[r]) for r, t in ROOF_TILE.items()},
     **{r: Spec((4 * RIDGE_TILE_M, RIDGE_CAP_M), ROOF_ROUGHNESS[c]) for r, c in RIDGES.items()},
-    # Foliage cards (#0024): one texture per card, alpha cut out (ALPHA), both sides drawn.
-    "leaves": Spec(1.0, 0.8),
-    "needles": Spec(1.0, 0.85),
+    # Foliage cards (#0024, #158): one texture per card (UVs written by trees.py), alpha cut out (ALPHA), both sides
+    # drawn.
+    **{k: Spec(1.0, 0.8) for k in LEAVES},
+    NEEDLES: Spec(1.0, 0.85),
     "bark": Spec(1.0, 0.95),
     # Railways (#10, rail.py): the track bed is one tile across (3.25 m) with 5 concrete sleepers along it.
     "track": Spec(3.25, 0.95),
@@ -143,10 +178,12 @@ SPECS = {
     **{f"door_{wall}_{k}": Spec(1.0, WALL_ROUGHNESS[wall]) for wall in GROUND_WALLS for k in range(4)},
 }
 MIRROR_V = frozenset(f"facade_{w}" for w in UPPER)  # glTF wrapT MIRRORED_REPEAT (glb.name_images)
-ALPHA = {"leaves", "needles"}  # cut-out (glTF alphaMode MASK) and double-sided
-# Textures whose UVs never leave one tile along an axis, so they need not wrap along it: "u" (across the coping
-# strip, 0 at the track edge) or "v" (down a platform wall, 0 at its top).
-ONE_TILE = {"platform_edge": "u", "platform_wall": "v", **{r: "v" for r in RIDGES}, "kerb": "v"}
+ALPHA = frozenset(FOLIAGE)  # cut-out (glTF alphaMode MASK) and double-sided
+# Textures whose UVs never leave one tile along an axis, so they need not wrap along it: the axes, "u" (across the
+# coping strip, 0 at the track edge), "v" (down a platform wall, 0 at its top) or both ("uv": a leaf card, one spray;
+# a needle card's u, across its strip, #158).
+ONE_TILE = {"platform_edge": "u", "platform_wall": "v", **{r: "v" for r in RIDGES}, "kerb": "v",
+            **{k: "uv" for k in LEAVES}, NEEDLES: "u"}
 WINDOW = {"x": (0.9, 2.1), "y": (0.9, 2.25)}  # metres within a bay, from the floor
 FASCIAS = [(32, 72, 52), (28, 42, 78), (98, 28, 38), (36, 36, 40)]  # green, navy, burgundy, black
 DOORS = [(236, 236, 230), (30, 34, 40), (40, 52, 84), (122, 32, 36)]  # white uPVC, black, navy, red
@@ -367,9 +404,9 @@ def _make(name: str) -> np.ndarray:
         return _colour((146, 151, 150), 0.7 * rib + 0.3 * _fbm(97), 0.2)
     if name in RIDGES:  # no normal map here: the round is shaded into the colour
         return np.clip(_ridge(name, SIZE, SIZE // 4, shaded=True)[0], 0, 255)
-    if name == "leaves":
+    if name in LEAVES:
         return _leaves()
-    if name == "needles":
+    if name == NEEDLES:
         return _needles()
     if name.startswith("facade_"):
         return _facade(name[len("facade_"):])
@@ -646,30 +683,259 @@ def _leaves() -> np.ndarray:
 
 
 def _needles() -> np.ndarray:
-    """Conifer sprays, RGBA: a branch with dense dark blue-green needles either side."""
+    """Conifer sprays, RGBA: a stem up the middle (v along it, the tip upwards) with branchlets either side leaning
+    towards the tip, dense dark blue-green needles along them; it repeats along v, as a conifer card's v runs in
+    metres (trees.conifer_crown), and keeps inside the card's long sides. NEEDLE_COLOUR keeps its mean at NEEDLES_MEAN
+    (the strip has more stem to its needles than the fan it replaced)."""
     rng = np.random.default_rng(211)
     a = np.zeros((SIZE, SIZE, 4))
-    yy, xx = np.mgrid[0:SIZE, 0:SIZE] + 0.5
-    def line(x0, y0, x1, y1, width, colour):
-        dx, dy = x1 - x0, y1 - y0
-        t = np.clip(((xx - x0) * dx + (yy - y0) * dy) / max(dx * dx + dy * dy, 1e-9), 0, 1)
-        m = (xx - (x0 + t * dx)) ** 2 + (yy - (y0 + t * dy)) ** 2 < width ** 2
-        a[m] = [*colour, 255]
-    for _ in range(13):  # branches fanning out from the bottom centre of the image (the trunk end of a card)
-        x0, y0 = SIZE / 2 + rng.normal(0, 12), SIZE * 0.95
-        ang = rng.uniform(-2.5, -0.65)
-        length = rng.uniform(150, 235)
+
+    def line(x0, y0, x1, y1, width, colour):  # drawn again a tile up and down where it crosses an end: it wraps in v
+        for dy in (-SIZE, 0, SIZE):
+            r0, r1 = int(max(min(y0, y1) + dy - width, 0)), int(min(max(y0, y1) + dy + width + 1, SIZE))
+            c0, c1 = int(max(min(x0, x1) - width, 0)), int(min(max(x0, x1) + width + 1, SIZE))
+            if r1 <= r0 or c1 <= c0:
+                continue
+            yy, xx = np.mgrid[r0:r1, c0:c1] + 0.5
+            dx, dy_ = x1 - x0, y1 - y0
+            t = np.clip(((xx - x0) * dx + (yy - dy - y0) * dy_) / max(dx * dx + dy_ * dy_, 1e-9), 0, 1)
+            m = (xx - (x0 + t * dx)) ** 2 + (yy - dy - (y0 + t * dy_)) ** 2 < width ** 2
+            a[r0:r1, c0:c1][m] = [*colour, 255]
+
+    line(SIZE / 2, 0, SIZE / 2, SIZE, 1.8, (66, 50, 36))
+    y, side = 0.0, 1
+    while y < SIZE:  # branchlets off the stem, alternating, out to near the card's sides
+        lean = rng.uniform(0.9, 1.25)
+        ang = -np.pi / 2 + side * lean
+        length = (SIZE / 2 - 18) / np.sin(lean) * rng.uniform(0.75, 1.0)  # its needles end 4 px in from the side
+        x0, y0 = SIZE / 2, y
         x1, y1 = x0 + np.cos(ang) * length, y0 + np.sin(ang) * length
-        line(x0, y0, x1, y1, 1.8, (66, 50, 36))
-        for t in np.linspace(0.04, 1, 60):
+        line(x0, y0, x1, y1, 1.2, (66, 50, 36))
+        for t in np.linspace(0.04, 1, 24):
             bx, by = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
-            for side in (-1, 1):
-                na = ang + side * rng.uniform(0.5, 1.1)
-                nl = rng.uniform(10, 17) * (1.1 - 0.4 * t)
+            for s in (-1, 1):
+                na = ang + s * rng.uniform(0.5, 1.1)
+                nl = rng.uniform(8, 12) * (1.1 - 0.4 * t)
                 shade = rng.uniform(0.8, 1.15)
                 line(bx, by, bx + np.cos(na) * nl, by + np.sin(na) * nl, 1.1,
-                     np.clip(np.array([30, 58, 42]) * shade, 0, 255))
+                     np.clip(np.array(NEEDLE_COLOUR) * shade, 0, 255))
+        side = -side
+        y += rng.uniform(9, 14)
     return a
+
+
+# --- photographic foliage (#158) ----------------------------------------------------------------------------------
+
+def _pieces(kind: str, length_px: float) -> list[Image.Image]:
+    """The leaf kind's photographed pieces (photos.cutouts), RGBA, scaled so each is length_px from stalk to tip."""
+    out = []
+    for rgb, a in photos.cutouts(kind):
+        im = Image.fromarray(np.dstack([rgb * 255, a * 255]).round().clip(0, 255).astype(np.uint8), "RGBA")
+        h = max(2, int(round(length_px)))
+        out.append(im.resize((max(2, int(round(im.width * h / im.height))), h), Image.Resampling.LANCZOS))
+    return out
+
+
+def _lay(canvas: Image.Image, piece: Image.Image, at, ang: float, length_px: float, flip: bool, shade: float):
+    """Draw a piece (stalk at its bottom middle, tip at its top) with its stalk at `at` (x, y in pixels) and its tip
+    `length_px` away along `ang` (radians, image axes: y down), darkened by `shade`."""
+    h = max(2, int(round(length_px)))
+    im = piece.resize((max(2, int(round(piece.width * h / piece.height))), h), Image.Resampling.BILINEAR)
+    if flip:
+        im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    im = im.rotate(-np.degrees(ang) - 90, resample=Image.Resampling.BICUBIC, expand=True)
+    if shade != 1.0:
+        arr = np.asarray(im, np.float32).copy()
+        arr[..., :3] *= shade
+        im = Image.fromarray(arr.round().clip(0, 255).astype(np.uint8), "RGBA")
+    cx, cy = at[0] + np.cos(ang) * h / 2, at[1] + np.sin(ang) * h / 2
+    x0, y0 = int(round(cx - im.width / 2)), int(round(cy - im.height / 2))
+    # PIL draws only wholly inside: crop what lies past the canvas (the callers keep pieces inside it)
+    cx0, cy0 = max(0, -x0), max(0, -y0)
+    cx1, cy1 = min(im.width, canvas.width - x0), min(im.height, canvas.height - y0)
+    if cx1 > cx0 and cy1 > cy0:
+        canvas.alpha_composite(im.crop((cx0, cy0, cx1, cy1)), (x0 + cx0, y0 + cy0))
+
+
+def _finish_foliage(canvas: Image.Image, mean) -> np.ndarray:
+    """RGBA 0..255: the leaves' mean colour in linear light (where opaque) pulled to `mean` (LEAVES_MEAN or
+    NEEDLES_MEAN), and every transparent pixel given its nearest leaf's colour, so a mip level or a filtered edge takes
+    in no black."""
+    from scipy.ndimage import distance_transform_edt
+    a = np.asarray(canvas, np.float64)
+    alpha = a[..., 3]
+    solid = alpha > 127
+    lin = photos._srgb_to_linear(a[..., :3] / 255)
+    rgb = photos._linear_to_srgb(lin * np.asarray(mean) / np.maximum(lin[solid].mean(axis=0), 1e-6))
+    _, (ri, ci) = distance_transform_edt(~solid, return_indices=True)
+    return np.dstack([rgb[ri, ci] * 255, alpha])
+
+
+def _opaque_mean(a: np.ndarray) -> np.ndarray:
+    """RGBA 0..255 -> the mean colour, in linear light (0..1), where it is opaque (its alpha over half)."""
+    a = np.asarray(a, np.float64)
+    return photos._srgb_to_linear(a[a[..., 3] > 127, :3] / 255).mean(axis=0)
+
+
+def _spray(card_m: float, seed: int) -> np.ndarray:
+    """A broadleaf card (LEAVES): limbs fanning up from the middle of the card's foot, each carrying clumps (CLUMP_R
+    across, CLUMP_CLEAR of sky between any two), each clump a twig's sprays of beech leaves (photos.cutouts)
+    alternating along them, fanning out from where it leaves its limb; all inside the card's circle. Each clump has its
+    own shade, darker towards its foot. RGBA, FOLIAGE_PX square, card_m across."""
+    rng = np.random.default_rng(seed)
+    px = FOLIAGE_PX
+    mpp = card_m / px
+    pieces = _pieces("beech", float(np.mean(BEECH_LEAF_M)) / mpp)
+    canvas = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+    centre = np.array([px / 2, px / 2])
+    rim = 0.5 * px - 2  # no leaf reaches past this: none is cut by the card's edge
+    foot = np.array([px / 2, 0.93 * px])
+
+    def path(p, ang: float, length: float, wobble: float, inside):
+        """A twig's points from p, `length` px along `ang`, bending a little, while inside(point) holds."""
+        steps = max(2, int(length * mpp / 0.02))
+        pts, a = [np.asarray(p, float)], ang
+        for _ in range(steps):
+            a += rng.normal(0, wobble)
+            nxt = pts[-1] + np.array([np.cos(a), np.sin(a)]) * length / steps
+            if not inside(nxt):
+                break
+            pts.append(nxt)
+        return pts
+
+    # The clumps: thrown at random over the card's circle, each kept where it fits inside it and keeps its distance
+    # from every clump kept before it: in the middle they may overlap (CLUMP_CLEAR[0] < 0), towards the rim the sky
+    # between them grows to CLUMP_CLEAR[1] of their reaches summed, so the outline is ragged.
+    mids, reach = np.zeros((0, 2)), np.zeros(0)
+    for _ in range(CLUMP_TRIES):
+        mid = centre + 0.5 * px * np.sqrt(rng.random()) * _unit2(rng.normal(size=2))
+        r = rng.uniform(*CLUMP_R) * px
+        if np.hypot(*(mid - centre)) + r > rim:
+            continue
+        out = (np.hypot(*(mid - centre)) + np.hypot(*(mids - centre).T)) / px  # their mean distance out, in halves
+        clear = CLUMP_CLEAR[0] + (CLUMP_CLEAR[1] - CLUMP_CLEAR[0]) * out
+        if np.any(np.hypot(*(mids - mid).T) < (r + reach) * (1 + clear)):
+            continue
+        mids, reach = np.vstack([mids, mid]), np.append(reach, r)
+    # Limbs: from the card's foot, each clump in turn outwards joined by a limb to the nearest point already joined
+    # that is nearer the foot than it is (so they branch outwards, never back).
+    order = np.argsort(np.hypot(*(mids - foot).T))
+    joined = [foot]
+    clumps = []  # (its foot, its middle, its reach, its shade)
+    for k in order:
+        mid, r = mids[k], reach[k]
+        base = mid + _unit2(foot - mid) * 0.85 * r
+        nodes = np.array(joined)
+        near = np.hypot(*(nodes - foot).T) < np.hypot(*(base - foot)) - 1e-6
+        at = nodes[near][np.argmin(np.hypot(*(nodes[near] - base).T))] if near.any() else foot
+        bend = (at + base) / 2 + rng.normal(0, 0.04) * np.hypot(*(base - at)) * _unit2([at[1] - base[1], base[0] - at[0]])
+        limb = [at + (bend - at) * t * 2 if t < 0.5 else bend + (base - bend) * (t - 0.5) * 2
+                for t in np.linspace(0, 1, max(2, int(np.hypot(*(base - at)) * mpp / 0.05)) + 1)]
+        draw.line([tuple(q) for q in limb], fill=(*TWIG_COLOUR, 255), width=max(1, int(round(0.008 / mpp))))
+        joined += limb[1:]
+        clumps.append((base, mid, r, rng.uniform(0.8, 1.15)))
+
+    leaves = []  # (stalk point, direction, shade)
+
+    def spray(pts, inside, shade, side_sprays: bool):
+        """Leaves alternating along a twig's points (and its side sprays'), one on its end; shade(point) each's."""
+        if len(pts) < 2:
+            return
+        draw.line([tuple(q) for q in pts], fill=(*TWIG_COLOUR, 255),
+                  width=max(1, int(round((0.005 if side_sprays else 0.004) / mpp))))
+        n, step = len(pts) - 1, float(np.hypot(*(pts[1] - pts[0])))
+        s, side = rng.uniform(0.01, 0.03) / mpp / step, 1 if rng.random() < 0.5 else -1
+        while s < n:
+            i = int(s)
+            ta = float(np.arctan2(*(pts[i + 1] - pts[i])[::-1]))
+            if side_sprays and s < 0.8 * n and rng.random() < 0.5:
+                spray(path(pts[i], ta + side * rng.uniform(0.6, 1.1), rng.uniform(0.4, 0.8) * (n - s) * step, 0.06,
+                           inside), inside, shade, False)
+            leaves.append((pts[i], ta + side * rng.uniform(0.55, 1.05), shade(pts[i])))
+            side = -side
+            s += 0.032 / mpp / step * rng.uniform(0.8, 1.2)
+        leaves.append((pts[-1], float(np.arctan2(*(pts[-1] - pts[-2])[::-1])) + rng.normal(0, 0.2), shade(pts[-1])))
+
+    for base, mid, r, tone in clumps:
+        toward = float(np.arctan2(*(mid - base)[::-1]))
+        sprays = 1 + int(r * mpp / CLUMP_SPRAY_M)
+        for t in range(sprays):
+            ang = toward + (t - (sprays - 1) / 2) * 0.45 + rng.normal(0, 0.12)
+            spray(path(base, ang, 1.8 * r * rng.uniform(0.8, 1.0), 0.06, lambda q, m=mid, r=r: np.hypot(*(q - m)) < r),
+                  lambda q, m=mid, r=r: np.hypot(*(q - m)) < r,
+                  lambda q, b=base, r=r, tone=tone: tone * (0.78 + 0.3 * min(1.0, np.hypot(*(q - b)) / (1.7 * r))),
+                  True)
+    for k in rng.permutation(len(leaves)):
+        at, ang, shade = leaves[k]
+        length = rng.uniform(*BEECH_LEAF_M) / mpp
+        tip = np.asarray(at) + np.array([np.cos(ang), np.sin(ang)]) * length
+        if max(np.hypot(*(np.asarray(at) - centre)), np.hypot(*(tip - centre))) + 0.4 * length > rim:
+            continue  # it would reach past the card's circle
+        _lay(canvas, pieces[int(rng.integers(len(pieces)))], at, ang, length, bool(rng.random() < 0.5),
+             shade * rng.uniform(0.85, 1.12))
+    return _finish_foliage(canvas, LEAVES_MEAN)
+
+
+def _unit2(v) -> np.ndarray:
+    v = np.asarray(v, float)
+    return v / max(float(np.hypot(*v)), 1e-9)
+
+
+def _branch(seed: int) -> np.ndarray:
+    """A conifer card's stretch of branch (NEEDLES): a stem up the middle (v along it, the tip upwards) with cypress
+    sprays (photos.cutouts) either side, leaning towards the tip; it repeats along v (a spray across the seam is drawn
+    at both ends) and lies inside the card's width. RGBA, FOLIAGE_PX square, NEEDLE_SEG_M each way."""
+    rng = np.random.default_rng(seed)
+    px = FOLIAGE_PX
+    mpp = NEEDLE_SEG_M / px
+    canvas = Image.new("RGBA", (px, 3 * px), (0, 0, 0, 0))  # three repeats: the middle one is kept
+    draw = ImageDraw.Draw(canvas)
+    draw.line([(px / 2, 0), (px / 2, 3 * px)], fill=(*TWIG_COLOUR, 255), width=max(1, int(round(0.012 / mpp))))
+    pieces = _pieces("cypress", float(np.mean(CYPRESS_SPRAY_M)) / mpp)
+    side_reach = 0.5 * px - 0.03 / mpp  # a spray's far edge stops this far out from the stem
+
+    def spray_at(p, ang):  # (stalk point, direction): a spray, shorter if it would reach past the card's side
+        length = rng.uniform(*CYPRESS_SPRAY_M) / mpp
+        out = abs(np.cos(ang)) + 0.2 * abs(np.sin(ang))  # its width, about 0.4 of its length, included
+        room = (side_reach - abs(p[0] - px / 2)) / max(out, 1e-6)
+        return (p, ang, min(length, room), int(rng.integers(len(pieces))), bool(rng.random() < 0.5),
+                rng.uniform(0.85, 1.12))
+
+    sprays, twigs = [], []
+    y, side = 0.0, 1
+    while y < px:  # side branchlets off the stem, alternating, leaning towards the tip, out to near the card's side
+        lean = rng.uniform(0.9, 1.25)  # from the stem
+        ang = -np.pi / 2 + side * lean
+        length = (side_reach - 0.1 / mpp) / np.sin(lean) * rng.uniform(0.75, 1.0)
+        start = np.array([px / 2, y])
+        end = start + np.array([np.cos(ang), np.sin(ang)]) * length
+        twigs.append((start, end))
+        t, s2 = rng.uniform(0.15, 0.3), 1
+        while t < 1.0:  # sprays along it, either side, towards its end; one on its end
+            sprays.append(spray_at(start + (end - start) * t, ang + s2 * rng.uniform(0.4, 0.8)))
+            s2 = -s2
+            t += 0.07 / mpp / length * rng.uniform(0.8, 1.2)
+        sprays.append(spray_at(end, ang + rng.normal(0, 0.15)))
+        sprays.append(spray_at(start, -np.pi / 2 + side * rng.uniform(0.2, 0.5)))  # and one on the stem
+        side = -side
+        y += 0.09 / mpp * rng.uniform(0.8, 1.2)
+    for rep in (0, 1, 2):
+        for a, b in twigs:
+            draw.line([(a[0], a[1] + rep * px), (b[0], b[1] + rep * px)], fill=(*TWIG_COLOUR, 255),
+                      width=max(1, int(round(0.005 / mpp))))
+    for (x, y), ang, length, k, flip, shade in rng.permutation(np.array(sprays, dtype=object)):
+        for rep in (0, 1, 2):
+            _lay(canvas, pieces[k], (x, y + rep * px), ang, length, flip, shade)
+    mid = canvas.crop((0, px, px, 2 * px))
+    return _finish_foliage(mid, NEEDLES_MEAN)
+
+
+def _foliage(name: str) -> np.ndarray:
+    """A photographic foliage card's RGBA (FOLIAGE)."""
+    if name in LEAVES:
+        return _spray(LEAVES[name], 301 + sorted(LEAVES).index(name))
+    return _branch(311)
 
 
 # --- photographic walls (D76) -----------------------------------------------------------------------------------
@@ -687,6 +953,8 @@ def _wall_kinds(name: str) -> tuple[str, ...]:
     under its caps); () if none: it is procedural."""
     if name in ROOF_TILE or name in FLAT:
         return (name,)
+    if name in FOLIAGE:  # laid from its leaf kind's photographed pieces (#158)
+        return (FOLIAGE[name],)
     if name in RIDGES:  # drawn, in its covering's photographic company: with it, or procedural with it
         return (RIDGES[name],)
     if name in DRAWN:  # the kerb: drawn, photographic with the flags beside it
@@ -729,7 +997,7 @@ def compact_uv(name: str, uv: np.ndarray, faces: np.ndarray) -> np.ndarray:
         label = np.arange(k)
     out = np.array(uv, np.float64, copy=True)
     for axis, which in ((0, "u"), (1, "v")):
-        if ONE_TILE.get(name) == which:
+        if which in ONE_TILE.get(name, ""):
             continue
         period = 2.0 if (axis == 1 and name in MIRROR_V) else 1.0
         lo = np.full(label.max() + 1, np.inf)
@@ -844,10 +1112,16 @@ def maps(name: str) -> tuple[Image.Image, Image.Image | None, Image.Image | None
     """(base colour, normal map or None, occlusion-roughness-metallic or None) for a material: photographic for a
     wall whose sets are in the cache, else the procedural base colour alone. With DISK_CACHE, a photographic
     material's maps are read back from the JPEGs kept there (as the glb stores them: glb.name_images puts `encoded`'s
-    bytes in place of what trimesh writes from these)."""
+    bytes in place of what trimesh writes from these); a foliage card's one map from its PNG."""
     if DISK_CACHE is not None and is_photo(name):
-        return tuple(_decoded(encoded(name, role)) for role in MAP_ROLES)
+        return tuple(_decoded(encoded(name, role)) if role in roles(name) else None for role in MAP_ROLES)
     return _made(name)
+
+
+def roles(name: str) -> tuple[str, ...]:
+    """The maps a photographic material has (MAP_ROLES'): a foliage card's base colour alone (its alpha the cut-out;
+    M_Foliage reads nothing else), every other's all three."""
+    return ("base",) if name in ALPHA else MAP_ROLES
 
 
 def _decoded(data: bytes) -> Image.Image:
@@ -862,8 +1136,12 @@ def _made(name: str) -> tuple[Image.Image, Image.Image | None, Image.Image | Non
     if not is_photo(name):
         a = _make(name).astype(np.uint8)
         return Image.fromarray(a, "RGBA" if a.shape[-1] == 4 else "RGB"), None, None
-    base, nrm, rough, occ, metal = _photo_arrays(name)
     to8 = lambda a: np.clip(np.round(a), 0, 255).astype(np.uint8)  # noqa: E731
+    if name in ALPHA:  # a foliage card: its base colour alone, the cut-out in its alpha (roles)
+        im = Image.fromarray(to8(_foliage(name)), "RGBA")
+        im.encoderinfo = {"compress_level": 0}
+        return im, None, None
+    base, nrm, rough, occ, metal = _photo_arrays(name)
     orm = Image.fromarray(to8(np.stack([occ, rough, metal], axis=-1) * 255), "RGB")
     out = (Image.fromarray(to8(base), "RGB"), Image.fromarray(to8(nrm * 255), "RGB"),
            orm.resize((orm.width // 2, orm.height // 2), Image.Resampling.BOX))  # half size: finish, not detail
@@ -912,7 +1190,7 @@ def key(name: str) -> str:
 
 
 def _entry(name: str, role: str) -> Path:
-    return DISK_CACHE / f"{name}-{key(name)}.{role}.jpg"
+    return DISK_CACHE / f"{name}-{key(name)}.{role}.{'png' if name in ALPHA else 'jpg'}"
 
 
 def _keep(name: str, role: str, data: bytes) -> Path:
@@ -929,7 +1207,7 @@ def _keep(name: str, role: str, data: bytes) -> Path:
         pass
     finally:
         tmp.unlink()
-    for old in path.parent.glob(f"{name}-*.{role}.jpg"):
+    for old in path.parent.glob(f"{name}-*.{role}{path.suffix}"):
         if old != path:
             try:
                 old.unlink()
@@ -948,18 +1226,30 @@ def _jpeg(im: Image.Image, role: str) -> bytes:
     return out.getvalue()
 
 
+def _png(im: Image.Image) -> bytes:
+    out = io.BytesIO()
+    im.save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
+def _encode(name: str, role: str) -> bytes:
+    im = _made(name)[MAP_ROLES.index(role)]
+    return _png(im) if name in ALPHA else _jpeg(im, role)
+
+
 @lru_cache(maxsize=None)
 def encoded(name: str, role: str) -> bytes | None:
     """A photographic material's map ("base", "normal" or "orm") as stored in the glb (JPEG: a PNG of a 1K photo is
-    several times larger), or None for a procedural one (glb keeps trimesh's PNG). With DISK_CACHE: the entry there,
-    made first if it is not."""
-    if not is_photo(name):
+    several times larger; a foliage card's base colour a PNG, which keeps its alpha), or None for a procedural one
+    (glb keeps trimesh's PNG) and for a map the material has not (roles). With DISK_CACHE: the entry there, made first
+    if it is not."""
+    if not is_photo(name) or role not in roles(name):
         return None
     if DISK_CACHE is None:
-        return _jpeg(_made(name)[MAP_ROLES.index(role)], role)
+        return _encode(name, role)
     path = _entry(name, role)
     if not path.exists():
-        path = _keep(name, role, _jpeg(_made(name)[MAP_ROLES.index(role)], role))
+        path = _keep(name, role, _encode(name, role))
     return path.read_bytes()
 
 

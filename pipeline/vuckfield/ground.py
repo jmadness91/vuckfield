@@ -46,6 +46,7 @@ COVER_TAGS = {("natural", "wood"): "wood", ("landuse", "forest"): "wood",
               ("landuse", "meadow"): "meadow", ("landuse", "farmland"): "meadow", ("natural", "grassland"): "meadow",
               ("landuse", "orchard"): "meadow"}
 PRIORITY = ("wood", "scrub", "meadow")
+COVER_NAMES = ("lawn", *PRIORITY, "countryside")  # Ground.raw_shares' covers, in its order (Ground.cover_at)
 # The town: its open ground is lawn (gardens, verges, parks, playing fields, churchyards, building sites since built).
 TOWN_TAGS = {"landuse": {"residential", "commercial", "retail", "industrial", "construction", "cemetery", "allotments",
                          "grass", "village_green", "religious", "education", "garages", "railway", "brownfield"},
@@ -235,6 +236,13 @@ class Ground:
         S = self.shares
         return ((S[i, j] * (1 - fx) + S[i, j + 1] * fx) * (1 - fy)
                 + (S[i + 1, j] * (1 - fx) + S[i + 1, j + 1] * fx) * fy)
+
+    def cover_at(self, e, n) -> tuple[np.ndarray, np.ndarray]:
+        """Each point's land cover and the canopy's share over it (0 .. 1), for the trees' context (#158, town's
+        trees.json field): the cover with the largest share there (raw_shares, softened; COVER_NAMES: lawn is the
+        town's, countryside the fields past it), as a name."""
+        raw = self.raw_shares(e, n)
+        return np.array(COVER_NAMES)[raw[:, :len(COVER_NAMES)].argmax(axis=1)], raw[:, len(COVER_NAMES)]
 
     def in_town(self, e, n) -> np.ndarray:
         """Whether points are in the town: its lawn's share (raw_shares, softened; a mapped wood, scrub or meadow in

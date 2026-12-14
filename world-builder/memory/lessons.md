@@ -1023,6 +1023,21 @@ one run); "a D number is not yours until it is on main" (D108.1).
   Pin such a target as a constant (main's value) and test every card against it.
 - 2026-12-13 (textures, session 14): render only what the view needs. `crownview.py` first made all 8 prototypes,
   conifer textures included (about 3 min of 5.5 a checkout). Making them when first drawn cut a checkout to 1.7 min.
+- **2026-12-14 (textures, #158): measure the property you mean, not a total that mixes another one in.** s14 set the
+  broadleaf redo's bar at "0.9 of main's opaque crown pixels" and read its clumps (0.71-0.85) as too sparse. Main's
+  leaves reach the card corners, past the LIDAR radius, so its outline is larger: the pixel ratio was mostly size.
+  Opaque inside each crown's own outline (row-filled), main read 0.83-0.94 and s14's clumps 0.74-0.80. Denser clump
+  middles (a constant, no geometry) brought it to 0.82-0.90. The planned 100 cards per crown added 31 % triangles for
+  no density at all. A 30-line measure (fill.py) settled in 10 min what card counts would not have.
+- 2026-12-14 (textures, #158 rv158c): a test's fake data must have the shape of the real data it stands for. The
+  fake beech leaves were ellipses 0.44 as wide as long; LeafSet024's are 0.69-0.76. The new card test (pieces and holes
+  in a mip) cleared its threshold by 41 pieces on the fakes and by 2 on the real largest card, so four retunes that
+  made the real cards plates again passed it (reviewer). Fakes at the real proportions tracked the real sets within a
+  few pieces, and killed all four. Measure a fixture against the real data before setting a threshold on it.
+- 2026-12-14 (textures, #158): pin a kept value by tuning what draws it, not by pulling the output to it, when mutants
+  of the drawing should stay visible. Pulling the procedural needle strip to the pinned mean would have made the
+  reviewer's mutants of its colours (stem red, needles warmer) equivalent; retuning the strip's needle colour (one
+  bisection, 2 s) to the mean keeps them killed by the mean test.
 
 ## Unreal
 

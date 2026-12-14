@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import shapely
 
-from vuckfield import meshes, streets, trees
+from vuckfield import meshes, streets, textures, trees
 from vuckfield.osm import Way
 from vuckfield.region import Region
 from vuckfield.terrain import Terrain
@@ -172,10 +172,11 @@ def _exported(m):
                              file_type="glb").geometry.values())[0]
 
 
-def test_crown_normals_lean_out_from_the_middle_so_the_crown_shades_as_one_volume():
-    back = _exported(trees.crown_mesh(0))
+@pytest.mark.parametrize("k", [k for k, kind in enumerate(trees.CROWN_KINDS) if kind == "broadleaf"])
+def test_crown_normals_lean_out_from_the_middle_so_the_crown_shades_as_one_volume(k):
+    back = _exported(trees.crown_mesh(k))
     out = back.vertices - [0, (trees.CROWN_BASE + 1) / 2, 0]
-    out[:, 1] *= trees.TYPICAL_STRETCH ** 2
+    out[:, 1] *= trees.PROTOTYPES[k][3] ** 2
     out /= np.linalg.norm(out, axis=1)[:, None]
     assert np.einsum("ij,ij->i", back.vertex_normals, out).mean() > 0.8  # survives the glb export
 
@@ -200,6 +201,131 @@ def test_limbs_stay_inside_a_conifer():
     assert np.hypot(limb_ends[:, 0], limb_ends[:, 2]).max() < cone
 
 
+# --- prototypes by size (#158) ---------------------------------------------------------------------------------------
+
+def _z_up(m):
+    return m.vertices @ np.linalg.inv(meshes.Z_UP_TO_Y_UP[:3, :3]).T
+
+
+@pytest.mark.parametrize("conifer", [False, True])
+def test_crown_variant_takes_its_kinds_band_of_radius_and_squat_or_tall(conifer):
+    """Each band's edge read just either side of it (off the edges' own values), at heights either side of the tall
+    line; every prototype is reached, each of the kind asked for, in order of size."""
+    edges = trees.CONIFER_RADII if conifer else trees.BROADLEAF_RADII
+    radii = [1.37, *(e + d for e in edges for d in (-0.013, 0.017)), 9.71]
+    got = {}
+    for r in radii:
+        for hr in (1.9, trees.BROADLEAF_TALL - 0.011, trees.BROADLEAF_TALL + 0.013, 5.3):
+            k = trees.crown_variant(conifer, r, hr * r)
+            assert trees.CROWN_KINDS[k] == ("conifer" if conifer else "broadleaf")
+            band = int(sum(r >= e for e in edges))
+            got[k] = (band, False if conifer else hr >= trees.BROADLEAF_TALL)
+            p = trees.PROTOTYPES[k]
+            others = [q for q in trees.PROTOTYPES if q[0] == p[0]]
+            assert sorted({q[2] for q in others}).index(p[2]) == band  # the band's own typical radius
+            if not conifer:
+                assert (p[3] > trees.BROADLEAF_TALL) == (hr >= trees.BROADLEAF_TALL)
+    assert sorted(got) == [k for k, kind in enumerate(trees.CROWN_KINDS) if kind == ("conifer" if conifer else
+                                                                                        "broadleaf")]
+
+
+def test_detect_draws_each_tree_with_the_prototype_for_its_kind_and_size():
+    ts = detected()  # under LEAF_OFF_MIN_TREES: leaf-off, so a crown stopping the pulses high up is a conifer
+    conifer = [t.deep < trees.EVERGREEN_MAX_DEEP for t in ts]
+    assert any(conifer) and not all(conifer)
+    assert all(t.variant == trees.crown_variant(c, t.radius, t.height) for t, c in zip(ts, conifer))
+
+
+def crowns_scene(crowns, pen=None):
+    """Crowns (e, n, height, radius) on flat open ground; the last return gets `pen` metres into each (None: to the
+    ground, as with the leaves off)."""
+    def first(ee, nn):
+        return GROUND + np.maximum.reduce([crown(ee, nn, *c) for c in crowns])
+
+    def last(ee, nn):
+        f = first(ee, nn)
+        return np.full(ee.shape, GROUND) if pen is None else np.where(f > GROUND + 1, f - pen, GROUND)
+
+    dtm, lst, fst = raster(lambda ee, nn: np.full(ee.shape, GROUND)), raster(last), raster(first)
+    return trees.detect(region(), dtm, lst, fst, [], [], Flat())
+
+
+def test_detect_draws_a_tall_narrow_crown_on_its_bands_tall_prototype_and_a_squat_one_on_the_squat():
+    ts = crowns_scene([(30, 30, 14, 2.5), (80, 80, 7, 4.0)])
+    (tall,) = near(ts, 30, 30)
+    (squat,) = near(ts, 80, 80)
+    for t, want in ((tall, True), (squat, False)):
+        assert t.variant == trees.crown_variant(False, t.radius, t.height)
+        assert trees.CROWN_KINDS[t.variant] == "broadleaf"
+        assert (trees.PROTOTYPES[t.variant][3] > trees.BROADLEAF_TALL) == want
+
+
+def test_a_leaf_on_survey_draws_no_conifer_through_detect():
+    """Enough crowns that the survey is judged (LEAF_OFF_MIN_TREES), every one stopping the pulses a metre in, as
+    leaves on do: none is drawn as a conifer, though each alone would read as one."""
+    grid = [(e, n, 9.0, 3.0) for e in (15, 37, 59, 81, 103) for n in (15, 37, 59, 81, 103)]
+    ts = crowns_scene(grid, pen=1.0)
+    assert len(ts) >= trees.LEAF_OFF_MIN_TREES and not trees.surveyed_leaf_off(ts)
+    assert all(t.deep < trees.EVERGREEN_MAX_DEEP for t in ts)
+    assert {trees.CROWN_KINDS[t.variant] for t in ts} == {"broadleaf"}
+
+
+def test_each_prototypes_band_holds_its_typical_size():
+    for kind, material, r, hr in trees.PROTOTYPES:
+        k = trees.PROTOTYPES.index((kind, material, r, hr))
+        assert trees.crown_variant(kind == "conifer", r, r * hr) == k
+
+
+@pytest.mark.parametrize("k", [k for k, kind in enumerate(trees.CROWN_KINDS) if kind == "broadleaf"])
+def test_a_broadleaf_cards_come_out_undistorted_and_as_wide_as_their_leaves_texture(k):
+    """On a tree of its typical size, every card is square and right-angled in the world, whatever way it faces (the
+    instance's stretch upwards undone by the card's squash), and as wide as its texture's spray was laid for."""
+    m = trees.crown_mesh(k)
+    _, material, r, hr = trees.PROTOTYPES[k]
+    c = _z_up(m).reshape(-1, 4, 3) * [r, r, r * hr]
+    e1, e2 = c[:, 1] - c[:, 0], c[:, 3] - c[:, 0]
+    cos = np.abs(np.einsum("ij,ij->i", e1, e2)) / np.linalg.norm(e1, axis=1) / np.linalg.norm(e2, axis=1)
+    ratio = np.linalg.norm(e2, axis=1) / np.linalg.norm(e1, axis=1)
+    assert np.degrees(np.arccos(cos)).min() > 80 and np.abs(ratio - 1).max() < 0.06
+    width, _ = trees.world_cards(_z_up(m), r, r * hr)
+    assert np.median(width) == pytest.approx(textures.LEAVES[material], rel=0.08)
+    assert m.visual.material.name == f"M_{material}"
+
+
+def test_bigger_broadleaf_bands_lay_their_leaves_on_wider_textures():
+    by_band = sorted({(r, textures.LEAVES[m]) for kind, m, r, _ in trees.PROTOTYPES if kind == "broadleaf"})
+    assert [w for _, w in by_band] == sorted(w for _, w in by_band) and len(by_band) == len(textures.LEAVES)
+
+
+@pytest.mark.parametrize("k", [k for k, kind in enumerate(trees.CROWN_KINDS) if kind == "conifer"])
+def test_conifer_cards_are_a_needle_texture_wide_and_repeat_along_in_metres(k):
+    """A conifer's cards come out about textures.NEEDLE_SEG_M wide on a tree of its typical size, so a bigger tree
+    has more of them, and their texture repeats along each at its own length: v = metres from the trunk end /
+    NEEDLE_SEG_M, u 0..1 across."""
+    m = trees.crown_mesh(k)
+    _, material, r, hr = trees.PROTOTYPES[k]
+    v = _z_up(m)
+    width, length = trees.world_cards(v, r, r * hr)
+    tiers = width[:-2]  # less the leader's two cards
+    assert np.median(tiers) == pytest.approx(textures.NEEDLE_SEG_M, rel=0.1)
+    assert width[-2:].max() <= 1.1 * textures.NEEDLE_SEG_M  # the leader's no wider than a tier's
+    assert (tiers / length[:-2]).max() < 1.5  # a short card near the tip is not much wider than it is long
+    # the needle strip fills each card out to its corners (textures._branch): those reach about the LIDAR radius
+    assert np.hypot(v[:, 0], v[:, 1]).max() <= 1.07
+    uv = m.visual.uv.reshape(-1, 4, 2)
+    assert np.array_equal(uv[:, :, 0], np.tile([0.0, 1.0, 1.0, 0.0], (len(uv), 1)))
+    assert np.all(uv[:, :2, 1] == 0)
+    assert np.allclose(uv[:, 2, 1], length / textures.NEEDLE_SEG_M) and np.allclose(uv[:, 3, 1], uv[:, 2, 1])
+    assert m.visual.material.name == f"M_{material}"
+
+
+def test_a_bigger_conifer_has_more_cards_and_longer_ones():
+    small, big = (k for k, kind in enumerate(trees.CROWN_KINDS) if kind == "conifer")
+    ms, mb = trees.crown_mesh(small), trees.crown_mesh(big)
+    assert len(mb.faces) > 1.5 * len(ms.faces)
+    assert mb.visual.uv[:, 1].max() > 1.5 * ms.visual.uv[:, 1].max()
+
+
 def test_a_leaf_on_survey_draws_no_conifers_rather_than_all():
     dense = [trees.Tree(i * 10.0, 0.0, 0.0, 10.0, 3.0, 0, 0.0, deep=0.05) for i in range(25)]
     assert not trees.surveyed_leaf_off(dense)
@@ -208,11 +334,12 @@ def test_a_leaf_on_survey_draws_no_conifers_rather_than_all():
 
 
 
-@pytest.mark.parametrize("k", [0, trees.CROWN_KINDS.index("conifer")])
+@pytest.mark.parametrize("k", range(trees.CROWN_VARIANTS))
 def test_no_leaf_faces_steeply_down_once_the_tree_stands_in_the_world(k):
-    """Reviewer: lower leaves facing 64 degrees down saw neither sun nor sky: 73-89 % black under crowns."""
+    """Reviewer: lower leaves facing 64 degrees down saw neither sun nor sky: 73-89 % black under crowns. On a tree
+    of the prototype's typical height / radius."""
     n = _exported(trees.crown_mesh(k)).vertex_normals
-    world = n / [1.0, trees.TYPICAL_STRETCH, 1.0]  # normals under the (r, h, r) stretch, h = 3 r
+    world = n / [1.0, trees.PROTOTYPES[k][3], 1.0]  # normals under the (r, h, r) stretch
     down = np.degrees(np.arctan2(-world[:, 1], np.hypot(world[:, 0], world[:, 2])))
     assert down.max() <= trees.MAX_DOWN_DEG + 0.5
 

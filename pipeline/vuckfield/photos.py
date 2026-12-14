@@ -20,6 +20,7 @@ from .region import CACHE_DIR
 
 TEXTURES_DIR = CACHE_DIR / "textures"
 ROLES = ("color", "normal", "roughness", "ao")  # normal: OpenGL convention (+Y up), as glTF expects
+LEAF_ROLES = ("color", "opacity")  # a leaf set (#158): the photographed leaves and their cut-out, all the cards use
 
 
 @dataclass(frozen=True)
@@ -45,12 +46,14 @@ class PhotoSet:
         return f"{self.source}:{self.asset}"
 
 
-def _acg(asset: str, pins: dict[str, str], ao: bool = True) -> PhotoSet:
-    """ao: the set ships an ambient occlusion map (not all do; without one, occlusion is 1)."""
-    names = {"color": "Color", "normal": "NormalGL", "roughness": "Roughness", "ao": "AmbientOcclusion"}
+def _acg(asset: str, pins: dict[str, str], ao: bool = True, roles: tuple[str, ...] = ROLES) -> PhotoSet:
+    """ao: the set ships an ambient occlusion map (not all do; without one, occlusion is 1). roles: the maps kept
+    (a leaf set's, LEAF_ROLES: its colour and its cut-out)."""
+    names = {"color": "Color", "normal": "NormalGL", "roughness": "Roughness", "ao": "AmbientOcclusion",
+             "opacity": "Opacity"}
     return PhotoSet(f"ambientcg-{asset}", "ambientcg", asset, f"https://ambientcg.com/view?id={asset}", "CC0 1.0",
                     f"https://ambientcg.com/get?file={asset}_2K-JPG.zip",
-                    tuple((r, f"{asset}_2K-JPG_{names[r]}.jpg", pins.get(r, "")) for r in ROLES if ao or r != "ao"))
+                    tuple((r, f"{asset}_2K-JPG_{names[r]}.jpg", pins.get(r, "")) for r in roles if ao or r != "ao"))
 
 
 def _ph(asset: str, pins: dict[str, str]) -> PhotoSet:
@@ -135,6 +138,15 @@ SETS: dict[str, PhotoSet] = {s.id: s for s in (
                              "normal": "571eb16b158eb8581ab5348579a26f42c3c711536941f347074795e79afe6329",
                              "roughness": "18d0214f0b5b916d2439a24eef32ac82574f3fc34d1bef02fc92abfbf3d69fce",
                              "ao": "3b105ca28c6d8bc7821bd61eb1535dac1b98f1deb18e119370b83bee7f871c37"}),
+    # Foliage (#158): leaves photographed flat on white, each cut out by its opacity map. Nine beech leaves on a
+    # 40 cm atlas (the broadleaf cards' sprays are laid from them, textures.py) and three cypress sprays, Leyland or
+    # Lawson's, the evergreen of the gardens (the conifer cards').
+    _acg("LeafSet024", {"color": "da791cef092ad05f1409e41b5cfd83fc7cfc068ffc656ef775f1b94e2d9f166d",
+                        "opacity": "9b473ec80076da82e1969e3bb898f5fb18643c8c2f9afcddae6f4750b9f098b7"},
+         roles=LEAF_ROLES),
+    _acg("LeafSet019", {"color": "fb710279acab55ffc135014857ca24369e63c6224871608def297bd93c392fad",
+                        "opacity": "1ced7951d7efae9894855f4d551c125ffcf469d14838ed0f31790992b9843f7f"},
+         roles=LEAF_ROLES),
 )}
 
 
@@ -270,7 +282,15 @@ KINDS = {
                    paint=0.5, flatten_m=0.15),
     "path": Kind("polyhaven-gravel_ground_01", None, None, (3.0, 3.0), PATH_MEAN, 0.95, False, ao=0.5,
                  flatten_m=0.08),
+    # Foliage (#158): the photographed pieces the crown cards' sprays are laid from (textures.py, `cutouts` here);
+    # only set_id and roughness are read (a leaf set is never a wall tile).
+    "beech": Kind("ambientcg-LeafSet024", None, None, (0.4, 0.4), None, 0.8, False),
+    "cypress": Kind("ambientcg-LeafSet019", None, None, (0.4, 0.4), None, 0.85, False),
 }
+# Which way a leaf kind's pieces point in its photograph: from the stalk to the tip, as (row, column) steps (the beech
+# leaves stand tip up; the cypress sprays lie with their stalks at the right).
+TIP = {"beech": (-1, 0), "cypress": (0, -1)}
+LEAF_MIN_SHARE = 0.002  # a piece is a cut-out covering at least this share of the photograph (specks are not)
 FADE_M = 0.12  # crossfade at the seam of a kind without joints
 
 
@@ -569,8 +589,37 @@ def _flatten(base, nrm, rgh, occ, sigma_px: float):
     return _linear_to_srgb(lin), (v + 1) / 2, rgh, occ
 
 
+@lru_cache(maxsize=None)
+def cutouts(kind: str) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
+    """A leaf kind's photographed pieces (#158), each (RGB, alpha) float32 in [0, 1], turned so its stalk is at the
+    bottom middle and its tip at the top (TIP), in the photograph's order: every connected piece of the opacity map
+    over half (specks under LEAF_MIN_SHARE of the photograph left out), alpha from the opacity map, and its colour bled
+    out from the leaf into the transparent pixels round it (so a resampled edge never takes in the white background)."""
+    from scipy import ndimage
+    k = KINDS[kind]
+    colour, opacity = load(k.set_id, "color"), load(k.set_id, "opacity")
+    lab, n = ndimage.label(opacity > 0.5)
+    turns = {(-1, 0): 0, (0, -1): 3, (1, 0): 2, (0, 1): 1}[TIP[kind]]  # quarter turns anticlockwise: tip up
+    out = []
+    for i, sl in enumerate(ndimage.find_objects(lab)):
+        mine = lab[sl] == i + 1
+        if mine.sum() < LEAF_MIN_SHARE * opacity.size:
+            continue
+        pad = 3
+        r0, r1 = max(sl[0].start - pad, 0), min(sl[0].stop + pad, opacity.shape[0])
+        c0, c1 = max(sl[1].start - pad, 0), min(sl[1].stop + pad, opacity.shape[1])
+        a = opacity[r0:r1, c0:c1] * ndimage.binary_dilation(lab[r0:r1, c0:c1] == i + 1, iterations=2)
+        _, (ri, ci) = ndimage.distance_transform_edt(a <= 0.5, return_indices=True)
+        rgb = colour[r0:r1, c0:c1][ri, ci]
+        out.append((np.ascontiguousarray(np.rot90(rgb, turns)), np.ascontiguousarray(np.rot90(a, turns))))
+    if not out:
+        raise ValueError(f"{kind}: no cut-out piece in {k.set_id}'s opacity map")
+    return tuple(out)
+
+
 def clear_caches() -> None:
     """Forget what was read and made (tests swap TEXTURES_DIR and SETS)."""
     available.cache_clear()
     load.cache_clear()
     wall_tile.cache_clear()
+    cutouts.cache_clear()

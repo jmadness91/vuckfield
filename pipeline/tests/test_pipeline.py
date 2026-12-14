@@ -283,20 +283,27 @@ def test_textures_and_uv_scale_survive_glb_round_trip(tmp_path):
     assert m.visual.uv[:, 0].max() == pytest.approx(9.5 / textures.SPECS["brick_red"].tile_m[0], abs=1e-3)
 
 
+def seam_breaks(name: str) -> list[str]:
+    """The axes along which texture `name` wraps with a seam stronger than any boundary inside it (e.g. a mortar
+    line); test_foliage runs it on the photographic foliage cards too."""
+    from vuckfield import textures
+    a = np.asarray(textures.image(name), dtype=float)
+    out = []
+    for img, axis in ((a, "v"), (a.transpose(1, 0, 2), "u")):  # rows, then columns
+        if axis in textures.ONE_TILE.get(name, ""):
+            continue  # its UVs stay inside one tile along this axis: it never wraps there
+        if axis == "v" and name in textures.MIRROR_V:
+            continue  # sampled mirrored in v (D76): each edge meets only itself
+        seam = np.abs(img[0] - img[-1]).mean()
+        interior = np.abs(np.diff(img, axis=0)).mean(axis=(1, 2)).max()
+        if seam > 1.05 * interior + 1:
+            out.append(axis)
+    return out
+
+
 def test_textures_tile_seamlessly():
     from vuckfield import textures
-    for name in textures.SPECS:
-        a = np.asarray(textures.image(name), dtype=float)
-        for img, axis in ((a, "v"), (a.transpose(1, 0, 2), "u")):  # rows, then columns
-            if textures.ONE_TILE.get(name) == axis:
-                continue  # its UVs stay inside one tile along this axis: it never wraps there
-            if axis == "v" and name in textures.MIRROR_V:
-                continue  # sampled mirrored in v (D76): each edge meets only itself
-            # The wrap-around seam must look like an ordinary boundary inside the texture (e.g. a
-            # mortar line), never stronger than the strongest one already there.
-            seam = np.abs(img[0] - img[-1]).mean()
-            interior = np.abs(np.diff(img, axis=0)).mean(axis=(1, 2)).max()
-            assert seam <= 1.05 * interior + 1, name
+    assert {name: bad for name in textures.SPECS if (bad := seam_breaks(name))} == {}
 
 
 def test_region_start_view_must_name_landmarks():

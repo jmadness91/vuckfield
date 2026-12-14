@@ -31,7 +31,7 @@ from scipy import ndimage
 from shapely.geometry import Point
 from shapely.ops import nearest_points, unary_union
 
-from . import glb, meshes
+from . import glb, meshes, textures
 from .osm import Way
 from .region import Region
 from .terrain import Terrain
@@ -46,14 +46,37 @@ MIN_PENETRABLE = 0.3
 NUDGE_M = 4.0
 SEARCH_PAST_M = 30.0     # crowns are searched this far past the region; a tree is the region's whose box holds its
                          # crown peak (half-open, as buildings, D21), so a tree on a seam is found once (#48)
-BROADLEAF_VARIANTS, CONIFER_VARIANTS = 3, 2
-CROWN_VARIANTS = BROADLEAF_VARIANTS + CONIFER_VARIANTS
-CROWN_KINDS = ["broadleaf"] * BROADLEAF_VARIANTS + ["conifer"] * CONIFER_VARIANTS
+# Crown prototypes by size (#158). An instance is scaled (crown radius, crown radius, height), so a card's size in the
+# world grows with its crown's radius, and photographed leaves on it would too (radii run 1.7-7 m, 5th-95th
+# percentile): each band of radius has its own prototype, whose cards' texture is made for the size they come out at
+# its typical radius (textures.LEAVES; a conifer's cards are about textures.NEEDLE_SEG_M wide there, more of them on a
+# bigger tree). And a broadleaf's cards are drawn squashed so the instance's stretch upwards leaves them undistorted at
+# its band's typical height / radius (a squat and a tall prototype in each). PROTOTYPES: (kind, its cards' material,
+# typical crown radius in m, typical height / radius), the index each tree's crown_variant. The typical values are
+# geometric means over the 11 regions' 32,379 trees (2026-12-13): the radius over the band's trees (both shapes share
+# its texture), the height / radius over the prototype's own. The small tall band's spreads widest (h/r 3.4-9.3,
+# 5th-95th): a fifth of its trees come out over 1.5 times taller or squatter than its cards were made for.
+BROADLEAF_RADII = (2.6, 4.2)  # crown radius (m) from which a broadleaf takes the next band's prototype
+BROADLEAF_TALL = 3.2          # height / crown radius from which it takes its band's tall one
+CONIFER_RADII = (3.3,)
+PROTOTYPES = (("broadleaf", "leaves_s", 2.0, 2.4), ("broadleaf", "leaves_s", 2.0, 5.3),
+              ("broadleaf", "leaves_m", 3.4, 2.3), ("broadleaf", "leaves_m", 3.4, 4.3),
+              ("broadleaf", "leaves_l", 5.5, 2.3), ("broadleaf", "leaves_l", 5.5, 3.75),
+              ("conifer", "needles", 2.1, 2.8), ("conifer", "needles", 4.9, 2.3))
+CROWN_VARIANTS = len(PROTOTYPES)
+CROWN_KINDS = [p[0] for p in PROTOTYPES]
+BROADLEAF_VARIANTS, CONIFER_VARIANTS = CROWN_KINDS.count("broadleaf"), CROWN_KINDS.count("conifer")
 EVERGREEN_MAX_DEEP = 0.3  # a conifer: under this share of its crown lets the last return into the lower half
 LEAF_OFF_MIN_MEDIAN_DEEP, LEAF_OFF_MIN_TREES = 0.4, 20  # in these surveys the median crown is 0.64 - 0.91
-TYPICAL_STRETCH = 3.0     # height / crown radius of a typical tree: how much instances stretch crowns upwards
-MAX_DOWN_DEG = 20.0       # leaves face no further down than this in the world, so they still see the sky
-BROADLEAF_REACH, CONIFER_REACH = 1.18, 1.25  # card corners are transparent: the leaves themselves reach radius 1
+MAX_DOWN_DEG = 20.0       # leaves face no further down than this in the world (at the prototype's typical height /
+                          # radius), so they still see the sky
+BROADLEAF_CARDS = 76      # cards in a broadleaf crown, 12 of them in its core
+CONIFER_TIERS = 11
+CONIFER_COVER = 1.1       # a conifer tier's cards, side by side, go this many times round it
+# How far card corners reach in plan (crown radii), so the foliage itself reaches about 1, the LIDAR crown radius: a
+# broadleaf card's corners are transparent (its spray is inside the card's circle); a conifer card's needle strip
+# fills it out to its corners (textures._branch), so those reach about 1 themselves (#158).
+BROADLEAF_REACH, CONIFER_REACH = 1.18, 1.06
 
 TRUNK_TOP = 0.45          # prototype, in units of tree height
 CROWN_BASE, CROWN_TOP = 0.24, 1.0
@@ -61,9 +84,6 @@ CONIFER_BASE = 0.12       # conifers keep their branches nearly to the ground
 TRUNK_RADIUS = 0.045      # in units of crown radius (a 5 m crown: 45 cm across at the foot)
 BRANCHES = 4              # limbs from the trunk into the crown, so a see-through crown is not on a bare pole
 RADIAL_NORMALS = 0.6      # card normals leaned this far towards "out from the crown's middle": shaded as a mass
-# Instances are stretched to (radius, radius, height); crowns are about 2.5 times taller than wide, so cards are
-# authored squashed by these factors to come out roughly square.
-BROADLEAF_ASPECT, CONIFER_ASPECT = 0.4, 0.3
 
 
 @dataclass(frozen=True)
@@ -194,8 +214,8 @@ def detect(region: Region, dtm: Terrain, dsm_last: Terrain, dsm_first: Terrain, 
         out.append(Tree(e, n, float(surface.sample(e, n)), top, radius, seed, float(seed % 360), deep))
     leaf_off = surveyed_leaf_off(out)
     return [Tree(t.e, t.n, t.ground, t.height, t.radius,
-                 BROADLEAF_VARIANTS + t.variant % CONIFER_VARIANTS if leaf_off and t.deep < EVERGREEN_MAX_DEEP
-                 else t.variant % BROADLEAF_VARIANTS, t.yaw, t.deep) for t in out]
+                 crown_variant(leaf_off and t.deep < EVERGREEN_MAX_DEEP, t.radius, t.height), t.yaw, t.deep)
+            for t in out]
 
 
 def surveyed_leaf_off(trees_: list[Tree]) -> bool:
@@ -268,24 +288,34 @@ def trunk_mesh() -> trimesh.Trimesh:
     return meshes._finish(trimesh.Trimesh(v, m.faces, process=False), "bark", uv_m=uv * meshes._tile("bark"))
 
 
-def _radial_normals(m: trimesh.Trimesh, centre_y: float, axis_only: bool = False) -> trimesh.Trimesh:
-    """Lean each card's normals out from the crown's middle (glTF y-up), so the crown shades as one volume."""
+def crown_variant(conifer: bool, radius: float, height: float) -> int:
+    """The prototype (PROTOTYPES' index) a tree's crown is drawn with: its kind's band of crown radius, and for a
+    broadleaf, squat or tall (BROADLEAF_TALL)."""
+    if conifer:
+        return BROADLEAF_VARIANTS + int(np.searchsorted(CONIFER_RADII, radius, side="right"))
+    band = int(np.searchsorted(BROADLEAF_RADII, radius, side="right"))
+    return 2 * band + int(height >= BROADLEAF_TALL * radius)
+
+
+def _radial_normals(m: trimesh.Trimesh, centre_y: float, stretch: float, axis_only: bool = False) -> trimesh.Trimesh:
+    """Lean each card's normals out from the crown's middle (glTF y-up), so the crown shades as one volume. stretch:
+    height / crown radius of the tree it stands for (instances stretch it upwards by that)."""
     v = m.vertices
     out = v - [0.0, centre_y, 0.0]
     if axis_only:  # conifers: out from the trunk, level
         out[:, 1] = 0.0
     else:  # out from the middle of the crown as it stands in the world (instances stretch it upwards), not of
-        out[:, 1] *= TYPICAL_STRETCH ** 2  # the squashed prototype: normals transform by the inverse stretch
+        out[:, 1] *= stretch ** 2  # the squashed prototype: normals transform by the inverse stretch
     out /= np.maximum(np.linalg.norm(out, axis=1), 1e-9)[:, None]
     face = m.face_normals[np.repeat(np.arange(len(m.faces)), 3)]
     normals = np.zeros_like(v)
     normals[m.faces.ravel()] = face  # each card has its own vertices: one face normal per vertex
     blended = (1 - RADIAL_NORMALS) * normals + RADIAL_NORMALS * out
-    # Normals scale by the inverse of the instance stretch, so a prototype slope k is k / TYPICAL_STRETCH in the
-    # world: keep world normals within MAX_DOWN_DEG of level (the reviewer measured 73-89 % black pixels under
-    # crowns whose lower leaves faced 64 degrees down).
+    # Normals scale by the inverse of the instance stretch, so a prototype slope k is k / stretch in the world: keep
+    # world normals within MAX_DOWN_DEG of level (the reviewer measured 73-89 % black pixels under crowns whose lower
+    # leaves faced 64 degrees down).
     level = np.hypot(blended[:, 0], blended[:, 2])
-    blended[:, 1] = np.maximum(blended[:, 1], -np.tan(np.radians(MAX_DOWN_DEG)) * TYPICAL_STRETCH * level)
+    blended[:, 1] = np.maximum(blended[:, 1], -np.tan(np.radians(MAX_DOWN_DEG)) * stretch * level)
     m.vertex_normals = blended / np.maximum(np.linalg.norm(blended, axis=1), 1e-9)[:, None]
     return m
 
@@ -304,22 +334,31 @@ def _unit(v):
     return v / np.linalg.norm(v)
 
 
-def _fit(v: np.ndarray, base: float, reach: float = 1.0) -> np.ndarray:
+def _fit(v: np.ndarray, base: float, reach: float = 1.0) -> tuple[np.ndarray, float, float]:
     """Centred on the trunk, card corners reaching `reach` in plan (so the leaves on them reach about 1, the
-    LIDAR crown radius; radial, so diagonals do not overshoot) and base..1 up (the top is the LIDAR height)."""
+    LIDAR crown radius; radial, so diagonals do not overshoot) and base..1 up (the top is the LIDAR height); and
+    the scales it took across and up."""
     lo, hi = v.min(axis=0), v.max(axis=0)
     out = v - [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, 0.0]
-    out[:, :2] *= reach / np.hypot(out[:, 0], out[:, 1]).max()
-    out[:, 2] = base + (v[:, 2] - lo[2]) / (hi[2] - lo[2]) * (1.0 - base)
-    return out
+    across = reach / np.hypot(out[:, 0], out[:, 1]).max()
+    up = (1.0 - base) / (hi[2] - lo[2])
+    out[:, :2] *= across
+    out[:, 2] = base + (v[:, 2] - lo[2]) * up
+    return out, float(across), float(up)
 
 
-def broadleaf_crown(variant: int) -> trimesh.Trimesh:
-    """Leaf-spray cards in an ellipsoid shell, facing outwards, plus a few in the core so it is not hollow."""
+def world_cards(v: np.ndarray, radius: float, height: float) -> tuple[np.ndarray, np.ndarray]:
+    """Each card's (width, length) in metres on a tree of this crown radius and height: prototype vertices v (z-up,
+    four a card, as _cards lays them) as the instance scales them."""
+    w = v.reshape(-1, 4, 3) * [radius, radius, height]
+    return (np.linalg.norm(w[:, 1] - w[:, 0], axis=1),
+            np.linalg.norm((w[:, 2] + w[:, 3]) / 2 - (w[:, 0] + w[:, 1]) / 2, axis=1))
+
+
+def _broadleaf_cards(variant: int, squash: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float]:
     rng = np.random.default_rng(1000 + variant)
-    squash = np.array([1.0, 1.0, BROADLEAF_ASPECT])
     cards = []
-    for i in range(76):
+    for i in range(BROADLEAF_CARDS):
         d = _unit(rng.normal(size=3))
         rho = rng.uniform(0.1, 0.35) if i < 12 else rng.uniform(0.4, 0.8)
         centre = d * rho * [1.0, 1.0, 0.95]
@@ -329,40 +368,77 @@ def broadleaf_crown(variant: int) -> trimesh.Trimesh:
         roll = rng.uniform(0, 2 * np.pi)
         a, b = a * np.cos(roll) + b * np.sin(roll), b * np.cos(roll) - a * np.sin(roll)
         size = rng.uniform(0.3, 0.42)
-        cards.append((centre * [1, 1, 1 / BROADLEAF_ASPECT] * squash, a * size * squash, b * size * squash))
+        flat = np.array([1.0, 1.0, squash])
+        cards.append((centre, a * size * flat, b * size * flat))
     v, f, uv = _cards(cards)
-    m = trimesh.Trimesh(_fit(v, CROWN_BASE, BROADLEAF_REACH), f, process=False)
-    return _radial_normals(meshes._finish(m, "leaves", uv_m=uv * meshes._tile("leaves")), (CROWN_BASE + 1) / 2)
+    v, across, up = _fit(v, CROWN_BASE, BROADLEAF_REACH)
+    return v, f, uv, across, up
 
 
-def conifer_crown(variant: int) -> trimesh.Trimesh:
-    """Tiers of needle-spray cards drooping out from the trunk, narrowing to a tip: a cone."""
+def broadleaf_crown(variant: int) -> trimesh.Trimesh:
+    """Leaf-spray cards in an ellipsoid shell, facing outwards, plus a few in the core so it is not hollow. Each
+    card's vectors are squashed upwards just so the instance's stretch, at the prototype's typical height / radius,
+    leaves the card as drawn, whatever way it faces (fitting scales across and up apart: the squash is found
+    again from the scales the first fit took)."""
+    _, material, _, stretch = PROTOTYPES[variant]
+    squash, was = 1.0 / stretch, 0.0
+    for _ in range(30):  # the squash changes the cards' reach up, and so the scale fitting takes up: settle it
+        v, f, uv, across, up = _broadleaf_cards(variant, squash)
+        if abs(squash - was) < 1e-6:
+            break
+        squash, was = across / (up * stretch), squash
+    m = trimesh.Trimesh(v, f, process=False)
+    return _radial_normals(meshes._finish(m, material, uv_m=uv * meshes._tile(material)), (CROWN_BASE + 1) / 2,
+                           stretch)
+
+
+def _conifer_cards(variant: int, half_width: float) -> tuple[np.ndarray, np.ndarray, float]:
+    """Tiers of cards round the trunk, each half_width (crown radii, before fitting) either side of its length;
+    with the scale across that fitting took."""
     rng = np.random.default_rng(2000 + variant)
     cards = []
-    tiers = 11
-    for t in range(tiers):
-        frac = t / tiers                      # 0 at the bottom tier
-        z = frac                               # cone height 0..1 before fitting
+    for t in range(CONIFER_TIERS):
+        frac = t / CONIFER_TIERS              # 0 at the bottom tier
+        z = frac                              # cone height 0..1 before fitting
         reach = 1.0 - frac * 0.92
-        k = max(4, int(round(8 - 4 * frac)))
+        hw = min(half_width, 0.55 * reach)    # a short card near the tip no wider than it is long
+        k = max(4, int(np.ceil(CONIFER_COVER * 2 * np.pi * reach / (2 * hw))))
         spin = rng.uniform(0, 2 * np.pi)
         for j in range(k):
-            ang = spin + 2 * np.pi * j / k + rng.normal(scale=0.15)
+            ang = spin + 2 * np.pi * j / k + rng.normal(scale=0.15 / max(1.0, k / 8))
             out = np.array([np.cos(ang), np.sin(ang), 0.0])
             side = np.array([-np.sin(ang), np.cos(ang), 0.0])
             droop = 0.35 * reach
             inner = np.array([0.0, 0.0, z * 1.0]) + out * 0.04
-            tip = out * reach + [0.0, 0.0, z - droop]
-            along = (tip - inner) / 2               # card height runs from the trunk (v = 0) to the tip (v = 1)
-            width = -side * reach * rng.uniform(0.45, 0.6)  # mirrored: the front face looks up and out
+            tip = out * reach * rng.uniform(0.85, 1.0) + [0.0, 0.0, z - droop]
+            along = (tip - inner) / 2               # card height runs from the trunk (v = 0) to the tip
+            width = -side * hw * rng.uniform(0.9, 1.1)  # mirrored: the front face looks up and out
             cards.append(((inner + tip) / 2, width, along))
     for ang in (0.0, np.pi / 2):  # the leader: two crossed cards at the tip, pointing up
-        side = np.array([np.cos(ang), np.sin(ang), 0.0]) * 0.18
+        side = np.array([np.cos(ang), np.sin(ang), 0.0]) * min(0.18, half_width)
         cards.append((np.array([0.0, 0.0, 0.97]), side, np.array([0.0, 0.0, 0.1])))
-    v, f, uv = _cards(cards)
-    m = trimesh.Trimesh(_fit(v, CONIFER_BASE, CONIFER_REACH), f, process=False)
-    return _radial_normals(meshes._finish(m, "needles", uv_m=uv * meshes._tile("needles")), 0.0, axis_only=True)
+    v, f, _ = _cards(cards)
+    v, across, _ = _fit(v, CONIFER_BASE, CONIFER_REACH)
+    return v, f, across
+
+
+def conifer_crown(variant: int) -> trimesh.Trimesh:
+    """Tiers of needle-spray cards drooping out from the trunk, narrowing to a tip: a cone. Its cards are about
+    textures.NEEDLE_SEG_M wide on a tree of the prototype's typical size, more of them round a tier the bigger it is,
+    and their texture repeats along each: v is metres from the trunk end / NEEDLE_SEG_M there, u 0..1 across."""
+    _, material, radius, stretch = PROTOTYPES[variant]
+    half = textures.NEEDLE_SEG_M / 2 / radius
+    for _ in range(2):  # the width is drawn before fitting scales it: aim again with the scale the first took
+        v, f, across = _conifer_cards(variant, half)
+        half = textures.NEEDLE_SEG_M / 2 / radius / across
+    _, length = world_cards(v, radius, radius * stretch)
+    uv = np.zeros((len(v), 2))
+    uv[0::4, 0], uv[1::4, 0], uv[2::4, 0], uv[3::4, 0] = 0.0, 1.0, 1.0, 0.0
+    uv[2::4, 1] = uv[3::4, 1] = length / textures.NEEDLE_SEG_M
+    m = trimesh.Trimesh(v, f, process=False)
+    return _radial_normals(meshes._finish(m, material, uv_m=uv * meshes._tile(material)), 0.0, stretch,
+                           axis_only=True)
 
 
 def crown_mesh(variant: int) -> trimesh.Trimesh:
-    return broadleaf_crown(variant) if variant < BROADLEAF_VARIANTS else conifer_crown(variant - BROADLEAF_VARIANTS)
+    return broadleaf_crown(variant) if CROWN_KINDS[variant] == "broadleaf" else conifer_crown(variant)

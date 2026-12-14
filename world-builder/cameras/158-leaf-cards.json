@@ -1,0 +1,12 @@
+{
+  "issue": 158,
+  "lane": "textures",
+  "what": "Tree crowns' cards carry CC0 photo leaves (ambientCG LeafSet024 beech leaves, LeafSet019 cypress sprays) laid at true size, on eight prototypes by kind, crown radius and squat or tall (#158 step 1, nursery-lane first). The broadleaf cards are clumps of sprays with sky between them. Each look point is in or behind the crown it shows, so the sight test reads NOT CLEAR on three of the five (under-a-crown, conifer-sprays, crowns-air): there the crown that is the subject stands in the line to the point",
+  "cameras": [
+    {"id": "nursery-lane-small-trees", "from": "547603.5,119592.2,1.7", "look": "547614.5,119598.5,4", "note": "nursery-lane from the start view: two small broadleaves (r 1.9 m), one squat (h 4.8 m) and one tall (h 9.5 m), each its prototype's typical shape: leaves upright and the same size on both"},
+    {"id": "under-a-crown", "from": "547521.5,119962.0,1.7", "look": "547526.8,119969.5,10", "note": "nursery-lane by the Highlands, up into a large tall broadleaf (h 20 m, r 5.5 m, its band's typical size) from below its crown: clumps of leaves on twigs with sky between them, no flat plates or hard card edges, no tiling"},
+    {"id": "eastbourne-road-crowns", "from": "547535.3,119755.0,1.7", "look": "547541.0,119795.0,9", "note": "nursery-lane, Eastbourne Road north at eye level: a wide broadleaf (r 8.3 m: its leaves drawn 1.5 times as laid; 3 % of the large band's trees draw over 1.5 times, at most 1.88 times at r 10 m) beside a 25 m conifer"},
+    {"id": "conifer-sprays", "from": "547630.0,119570.0,1.7", "look": "547617.5,119553.5,6", "note": "nursery-lane, a conifer of its band's typical size (h 12 m, r 4.6 m) from 20 m: cypress sprays along each branch card, repeating along it without a visible seam; the needles reach the crown's LIDAR radius, not past it"},
+    {"id": "crowns-air", "from": "547560.0,119700.0,35", "look": "547545.0,119800.0,8", "note": "nursery-lane from 35 m over Eastbourne Road: crowns of every band together, their mean colour the same as before (textures.LEAVES_MEAN, NEEDLES_MEAN, tested), conifers darker"}
+  ]
+}

@@ -9,6 +9,7 @@ from . import textures
 
 JSON_CHUNK, BIN_CHUNK = 0x4E4F534A, 0x004E4942
 REPEAT, MIRRORED_REPEAT, CLAMP_TO_EDGE = 10497, 33648, 33071
+PNG = b"\x89PNG\r\n\x1a\n"  # a PNG's first bytes (textures.encoded gives a foliage card's as one, the rest JPEG)
 # (where the texture reference sits, its key, the image name's suffix, textures.encoded's role)
 SLOTS = (("pbr", "baseColorTexture", "", "base"), ("material", "normalTexture", "_N", "normal"),
          ("pbr", "metallicRoughnessTexture", "_ORM", "orm"), ("material", "occlusionTexture", "_ORM", "orm"))
@@ -17,10 +18,10 @@ SLOTS = (("pbr", "baseColorTexture", "", "base"), ("material", "normalTexture", 
 def wrap(x: str) -> tuple[int, int]:
     """(wrapS, wrapT) of material M_x's textures: mirrored in v for a textures.MIRROR_V material; clamped along an
     axis whose UVs never leave one tile (textures.ONE_TILE), so filtering and mips never blend the tile's two ends
-    (the kerb's top with its deepest row, #127); else repeated."""
-    one = textures.ONE_TILE.get(x)
-    return (CLAMP_TO_EDGE if one == "u" else REPEAT,
-            MIRRORED_REPEAT if x in textures.MIRROR_V else CLAMP_TO_EDGE if one == "v" else REPEAT)
+    (the kerb's top with its deepest row, #127; a leaf card's spray with its other side, #158); else repeated."""
+    one = textures.ONE_TILE.get(x, "")
+    return (CLAMP_TO_EDGE if "u" in one else REPEAT,
+            MIRRORED_REPEAT if x in textures.MIRROR_V else CLAMP_TO_EDGE if "v" in one else REPEAT)
 
 
 def _pad(b: bytes, fill: bytes) -> bytes:
@@ -37,7 +38,7 @@ def name_images(glb: bytes) -> bytes:
     let the in-editor check confirm each material M_x shows texture T_x.
 
     Also (D76): a photographic material's maps are stored as the JPEG textures.encoded gives (trimesh writes PNG,
-    several times larger for a photograph); normal and ORM maps with the same bytes and sampler are stored once (the
+    several times larger for a photograph; a photographic foliage card's as the PNG it gives, #158); normal and ORM maps with the same bytes and sampler are stored once (the
     four door colours of a wall share its normal map), named after the first material by name that uses them, but a
     base colour never is (the in-editor check wants M_x to show its own T_x); and each texture takes its material's
     wrap (`wrap`: a MIRROR_V material's mirrored in v, a ONE_TILE axis clamped)."""
@@ -77,7 +78,7 @@ def name_images(glb: bytes) -> bytes:
                 continue
             old = doc["images"][doc["textures"][ref["index"]]["source"]]
             data = textures.encoded(x, role) if x else None
-            mime = "image/jpeg" if data is not None else old["mimeType"]
+            mime = old["mimeType"] if data is None else "image/png" if data.startswith(PNG) else "image/jpeg"
             data = data if data is not None else view_bytes(old["bufferView"])
             # A base colour is never shared: the in-editor check expects M_x to show T_x itself; maps may be.
             wanted.append((ref, f"T_{x}{suffix}" if x else old.get("name", ""), data, mime, wrap(x),
