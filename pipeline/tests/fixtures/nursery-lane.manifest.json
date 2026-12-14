@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "region": "nursery-lane",
   "name": "Nursery Lane to The Highlands",
-  "built_at": "2026-12-14T04:30:47+00:00",
+  "built_at": "2026-12-14T05:06:02+00:00",
   "coordinates": {
     "units": "metres",
     "convention": "glTF y-up: +x east, +y up (metres above Ordnance Datum), +z south",
@@ -3865,6 +3865,28 @@
           63.52
         ]
       }
+    },
+    "hedges": {
+      "file": "hedges.glb",
+      "triangles": 96955,
+      "bytes": 4458036,
+      "bounds_local_m": {
+        "x_east": [
+          -200.0,
+          200.0
+        ],
+        "y_north": [
+          -300.0,
+          350.0
+        ],
+        "z": [
+          30.84,
+          66.1
+        ]
+      },
+      "pieces": 776,
+      "area_m2": 10751.2,
+      "material": "M_hedge"
     },
     "landmark_the-highlands": {
       "file": "landmark_the-highlands.glb",

@@ -161,6 +161,9 @@ SPECS = {
     **{k: Spec(1.0, 0.8) for k in LEAVES},
     NEEDLES: Spec(1.0, 0.85),
     "bark": Spec(1.0, 0.95),
+    # Hedges and shrubs (#158, hedges.py): opaque (their volumes' walls and tops), u along a wall and v up it, the top
+    # planar. Town's stand-in (_hedge) until a photographed set.
+    "hedge": Spec(1.0, 0.9),
     # Railways (#10, rail.py): the track bed is one tile across (3.25 m) with 5 concrete sleepers along it.
     "track": Spec(3.25, 0.95),
     "ballast": Spec(1.0, 0.95),
@@ -408,6 +411,8 @@ def _make(name: str) -> np.ndarray:
         return _leaves()
     if name == NEEDLES:
         return _needles()
+    if name == "hedge":
+        return _hedge()
     if name.startswith("facade_"):
         return _facade(name[len("facade_"):])
     if name.startswith("shopfront_"):
@@ -680,6 +685,18 @@ def _leaves() -> np.ndarray:
         a[inside, :3] = np.clip(colour[inside], 0, 255)
         a[inside, 3] = 255
     return a
+
+
+def _hedge() -> np.ndarray:
+    """A hedge's foliage, opaque (#158; town's stand-in until a photographed set): _leaves' sprays laid five times,
+    each turned and moved round the tile, over a dark leaf-shadow green. np.roll wraps, and every spray is moved off
+    the tile's corner, so its own image's edges lie inside the tile and the tile still repeats seamlessly."""
+    out = _colour((30, 44, 22), _fbm(161, octaves=(8, 32, 64), gains=(0.4, 0.35, 0.25)), 0.5)
+    leaves = _leaves()
+    for k, (dy, dx) in enumerate(((0.5, 0.5), (0.25, 0.75), (0.75, 0.25), (0.125, 0.375), (0.625, 0.875))):
+        spray = np.roll(np.rot90(leaves, k), (int(dy * SIZE), int(dx * SIZE)), axis=(0, 1))
+        out = np.where(spray[..., 3:] > 0, spray[..., :3], out)
+    return out
 
 
 def _needles() -> np.ndarray:

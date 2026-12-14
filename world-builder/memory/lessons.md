@@ -486,6 +486,19 @@ one run); "a D number is not yours until it is on main" (D108.1).
   background while I worked on the same session. The brief named the rules comment and the other lane's list of
   differences. It came back FAIL with town-wide numbers, e.g. 1,100 m of bends left open, which I would not have
   measured inline.
+- 2026-12-14 (town, #158): a seam test over every pair of neighbours has to run on every pair before review. I
+  built 3-4 regions, so 19 of the 20 pairs had never run; the reviewer built all 11 (11.9 min) and town-centre |
+  ringles-cross failed on the test itself: it told walls from tops by the normal (|n_z| > 0.5), and a steep top facet
+  (n_z 0.46) read as a wall. Tell a mesh's parts apart by how they are built (a wall has a vertex straight over
+  another), not by a threshold on what they look like.
+- 2026-12-14 (town, #158): two regions' unions and buffers of the same cells differ by ~1e-7 m, so a corner on a
+  seam can survive one region's cut and not the other's (a 0.1 m slit), and "does the hedge carry on past the
+  seam" read from the raw pieces said yes where the neighbour's simplifying had dropped a 5.8 cm sliver (an open
+  0.45 m edge). Ask what the neighbour draws (run its cut on the same pieces), not what the data holds; snap points
+  within a tolerance onto the seam before cutting.
+- 2026-12-14 (town, #158): a decision renamed on a WIP branch (D158.1 -> D158.2, after textures took D158.1) came
+  back doubled from the rebase: the union merge kept both headings (the third time after D32.1 and D59.2).
+  check.py caught it. Rename a clashing ID after the rebase onto the other lane's, not before.
 
 ## Buildings
 

@@ -45,7 +45,10 @@ POINT_CLASSES_FILE = "point_classes_2020.tif"
 # And per 0.5 m cell, the highest return of a pulse that came back more than once (see-through: scaffolding, rails,
 # branches), in cm above the DTM (tools/point_classes.py, #59): a 2020 shell's deck is told from a flat roof by it.
 POINT_TOPS_FILE = "point_tops_2020.tif"
-OPTIONAL_CACHE_FILES = (AERIAL_FILE, POINT_CLASSES_FILE, POINT_TOPS_FILE)
+# And per 0.5 m cell, the highest return classed as vegetation (3, 4, 5), in cm above the DTM (tools/point_classes.py,
+# #158): hedges and shrubs are drawn from it (hedges.py).
+VEG_TOPS_FILE = "veg_tops_2020.tif"
+OPTIONAL_CACHE_FILES = (AERIAL_FILE, POINT_CLASSES_FILE, POINT_TOPS_FILE, VEG_TOPS_FILE)
 RETRY_STATUS = {429, 500, 502, 503, 504}
 RETRIES = 6
 MAX_WAIT_S = 120.0

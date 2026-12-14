@@ -13,7 +13,7 @@ import numpy as np
 import shapely
 import trimesh
 
-from . import aerial, align, bridges, cars, floors, glb, ground, heightmap, inputs, meshes, osm, outlines, rail, roofs, routes, sources, steps, streets, textures, trees, viewpoints, water, world
+from . import aerial, align, bridges, cars, floors, glb, ground, hedges, heightmap, inputs, meshes, osm, outlines, rail, roofs, routes, sources, steps, streets, textures, trees, viewpoints, water, world
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -328,6 +328,16 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                                                             beyond=beyond, kerb_ground=kerb_ground)
     ground.wear(road_parts, region)  # the tarmac's wear in its vertex colours (#127)
     street_surfaces = shapely.union_all([street_plan.roads_near, street_plan.paved_near])  # not cut at the seam
+    # What trunks keep off: the track and platforms, every street surface drawn (carriageways, pavements and paths,
+    # #45, not just the carriageway's centreline width) and the water (#57); hedges too, and decks (#158).
+    clear = shapely.MultiPolygon(streets._polygons(shapely.union_all(
+        [g for g in (rail_ground, street_surfaces, water_near) if g is not None])))
+    hedge_parts, hedge_counts = hedges.build(
+        region, ways, drawn_roads, every_building, shapely.union_all([clear, *map(streets.deck_footprint, decks)]),
+        surface, world.nearby_regions(region, hedges.WINDOW_M))
+    if hedge_parts:  # #158: low vegetation's volumes, collision on (a hedge is a wall to the walker)
+        files["hedges"] = {**_export(hedge_parts, out / "hedges.glb", "Hedges"), **hedge_counts,
+                           "material": f"M_{hedges.MATERIAL}"}
     door_stats: dict = {}
     doors: dict = {}  # each drawn front door and its flight, which parked cars keep clear of (#157)
     drawn_ground = steps.DrawnGround(beyond, road_parts, (region.origin_e, region.origin_n))
@@ -367,11 +377,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                                public=street_plan.public_near, stats=door_stats, seen=seen,
                                choices=roof_choices, walls=wall_choices, drawn=drawn_ground, doors=doors),
         out / "buildings.glb", "Buildings")
-    # Trunks keep off the track and platforms, off every street surface drawn (carriageways, pavements and paths, #45,
-    # not just the carriageway's centreline width) and out of the water (#57).
-    tree_list = trees.detect(region, terrain, dsm, dsm_first, every_building, drawn_roads, surface,
-                             clear=shapely.MultiPolygon(streets._polygons(shapely.union_all(
-                                 [g for g in (rail_ground, street_surfaces, water_near) if g is not None]))))
+    tree_list = trees.detect(region, terrain, dsm, dsm_first, every_building, drawn_roads, surface, clear=clear)
     # Parked cars (#157): on drives, at kerbs and in car parks; the first slice's streets and car parks only. They
     # stand on the ground as drawn, the landmark roads' tarmac too (Nursery Lane is one; the steps' `drawn_ground`
     # reads roads.glb's alone)

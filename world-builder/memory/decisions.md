@@ -4967,3 +4967,70 @@ turns towards the side road past the node (17 of the 50 and part of 9: Shelduck 
 closed past its mouth). A mouth within 10 m of a split carries onto the next way's kerb (Harlands Mews). The model's
 16 m disk copies `_fillet`'s (town's to name, #169). None of these is on Nursery Lane (its junctions closed 10.06-10.2
 m past the drawn mouth). UNVERIFIED in Unreal until the importer's stand-ins draw it.
+
+## D158.2: Hedges and shrubs are the 2020 survey's low vegetation drawn as volumes in hedges.glb, each cell read from the raster of the region whose box holds it
+2026-12-14. #158. Town. `pipeline/vuckfield/hedges.py`; the input `veg_tops_2020.tif` (tools/point_classes.py: per
+0.5 m cell the highest return classed as vegetation, 3-5, in cm over the region's DTM; in the CI seed).
+- **Where** (on a window 20 m past the box): veg = the highest of each 2 x 2 cells, on a grid of blocks centred on the
+  cells' corners (nothing shifts); low vegetation is veg from 0.8 m with no block over 3.5 m within 1.5 m (a crown's
+  edge, which trees.py draws), or veg 0.5-3.5 m within 1.5 m of an OSM `barrier=hedge` (a trimmed hedge). Traced;
+  closed by 0.35 m, shrunk by the maximum's growth (0.25 m), opened by 0.35 m (strips under ~0.6 m and lone blocks
+  go); less what is kept clear (0.5 m round a building, 0.2 m round what trunks keep off: drawn roads + 0.5 m, street
+  surfaces, decks, water, rail), opened by 0.15 m (the cut's slivers); pieces under 4 m^2 dropped.
+- **Each cell from the raster of the region whose box holds it** (the region's own past the world's edge). Neighbours'
+  rasters disagree near their edges (each binned its points over its own DTM, whose gaps fill differently by where
+  the raster ends): 0-118 cells within 25 m of a seam, up to 1.07 m (budletts | ringles-cross); nursery-lane's DTM
+  reaches only 10 m past its box, so 14-60 % of its margin's cells are wrong. Read by owner, a seam's two regions see
+  one value.
+- **What is drawn:** each piece cut at the region's box, taking every corner the piece has within 1e-6 m of the box,
+  moved onto it (two neighbours' pieces differ by rounding: a corner one cut kept and the other lost left a rim edge
+  half shared, half walled, a 0.1 m slit at nursery-lane | ridgewood); then simplified (Douglas-Peucker 0.1 m) between
+  the points where its outline meets the box, which stay. The top at the drawn ground + the piece's height (veg in
+  it, carried to the nearest of its blocks past it, blurred a cell) on the terrain's triangles (`streets.conform`);
+  walls from the top's outline to 0.3 m under the ground (`streets._skirt`), none along the box where the neighbour
+  draws the hedge on past it (`hedges.beyond`: each region cuts the same pieces at its neighbours' boxes too, so it
+  knows). A piece's own edge on a seam (the blocks, shrunk, put edges on whole half metres), a piece reaching past it
+  too little for the neighbour to draw (5.8 cm, nursery-lane | harlands) and the world's edge are walled. A wall goes
+  in the tile of the top face it bounds.
+- **Material `M_hedge`** (`textures.SPECS["hedge"]`, opaque, 1 m tile): town's stand-in `textures._hedge` (textures'
+  leaves laid five times over a dark leaf-shadow green) until textures' photographed set (agreed on #158). UVs: the
+  top planar in metres in the world's phase (`streets._planar_uv`), the walls metres along the outline and up from
+  their foot.
+- **Manifest:** `files.hedges` = `_export`'s keys + `pieces`, `area_m2`, `material: "M_hedge"`; no `collision` key, so
+  collision is on (unreal, #158 comment 21:56); one node `Hedges_<k>` per 100 m tile of the BNG grid. No entry where a
+  region draws none.
+
+Why:
+- The first-return band (#158, session 24's probe) was a third crown halos, roof edges and cars; the survey's own
+  vegetation classes drop roof edges and fences, and on the 2009 photo ~15 of 24 sampled pieces in new-town were
+  shrubs or boundary hedges, 4 of the 6 on hard ground cleared by street surfaces.
+- Volumes from the cells: a hedge is as long, wide and tall as the survey saw it, and shrubs come with no second rule.
+- Every step is local (a few metres) but the area test and Douglas-Peucker, which read a whole piece or line: a piece
+  the window cuts runs 20 m past the box, far over 4 m^2; the outline is simplified only between its fixed points on
+  the box. So two regions draw a hedge across their seam to meet (test_hedges: synthetic and the built neighbours).
+- The keep-out is cut from the smoothed pieces (not from the cells first): one rule, exact to the centimetre, and the
+  heights near a street read the hedge's own cells.
+
+Rejected:
+- **Strips of the first-return band** (thin connected pieces): 1.35 km in nursery-lane, most of it gaps in woods.
+- **Cards along OSM hedge lines (instances):** a hedge varies in width and height; OSM maps 0.5 km in nursery-lane, the
+  survey sees ~14 km of outline.
+- **Simplifying the whole outline, then cutting:** Douglas-Peucker on a ring reads the whole ring and its start; two
+  windows give two outlines at the seam.
+- **Each region's own raster everywhere:** up to 1.07 m apart near seams (above).
+- **The 2 x 2 maximum on the cells' own grid:** it grows every piece half a cell south-east.
+- **No wall where the piece carries on past the box:** a piece whose own edge lies on the seam, or which reaches past
+  it by less than the neighbour's simplifying keeps, was left open there.
+
+Consequences:
+- The world: 1.91 M hedge triangles (24 % over the rest of the world's 7.97 M; walls 64 %: split where the outline
+  crosses the 2 m terrain triangles, as the top is), ~87 MB of glb, 821 meshes (one a tile holding a top). town-centre 462k triangles and 21 MB;
+  nursery-lane 776 pieces, 1.08 ha, 97k; harlands 207k; ridgewood 96k; new-town 149k; ~5-15 s a region. Tops without
+  the terrain's triangles on narrow pieces would roughly halve that: a follow-up if Unreal's frame time asks.
+- A new input file in every region's cache: every lane's regions rebuild once.
+- Back gardens fill with shrub masses (the Highlands estate from above): what the survey saw; how it looks is the
+  owner's. Hedges are not kept off front steps (25 places, 3.85 m^2) nor door aprons (~317 of 12,163 doors have one
+  0.3-0.8 m in front), and the closing fills a gap under ~1 m (a gate): #170.
+- `unreal/Scripts/cameras.py` and `pick_cameras.py` do not load hedges yet (unreal, #158).
+- The 2009 photo dates the check, not the hedges: the 2020 survey is what is drawn.
+- **UNVERIFIED** in Unreal; how it looks is the owner's.

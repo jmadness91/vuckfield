@@ -634,36 +634,48 @@ def test_point_tops_keep_the_highest_see_through_return(tmp_path):
     assert len(e) == 8 and sorted(set(e.tolist())) == [1.25, 1.75]
 
 
-def test_point_classes_make_writes_both_rasters_from_every_chunk(tmp_path, monkeypatch):
-    """#59: make() reads a point cloud chunk by chunk into both rasters; a top is a return of a pulse with more than one
-    return (its number of returns, not the return's own number), over the region's DTM."""
+def test_point_classes_make_writes_its_three_rasters_from_every_chunk(tmp_path, monkeypatch):
+    """#59: make() reads a point cloud chunk by chunk into the rasters; a top is a return of a pulse with more than one
+    return (its number of returns, not the return's own number), over the region's DTM. #158: and the vegetation's
+    tops, any return classed 3, 4 or 5, single or not."""
     from types import SimpleNamespace
 
     from vuckfield.terrain import Terrain
     laspy = pytest.importorskip("laspy")
     tool = _tool("point_classes")
-    monkeypatch.setattr(tool, "CHUNK", 2)  # four points, two chunks
+    monkeypatch.setattr(tool, "CHUNK", 2)  # five points, three chunks
     header = laspy.LasHeader(point_format=1, version="1.2")
     header.scales, header.offsets = np.array([0.01, 0.01, 0.01]), np.array([0.0, 0.0, 0.0])
     las = laspy.LasData(header)
-    las.x = np.array([1000.25, 1000.25, 1003.25, 1005.75])
-    las.y = np.array([2000.25, 2000.25, 2001.25, 2002.75])
-    las.z = np.array([13.0, 11.0, 12.0, 14.5])
-    las.classification = np.array([6, 2, 1, 5], np.uint8)
-    las.return_number = np.array([1, 2, 1, 3], np.uint8)       # the first of two; its last; a single; the last of three
-    las.number_of_returns = np.array([2, 2, 1, 3], np.uint8)
+    las.x = np.array([1000.25, 1000.25, 1003.25, 1005.75, 1007.25])
+    las.y = np.array([2000.25, 2000.25, 2001.25, 2002.75, 2004.25])
+    las.z = np.array([13.0, 11.0, 12.0, 14.5, 11.2])
+    las.classification = np.array([6, 2, 1, 5, 3], np.uint8)
+    las.return_number = np.array([1, 2, 1, 3, 1], np.uint8)  # the first of two; its last; a single; the last of three;
+    las.number_of_returns = np.array([2, 2, 1, 3, 1], np.uint8)  # a single (a low shrub's top)
     path = tmp_path / "t.las"
     las.write(path)
     region = SimpleNamespace(min_e=1000.0, min_n=2000.0, max_e=1010.0, max_n=2010.0)
     dtm = Terrain(np.full((200, 200), 10.0), 900.0, 2100.0, 1.0)
     out, tops_out = tmp_path / sources.POINT_CLASSES_FILE, tmp_path / sources.POINT_TOPS_FILE
-    assert tool.make(region, [path], out, tops_out, dtm) == 4
+    veg_out = tmp_path / sources.VEG_TOPS_FILE
+    assert tool.make(region, [path], out, tops_out, dtm, veg_out) == 5
     pc = outlines.PointClasses.from_geotiff(out)
     assert pc.at(1000.25, 2000.25) == outlines.BUILDING
     tops = outlines.PointTops.from_geotiff(tops_out)
     assert tops.bounds == outlines.PointClasses.from_geotiff(out).bounds
     assert tops.at(1000.25, 2000.25) == pytest.approx(3.0)       # the higher of the pulse's two returns
     assert tops.at(1003.25, 2001.25) == 0.0 and tops.at(1005.75, 2002.75) == pytest.approx(4.5)
+    assert tops.at(1007.25, 2004.25) == 0.0
+    veg = outlines.PointTops.from_geotiff(veg_out)
+    assert veg.bounds == tops.bounds
+    assert veg.at(1005.75, 2002.75) == pytest.approx(4.5) and veg.at(1007.25, 2004.25) == pytest.approx(1.2)
+    assert veg.at(1000.25, 2000.25) == 0.0 and veg.at(1003.25, 2001.25) == 0.0  # a building's, the ground's, class 1
+    import rasterio
+    with rasterio.open(veg_out) as ds:
+        assert ds.descriptions == ("vegetation_top_cm",) and "vegetation" in ds.tags()["band"]
+    with rasterio.open(tops_out) as ds:
+        assert ds.descriptions == ("see_through_top_cm",)
 
 
 def test_missing_or_stale_point_tops_are_said_and_fail_offline(tmp_path, monkeypatch, capsys):
