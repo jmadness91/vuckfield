@@ -1,6 +1,6 @@
 # Lane: textures
 
-Last updated: 2026-12-14 (session 15)
+Last updated: 2026-12-14 (session 16)
 Folder `c:\source\vuckfield-textures`, branch `lane/textures`. Owns surface textures (D70):
 `pipeline/vuckfield/textures.py`, `photos.py` (the CC0 sets, pinned), `ground.py` (the ground's vertex colours),
 `flags.py` (the flags laid along the street, D127.4), `markings.py` (road markings, #127 step 4: in streets.py's orbit,
@@ -14,30 +14,32 @@ buildings reviews changes to them. The crown prototypes (trees.py from `_radial_
 `world-builder/cameras/<issue>-<slug>.json`, committed with the change (D89); check them with `unreal\Scripts\cameras.py check <file>`.
 
 ## Now
-- **#158 step 1 is on main: 302ce38 (D158.1), 2026-12-14 03:25.** Photographed leaf cards (LeafSet024/019, fetched into
-  the shared cache) on 8 crown prototypes; broadleaf cards are clumps of sprays (`CLUMP_CLEAR` (-0.6, 0.2),
-  `CLUMP_TRIES` 1000); colours pinned (`LEAVES_MEAN`, `NEEDLES_MEAN`, `NEEDLE_COLOUR`). Reviews rv158 FAIL, aec5049 and
-  rv158c PASS-WITH-NOTES, all notes fixed. **UNVERIFIED** in Unreal: the -Quick that shoots `158-leaf-cards.json` (5
-  cameras) goes after buildings' #157 lands (coordinator); read its pairs. Preview (Blender, main | s13 | s15): s15
-  scratch `render\three\`. #158 comments 7685535096, 7686515079. Session 15 handed off at the coordinator's call.
-- Tools and the #156 drafts: `origin/wip/textures-s15-scripts`, folder `wip-textures-s15/` (also in s15 scratch):
-  `i156-draft.py`, `water_n.py`; `crownview.py` (`VARIANT` env overrides), `fill.py` (opaque share inside each crown's
-  outline), `prev.sh` + `prev158.py` (preview build, render_glb of the 5 cameras), `m9.py` (cost over every tree).
-  s14's on `wip/textures-158-scripts`. The 158 wip branches are deleted (squashed into 302ce38).
+- **#156 step 3 (D156.4) is ready on `wip/textures-156` (79f20cf + 862e105), NOT pushed: it waits for unreal.**
+  `T_water_N` (512 px over 4 m, ripples 0.1-4/3 m, k^-2.5, slopes rms 0.1, glTF convention) as `M_water`'s
+  `normalTexture`; `water.uv_m` east/south of world.json's origin as stored (trimesh writes 1 - v);
+  `files.water.flow.normal_tile_m` 4.0. Camera file `156-water-ripples.json` (4 views, passes check).
+  - Review rv156s3 FAIL (both fixed in 862e105 except the 2nd): (1) v ran north in the glb; (2) **unreal's
+    `_measure_materials` counts M_water (T_water_N, no T_water) as mismatched**: the next check would fail
+    "materials imported" in 8 regions. Asked unreal on #156 (comment 7687490896): want `T_x` only where the glb
+    material has a base colour map. **Push only after that lands on main.** Re-review of 862e105 was running at handoff.
+  - #156 comments: 7686922843 (the map, for unreal and town), 7687490896 (the ask). Unreal's `TileM` from the
+    manifest is on `wip/unreal-hedges-tilem` (4bd2018); then the AST/fake-unreal tie test may go.
+- **#158 step 1 on main: 302ce38 (D158.1).** UNVERIFIED until the -Quick that shoots `158-leaf-cards.json`.
+- Tools: `origin/wip/textures-s16-scripts` (`wip-textures-s16/`: ripples.py, prev156.py + variants.sh (re-texture a
+  built water.glb, render, ~15 s), pv156.sh (preview build from an archive), pvtest.sh, measure_*.py, mut_*.py);
+  s15's on `wip/textures-s15-scripts`. Previews: s16 scratch `r\built\pairs\` (the built water), `r\strip-bridge.jpg`.
 
-## Done this session (15)
-- #158: note 1 (colour targets pinned and named in the test; M1, M2 killed), push conditions, the clumps redone by
-  measure (`fill.py`: v3 0.74-0.80 of the outline, main 0.83-0.94, B 0.82-0.90; 100 cards: no denser, +31 % tris),
-  Blender preview, review rv158c (fake beech leaves at real proportions), gate (11 regions 9.8 min; pytest 2142 passed,
-  16.7 min), push. Took D158.1; town's hedges take D158.2+.
+## Done this session (16)
+- #156 step 3: look first (4 spectra in Blender, ~15 s each by re-texturing a built glb), code, tests (convention by
+  the slopes' curl, band ends over the 8-bit noise, power law; UVs in the exported glb), mutants 16/17 + 11/11 + 6/6
+  (A15 equivalent), gate build of 79f20cf (14.7 min, now stale), review FAIL, fixes, one-region rebuild (built test
+  passes), re-review. Two lessons (test what the file stores; a new material shape is a case for every lane's checks).
 
 ## Next
-1. #156: `T_water_N`, a ripple normal map 4 m a tile (`WATER_TILE_M`, = M_Water's `TileM`; write
-   `files.water.flow.normal_tile_m` in the manifest and tell unreal on #156). Drafts: `wip-textures-s15/i156-draft.py`
-   and `water_n.py` (FFT ripples 0.08-1 m, slopes rms 0.1, exactly periodic; trimesh's PNG about 240 KB). `NORMAL_ONLY`
-   (water keeps `meshes.COLOURS`; `_material` gives it `normalTexture`); water.py's `uv_m` in world phase (u = E - E0,
-   v = N0 - N from world.json's origin); tests with region origins off the 4 m grid; `untextured` stays.
-2. #159: `TEXCOORD_1` on terrain.glb (u density, v length) from ground.py's cover. Then #100 (ask buildings again on
+1. #156 step 3: on unreal's `_measure_materials` fix (and a re-review PASS): queue, rebase, `build changed` (every
+   region: town's #158 adds a cache file), full pytest, check, push; tell unreal and town on #156.
+2. #159: `TEXCOORD_1` on terrain.glb (u density, v length) from ground.py's cover (design: #159 comment by textures
+   s13; trimesh writes one UV set, so the second likely goes in through glb.py). Then #100 (ask buildings again on
    comment 7676762562), #93; town's rv143 notes (grass normal cache key; `kerb_uv`'s loop branch).
 - Review town's `M_hedge` stand-in when town asks on #158 (it rebases onto 302ce38's textures.py).
 - #127 step 4: read the -Quick's `127-markings-<sha>` pairs (5 mm paint, the red High Street) when they land.
