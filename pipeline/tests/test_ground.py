@@ -417,10 +417,9 @@ def _triangles_bng(m, r):
     return t, np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]) > 1e-9
 
 
-def _interpolated(m, r, e, n, values, off=False):
-    """Per-vertex `values` (v, k) at BNG points, interpolated over the mesh's triangle (seen from above) each lies in:
-    as the engine's ImpactUVCoords reads TEXCOORD_1 where a ray hits. (k_points, k); every point must be on the mesh,
-    or with `off`, NaN where one is not."""
+def _located(m, r, e, n, off=False):
+    """Where BNG points lie on the mesh seen from above: (the points on it, each one's triangle's corners (k, 3) and
+    their weights (k, 3)). Every point must be on the mesh, unless `off`."""
     t, flat = _triangles_bng(m, r)
     t, faces = t[flat], m.faces[flat]
     pi, ti = shapely.STRtree(shapely.polygons(np.concatenate([t, t[:, :1]], axis=1))).query(
@@ -432,15 +431,22 @@ def _interpolated(m, r, e, n, values, off=False):
     d = np.column_stack([e, n])[pi] - p0
     det = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
     w1, w2 = (d[:, 0] * b[:, 1] - d[:, 1] * b[:, 0]) / det, (a[:, 0] * d[:, 1] - a[:, 1] * d[:, 0]) / det
-    g = np.asarray(values, np.float64).reshape(len(m.vertices), -1)[faces[ti]]
-    out = np.full((len(e), g.shape[-1]), np.nan)
-    out[pi] = (1 - w1 - w2)[:, None] * g[:, 0] + w1[:, None] * g[:, 1] + w2[:, None] * g[:, 2]
+    return pi, faces[ti], np.column_stack([1 - w1 - w2, w1, w2])
+
+
+def _interpolated(m, located, values, count):
+    """Per-vertex `values` (v, k) at `count` located points (_located), interpolated over the triangle each lies in:
+    as the engine's ImpactUVCoords reads TEXCOORD_1 where a ray hits. (count, k), NaN off the mesh."""
+    pi, corners, w = located
+    v = np.asarray(values, np.float64).reshape(len(m.vertices), -1)
+    out = np.full((count, v.shape[1]), np.nan)
+    out[pi] = np.einsum("kj,kjl->kl", w, v[corners])
     return out
 
 
 def _ray_reads(m, r, e, n):
     """The terrain's grass as the scatter's ray reads it at BNG points (#159): (k, 2)."""
-    return _interpolated(m, r, e, n, m.vertex_attributes[meshes.GRASS_ATTRIBUTE])
+    return _interpolated(m, _located(m, r, e, n), m.vertex_attributes[meshes.GRASS_ATTRIBUTE], len(e))
 
 
 def test_the_scatter_reads_no_grass_anywhere_on_what_is_drawn_and_the_covers_past_the_triangles_it_touches():
@@ -624,13 +630,13 @@ INSIDE = ((0.7, 0.15, 0.15), (0.15, 0.7, 0.15), (0.15, 0.15, 0.7), (1 / 3, 1 / 3
 
 
 def _drawn_over_the_ground(d, r):
-    """BNG points (k, 2) on what a built region draws over its ground, from its glbs (#159), and what each is: every
-    triangle (seen from above, 1 cm across at least) of the streets, water, railway and road landmarks; the front
-    steps (M_paving in buildings.glb and the building landmarks); the walls' feet (their vertical triangles that reach
-    the ground, 5 cm inside); and the parked cars (cars.json, as the manifest gives their bodies)."""
-    terrain = trimesh.load(d / "terrain.glb", force="mesh", process=False)
+    """BNG points (k, 2) on what a built region draws over its ground, from its glbs (#159), what each is, and the
+    lowest height of a wall's triangle (NaN for the rest): every triangle (seen from above, 1 cm across at least) of
+    the streets, water, railway and road landmarks; the front steps (M_paving in buildings.glb and the building
+    landmarks); the walls' feet (their vertical triangles, a point 5 cm inside each: those that reach the ground are
+    the caller's to pick); and the parked cars (cars.json, as the manifest gives their bodies)."""
     roads = {f"landmark_{lm['id']}.glb" for lm in r.landmarks if lm["osm"].startswith("highway=")}
-    points, kinds = [], []
+    points, kinds, lows = [], [], []
     for f in sorted(d.glob("*.glb")):
         surface = f.name in {"roads.glb", "water.glb", "rail.glb"} | roads
         if not surface and f.name != "buildings.glb" and not f.name.startswith("landmark_"):
@@ -647,19 +653,16 @@ def _drawn_over_the_ground(d, r):
                 p = np.einsum("ij,kjl->kil", np.array(INSIDE), t[fat]).reshape(-1, 2)
                 points.append(p)
                 kinds += [f"{f.name}:{material}"] * len(p)
-            if not surface:  # the walls' feet: vertical triangles from the ground up, a point 5 cm in from each
+                lows.append(np.full(len(p), np.nan))
+            if not surface:  # the walls' feet: vertical triangles, a point 5 cm in from each
                 normal = np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])
                 length = np.linalg.norm(normal, axis=1)
                 upright = (length > 1e-6) & (np.abs(normal[:, 1]) < 1e-3 * np.maximum(length, 1e-9))
-                if not upright.any():
-                    continue
                 plan = normal[upright][:, [0, 2]] * [1, -1]
                 plan /= np.linalg.norm(plan, axis=1)[:, None]
-                foot = t[upright].mean(axis=1) - 0.05 * plan
-                ground = _interpolated(terrain, r, foot[:, 0], foot[:, 1], terrain.vertices[:, 1], off=True)[:, 0]
-                low = v[upright][:, :, 1].min(axis=1) < ground + 0.05  # NaN (off the terrain): not counted
-                points.append(foot[low])
-                kinds += [f"{f.name}:{material} wall foot"] * int(low.sum())
+                points.append(t[upright].mean(axis=1) - 0.05 * plan)
+                kinds += [f"{f.name}:{material} wall foot"] * int(upright.sum())
+                lows.append(v[upright][:, :, 1].min(axis=1))
     if (d / "cars.json").exists():
         manifest = json.loads((d / "manifest.json").read_text())
         bodies = manifest["cars"]["bodies"]
@@ -674,7 +677,8 @@ def _drawn_over_the_ground(d, r):
             for s, q in ((0, 0), (0.45, 0.45), (0.45, -0.45), (-0.45, 0.45), (-0.45, -0.45)):
                 points.append((centre + s * body["length_m"] * along + q * body["width_m"] * across)[None])
                 kinds.append("cars.json")
-    return np.concatenate(points), np.array(kinds), terrain
+                lows.append([np.nan])
+    return np.concatenate(points), np.array(kinds), np.concatenate(lows)
 
 
 @pytest.mark.parametrize("region_id", sorted(p.stem for p in REGIONS_DIR.glob("*.json")))
@@ -692,10 +696,16 @@ def test_built_terrain_grows_grass_and_the_scatter_reads_none_on_what_is_drawn_o
     assert grass.min() >= 0 and grass.max() <= 1
     assert 0.02 < (grass[:, 0] == 0).mean() < 0.9 and grass[:, 0].std() > 0.1 and grass[grass[:, 0] > 0, 1].std() > 0.05
     r = Region.load(region_id)
-    points, kinds, terrain = _drawn_over_the_ground(d, r)
-    reads = _interpolated(terrain, r, points[:, 0], points[:, 1], grass, off=True)[:, 0]
+    points, kinds, lows = _drawn_over_the_ground(d, r)
+    terrain = trimesh.load(d / "terrain.glb", force="mesh", process=False)
+    located = _located(terrain, r, points[:, 0], points[:, 1], off=True)
+    reads = _interpolated(terrain, located, grass, len(points))[:, 0]
+    ground = _interpolated(terrain, located, terrain.vertices[:, 1], len(points))[:, 0]
+    walls = ~np.isnan(lows)
     on = ~np.isnan(reads)  # past the region's terrain (a seam's or the world's edge): its neighbour's to judge
+    on[walls] &= lows[walls] < ground[walls] + 0.05  # a wall's foot: its triangles that reach the ground
     assert on.sum() > 10000 and {k.split(":")[0] for k in kinds[on]} >= {"roads.glb", "buildings.glb"}
+    assert on[walls].sum() > 1000
     green = on & (reads > 0)
     where = [(k, round(float(e), 2), round(float(n), 2)) for k, (e, n) in zip(kinds[green], points[green])]
     assert not where, (int(green.sum()), Counter(k for k, _, _ in where).most_common(), where[:5])
