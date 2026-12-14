@@ -499,6 +499,18 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-14 (town, #158): a decision renamed on a WIP branch (D158.1 -> D158.2, after textures took D158.1) came
   back doubled from the rebase: the union merge kept both headings (the third time after D32.1 and D59.2).
   check.py caught it. Rename a clashing ID after the rebase onto the other lane's, not before.
+  It came back again at the next rebase: the WIP commit that added the old heading is replayed each time. Squash a
+  branch whose history renamed a decision before rebasing it again (one commit, `git reset --soft <base>`).
+- 2026-12-14 (town, #158): squashing at the gate with `git reset --soft origin/main` read a ref that had moved during
+  the 13-min build (buildings' handoff 6280f56 had been fetched). The commit would have reverted their lane file
+  and lessons. It also left out the fixture I had copied but not staged. Name the commit you rebased onto (`git reset
+  --soft <sha>`), `git add` everything first, and read `git diff --stat <sha> HEAD` before going on. Also,
+  `git rebase --continue` with an editor strips a subject that starts with `#` as a comment: re-commit with `-F`.
+- 2026-12-14 (town, #158): a new solid moved existing cameras. With hedges counted as solid in the sight test,
+  front-hedges would have been swung 20 degrees and seam-hedge was NOT CLEAR, because each target lay past the
+  hedge the camera was for. Put `look` on the subject's face, on the same line (0.5 m past the first hit), so the
+  view does not change. Run the other lane's new `cameras.py` from its WIP branch with `--build` on a build that
+  draws the new layer.
 
 ## Buildings
 
