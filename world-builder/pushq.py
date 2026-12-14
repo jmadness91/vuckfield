@@ -23,8 +23,10 @@ pipeline change while it is still building and testing its own:
                                                          build_headless.ps1 only: the check's step, for `status`
 
 While a check's pipeline step runs (the editor shooting befores while the regions build), lanes do light work only.
-Once its Unreal step starts (levels, shots, walks: mostly GPU), builds at --jobs 2 and the full pytest may run beside
-it (D108.12, a trial: kept if the next -Full's Unreal step grows under 10 %); never Blender while the editor runs.
+Once its Unreal step starts (levels, shots, walks: mostly GPU), the push turn's holder may build at --jobs 2 and run
+the full pytest beside it; every other lane stays at --jobs 1 (D108.12, a trial: kept if the next -Full's Unreal step
+grows under 10 %; one lane, since two at --jobs 2 beside the editor held the CPU at 100 %, 2026-12-14). Never Blender
+while the editor runs.
 
 Docs-only pushes (lane files, STATE, decisions, lessons, cameras) never queue. A turn not renewed for HOLD_MAX_MIN is
 dropped by the next `wait`, `turn` or `status` (its holder stopped without `done`), with a line saying so; the holder
@@ -203,8 +205,8 @@ def describe_check(check: dict | None, editor: bool | None, alive: bool | None =
     what = f"-{check.get('tier') or '?'} on {check.get('sha') or '?'}"
     since = f"{check.get('phase')} step for {_age_min(check.get('since')):.0f} min"
     if check.get("phase") == "unreal":
-        return (f"unreal: check {what}, {since}: builds at --jobs 2 and the full pytest may run (D108.12); "
-                f"no Blender")
+        return (f"unreal: check {what}, {since}: the push turn's holder may build at --jobs 2 and run the full "
+                f"pytest (D108.12); every other lane builds at --jobs 1, targeted tests only; no Blender")
     return f"unreal: check {what}, {since}: light work only (build at --jobs 1, no full pytest, no Blender)"
 
 

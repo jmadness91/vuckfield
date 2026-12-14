@@ -26,7 +26,7 @@ def _check(phase, minutes_ago=1.0):
     return {"phase": phase, "since": _since(minutes_ago), "tier": "Full", "sha": "abc1234", "pid": 4242}
 
 
-LIGHT, BESIDE, STALE = "light work only", "builds at --jobs 2", "its run is gone"
+LIGHT, BESIDE, STALE = "light work only", "the push turn's holder may build at --jobs 2", "its run is gone"
 
 
 @pytest.mark.parametrize("phase, minutes_ago, editor, alive, want", [
