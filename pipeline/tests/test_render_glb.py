@@ -243,6 +243,9 @@ def test_a_spec_json_brings_its_level_viewpoints_and_cameras(build, tmp_path):
     p.write_text(json.dumps({"level": "world", "viewpoints": ["b--seam"], "cameras": []}))
     job = rg.plan(_args("--build", str(build), "--cameras-from", str(p)))
     assert [p["id"] for p in job["parts"]] == ["a", "b"] and job["level"] == "world"
+    assert rg.plan(_args("--build", str(build), "--cameras-from", str(p), "--camera-level", "world"))["level"] == "world"
+    with pytest.raises(rg.Problem, match="drop --camera-level"):  # its cameras are in its own level's frame
+        rg.plan(_args("--build", str(build), "--cameras-from", str(p), "--camera-level", "a"))
 
 
 def test_an_experiment_camera_string_round_trips(build):
@@ -257,8 +260,42 @@ def test_an_experiment_camera_string_round_trips(build):
                                 alone["level_origin_bng"]) == "c=100,200,5000,0.0,-90.0"
 
 
+def test_a_viewpoint_of_a_region_listed_later_is_read_in_its_own_level(build):
+    """b's seam with a loaded first is where the world's b--seam is, not 632 m off in a's frame."""
+    both = rg.plan(_args("--build", str(build), "--region", "a,b", "--viewpoint", "seam"))
+    world = rg.plan(_args("--build", str(build), "--world", "--viewpoint", "b--seam"))
+    assert both["level"] == "a" and both["cameras"][0]["location"] == pytest.approx(world["cameras"][0]["location"])
+    assert both["cameras"][0]["source"] == "viewpoint of b"
+
+
+def test_several_regions_take_a_camera_only_in_a_named_level(build):
+    """--camera with several --region is refused unless --camera-level names its frame (D108.12): world (L_uckfield,
+    world.json's origin) or a loaded region; one region, or --world, keeps its own level."""
+    cam = "c=100,200,5000,0,-90"
+    with pytest.raises(rg.Problem, match="--camera-level world"):
+        rg.plan(_args("--build", str(build), "--region", "a,b", "--camera", cam))
+    world = rg.plan(_args("--build", str(build), "--region", "b,a", "--camera-level", "world", "--camera", cam))
+    assert world["level"] == "world" and world["level_origin_bng"] == [547400.0, 120750.0]
+    assert world["cameras"][0]["bng"] == [547401.0, 120748.0, 50.0]
+    assert world["cameras"][0]["location"] == pytest.approx([1.0, -2.0, 50.0])
+    in_b = rg.plan(_args("--build", str(build), "--region", "a,b", "--camera-level", "b", "--camera", cam))
+    assert in_b["level"] == "b" and in_b["cameras"][0]["bng"] == [547401.0, 120398.0, 50.0]
+    assert rg.experiment_camera("c", in_b["cameras"][0]["location"], in_b["cameras"][0]["forward"],
+                                in_b["origin_bng"], in_b["level_origin_bng"]) == "c=100,200,5000,0.0,-90.0"
+    one = rg.plan(_args("--build", str(build), "--region", "a", "--camera", cam))
+    assert one["level"] == "a" and one["cameras"][0]["bng"] == [547601.0, 119798.0, 50.0]
+    in_a = rg.plan(_args("--build", str(build), "--world", "--camera-level", "a", "--camera", cam,
+                         "--viewpoint", "b--seam"))  # the world's viewpoints stay in the world's frame
+    seam = rg.plan(_args("--build", str(build), "--world", "--viewpoint", "b--seam"))["cameras"][0]
+    assert in_a["level"] == "a" and in_a["cameras"][1]["bng"] == [547601.0, 119798.0, 50.0]
+    assert in_a["cameras"][0]["bng"] == seam["bng"]
+    alone = rg.plan(_args("--build", str(build), "--region", "a,b", "--viewpoint", "street"))
+    assert alone["level"] == "a"  # no --camera: nothing to name
+
+
 @pytest.mark.parametrize("argv,match", [
     (("--viewpoint", "x"), "say what to load"),
+    (("--region", "a", "--camera-level", "b", "--camera", "c=1,2,3,4,5"), "a region loaded"),
     (("--region", "zzz", "--viewpoint", "x"), "not built"),
     (("--region", "a", "--viewpoint", "nope"), "no viewpoint 'nope'"),
     (("--region", "a"), "no cameras"),
