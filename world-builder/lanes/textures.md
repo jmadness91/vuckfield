@@ -1,6 +1,6 @@
 # Lane: textures
 
-Last updated: 2026-12-13 (session 14)
+Last updated: 2026-12-14 (session 15)
 Folder `c:\source\vuckfield-textures`, branch `lane/textures`. Owns surface textures (D70):
 `pipeline/vuckfield/textures.py`, `photos.py` (the CC0 sets, pinned), `ground.py` (the ground's vertex colours),
 `flags.py` (the flags laid along the street, D127.4), `markings.py` (road markings, #127 step 4: in streets.py's orbit,
@@ -14,56 +14,29 @@ buildings reviews changes to them. The crown prototypes (trees.py from `_radial_
 `world-builder/cameras/<issue>-<slug>.json`, committed with the change (D89); check them with `unreal\Scripts\cameras.py check <file>`.
 
 ## Now
-- **#158 step 1: parked at the pause on `origin/wip/textures-158b` (fb4e81d, on 12bdcc5), not pushed to main.** It is
-  s13's work (c5496d3, rebased; `wip/textures-158` keeps the pre-rebase copy: a rebased branch cannot go back to its
-  name without a force push) plus the broadleaf redo: `textures._spray` now lays clumps of sprays (`CLUMP_R`,
-  `CLUMP_CLEAR`, `CLUMP_TRIES`, `CLUMP_SPRAY_M`) thrown over the card's circle, joined to its foot by limbs.
-  Conifers, bands, `crown_variant` and detect's line are unchanged. The D158.1 draft is in s13's scratch `d158.md`
-  (its "Rejected" and "Consequences" need the clumps and the new leaf area). aec5049's re-review of c73e630:
-  PASS-WITH-NOTES, not pushable until note 1 and its push conditions are done; the clumps (57ec9e3, fb4e81d) unreviewed.
-- Tools: `origin/wip/textures-158-scripts`, folder `wip-textures-s14/`: `crownview.py` (a CPU ray-caster of single
-  crowns: trilinear mips, alpha cut at 0.5, sun shadows; no GPU slot), `sheet.py` (each card and its mips cut at 0.5,
-  measured), `opacity.py`, `cvall.sh` + `compose.py`. They read the leaf sets from s13's scratch `sets\`: re-point.
+- **#158 step 1 is on main: 302ce38 (D158.1), 2026-12-14 03:25.** Photographed leaf cards (LeafSet024/019, fetched into
+  the shared cache) on 8 crown prototypes; broadleaf cards are clumps of sprays (`CLUMP_CLEAR` (-0.6, 0.2),
+  `CLUMP_TRIES` 1000); colours pinned (`LEAVES_MEAN`, `NEEDLES_MEAN`, `NEEDLE_COLOUR`). Reviews rv158 FAIL, aec5049 and
+  rv158c PASS-WITH-NOTES, all notes fixed. Unverified in Unreal: needs a check of `158-leaf-cards.json` (5 cameras).
+  Preview (Blender, main | s13 | s15): s15 scratch `render\three\`. #158 comments 7685535096, 7686515079.
+- Tools: `origin/wip/textures-158-scripts` (s14's) plus s15 scratch `crownview.py` (`VARIANT` env overrides),
+  `fill.py` (opaque share inside each crown's outline), `prev.sh` (preview build + render_glb of the 5 cameras), `m9.py`.
 
-## Done this session (14)
-- #158 look-first, no Blender. The mip sheet at 64-128 px (a card 80-300 px on screen, 10-40 m) explains s13's plates:
-  each card is 1 connected piece with 0-4 holes at 64 px; main's procedural card 13 pieces, 22 holes.
-  - v2 (57ec9e3): clumps of one size, evenly spaced; 8-35 pieces at 128 px. Reads as foliage with sky between.
-  - v3 (fb4e81d): clump sizes 0.05-0.15 card widths, pinnate clumps; 15-41 pieces, 17-25 holes at 128 px. Large
-    clumps no longer read as one lobed leaf at 30 m.
-  - The cost: cover 0.20-0.27 a card (s13 0.36-0.47, main 0.48). Crowns draw 0.71-0.85 of main's opaque pixels
-    (s13 0.85-0.98); the small tall band is the thinnest.
-  - The renders are in the s14 scratch `cv\pairs-v2\`, `cv\pairs-v3\` (main | s13 | v2 and main | v2 | v3).
-- Read #156 (unreal's M_Water samples world XY / `TileM` 4 m and does not read the glb's UVs) and #159.
+## Done this session (15)
+- #158: note 1 (colour targets pinned and named in the test; M1, M2 killed), push conditions, the clumps redone by
+  measure (`fill.py`: v3 0.74-0.80 of the outline, main 0.83-0.94, B 0.82-0.90; 100 cards: no denser, +31 % tris),
+  Blender preview, review rv158c (fake beech leaves at real proportions), gate (11 regions 9.8 min; pytest 2142 passed,
+  16.7 min), push. Took D158.1; town's hedges take D158.2+.
 
 ## Next
-1. #158 step 1. **First, the re-review's note 1** (verdict: s13 scratch `rv158b-verdict.md`, every figure there): the
-   conifer colour moved. `_branch` pulls to `_opaque_mean(_needles())`, and the redrawn strip moved it (linear red
-   +31 %). Pin the target as a constant, main's linear mean (0.0137, 0.0406, 0.0223); test both needle cards
-   (procedural and photo) within about 2 % of it; rerun its mutants M1, M2. Then its push conditions: town's sign-off
-   on detect's line; post `BROADLEAF_REACH, CONIFER_REACH = 1.18, 1.06` on #158; the fixture's 8 `crown_kinds`;
-   D158.1 with notes 2e and 3's corrected figures (1.5 % not 2.7 %; the large-band tail: 331 trees over 1.5x, max
-   1.88x); the camera file's note 4. Then the broadleaf cards (no Blender until the coordinator gives a GPU slot):
-   - rebase `wip/textures-158b`; restore the tools from `wip/textures-158-scripts`;
-   - win back crown opacity to at least 0.9 of main's (`opacity.py`) while 128 px mips keep at least 10 pieces and
-     15 holes a card (`sheet.py`). Not yet rendered: more cards per crown (`BROADLEAF_CARDS` 76 to about 100-110,
-     the clumps keeping their gaps); then denser card middles (`CLUMP_TRIES`, `CLUMP_CLEAR[0]` about -0.5);
-     smaller cards only if plates show from below again;
-   - tests: `test_a_leaf_card_is_one_spray_...` fails (leaves_l covers 0.178 < 0.2 with the fake sets). Replace it
-     with the property: pieces and holes at a mip level, every leaf inside the circle (kept); then mutation checks;
-   - a Blender preview in a GPU slot (`prev158.py` + render_glb, the 5 cameras of `158-leaf-cards.json`), then the
-     reviewer on the redo, then the push steps:
-     `pushq join textures "#158 ...; fetches LeafSet024/019 into the shared cache (every worktree's regions go stale)"`,
-     `wait`; rebase; `tools/fetch_textures.py`, outside any Unreal run; `build changed --jobs 3`;
-     `cp build/regions/nursery-lane/manifest.json pipeline/tests/fixtures/nursery-lane.manifest.json`; append D158.1
-     (`decisions.py next 158` first, then `index`); full pytest, check, `turn`, push, `done`; tell town and unreal.
-   - If the redo stalls: the coordinator's option, the conifer sprays alone, broadleaves on main's procedural cards.
-2. #156: the water normal map (generated in textures.py; `M_water` gains `T_water_N` as its glb `normalTexture`),
-   tiling every 4 m to agree with M_Water's `TileM` (tell unreal on #156, or write the tile in the manifest); water.py's
-   `uv_m` in world phase (u = E - E0, v = N0 - N from world.json's origin) for the glb's own sake; tests with region
-   origins off the tile grid; `untextured` stays until unreal changes verify.py.
-3. #159: `TEXCOORD_1` on terrain.glb (u density, v length) from ground.py's cover. Then #100 (ask buildings again on
+1. #156: `T_water_N`, a ripple normal map 4 m a tile (`WATER_TILE_M`, = M_Water's `TileM`; write
+   `files.water.flow.normal_tile_m` in the manifest and tell unreal on #156). Draft: s15 scratch `i156-draft.py` and
+   `water_n.py` (FFT ripples 0.08-1 m, slopes rms 0.1, exactly periodic; trimesh's PNG about 240 KB). `NORMAL_ONLY`
+   (water keeps `meshes.COLOURS`; `_material` gives it `normalTexture`); water.py's `uv_m` in world phase (u = E - E0,
+   v = N0 - N from world.json's origin); tests with region origins off the 4 m grid; `untextured` stays.
+2. #159: `TEXCOORD_1` on terrain.glb (u density, v length) from ground.py's cover. Then #100 (ask buildings again on
    comment 7676762562), #93; town's rv143 notes (grass normal cache key; `kerb_uv`'s loop branch).
+- Review town's `M_hedge` stand-in when town asks on #158 (it rebases onto 302ce38's textures.py).
 - #127 step 4: read the -Quick's `127-markings-<sha>` pairs (5 mm paint, the red High Street) when they land.
 - Scratch files in the session scratchpad's `textures-s<n>\` (D108.6); candidate sets there too, never in data/cache.
 
