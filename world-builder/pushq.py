@@ -19,7 +19,7 @@ pipeline change while it is still building and testing its own:
     python world-builder/pushq.py done <lane>            leave the queue (pushed, or gave up): the next lane's turn
     python world-builder/pushq.py status                 who holds the turn, who waits, how long; and the Unreal check's
                                                          step, with what lanes may run beside it (D108.12)
-    python world-builder/pushq.py check pipeline|unreal|end [--tier T --sha S]
+    python world-builder/pushq.py check pipeline|unreal|end [--tier T --sha S --pid P]
                                                          build_headless.ps1 only: the check's step, for `status`
 
 While a check's pipeline step runs (the editor shooting befores while the regions build), lanes do light work only.
@@ -167,16 +167,38 @@ def unreal_running() -> bool | None:
     return "UnrealEditor.exe" in out
 
 
-def describe_check(check: dict | None, editor: bool | None) -> str:
-    """One line: the Unreal check's step and what lanes may run beside it (D108.12)."""
+def pid_alive(pid) -> bool | None:
+    """The process runs; None when it cannot be told (no pid, not Windows, tasklist failed)."""
+    if not pid or os.name != "nt":
+        return None
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/NH"], capture_output=True, text=True,
+                             timeout=30).stdout
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return f" {int(pid)} " in out
+
+
+# A recorded step older than this, with nothing to say its run is alive, ended without `check end`. The longest
+# pipeline step seen was 14.2 min (all 11 regions); a -Full's Unreal step ~36-46 min.
+STALE_MIN = {"pipeline": 60, "unreal": 120}
+
+
+def describe_check(check: dict | None, editor: bool | None, alive: bool | None = None) -> str:
+    """One line: the Unreal check's step and what lanes may run beside it (D108.12). `alive`: the recording
+    run's own process (build_headless.ps1's $PID, `check --pid`) still runs. A run that is not streamed builds its
+    pipeline step before the editor starts, so no editor in the pipeline step says nothing; the Unreal step always
+    has one."""
     if not check:
         if editor:
             return ("unreal: an editor runs with no check step recorded (an experiment, or a check from before "
                     "D108.12): light work only (build at --jobs 1, no full pytest, no Blender)")
         return "unreal: no check running"
-    if editor is False:
-        return (f"unreal: a check step was recorded ({check.get('phase')}, since {check.get('since')}) but no editor "
-                f"runs: it ended without `check end`; nothing held back")
+    phase = check.get("phase")
+    if alive is False or (alive is None and (
+            (phase == "unreal" and editor is False) or _age_min(check.get("since")) > STALE_MIN.get(phase, 60))):
+        return (f"unreal: a check step was recorded ({phase}, since {check.get('since')}) but its run is gone: it "
+                f"ended without `check end`; nothing held back")
     what = f"-{check.get('tier') or '?'} on {check.get('sha') or '?'}"
     since = f"{check.get('phase')} step for {_age_min(check.get('since')):.0f} min"
     if check.get("phase") == "unreal":
@@ -218,6 +240,7 @@ def main(argv: list[str]) -> int:
     c.add_argument("phase", choices=("pipeline", "unreal", "end"))
     c.add_argument("--tier")
     c.add_argument("--sha")
+    c.add_argument("--pid", type=int, help="the check's own process ($PID in build_headless.ps1)")
     args = ap.parse_args(argv)
 
     try:
@@ -241,7 +264,7 @@ def main(argv: list[str]) -> int:
             return 0
         old = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
         rec = {"phase": args.phase, "since": _now(), "tier": args.tier or old.get("tier"),
-               "sha": args.sha or old.get("sha")}
+               "sha": args.sha or old.get("sha"), "pid": args.pid or old.get("pid")}
         tmp = f.with_suffix(f".tmp-{uuid.uuid4().hex}")
         tmp.write_text(json.dumps(rec), encoding="utf-8")
         os.replace(tmp, f)
@@ -250,7 +273,8 @@ def main(argv: list[str]) -> int:
         state, said, _ = _update(common, lambda s: None)
         f = _check_file(common)
         check = json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
-        print("\n".join(said + [describe(state), describe_check(check, unreal_running())]))
+        alive = pid_alive(check.get("pid")) if check else None
+        print("\n".join(said + [describe(state), describe_check(check, unreal_running(), alive)]))
         return 0
     if args.cmd == "join":
         def join(s):
