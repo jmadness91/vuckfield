@@ -433,6 +433,7 @@ foreach ($phase in "pipeline", "unreal", "end") {
   Write-Host "exit code after ${phase}: $LASTEXITCODE"
 }
 $script:calls | ForEach-Object { Write-Host "python: $_" }
+Write-Host "pid: $PID"
 """
 
 
@@ -493,8 +494,10 @@ def test_each_step_calls_pushq_check_and_keeps_the_exit_code(tmp_path, switch, r
     out = _powershell(tmp_path, PS_HELPER, "-Ps1", str(HEADLESS), "-Switch", switch, "-RegionList", regions,
                       "-Git", git, "-Python", python)
     pushq = r"C:\repo\world-builder\pushq.py"
+    (pid,) = [l.split(": ")[1] for l in out.splitlines() if l.startswith("pid: ")]
+    assert int(pid) > 0  # the script's own process: pushq.py status calls a record stale once it has gone (D108.12)
     assert [l for l in out.splitlines() if l.startswith("python: ")] == [
-        f"python: -I {pushq} check pipeline --tier {tier} --sha {sha}",
+        f"python: -I {pushq} check pipeline --tier {tier} --sha {sha} --pid {pid}",
         f"python: -I {pushq} check unreal",
         f"python: -I {pushq} check end"]
     for phase in ("pipeline", "unreal", "end"):  # a failed record is said, and never changes the run's exit code
