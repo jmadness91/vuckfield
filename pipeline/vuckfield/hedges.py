@@ -24,7 +24,9 @@ past it, blurred by a cell), on the terrain's own triangles (streets.conform); w
 to SINK_M under the ground (streets' skirts), except along a seam, where the neighbour's hedge carries on; at the
 world's edge they close the hedge. Material M_hedge (textures.SPECS["hedge"]): the top's UVs planar in metres in the
 world's phase (as the tarmac's), the walls' in metres along the outline and up from their foot. One node per TILE_M
-tile of the BNG grid (Unreal makes each its own mesh).
+tile of the BNG grid (D158.3): Unreal makes each node its own asset, built and saved, about half a second each on top
+of its triangles' time, so 100 m tiles (821 meshes over the world) took ~7 of the -Quick's minutes in that alone;
+at 500 m a region holds 2 to 9 (69 in all), each still culled on its own.
 
 What parked cars keep off (#157, D157.2): the pieces as found, grown by COVER_M (the most the drawn outline strays
 from them), `build`'s third value. A drive is inferred from room, a hedge measured, so the drive gives way, as it does
@@ -62,7 +64,7 @@ MIN_AREA_M2 = 4.0
 SIMPLIFY_M = 0.1       # Douglas-Peucker tolerance of the drawn outline (inside CLEAR_OFF_M)
 COVER_M = SIMPLIFY_M + 1e-3  # the drawn outline lies within this of the piece found (and its corners snapped on the box)
 SINK_M = 0.3           # walls reach this far under the drawn ground
-TILE_M = 100.0         # one node per tile of the BNG grid this size
+TILE_M = 500.0         # one node per tile of the BNG grid this size (D158.3)
 QUAD_SEGS = 2          # the smoothing's arcs: segments a quarter circle
 MATERIAL = "hedge"
 EDGE_TOL_M = 1e-6      # a vertex this close to the box's edge lies on it

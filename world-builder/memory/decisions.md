@@ -5277,3 +5277,26 @@ Consequences:
   (0.34 m) glances off car 8 by 7 cm, parallel; expected to slide by, UNVERIFIED (asked of town and buildings).
 - UNVERIFIED in Unreal until a check runs it: the next -Quick or -Full imports and checks nursery-lane's cars, and
   `157-parked-cars.json` shoots them. The car pack (#160) replaces the shapes, not the placement or the check.
+## D158.3: Each region's hedges.glb holds one mesh a 500 m tile of the BNG grid
+2026-12-14. #158. Town. `hedges.TILE_M` 100 -> 500 m: one mesh (node `Hedges_<k>`) for each 500 m tile of the BNG
+grid that holds a top face's middle, each wall in the mesh of the top it bounds, as before. Amends D158.2's 100 m.
+Why: Unreal makes each mesh its own asset, built and saved. At 100 m the world had 821 hedge meshes, and they took
+~14 of the -Quick's 27 import minutes on f9847c4 (unreal, #158). From that run's town-centre (130 meshes, 462k
+triangles, 142 s) and ridgewood (81, 96k, 57 s), about 0.5 s a mesh plus 0.16 s a thousand triangles (two runs, two
+unknowns: an estimate): ~7 min of the 14 went per mesh. At 500 m the world has 69 (2 to 9 a region), so that part
+falls to well under a minute.
+Rejected:
+- **One mesh a region** (11 in all): no culling within a region's 1-2 km, for 1.9 M triangles; it saves only ~0.5 min
+  more.
+- **150 m cells** (the example on #158): ~400 meshes, still ~3.5 min in the per-mesh part.
+- **Fewer triangles too** (tops drawn without the terrain's triangles on narrow pieces, about half): the other ~5
+  minutes, but it changes what is drawn; a follow-up if import time or frame time asks for it.
+Consequences:
+- Same triangles, UVs and materials in every region (the set of faces compared against main's build: identical);
+  vertex normals change only at corners on the old 100 m lines (23,551), where a vertex's faces lay in two meshes and
+  each averaged its own side: 3,847 shading seams on the tops go (two normals at one point, median 8.3 degrees apart,
+  up to 107), none come; 866 stay, on the 500 m lines (review rv158).
+- Culling is coarser: up to ~136k triangles (town-centre's largest tile) are drawn whenever any of a 500 m tile is in
+  view; frame time not measured.
+- No camera file: nothing changes to see but those normals. `158-hedges.json`'s four cameras are placed as before
+  (cameras.py on the build). **UNVERIFIED** in Unreal: the next check re-imports every region's hedges.glb once.

@@ -535,6 +535,16 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-14 (town, #157): the reviewer I started at 06:05 ran a full pytest from 06:12 to 06:21, into the -Quick
   launched at 06:20; the coordinator's warning reached me only when the agent call returned (22 min later). Put the
   next check's launch time, or "none named: check `pushq.py status` before any full pytest", in every review brief.
+- 2026-12-14 (town, budletts' hall flags): a diagonal in a shot can be perspective. The -Full's village-hall view
+  showed the flags ending "on a diagonal", and my s27 handoff planned a fix for "9.5 degrees off square". Measured on
+  the drawn roads.glb, both ends lie at 101.0 degrees against a kerb at 9.1: 1.9 off square. The fix (a reach squared
+  to the street for every shop) would have changed 257 shops' flags for nothing. Measure the drawn outline against
+  the drawn kerb (`town-s28\hallplot2.py`, seconds) before planning the fix, and write the measure into the plan.
+- 2026-12-14 (town, #158 D158.3): a built test of how output is grouped read each mesh's tops; a mesh of walls alone
+  gave an empty read (NaN tile) and passed. The reviewer found it by regrouping the real triangles into fake builds
+  (~10 min; mutate.py's copy skips built tests): walls one tile over, or in a mesh of their own, all passed. Assert
+  that each group holds what the test reads, and give a grid test a fixture that crosses both axes (tiles by east
+  only survived every unit test until the fixture was turned a quarter).
 
 ## Buildings
 

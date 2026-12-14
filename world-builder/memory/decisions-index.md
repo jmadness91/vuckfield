@@ -155,3 +155,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D153.1** 2026-12-14: Storeys are counted over the door's sill on the ground alone, not over the paving drawn on it, where the door stays put
 - **D157.3** 2026-12-14: A parked car stands on its wheels: cars.json carries the wheel plane's height, pitch and roll
 - **D157.4** 2026-12-14: Parked cars are drawn by the importer as stand-ins of engine boxes and cylinders, on buildings' wheel plane, checked on the editor's own ground
+- **D158.3** 2026-12-14: Each region's hedges.glb holds one mesh a 500 m tile of the BNG grid

@@ -299,7 +299,8 @@ def test_simplifying_keeps_where_an_outline_meets_the_box():
     assert len(on) == 2 and len(xy) < 12  # the 0.013 m zigzag simplified away, the two points on the box kept
 
 
-def test_heights_and_walls_stand_on_the_drawn_ground_one_mesh_a_tile():
+def test_heights_and_walls_stand_on_the_drawn_ground_one_mesh_a_tile(monkeypatch):
+    monkeypatch.setattr(hedges, "TILE_M", 100.0)  # the tiling at 100 m, to keep the window small (D158.3: 500 m)
     region = Region(id="a", name="a", min_e=0, min_n=0, max_e=200, max_n=100, origin_e=100.3, origin_n=50.6,
                     mesh_spacing_m=2.0)  # an origin off the whole metre: the texture's phase is the world's
     win = _world(-20, -20, 220, 120)
@@ -366,9 +367,40 @@ def test_what_parked_cars_keep_off_covers_every_hedge_drawn_and_its_neighbours(m
     assert hedges.COVER_M == pytest.approx(hedges.SIMPLIFY_M + 1e-3)
 
 
-def test_each_wall_goes_in_the_mesh_of_the_top_it_bounds():
+def test_one_mesh_a_500_m_tile_of_the_bng_grid():
+    """D158.3 (#158): Unreal makes each mesh its own asset, so a region's hedges come in a few meshes, one a TILE_M
+    (500 m) tile of the BNG grid, by each top face's middle: not 100 m (821 meshes over the world), nor one a
+    region. The tiles are the grid's, whatever the region's origin (here 250.3 m east of the box's corner)."""
+    a = Region(id="a", name="a", min_e=0, min_n=0, max_e=1000, max_n=100, origin_e=250.3, origin_n=50.6,
+               mesh_spacing_m=2.0)
+    found = [shapely.box(e - 10, 40, e + 10, 42.5) for e in (100, 300, 500, 750)]  # across 100 m lines, the origin's
+    hs = hedges.Heights(-50, 150, np.full((4, 4), 1.5))                              # 250.3 and 750.3, and E 500
+    parts = hedges.hedge_meshes(hedges.drawn(found, a), a, _Slope(), hs)
+    assert hedges.TILE_M == 500.0 and len(parts) == 2
+    west = []
+    for m in parts:
+        v, f = _bng(m, a), np.asarray(m.faces)
+        middle = v[f[~_walls(m)]].mean(axis=1)[:, 0]
+        assert (middle < 500).all() or (middle > 500).all()
+        west.append((middle < 500).all())
+    m = parts[west.index(True)]
+    middle = _bng(m, a)[np.asarray(m.faces)[~_walls(m)]].mean(axis=1)[:, 0]
+    assert middle.min() < 100 < 300 < middle.max() < 500  # the pieces at E 100 and 300, and half the one at 500
+    # turned a quarter: the tiles' north lines as well
+    b = Region(id="b", name="b", min_e=0, min_n=0, max_e=100, max_n=1000, origin_e=50.6, origin_n=250.3,
+               mesh_spacing_m=2.0)
+    found = [shapely.box(40, n - 10, 42.5, n + 10) for n in (100, 300, 500, 750)]
+    parts = hedges.hedge_meshes(hedges.drawn(found, b), b, _Slope(), hs)
+    assert len(parts) == 2
+    for m in parts:
+        middle = _bng(m, b)[np.asarray(m.faces)[~_walls(m)]].mean(axis=1)[:, 1]
+        assert (middle < 500).all() or (middle > 500).all()
+
+
+def test_each_wall_goes_in_the_mesh_of_the_top_it_bounds(monkeypatch):
     """Also a wall standing on a tile's edge (E 100, the edge of a top in the west tile), and where a seam drops some
     of the walls (the west neighbour draws on past E 0)."""
+    monkeypatch.setattr(hedges, "TILE_M", 100.0)  # the tiling at 100 m (D158.3: 500 m)
     a, west = _region("a", 0, 0, 200, 100), _region("w", -100, 0, 0, 100)
     found = [shapely.box(-10, 50, 120, 52.5),  # out of the west seam and across E 100
              shapely.box(90, 70, 100, 72.5),   # its east edge on E 100
@@ -446,6 +478,36 @@ def test_built_hedges_face_out_each_tile_holding_a_top():
         past = shapely.points(tri[wall][:, :, :2].mean(axis=1) + 0.005 * out)
         hits = shapely.STRtree(shapely.polygons(tri[~wall][:, :, :2])).query(past, predicate="within")
         assert len(np.unique(hits[0])) == 0, f"{rid}: {len(np.unique(hits[0]))} walls with the hedge's top past them"
+
+
+def test_built_hedges_hold_one_mesh_a_tile_of_the_500_m_grid():
+    """D158.3 (#158, unreal's ask): Unreal makes each mesh of hedges.glb its own asset, ~0.5 s each on top of its
+    triangles' time; 100 m tiles made 821 over the world. Over every built region: each mesh's tops lie in one TILE_M
+    tile of the BNG grid (a top face's middle, within a millimetre of its edge for float32), no two meshes in one."""
+    assert hedges.TILE_M == 500.0
+    ids = [rid for rid in world.load_definition()["regions"]
+           if regions.built(rid) and "hedges" in regions.manifest(rid)["files"]]
+    if not ids:
+        pytest.skip("no built region draws hedges")
+    counts = {}
+    for rid in ids:
+        m = regions.manifest(rid)
+        o = m["coordinates"]["origin_bng"]
+        scene = trimesh.load(regions.path(rid) / m["files"]["hedges"]["file"], force="scene")
+        seen = set()
+        for g in scene.dump():
+            assert (~_walls(g)).any(), f"{rid}: a mesh with walls and no top"  # each wall with the top it bounds
+            v = np.asarray(g.vertices, dtype=np.float64)
+            bng = np.column_stack([v[:, 0] + o["e"], -v[:, 2] + o["n"]])
+            mid = bng[np.asarray(g.faces)[~_walls(g)]].mean(axis=1)
+            cell = np.floor(mid / hedges.TILE_M)
+            first = tuple(np.median(cell, axis=0))
+            off = np.abs(mid - (np.array(first) + 0.5) * hedges.TILE_M).max(axis=1) - hedges.TILE_M / 2
+            assert (off < 1e-3).all(), f"{rid}: a mesh's tops in {len(np.unique(cell, axis=0))} tiles"
+            assert first not in seen, f"{rid}: two meshes in tile {first}"
+            seen.add(first)
+        counts[rid] = len(seen)
+    print("hedges.glb meshes:", counts)
 
 
 def _neighbours():
