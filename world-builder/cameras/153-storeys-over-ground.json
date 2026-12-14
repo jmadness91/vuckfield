@@ -1,0 +1,23 @@
+{
+  "issue": 153,
+  "lane": "buildings",
+  "what": "#153 (D153.1): a building's storeys are counted over its door's sill on the ground alone, not over the paving drawn at its door, where its door stays put; 27 buildings change, 9 gaining a top row of windows, 16 falling to storeys of about 2.0 m (a low wing's second row); no door's foot, floor, sill or flight moves, though 15 doors are shorter with their storey",
+  "cameras": [
+    {"id": "high-street-194", "from": "547326.4,121383.8,1.7", "look": "547333.0,121382.5,4.0",
+     "note": "town-centre 424171391, 194-196 High Street, from the west: four rows of windows over its door (three on main), the door 0.27 m shorter"},
+    {"id": "north-row-15", "from": "547385.1,121768.7,1.7", "look": "547391.5,121778.8,3.0",
+     "note": "town-centre 580932596, 15 North Row, from the south-west: a first-floor row on its low wing (one row on main), storeys of 2.06 m, the 2.85 m door now 2.1 m; its party-wall neighbour's rows now match"},
+    {"id": "mount-pleasant-3", "from": "547355.2,120766.7,1.7", "look": "547367.2,120766.5,3.0",
+     "note": "town-centre 532556917, 3 Mount Pleasant, from the west: two rows (one on main)"},
+    {"id": "framfield-89", "from": "547726.2,120698.4,1.7", "look": "547724.0,120710.2,4.0",
+     "note": "town-centre 459236759, 89 Framfield Road, from the street to the south: three rows (two on main); its neighbour keeps two"},
+    {"id": "new-road-32", "from": "547926.9,119529.1,1.7", "look": "547921.0,119539.5,4.0",
+     "note": "harlands 452836119, 32 New Road, from the south-east: three rows (two on main); its neighbour keeps two"},
+    {"id": "lewes-road-15-16", "from": "547526.6,119498.3,1.7", "look": "547538.6,119498.3,3.0",
+     "note": "ridgewood 462396012 and 462396013, 15 and 16 Lewes Road (tile-hung semis), from the west: 15 has two rows of 2.02 m storeys and a 1.97 m door (one row, 3.4 m storeys, a 2.85 m door on main); 16 is as on main, so the pair no longer match"},
+    {"id": "maltmead-cottage", "from": "547360.6,121131.7,1.7", "look": "547359.7,121118.7,2.5",
+     "note": "town-centre 676049742, Maltmead Cottage (weatherboarded bungalow), from the north: a second row on its 3.99 m wing (one on main); its party-wall neighbour 441743636 keeps one"},
+    {"id": "the-dene-44-46", "from": "547976.0,122107.5,1.7", "look": "547984.2,122099.0,3.5",
+     "note": "ringles-cross 483077947-49, 44-46 The Dene, from the north-west: their storeys fall to about 2.0 m (a low wing's second row), so the main wings' windows and courses are drawn about 26 % shorter than on main"}
+  ]
+}

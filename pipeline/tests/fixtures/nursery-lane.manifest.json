@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "region": "nursery-lane",
   "name": "Nursery Lane to The Highlands",
-  "built_at": "2026-12-14T05:06:02+00:00",
+  "built_at": "2026-12-14T06:14:52+00:00",
   "coordinates": {
     "units": "metres",
     "convention": "glTF y-up: +x east, +y up (metres above Ordnance Datum), +z south",
@@ -169,6 +169,8 @@
     "front_doors_walled": 0,
     "front_doors_rebayed": 0,
     "doors_on_terrain": 0,
+    "storeys_recounted": 19,
+    "storeys_recount_refused": 2,
     "front_doors_over_ground": 58,
     "front_steps": 57,
     "front_steps_short": 3,

@@ -1194,7 +1194,9 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
     on its front wall (front_door), a shop its shopfronts only on walls facing a street (one drawing none: a front
     door as a house, unless a blank band, #148), and both count their storeys from the ground at the front (#0026).
     stats: gets "front_doors", the doors drawn, and "doors_kept_low", those whose sill could not rise to the ground
-    across them (`door_ground`); "shopfronts", the buildings drawing one. seen: roofs seen in the aerial photo by
+    across them (`door_ground`); "shopfronts", the buildings drawing one; "storeys_recounted", those whose storeys are
+    counted over their door's sill on the bare ground, under their floor, and "storeys_recount_refused", those kept as
+    they were because that moved their door (#153). seen: roofs seen in the aerial photo by
     way id (roof_choice). choices: roof materials by way id (roof_choices: semis matched, #63);
     a way not in it takes its own roof_choice. walls: wall kinds by way id (wall_choices: semis matched); a way not in
     it takes its own wall_material. drawn: the ground as drawn, streets on the terrain (steps.DrawnGround), which front
@@ -1226,6 +1228,7 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
 
     outlines = [w.polygon() for w in ways]
     near_tree, flights = shapely.STRtree(outlines), []
+    bare = None if drawn is None else steps.DrawnGround(drawn.ground, [], (ox, oy))  # the ground with no street on it
 
     for k, way in enumerate(ways):
         # The ground along every wall, not just at the corners: it dips between them (a 0.5 m gap under the Police
@@ -1243,12 +1246,13 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
         door = None if shop else front
         wall = override or walls.get(way.id) or wall_material(way, roof, shops)
 
-        def parts(floor, at=None):  # the building drawn with its floor at `floor`, its door at `at` (default `door`)
+        def parts(floor, at=None, count=None):  # the building drawn with its floor at `floor`, its door at `at`
+            # (default `door`); its storeys counted over `count` (default its floor, #153)
             return roofs.building_part_groups(way.polygon(), roof, base, (ox, oy), floor_z=floor, facade=facade,
                                               shop_band=textures.SHOP_BAND_M if shop else None,
                                               street_wall=street_wall if street is not None else None,
                                               door=door if at is None else at, clad=wall in textures.UPPER,
-                                              wall_ground=wall_ground if facade else None)
+                                              wall_ground=wall_ground if facade else None, count_from=count)
         g = parts(floor_z)
         # #148: a shop draws its shopfronts only on the walls facing a street of wings tall enough for the shop band.
         # One that draws none, and has no band at all (one storey: Maximum Diner, Millets) or a wall facing a street
@@ -1331,6 +1335,23 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                 standing = [x for x in standing if x[0] >= -1e-6]
                 if standing:
                     _, floor_z, g = min(standing, key=lambda x: x[0])
+            # #153: its storeys are counted over the sill its door would have on the ground alone, not over the paving
+            # drawn on it (its floor stays there): 0.15 m of paving before a door turned a row of windows in 24 of
+            # town-centre's 1,968 buildings, 171 Framfield Road's when #97 took the paving away. Only where its door
+            # stays put: the new storey height can part the walls its door's bay ran over (their heads no longer alike,
+            # roofs._door_on_run) and move the door to another bay, off the ground its floor and flight were found on
+            # (nursery-lane 452763465: 2.75 m along its wall, the flight of 1.95 m under it lost).
+            if bare is not None and len(g["door"].faces):
+                count = sill_of(g, bare)
+                if count < floor_z - 1e-6:
+                    recounted = parts(floor_z, count=count)
+                    stays = len(recounted["door"].faces) and np.allclose(
+                        recounted["door"].verts[:2, :2], g["door"].verts[:2, :2], rtol=0.0, atol=1e-6)
+                    if stays:
+                        g = recounted
+                    if stats is not None:
+                        key = "storeys_recounted" if stays else "storeys_recount_refused"
+                        stats[key] = stats.get(key, 0) + 1
         groups.setdefault(wall, []).append(g["plain"])
         if len(g["ground"].faces):  # a clad house's plain walls below its first floor: its ground storey's brick (#84)
             groups.setdefault(textures.ground_wall(wall), []).append(g["ground"])

@@ -5163,3 +5163,45 @@ Consequences:
 - A drive crossing a seam is cut at the box with no skirt there, and the neighbour does not draw the rest: none lies
   within 80 m of a seam today; the town-wide step must hand such drives over (buildings' D157.1 list).
 - **UNVERIFIED** in Unreal (M_drive is a new material, T_drive its texture); how it looks is the owner's.
+## D153.1: Storeys are counted over the door's sill on the ground alone, not over the paving drawn on it, where the door stays put
+2026-12-14. #153. A building's floor stays on the ground as drawn at its door (#94: paving and D83's clearance
+included), but how many storeys its walls hold is read over the sill its door would have on the ground alone (the
+terrain across the door and over a doorstep in front, D74's raised ground included; no street surface): where that
+sill is under the floor, `building_meshes` redraws the building with `building_part_groups(count_from=)`, and
+`roofs._building_storey` / `_storey_height` count round((eaves + lift) / STOREY_M) rows, fitted under the eaves over
+the floor. A floor under that sill (a door kept low, #73) counts over the floor, as before. The recount is kept only
+where its door's foot is where it was (to 1e-6 m): a new storey height moves the door's head, and with it which of a
+wall's pieces are alike enough for a bay across them (`roofs._door_on_run`), so the door can go to another bay, off
+the ground its floor and flight were found on. The manifest counts both (`storeys_recounted`,
+`storeys_recount_refused`).
+Why: 171 Framfield Road (town-centre 459236795) had two rows of windows on 0.15 m of paving (its front wing's 6.88 m
+eaves stood 6.73 m over a sill on it: round(2.49)) and three when #97 took the paving away (round(2.55)): how many rows
+a house has must not hang on the paving in front of its door. On a capture of town-centre's building_meshes inputs
+(1,968 buildings), lifting the paving 0.15 m changed 24 buildings' rows under the old count and 3 under s21's ungated
+recount (459236749, 459236771, 580932596: low wings at the 2.0 m storey clamp, whose eaves really are lower over the
+raised floor; not re-measured with the gate, whose 12 refused buildings keep the old count). Over the 11 regions'
+captures (`buildings-s24\probe_gate2.py`): 596 buildings' bare sill is under their floor (by 0.04 to 0.20 m where
+kept); 584 recounts keep their door's foot bit for bit; 12 would move it 0.001 to 2.66 m (nursery-lane 452763465,
+School Cottage: 2.66 m along its wall, the 1.95 m flight under it lost), refused. Against main's build, 27 buildings'
+triangles or UVs change (town-centre 15, ringles-cross 5, harlands 2, budletts 2, west-park, ridgewood and forge-rise 1
+each; `buildings-s24\diff153.py`, confirmed by the review's own diff), each door's foot, sill and flight where it was.
+Rejected: counting over the terrain at the door's point (43 buildings changed against main, 42 gaining a row and 1
+losing one, and 4 still flipped with the paving lifted); moving the floor off the paving (the door would stand under
+it, #94's buried sills); the recount kept wherever it moves the door (s21's first cut: 12 doors moved, two flights
+lost, nursery-lane 452763465's and new-town 457744538's), or the sill loop rerun after it (a door can then bounce
+between floors and counts).
+Consequences:
+- 9 buildings gain a top row of windows: 194-196 High Street 3 to 4; 15 North Row, 3 Mount Pleasant, ringles-cross
+  579032406, 15 Lewes Road (ridgewood 462396012, tile-hung) and Maltmead Cottage (town-centre 676049742, weatherboard)
+  1 to 2; 89 Framfield Road, 32 New Road and 52 Baxendale Way 2 to 3. 25 of the 27 gain a row on some wing, none
+  loses one; 2 change only their storey height.
+- 16 of the 27 fall to the storey's floor (2.0 to 2.09 m, from 2.29 to 3.4 m): a low wing whose eaves stand 3.88 to
+  4.04 m over the floor gains a second row, so their windows and courses are drawn about 26 % shorter than at
+  STOREY_M. Party-wall rows split in 5 pairs (89 Framfield Road, 32 New Road, 52 Baxendale Way, 15 Lewes Road,
+  Maltmead Cottage) and join in 2 (15 North Row, 3 Mount Pleasant). A looks call for the owner, on the cameras.
+- 15 doors drop with their storey and none rises: 14 to DOOR_STOREY_M's 2.093 m (from 2.13 to 2.85 m: 15 North Row's
+  2.85 m door was oversized); 15 Lewes Road's to 1.97 m, under it (doors under 2.093 m: 104 to 105).
+- No door's foot, floor, sill or flight moves. Revisit if a refused building's rows read wrong: its door would need
+  its bay chosen under the new count and its sill found again. UNVERIFIED in Unreal until the next check shoots
+  `153-storeys-over-ground.json`.
+

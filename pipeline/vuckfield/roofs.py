@@ -1209,25 +1209,29 @@ def _bays(length: float) -> tuple[int, float]:
     return n, margin
 
 
-def _storey_height(eave: float) -> float:
+def _storey_height(eave: float, lift: float = 0.0) -> float:
     """A building's storey height (#80): its main wing's eaves `eave` metres over its floor, as whole storeys of about
-    STOREY_M, so that wing's top row of windows ends under its roof; within STOREY_RANGE_M."""
+    STOREY_M, so that wing's top row of windows ends under its roof; within STOREY_RANGE_M. How many storeys is read
+    over the ground they are counted from, `lift` metres below the floor (#153: the paving a door's sill stands on is
+    no storey's)."""
     from . import textures
-    n = round(eave / textures.STOREY_M)
+    n = round((eave + lift) / textures.STOREY_M)
     return textures.STOREY_M if n < 1 else min(max(eave / n, STOREY_RANGE_M[0]), STOREY_RANGE_M[1])
 
 
-def _building_storey(wings: list[tuple[float, float]]) -> float:
+def _building_storey(wings: list[tuple[float, float]], lift: float = 0.0) -> float:
     """A building's one storey height (#80) from its wings' (eaves over where their storeys start, weight: roof
     area). Each wing alone would take _storey_height (whole storeys of about STOREY_M filling it, its rows of windows
     round(eaves / STOREY_M)). Of those heights, the ones that just fit each wing's rows, and STOREY_M, the one that
     costs least: for each wing, by its weight, the rows it gains or loses plus how far its storey (and bricks) move
     from its own, as a share; a wing too low for one row at it keeps a storey of its own (storey_of), at a cost of
-    one. Taking the main wing's alone (the first version) cost 1,020 wings in 901 buildings a row of windows (review)."""
+    one. Taking the main wing's alone (the first version) cost 1,020 wings in 901 buildings a row of windows (review).
+    lift (#153): how far the floor stands above the ground the rows are counted over: each wing's rows are
+    round((eaves + lift) / STOREY_M), fitted under its eaves over the floor."""
     from . import textures
     lo, hi = STOREY_RANGE_M
     lintel = textures.WINDOW_REACH["y"][1] / textures.STOREY_M
-    own = [(e, w, round(e / textures.STOREY_M), _storey_height(e)) for e, w in wings]
+    own = [(e, w, round((e + lift) / textures.STOREY_M), _storey_height(e, lift)) for e, w in wings]
     own = [(e, w, n, s) for e, w, n, s in own if n >= 1]
     if not own:
         return textures.STOREY_M
@@ -1963,13 +1967,14 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
                          floor_z: float | None = None, facade: bool = False,
                          shop_band: float | None = None, street_wall=None,
                          door: tuple[float, float] | None = None, clad: bool = False,
-                         wall_ground=None) -> dict[str, Part]:
+                         wall_ground=None, count_from: float | None = None) -> dict[str, Part]:
     """Parts by role for a footprint in BNG metres, in local metres (minus origin): 'plain' walls (and the
     floor), 'facade' walls (windows: UVs in bays x storeys), 'shopfront' walls (UVs in bays x shop band),
     'roof' (pitched) and 'roof_flat' (flat pieces: felt). Without `facade`, every wall is plain, as before facades
-    existed. floor_z: ground level, where storeys are counted from (base is below it: buildings are sunk into the
-    terrain; the wall below the floor is plain, #83). street_wall(p0, p1) (local metres): does this wall face a street
-    (shopfronts only go there; default all). door: a point (BNG) on the wall that gets the front door (#0026). clad:
+    existed. floor_z: ground level, where storeys start (base is below it: buildings are sunk into the
+    terrain; the wall below the floor is plain, #83). count_from (#153; default floor_z): the ground how many storeys
+    there are is read over; they are drawn from the floor all the same, as many as that reads, under the eaves.
+    street_wall(p0, p1) (local metres): does this wall face a street (shopfronts only go there; default all). door: a point (BNG) on the wall that gets the front door (#0026). clad:
     plain walls below the first floor are 'ground' (#84: a clad house's ground storey is brick, its cladding above). A
     complex roof's wings each get their own eave line; where one wing's roof stands above its neighbour's, a plain wall
     closes the step. Every wall's texture is at one scale (#80): bays of BAY_M, one storey height per building.
@@ -2000,7 +2005,8 @@ def building_part_groups(footprint: Polygon, roof: Roof, base: float, origin: tu
         area: dict[int, float] = {}
         for face, _, k in faces:
             area[k] = area.get(k, 0.0) + face.area
-        storey = _building_storey([(eaves[k] - start_of(k), area[k]) for k in sorted(area)])
+        storey = _building_storey([(eaves[k] - start_of(k), area[k]) for k in sorted(area)],
+                                  0.0 if count_from is None else floor_z - count_from)
     ground_top = floor_z + storey if clad else None
 
     def storey_of(k):

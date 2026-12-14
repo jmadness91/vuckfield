@@ -1294,6 +1294,156 @@ def test_a_door_onto_paving_stands_on_the_paving():
     assert stats["front_doors"] == 1 and not stats.get("front_doors_over_ground")  # on the paving: no step
 
 
+def _window_rows(p):
+    """The rows of windows a facade draws: its v counts storeys from the floor (#83), and a row is drawn where its
+    lintel fits."""
+    f = next(m for n, m in p.items() if n.startswith("M_facade_"))
+    lintel = textures.WINDOW_REACH["y"][1] / textures.STOREY_M
+    return int(math.floor(f.visual.uv[:, 1].max() - lintel + 1 + 1e-6))
+
+
+@pytest.mark.parametrize("eave, rows", [(6.85, 3), (6.65, 2), (4.1, 2), (3.95, 1)])  # 2.54, 2.46, 1.52, 1.46 storeys
+def test_a_house_counts_its_storeys_over_the_ground_not_over_the_paving_at_its_door(eave, rows):
+    """#153: the floor stands on the ground as drawn, paving included (#94), and the storeys were counted over that
+    floor, so the paving under a door moved a row of windows wherever the eaves stand near half a storey: 171
+    Framfield Road's 6.88 m front wing had two rows on the paving (6.73 m over its sill, round(2.49) storeys) and three
+    when #97 took that paving away. They are counted over the sill the door would have on the ground alone now: the
+    floor, and the rows drawn from it, stay on the paving, as many as the ground reads."""
+    from vuckfield import steps
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND, eave, 3.0, "lidar")}
+
+    def drawn_on(paving):
+        stats = {}
+        p = {m.visual.material.name: m for m in meshes.building_meshes(
+            [way], region(), surface(), fitted, street=STREET_SOUTH, stats=stats,
+            drawn=steps.DrawnGround(surface(), paving, (50.0, 50.0)))}
+        return _door_sill(p), _window_rows(p), {k: v for k, v in stats.items() if k.startswith("storeys_")}
+    assert drawn_on([]) == (pytest.approx(GROUND), rows, {})
+    paved = drawn_on([_paved(30.0, 34.0, 62.0, 40.0, GROUND + 0.15)])
+    # on the paving (D83's clearance), the same rows; its door stays, so the recount is kept (the manifest counts it)
+    assert paved == (pytest.approx(GROUND + 0.15 + 0.03), rows, {"storeys_recounted": 1})
+
+
+def test_the_storeys_are_read_over_the_ground_they_are_counted_from_and_fitted_over_the_floor():
+    """#153 at the storey's choice: eaves 6.67 m over a floor that stands 0.18 m over the ground they are counted from
+    are 2.54 storeys there (three rows, fitted under the eaves: three storeys of 2.22 m); over the floor alone, 2.47
+    (two)."""
+    h = roofs._building_storey([(6.67, 1.0)], 0.18)
+    assert roofs._storeys(6.67, h) == 3 and h == pytest.approx(6.67 / 3)
+    assert roofs._storeys(6.67, roofs._building_storey([(6.67, 1.0)])) == 2
+    assert roofs._storey_height(6.67, 0.18) == pytest.approx(6.67 / 3)
+    assert roofs._storey_height(6.67) == pytest.approx(6.67 / 2)
+    lintel = textures.WINDOW_REACH["y"][1] / textures.STOREY_M
+    footprint = Polygon([(40, 40), (52, 40), (52, 48), (40, 48)])
+    roof = roofs.Roof("gabled", GROUND, 6.85, 3.0, "lidar")
+
+    def rows(**kw):
+        g = roofs.building_part_groups(footprint, roof, GROUND - 0.5, (50.0, 50.0), facade=True, **kw)
+        v = g["facade"].uv[:, 1]
+        return int(math.floor(v.max() - lintel + 1 + 1e-6)), float(g["facade"].verts[:, 2].min())
+    assert rows(floor_z=GROUND + 0.18) == (2, pytest.approx(GROUND + 0.18))                     # over the floor
+    assert rows(floor_z=GROUND + 0.18, count_from=GROUND) == (3, pytest.approx(GROUND + 0.18))  # over the ground
+    assert rows(floor_z=GROUND, count_from=GROUND) == rows(floor_z=GROUND)                      # the default: the floor
+
+
+def test_a_building_of_several_wings_chooses_its_storey_over_the_ground_its_rows_are_counted_from():
+    """#153 with two wings (town-centre 580932596, 15 North Row, as built: eaves 3.81 and 3.89 m over its floor, which
+    stands 0.18 m over its bare sill; roof areas 34 and 15 m^2). Over the bare ground the low wing's eaves are 1.51
+    storeys of STOREY_M (two rows) and the main wing's 1.48 (one), and the building's one storey (2.055 m, near
+    STOREY_RANGE_M's floor) draws them so. Over the floor alone both are one row, at the 3.4 m ceiling, as before
+    #153. (Each wing's rows, the lintel fits and the cost all read the lift: the review's V1, V3 and V4.)"""
+    wings = [(3.81, 34.0), (3.89, 15.0)]
+    h = roofs._building_storey(wings, 0.18)
+    assert h == pytest.approx(2.0554, abs=1e-4) and [roofs._storeys(e, h) for e, _ in wings] == [1, 2]
+    h = roofs._building_storey(wings)
+    assert h == pytest.approx(roofs.STOREY_RANGE_M[1]) and [roofs._storeys(e, h) for e, _ in wings] == [1, 1]
+
+
+def test_a_door_kept_under_its_ground_counts_its_storeys_over_its_floor():
+    """#153 recounts only where the door's sill on the ground alone is under the floor (the paving lifted it). A door
+    kept under its ground (#73: raised to it, it would have no storey under the eaves) keeps its storeys counted over
+    its floor, as before #153: counted over the ground 4.2 m above it, its wall would lose a row."""
+    from vuckfield import steps
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND + 3.0, 7.5, 3.0, "lidar")}
+
+    class _Steep:  # 2 m per metre along the front wall, as test_a_door_is_not_lost_to_its_sill's (1.2 m there)
+        def sample(self, e, n):
+            return GROUND + 2.0 * (np.asarray(e, dtype=float) - 40.0)
+
+    def drawn(d):
+        stats = {}
+        p = {m.visual.material.name: m for m in meshes.building_meshes(
+            [way], region(), _Steep(), fitted, street=STREET_SOUTH, stats=stats,
+            drawn=None if d is None else steps.DrawnGround(_Steep(), [], (50.0, 50.0)))}
+        return stats.get("doors_kept_low"), _door_sill(p), _window_rows(p)
+    before = drawn(None)
+    assert before[0] == 1 and before[2] >= 2
+    assert drawn(True) == before
+
+
+# nursery-lane 452763465 (School Cottage, Lewes Road) as built: its outline, and the two gabled wings its LIDAR roof
+# was fitted with, 547497 E / 119644 N taken off (so it stands by region()'s origin, turned as it is)
+SCHOOL_COTTAGE = [(55.06, 54.85), (52.08, 43.58), (45.3, 45.36), (48.27, 56.64), (55.06, 54.85)]
+_ALONG = (0.2550410946664899, 0.9669302146645943)
+SCHOOL_COTTAGE_WINGS = (
+    roofs.Wing(roofs.Frame(49.7304227352, 48.4099189249, *_ALONG, 4.083493356171685, 3.5078), "gabled",
+               3.737252061731075, 3.237048007002248, False),
+    roofs.Wing(roofs.Frame(50.9418696293, 53.00284386867, *_ALONG, 2.8335, 3.5078), "gabled",
+               3.3599856301089375, 3.4689225861220585, False))
+
+
+@pytest.mark.parametrize("turn", [0.0, 90.0])  # as built, and turned a quarter about region()'s origin
+def test_a_recount_that_would_move_the_door_is_refused(monkeypatch, turn):
+    """#153 recounts a building's storeys only where its door stays put. The new storey height moves the door's head,
+    and with it which of its wall's pieces are alike enough to hold a bay across (roofs._door_on_run): School
+    Cottage's door, on 0.395 m of paving (its floor 0.425 m over the bare ground), went 2.6 m along its wall, off the
+    ground its floor and flight were found on (its 2 m flight was lost). Refused, the building is drawn as it was, its
+    storeys counted over its floor."""
+    from shapely import affinity
+    from vuckfield import steps
+    floor = GROUND + 0.425  # the paving and D83's clearance
+
+    def drawn():  # School Cottage turned by `turn` degrees about region()'s origin, its door's street to its west
+        c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+
+        def turned(x, y):
+            return 50.0 + (x - 50.0) * c - (y - 50.0) * s, 50.0 + (x - 50.0) * s + (y - 50.0) * c
+        wings = tuple(roofs.Wing(roofs.Frame(*turned(w.frame.cx, w.frame.cy), w.frame.ux * c - w.frame.uy * s,
+                                             w.frame.ux * s + w.frame.uy * c, w.frame.hl, w.frame.hw),
+                                 w.shape, w.eave, w.rise, w.shared) for w in SCHOOL_COTTAGE_WINGS)
+        roof = roofs.Roof("complex", floor + 0.268, 3.3599856301089375, 3.614314438624385, "lidar", wings)
+        way = Way(1, {"building": "yes", "building:material": "brick"}, [turned(*p) for p in SCHOOL_COTTAGE])
+        stats, doors = {}, {}
+        p = {m.visual.material.name: m for m in meshes.building_meshes(
+            [way], region(), surface(), {1: roof}, street=affinity.rotate(shapely.box(20, 0, 38, 100), turn,
+                                                                         origin=(50.0, 50.0)),
+            stats=stats, doors=doors,
+            drawn=steps.DrawnGround(surface(), [_paved(30.0, 40.0, 47.0, 62.0, GROUND + 0.395)], (50.0, 50.0)))}
+        return p, stats, doors[1][0]
+
+    real, calls = roofs.building_part_groups, []
+
+    def spy(*a, **kw):
+        calls.append((a, kw))
+        return real(*a, **kw)
+    monkeypatch.setattr(roofs, "building_part_groups", spy)
+    p, stats, foot = drawn()
+    assert stats.get("storeys_recount_refused") == 1 and "storeys_recounted" not in stats
+    assert _door_sill(p) == pytest.approx(floor)
+    a, kw = calls[-1]  # the recount: counted over the bare ground, the door would have gone 2.6 m along its wall
+    assert kw["floor_z"] == pytest.approx(floor) and kw["count_from"] == pytest.approx(GROUND)
+    assert np.hypot(*(real(*a, **kw)["door"].verts[0, :2] + (50.0, 50.0) - foot[0])) > 2.0
+    # refused: every part as drawn with its storeys counted over its floor (before #153)
+    monkeypatch.setattr(roofs, "building_part_groups", lambda *a, count_from=None, **kw: real(*a, **kw))
+    before, _, before_foot = drawn()
+    np.testing.assert_array_equal(foot, before_foot)
+    assert sorted(before) == sorted(p)
+    for name, mesh in p.items():
+        np.testing.assert_array_equal(mesh.vertices, before[name].vertices)
+
+
 class _DoorstepBank:
     """Ground climbing 0.4 m over the 0.6 m south of the house's south wall (n = 40), level beyond and under it."""
 
@@ -1313,6 +1463,20 @@ def test_a_door_stands_on_ground_climbing_within_a_doorstep():
                                                                     street=STREET_SOUTH, drawn=drawn, stats=stats)}
     assert _door_sill(p) == pytest.approx(GROUND + 0.4)
     assert stats.get("front_steps") == 1  # 0.4 m over the ground on the wall: a landing under it
+
+
+def test_a_door_on_ground_climbing_within_a_doorstep_counts_its_storeys_from_its_sill():
+    """#153: the ground the storeys are counted over is the sill's on the ground alone, and ground raised against a
+    wall (D74) is ground, not paving: eaves 6.5 m over a sill on the doorstep's climb are 2.41 storeys there, two rows;
+    over the terrain at the wall, 0.4 m lower, they would be 2.56, three."""
+    from vuckfield import steps
+    way = house()
+    fitted = {way.id: roofs.Roof("gabled", GROUND + 0.4, 6.5, 3.0, "lidar")}
+    drawn = steps.DrawnGround(_DoorstepBank(), [], (50.0, 50.0))
+    p = {m.visual.material.name: m for m in meshes.building_meshes([way], region(), _DoorstepBank(), fitted,
+                                                                    street=STREET_SOUTH, drawn=drawn)}
+    assert _door_sill(p) == pytest.approx(GROUND + 0.4)
+    assert _window_rows(p) == 2
 
 
 
