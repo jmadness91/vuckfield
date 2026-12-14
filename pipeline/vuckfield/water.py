@@ -348,7 +348,7 @@ def uv_m(e, n) -> np.ndarray:
     north as trimesh takes v. The glb stores 1 - v (trimesh's export), so there v runs south, down the image: the
     world level's X and Y, where M_Water samples its ripples (over its TileM, #156). A repeating map then lines up
     with M_Water's and across every seam (D156.4). world.json is required: a region with water does not build without
-    it. Its origin is not part of a build's inputs yet (inputs.py, #156 town's review note)."""
+    it. Its origin is part of every region's inputs (inputs.py's neighbours part, #159)."""
     o = world.load_definition(world.WORLD_FILE)["origin_bng"]
     return np.column_stack([np.asarray(e, float) - o["e"], np.asarray(n, float) - o["n"]])
 

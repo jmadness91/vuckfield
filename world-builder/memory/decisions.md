@@ -5109,3 +5109,51 @@ Consequences:
   it counted `M_water` (T_water_N only) as mismatched (review): this lands only after the unreal lane's change that
   asks for `T_x` only where the glb material has a base colour map.
 - Every water.glb grows by about 140 KB. Revisit the spectrum if the owner finds the ripples too busy or too calm.
+
+## D159.1: The terrain carries the grass as TEXCOORD_1, u its density and v its length, from the ground's covers; none within 1 m of anything drawn over the ground
+2026-12-14. #159, textures' half: unreal's PCG scatter reads it where its rays hit the ground.
+
+**Where it is stored.** It is `terrain.glb`'s second UV set: `TEXCOORD_1`, a float VEC2, one value per terrain vertex,
+interpolated across each triangle.
+- trimesh writes a mesh's own vertex attribute as `_grass`. `glb.name_images` renames it (`glb.ATTRIBUTES`).
+- The manifest names it: `files.terrain.grass = {"attribute": "TEXCOORD_1", "density": "u", "length": "v"}`.
+
+**Its values** (`ground.Ground.grass`), from the covers the ground's colour reads (`raw_shares`), as (density, length):
+
+| Cover | Value |
+|---|---|
+| The town's lawn, dense and mown | (1, 0.15) |
+| Meadow | (1, 1) |
+| Scrub | (0.6, 0.8) |
+| A wood's leaf-litter floor | (0.1, 0.5) |
+| The countryside, by its fields | from grazed pasture (1, 0.4) to meadow |
+
+- Under a crown the grass is thinner: by `CROWN_THIN` (0.5) times the canopy's share. Litter is not thinned again.
+- The colours' blend at the world's outer edge is not applied: the surround grows no grass.
+
+**Bare ground.** The value is 0 within `BARE_M` (1 m) of everything drawn over the ground:
+- the streets (`roads_near`, `paved_near`);
+- buildings;
+- water and bridge decks;
+- the railway (`rail.build`'s covered ground).
+
+The scatter's rays pass through all of these to the terrain under them. The rail is now built before the terrain is
+exported, which changes nothing else: every other glb is byte-identical.
+
+**Why a UV set.** A ray hit can read a UV channel (`ImpactUVCoords`, with `bSupportUVFromHitResults`), but not a
+vertex colour (unreal s21).
+- Channel 1 was free: s13 found no glb with a second UV set.
+- On a new import, Interchange puts generated lightmap UVs in the first open channel, which is 2 here
+  (`InterchangeStaticMeshFactory.cpp`, `DstLightmapIndex = FirstOpenUVChannel`).
+- A reimport keeps the old index, 1. So the terrain must be imported fresh, or with lightmap UVs off.
+
+**Measured on west-park.**
+- 25.6 % of the vertices are bare.
+- No vertex under a drawn road, building, landmark or water triangle has grass.
+- The seam with forge-rise is identical.
+
+**Rejected.**
+- A CPU-readable density texture per region: more files, and a second sampler in the graph.
+- PCG's Mesh Sampler on the vertex colour: Beta, and editor-time only.
+- `landuse=recreation_ground` reads as countryside, so playing fields grow long grass. That is #171, with their
+  colour and paths: the grass follows the cover the colour reads.
