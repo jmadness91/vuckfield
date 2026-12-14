@@ -562,6 +562,46 @@ def test_the_glb_says_which_pbr_maps_each_material_must_use_and_how_it_tiles(tmp
     assert ue._measure_materials([mesh])["unmapped"] == 0  # no maps in the glb: nothing to miss
 
 
+def test_a_material_with_only_a_normal_map_is_not_asked_for_a_base_colour(tmp_path):
+    """Textures' T_water_N (#156, D156.4): water.glb's M_water has a normal map and no base colour. It counts as
+    textured and is held to its normal map ("unmapped"), never asked for a T_water it does not have ("mismatched").
+    A material whose glb gives it a base colour map, or that the glb does not name, must still show its T_x."""
+    path = _glb(tmp_path / "water.glb", {
+        "asset": {"version": "2.0"},
+        "materials": [{"name": "M_water", "normalTexture": {"index": 0}},
+                      {"name": "M_render", "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}}}],
+        "textures": [{"source": 0}, {"source": 1}],
+        "images": [{"name": "T_water_N"}, {"name": "T_render"}]})
+    u = fake_unreal(tmp_path)
+    used = {"M_water": ["T_water_N"], "M_render": ["T_render_N"], "M_pond": ["T_water_N"]}
+    params = {("M_water", "NormalTexture"): "T_water_N"}
+    u.MaterialEditingLibrary.get_material_used_textures = lambda mi: [_texture(n) for n in used[mi.get_name()]]
+    u.MaterialEditingLibrary.get_material_instance_texture_parameter_value = lambda mi, p: (
+        _texture(params[(mi.get_name(), p)]) if (mi.get_name(), p) in params else None)
+    u.MaterialEditingLibrary.get_material_instance_vector_parameter_value = lambda mi, p: types.SimpleNamespace(
+        r=0.0, g=0.0, b=0.0, a=0.0)
+
+    def mesh(*names):
+        return types.SimpleNamespace(get_editor_property=lambda name: [
+            types.SimpleNamespace(get_editor_property=lambda n, mi=_texture(m): mi) for m in names])
+
+    ue = _import_ue(u)
+    maps = ue._glb_maps(path)
+    assert maps == {"M_water": {"NormalTexture": ("T_water_N", (0, 0))},
+                    "M_render": {"BaseColorTexture": ("T_render", (0, 0))}}
+    water = {"M_water": maps["M_water"]}
+    got = ue._measure_materials([mesh("M_water")], water)
+    assert (got["slots"], got["textured"], got["default"], got["mismatched"], got["unmapped"], got["untiled"]) == (
+        1, 1, 0, 0, 0, 0), got["problems"]
+    used["M_water"] = ["T_other_N"]  # a material that does not sample its normal map: unmapped, still not mismatched
+    got = ue._measure_materials([mesh("M_water")], water)
+    assert (got["mismatched"], got["unmapped"]) == (0, 1) and "M_water does not use T_water_N" in got["problems"][0]
+    # a base colour map in the glb: M_render must show T_render, not only some texture of ours
+    assert ue._measure_materials([mesh("M_render")], {"M_render": maps["M_render"]})["mismatched"] == 1
+    # a material the glb does not name is not vouched for: it is still asked for T_pond
+    assert ue._measure_materials([mesh("M_pond")], water)["mismatched"] == 1
+
+
 @pytest.mark.skipif(not list((ROOT / "build" / "regions").glob("*/*.glb")), reason="needs build/ (local, D17)")
 def test_the_pipelines_glbs_name_every_map_the_material_check_follows(tmp_path):
     """The contract between the pipeline's glbs (glb.py; the textures lane's maps) and the check: every textured

@@ -815,7 +815,8 @@ def _glb_maps(path):
 def _measure_materials(meshes, maps=None):
     """Material slots of one file's meshes: how many show a texture imported with it, how many fell
     back to an engine material (a glb material Interchange did not bring in), how many textured
-    materials M_x do not show their own texture T_x (the pipeline names images after materials), and, from the
+    materials M_x do not show their own texture T_x (the pipeline names images after materials; not asked of one
+    whose glb material has no base colour map, such as water's normal-only M_water, #156), and, from the
     glb's own materials (`maps`, _glb_maps's):
     - "unmapped": a normal, metallic-roughness or occlusion map (the textures lane's T_x_N, T_x_ORM) that the
       Unreal material does not sample or does not hold in that map's parameter, or a glb material with one that
@@ -839,7 +840,10 @@ def _measure_materials(meshes, maps=None):
             seen.add(name)
             if ours:
                 textured += 1
-                if name.startswith("M_") and "T_" + name[2:] not in ours:
+                # M_x shows T_x where it has a base colour map; one the glb gives only other maps (M_water's T_water_N,
+                # #156) is held to those under "unmapped". A material the glb does not name is still asked for T_x.
+                wants_base = name not in maps or "BaseColorTexture" in maps[name]
+                if name.startswith("M_") and wants_base and "T_" + name[2:] not in ours:
                     mismatched += 1
             lost = []  # sampled (used textures) and in its own slot (one ORM image fills two)
             for p, (image, _) in maps.get(name, {}).items():
