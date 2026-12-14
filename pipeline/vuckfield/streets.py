@@ -325,7 +325,8 @@ class Streets:
     roads_near: object = None                 # carriageways (landmarks included) and paved surfaces as far as
     paved_near: object = None                 # REACH_M past the edge: what a building near a seam faces, and
                                               # the ground is shaped for (with bands not drawn, #85)
-    public_near: object = None                # the carriageways of public roads only (not service ways, tracks)
+    drawn_near: object = None                 # `paved` as far: what is drawn of paved_near (#159, textures' bare set)
+    public_near: object = None               # the carriageways of public roads only (not service ways, tracks)
     centrelines: list = field(default_factory=list)  # each carriageway's way as far as roads_near, off any deck
     no_room: object = None                    # where no band is drawn for want of room (no_room, #85), uncut
     kerbed_near: object = None                # roads_near less what only driveways cover (`kerbed`, #90): paving
@@ -773,7 +774,7 @@ def plan(roads: list[Way], buildings: list[Way], decks: list, region: Region,
         near = [g for g in shapely.get_parts(ends) if g.intersects(bbox.buffer(ENDS_REACH_M, join_style="mitre"))]
         ends = shapely.MultiLineString(near) if near else shapely.GeometryCollection()
     lines = [(off_decks(w, line), width / 2, "road") for w, line, width in near_roads]
-    out = Streets(carriageway=None, decks=list(decks), roads_near=carriageway, paved_near=paved,
+    out = Streets(carriageway=None, decks=list(decks), roads_near=carriageway, paved_near=paved, drawn_near=drawn,
                   public_near=shapely.union_all(public) if public else shapely.GeometryCollection(),
                   centrelines=[c for c, _, _ in lines if not c.is_empty],
                   no_room=narrow, band_ends=ends, kerbed_near=kerbed_near,

@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "region": "nursery-lane",
   "name": "Nursery Lane to The Highlands",
-  "built_at": "2026-12-14T06:14:52+00:00",
+  "built_at": "2026-12-14T08:58:03+00:00",
   "coordinates": {
     "units": "metres",
     "convention": "glTF y-up: +x east, +y up (metres above Ordnance Datum), +z south",
@@ -183,6 +183,7 @@
       "path": 178.0
     },
     "paved_by_error_m2": 1.3e-09,
+    "drives_m2": 160.2,
     "wall_materials": {
       "brick_buff": 65,
       "brick_red": 148,
@@ -3632,7 +3633,7 @@
   ],
   "trees": {
     "file": "trees.json",
-    "bytes": 29379,
+    "bytes": 30822,
     "count": 686,
     "height_m": {
       "median": 8.3,
@@ -3697,13 +3698,20 @@
       "crown_7": "conifer"
     },
     "conifers": 103,
+    "contexts": {
+      "riverside": 0,
+      "woods": 90,
+      "street": 155,
+      "garden": 434,
+      "field": 7
+    },
     "survey_leaf_off": true,
     "instance_scale": "x, y = crown_radius_m; z = height_m (prototypes are 1 m tall, 1 m crown radius)"
   },
   "cars": {
     "file": "cars.json",
-    "bytes": 2145,
-    "count": 37,
+    "bytes": 2093,
+    "count": 36,
     "bodies": [
       {
         "name": "city_car",
@@ -3834,15 +3842,15 @@
         "3": 1
       },
       "wanted": 17,
-      "drives": 9,
-      "drive_spots": 17,
+      "drives": 8,
+      "drive_spots": 11,
       "placed": {
-        "drive": 12,
-        "kerb": 3,
+        "drive": 8,
+        "kerb": 6,
         "park": 22
       },
       "kerb_none": 0,
-      "kerb_unplaced": 2,
+      "kerb_unplaced": 3,
       "bays": 36
     }
   },
@@ -3852,7 +3860,7 @@
     "terrain": {
       "file": "terrain.glb",
       "triangles": 130000,
-      "bytes": 5705848,
+      "bytes": 6230236,
       "bounds_local_m": {
         "x_east": [
           -200.0,
@@ -3866,12 +3874,17 @@
           30.55,
           63.52
         ]
+      },
+      "grass": {
+        "attribute": "TEXCOORD_1",
+        "density": "u",
+        "length": "v"
       }
     },
     "hedges": {
       "file": "hedges.glb",
       "triangles": 96955,
-      "bytes": 4458036,
+      "bytes": 4421968,
       "bounds_local_m": {
         "x_east": [
           -200.0,
@@ -3930,8 +3943,8 @@
     },
     "roads": {
       "file": "roads.glb",
-      "triangles": 114984,
-      "bytes": 9967224,
+      "triangles": 115675,
+      "bytes": 10042668,
       "bounds_local_m": {
         "x_east": [
           -200.0,

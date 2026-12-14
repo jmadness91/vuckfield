@@ -379,6 +379,13 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                                choices=roof_choices, walls=wall_choices, drawn=drawn_ground, doors=doors),
         out / "buildings.glb", "Buildings")
     tree_list = trees.detect(region, terrain, dsm, dsm_first, every_building, drawn_roads, surface, clear=clear)
+    # where each grows (#158, D158.4): by the water, in a wood, by a street, in a garden or a field. A road's bridge
+    # counts as its street: roads_near leaves the decks' spans out (not on the ground), roads.glb draws them tarmac.
+    way_by_id = {w.id: w for w in drawn_roads}
+    road_decks = [streets.deck_footprint(d) for d in decks if d.bridge_id in way_by_id
+                  and way_by_id[d.bridge_id].tags.get("highway") not in meshes.FOOTWAY_CLASSES]
+    tree_list = trees.with_contexts(tree_list, ground_cover.cover_at,
+                                    shapely.union_all([street_plan.roads_near, *road_decks]), water_near)
     # Parked cars (#157): on drives, at kerbs and in car parks; the first slice's streets and car parks only, off the
     # hedges (D157.2). The households' drives first, which roads.glb draws (private ground: no door, kerb or pavement
     # piece above read it; it reshapes no ground); then the cars, standing on the ground as drawn, the drives and the

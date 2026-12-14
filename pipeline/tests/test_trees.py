@@ -96,14 +96,57 @@ def test_street_tree_is_moved_to_the_verge_and_mid_road_tree_dropped():
 
 
 def test_export_writes_the_list_and_unit_prototypes(tmp_path):
-    entry = trees.export(detected(), region(), tmp_path)
+    ts = detected()
+    ts = [*trees.with_contexts(ts[:1], lambda e, n: (np.full(len(e), "lawn"), np.zeros(len(e))), None, None), *ts[1:]]
+    entry = trees.export(ts, region(), tmp_path)
     data = json.loads((tmp_path / "trees.json").read_text())
     assert entry["count"] == len(data["trees"]) == 3
-    x, y, z, h, r, variant, yaw = data["trees"][0]
+    x, y, z, h, r, variant, yaw = data["trees"][0]  # seven fields a row, as the importer unpacks them
     assert 0 <= variant < trees.CROWN_VARIANTS and 0 <= yaw < 360
+    # each tree's context beside the rows, in the rows' order (#158, D158.4): -1 where none was given
+    assert data["contexts"] == list(trees.CONTEXTS) and data["context"] == [3, -1, -1]
+    assert entry["contexts"] == {"riverside": 0, "woods": 0, "street": 0, "garden": 1, "field": 0}
     assert set(entry["prototypes"]) == {"trunk", *(f"crown_{k}" for k in range(trees.CROWN_VARIANTS))}
     for p in entry["prototypes"].values():
         assert (tmp_path / p["file"]).stat().st_size == p["bytes"]
+
+
+def test_each_tree_takes_the_first_context_that_holds_for_its_trunk():
+    """#158 (D158.4): riverside (within RIVERSIDE_M of water), woods (a wood's or scrub's cover), street (within
+    STREET_M of a carriageway), garden (the town's lawn), field (the rest), in that order. Only the context changes."""
+    water = shapely.box(0, 0, 10, 1000)        # a river along E 0..10
+    road = shapely.box(500, 0, 508, 1000)      # a carriageway along E 500..508
+    wood = shapely.box(0, 500, 1000, 1000)     # north of N 500 a wood, south of it the town; east of E 700 a meadow,
+    scrub = shapely.box(300, 300, 400, 400)    # east of E 850 the countryside (no cover mapped)
+    # the rule reads distances and cover names only, nothing that turns with the map: boxes at the origin will do
+
+    def cover_at(e, n):
+        e, n = np.asarray(e, float), np.asarray(n, float)
+        names = np.where(shapely.contains_xy(wood, e, n), "wood", np.where(
+            shapely.contains_xy(scrub, e, n), "scrub", np.where(e > 850, "countryside", np.where(
+                e > 700, "meadow", "lawn"))))
+        return names, np.zeros(len(e))
+
+    r, s = trees.RIVERSIDE_M, trees.STREET_M
+    assert (r, s) == (10.0, 6.0)  # D158.4's reaches
+    want = [("riverside", (10 + r - 0.1, 700)),  # in the wood, by the river
+            ("woods", (10 + r + 0.1, 700)),      # past the river's reach
+            ("woods", (508 + s - 1.0, 700)),     # in the wood, by the road: a wood's tree
+            ("woods", (350, 350)),               # scrub
+            ("riverside", (12, 200)),            # in the town, by the river
+            ("street", (508 + s - 0.1, 200)),    # in the town, by the road
+            ("garden", (508 + s + 0.1, 200)),    # past the road's reach
+            ("street", (500 - s + 0.1, 200)),    # on its other side
+            ("field", (800, 200)),               # the meadow
+            ("field", (900, 200))]               # the countryside
+    given = [trees.Tree(e, n, 10.0, 12.0, 4.0, k, 30.0, 0.8) for k, (_, (e, n)) in enumerate(want)]
+    got = trees.with_contexts(given, cover_at, road, water)
+    assert [trees.CONTEXTS[t.context] for t in got] == [w for w, _ in want]
+    assert [t.__class__(**{**t.__dict__, "context": -1}) for t in got] == given  # nothing else moves
+    assert trees.with_contexts([], cover_at, road, water) == []
+    alone = trees.with_contexts(given[4:7], cover_at, None, shapely.Polygon())  # no carriageway, no water near
+    assert [trees.CONTEXTS[t.context] for t in alone] == ["garden"] * 3
+    assert trees.CONTEXTS.index("riverside") == 0 and len(set(trees.CONTEXTS)) == 5
 
 
 def test_trunk_is_a_closed_unit_prototype():
@@ -383,6 +426,63 @@ def test_no_trunk_stands_on_a_street_surface_or_under_a_roof(region_id):
         hits = tree.query(points(xy), predicate="dwithin", distance=np.maximum(reach, 0.0))
         bad = np.unique(hits[0])
         assert len(bad) == 0, f"{len(bad)} trunks on {name}, e.g. at {xy[bad[:3]].round(1).tolist()}"
+
+
+@pytest.mark.parametrize("region_id", WORLD)
+def test_built_trees_each_have_a_context_by_the_water_and_streets_drawn(region_id):
+    """#158 (D158.4): trees.json gives every row a context, beside the rows, and the manifest counts them. Against
+    what is drawn (the build reads the plan's carriageways, landmark roads and road bridges' decks included, and
+    water.outline: what roads.glb's tarmac, the landmark roads and water.glb draw): a trunk within RIVERSIDE_M of
+    drawn water is riverside, one within STREET_M of a drawn carriageway riverside, woods or street (CONTEXT_TOL_M
+    inside each: the drawn meshes reach ~3 mm past the plan; west-park's tree 5.4 m from a road deck and budletts'
+    5.5 m from one caught the decks left out). The converse more than CONTEXT_INSIDE_M inside the box, where the
+    neighbour draws nothing: a street trunk stands within STREET_M of a drawn carriageway, a riverside one within
+    RIVERSIDE_M of drawn water (CONTEXT_FAR_M past each: the meshes' vertices, the carriageway's fillets)."""
+    import trimesh
+    if not regions.built(region_id):
+        pytest.skip(f"{region_id} not built")
+    m = regions.manifest(region_id)
+    o = m["coordinates"]["origin_bng"]
+    data = json.loads((regions.path(region_id) / m["trees"]["file"]).read_text())
+    ctx = np.array(data["context"])
+    assert data["contexts"] == list(trees.CONTEXTS) and len(ctx) == len(data["trees"])
+    assert ((ctx >= 0) & (ctx < len(trees.CONTEXTS))).all()
+    assert m["trees"]["contexts"] == {c: int((ctx == k).sum()) for k, c in enumerate(trees.CONTEXTS)}
+    xy = np.array([[r[0] / 100 + o["e"], -r[1] / 100 + o["n"]] for r in data["trees"]]).reshape(-1, 2)
+    pts = shapely.points(xy)
+
+    def drawn(files, material=None):
+        polys = []
+        for f in files:
+            for g in trimesh.load(regions.path(region_id) / f, force="scene").dump():
+                if material is not None and g.visual.material.name != material:
+                    continue
+                v = np.asarray(g.vertices)[np.asarray(g.faces)]
+                tri = np.stack([v[:, :, 0] + o["e"], -v[:, :, 2] + o["n"]], axis=2)
+                polys.append(shapely.polygons(np.concatenate([tri, tri[:, :1]], axis=1)))
+        return shapely.union_all(np.concatenate(polys)) if polys else shapely.Polygon()
+
+    r = Region.load(region_id)
+    lm_roads = [f"landmark_{lm['id']}.glb" for lm in r.landmarks if lm["osm"].startswith("highway=")]
+    water = drawn([m["files"]["water"]["file"]] if "water" in m["files"] else [])
+    roads = shapely.union_all([drawn([m["files"]["roads"]["file"]], "M_tarmac"),
+                               drawn([f for f in lm_roads if (regions.path(region_id) / f).exists()])])
+    k = {c: i for i, c in enumerate(trees.CONTEXTS)}
+    river = shapely.dwithin(water, pts, trees.RIVERSIDE_M - CONTEXT_TOL_M)
+    assert (ctx[river] == k["riverside"]).all(), xy[river & (ctx != k["riverside"])][:3].round(1).tolist()
+    road = shapely.dwithin(roads, pts, trees.STREET_M - CONTEXT_TOL_M)
+    by_road = np.isin(ctx[road], [k["riverside"], k["woods"], k["street"]])
+    assert by_road.all(), xy[road][~by_road][:3].round(1).tolist()
+    inner = shapely.contains_xy(shapely.box(r.min_e, r.min_n, r.max_e, r.max_n).buffer(-CONTEXT_INSIDE_M),
+                                xy[:, 0], xy[:, 1])
+    for name, geom, reach in (("street", roads, trees.STREET_M), ("riverside", water, trees.RIVERSIDE_M)):
+        far = inner & (ctx == k[name]) & ~shapely.dwithin(geom, pts, reach + CONTEXT_FAR_M)
+        assert not far.any(), (name, xy[far][:3].round(1).tolist())
+
+
+CONTEXT_TOL_M = 0.05  # the drawn meshes reach ~3 mm past the plan's geometry (review rv158ctx)
+CONTEXT_INSIDE_M = 30.0  # the converse only this far inside the box: nearer the edge the neighbour draws
+CONTEXT_FAR_M = 0.5
 
 
 @pytest.mark.parametrize("region_id", WORLD)

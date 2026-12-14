@@ -87,6 +87,27 @@ def test_no_band_or_frontage_gap_is_drawn_on_a_kept_strip_but_the_ground_is_shap
     assert plan.paved.contains(Point(at(0.0, -HALF - 1.0)))  # the other side's band
     assert plan.paved.contains(Point(at(25.0, HALF + streets.PAVEMENT_M + 0.5)))  # the next house's gap, as before
     assert plan.no_room.is_empty and without.no_room.is_empty
+    # drawn_near (#159, textures' bare set): what is drawn, as far as paved_near reaches: the box's part is `paved`
+    box = shapely.box(547800, 120660, 548000, 120860)
+    assert plan.drawn_near.intersection(box).symmetric_difference(plan.paved).area < 1e-6
+    kept = Point(at(0.0, HALF + 1.0))
+    assert not plan.drawn_near.contains(kept) and plan.paved_near.contains(kept)
+    assert plan.drawn_near.difference(plan.paved_near).area < 1e-6
+    small = Region(id="s", name="s", min_e=547800, min_n=120660, max_e=547950, max_n=120860, origin_e=547900,
+                   origin_n=120760, mesh_spacing_m=2.0)
+    cut = streets.plan([STREET], [], [], small)
+    past = Point(at(70.0, HALF + 1.0))  # E 547963.5: past the box's east edge, as paved_near reaches
+    assert cut.drawn_near.contains(past) and cut.paved_near.contains(past) and not cut.paved.contains(past)
+    # a box whose east edge crosses the kept stretch: past the edge the strip is cut as inside (a neighbour sees it so)
+    edge_e = at(1.0, HALF + 1.0)[0]
+    edged = Region(id="e", name="e", min_e=547800, min_n=120660, max_e=edge_e, max_n=120860, origin_e=547850,
+                   origin_n=120760, mesh_spacing_m=2.0)
+    over = streets.plan([STREET], [], [], edged, no_pavement=strip)
+    beyond, inside = Point(at(5.0, HALF + 1.0)), Point(at(-5.0, HALF + 1.0))
+    assert beyond.x > edge_e > inside.x
+    for p in (beyond, inside):
+        assert not over.drawn_near.contains(p) and over.paved_near.contains(p), p
+    assert over.drawn_near.contains(Point(at(S1 + 2.0, HALF + 1.0)))  # past the stretch's end, past the edge: drawn
     changed = plan.paved.symmetric_difference(without.paved)
     assert changed.difference(strip.buffer(1e-6)).area < 1e-6  # nothing changes past it
     # inside it only the path is drawn: nor a gap paved from the terrace to the band past the strip's end (2 m off)

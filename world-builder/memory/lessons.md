@@ -545,6 +545,17 @@ one run); "a D number is not yours until it is on main" (D108.1).
   (~10 min; mutate.py's copy skips built tests): walls one tile over, or in a mesh of their own, all passed. Assert
   that each group holds what the test reads, and give a grid test a fixture that crosses both axes (tiles by east
   only survived every unit test until the fixture was turned a quarter).
+- 2026-12-14 (town, #158 D158.4): a built test's tolerance hid the defect it was written for. Built at 0.5 m inside
+  each reach "for the meshes' own vertices", it caught a west-park tree 5.4 m from a road deck but passed budletts'
+  at 5.5065 m; the drawn meshes reach only ~3 mm past the plan (review rv158ctx, ~15 min). Measure how far the drawn
+  surface strays from the geometry the rule read, then set the tolerance just past it (here 0.05 m); and test the
+  converse where no neighbour draws (30 m inside the box), or a wiring mutant (landmark roads left out, pavements in)
+  passes both ways.
+- 2026-12-14 (town, #157 -> #174): a drive drawn on the ground inherits the shaping under it. Buildings saw kinks of
+  22-38 % in three drives; the survey under them rises 6-12 %, and the drawn ground is 0.35-0.52 m under it for a grid
+  cell behind the pavement (the grading keeps it under a pavement drawn at kerb + 0.15). Profile the survey, the drawn
+  ground and the drawn surface along the surface's own axis (`town-s28\driveraw.py`, seconds) to see whose kink it is
+  before answering who fixes it.
 
 ## Buildings
 

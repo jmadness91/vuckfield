@@ -5390,3 +5390,45 @@ The water's ripples run from it (D156.4); town's review of #156 found that movin
 - The vertex rule alone (none within 1 m): the ray read grass on 30.6 % of west-park's paths (rv159).
 - `landuse=recreation_ground` reads as countryside, so playing fields grow long grass. That is #171, with their
   colour and paths: the grass follows the cover the colour reads.
+
+## D158.4: Each tree carries where it grows (riverside, woods, street, garden, field), in trees.json beside the rows
+2026-12-14. #158. Town. `trees.with_contexts`, called in build.py straight after `trees.detect`, gives each tree the
+first context that holds for its trunk:
+- riverside: within 10 m of water (`water.outline`, as trunks keep off it);
+- woods: `ground.Ground.cover_at` names wood or scrub;
+- street: within 6 m of a carriageway (the street plan's `roads_near`, landmark roads included, and the road
+  bridges' decks, which `roads_near` leaves out: a west-park tree 5.4 m from one caught it). Any carriageway:
+  service ways and tracks count (by raw OSM about 27 % of the street trunks stand by those alone, 5 % by tracks
+  alone); `Streets.public_near` holds the public roads if textures' prototypes come to want those only;
+- garden: the town's lawn;
+- field: the rest (meadow, the countryside).
+trees.json gains `contexts` (the five names) and `context` (one index a row) beside `trees`; the manifest's `trees`
+entry gains `contexts` (a count of each). The rows keep their seven fields. `crown_variant` does not read the context
+yet: textures' prototypes by context (the split agreed on #158, 2026-12-13) pick from it when they come. Same push:
+`Streets.drawn_near` (#159, textures' ask): `paved` as far as `paved_near` reaches.
+Why: textures' crown prototypes by context (#158). Built over the 11 regions' 32,379 trees: riverside 8.1 %, woods
+60.4 %, street 7.3 %, garden 19.5 %, field 4.8 % (measured first on 10, town-centre's 3,108 not built then: 7.8 /
+64.5 / 6.3 / 16.7 / 4.8 %). Scrub goes with the woods: ground.py's scrub is a mapped wood's clearings and edges
+(where its canopy is not dense) and mapped scrub; its 5,483 trunks in the 10 regions (4,966 of them woods by the
+rule, the rest riverside) stand as a wood's do (canopy share 0.73, height / crown radius 3.24 against a wood's 3.39,
+medians), not as a field's (meadow 2.65, countryside 2.84; lawn 2.76). The build's contexts agree with the same rule
+read off the drawn glbs (roads.glb's tarmac, the landmark roads, water.glb) for 99.954 % of the 32,379 (review
+rv158ctx); 14 of the 15 others lie within 30 m of a seam, where the neighbour draws, the 15th by a road deck (fixed
+since).
+Rejected:
+- **An eighth field in each row:** the importer unpacks `x, y, z, h, r, _, yaw = row` (`vuckfield_ue`), as do
+  `tools/preview.py` and `test_trees`. Beside the rows, no reader changes; if unreal comes to read rows by field name,
+  the context can move into them.
+- **Street within 4 m of a carriageway or a pavement:** the same 6 %, but a footway mapped through a park would make
+  its trees street trees.
+- **Street before woods:** a wood's edge along a road would take a street tree's shape; 3.6 % of the wood's trees
+  stand within 4 m of a road, 5.5 % within 6 m.
+- **Scrub as field:** see Why.
+Consequences:
+- Nothing drawn changes (no prototype reads the context), so no camera file; trees.json and the manifests do. Each
+  tree is drawn by one region (#48), so no seam reads it twice. `field` is a fifth context past the four talked of on
+  #158 (woods, street, garden, riverside); textures may fold it into another.
+- `test_trees`: the rule's order and reaches on synthetic ground (every cover name), the export beside the rows in
+  their order, and on every built region a context for each row; trunks within 9.95 m of drawn water are riverside,
+  within 5.95 m of a drawn carriageway (landmark roads too) riverside, woods or street; and over 30 m inside the box
+  every street trunk within 6.5 m of a drawn carriageway, every riverside one within 10.5 m of drawn water.

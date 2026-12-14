@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -84,6 +84,17 @@ CONIFER_BASE = 0.12       # conifers keep their branches nearly to the ground
 TRUNK_RADIUS = 0.045      # in units of crown radius (a 5 m crown: 45 cm across at the foot)
 BRANCHES = 4              # limbs from the trunk into the crown, so a see-through crown is not on a bare pole
 RADIAL_NORMALS = 0.6      # card normals leaned this far towards "out from the crown's middle": shaded as a mass
+# Each tree's context (#158, D158.4): where it grows, for crown prototypes by context (textures), the first that holds
+# for its trunk. Over the 11 regions' 32,379 trees (2026-12-14): riverside 8 %, woods 60 %, street 7 %, garden 20 %,
+# field 5 %. Scrub goes with the woods: ground.Ground's scrub is a mapped wood's clearings and edges (where its canopy
+# is not dense) and mapped scrub, whose trees stand as a wood's do (canopy share 0.73, height / crown radius 3.2;
+# a wood's 3.4, medians), not as a field's (2.7-2.8). A street is any carriageway, service ways and tracks too.
+# trees.json holds it beside the rows, not in them: the importer unpacks a row by position.
+CONTEXTS = ("riverside", "woods", "street", "garden", "field")
+RIVERSIDE_M = 10.0                # a trunk this close to water (water.outline)
+STREET_M = 6.0                    # ...to a carriageway (the street plan's roads_near)
+WOODS_COVERS = ("wood", "scrub")  # ground.Ground.cover_at's names
+GARDEN_COVERS = ("lawn",)         # the town's; meadow and the countryside's: field
 
 
 @dataclass(frozen=True)
@@ -96,6 +107,7 @@ class Tree:
     variant: int
     yaw: float
     deep: float = 1.0  # share of the crown letting the last return into its lower half
+    context: int = -1  # CONTEXTS' index (with_contexts); -1: not given
 
 
 def _disk(rad: int) -> np.ndarray:
@@ -226,14 +238,42 @@ def surveyed_leaf_off(trees_: list[Tree]) -> bool:
     return float(np.median([t.deep for t in trees_])) >= LEAF_OFF_MIN_MEDIAN_DEEP
 
 
+def with_contexts(trees_: list[Tree], cover_at, carriageway, water) -> list[Tree]:
+    """The trees, each with its context (CONTEXTS' index), the first that holds for its trunk: riverside (within
+    RIVERSIDE_M of `water`), woods (cover_at names one of WOODS_COVERS), street (within STREET_M of `carriageway`),
+    garden (GARDEN_COVERS), field (the rest). cover_at(e, n) -> (names, canopy shares): ground.Ground.cover_at;
+    carriageway, water: BNG geometries, or None. Each tree is drawn by one region (#48), so no seam reads it twice."""
+    if not trees_:
+        return []
+    e, n = np.array([t.e for t in trees_]), np.array([t.n for t in trees_])
+    pts = shapely.points(e, n)
+
+    def near(geom, reach):
+        if geom is None or geom.is_empty:
+            return np.zeros(len(e), bool)
+        return shapely.dwithin(geom, pts, reach)
+
+    names = np.asarray(cover_at(e, n)[0]).astype(str)
+    ctx = np.full(len(e), CONTEXTS.index("field"))
+    ctx[np.isin(names, GARDEN_COVERS)] = CONTEXTS.index("garden")
+    ctx[near(carriageway, STREET_M)] = CONTEXTS.index("street")
+    ctx[np.isin(names, WOODS_COVERS)] = CONTEXTS.index("woods")
+    ctx[near(water, RIVERSIDE_M)] = CONTEXTS.index("riverside")
+    return [replace(t, context=int(c)) for t, c in zip(trees_, ctx)]
+
+
 def export(trees: list[Tree], region: Region, out_dir: Path) -> dict:
-    """trees.json + prototype meshes; returns the manifest `trees` entry."""
+    """trees.json + prototype meshes; returns the manifest `trees` entry. Each tree's context (with_contexts) goes
+    beside the rows, `contexts` (CONTEXTS) and `context` (an index a row, -1 where none was given), not in them: the
+    importer unpacks each row's seven fields by position (#158, D158.4)."""
     rows = [[round((t.e - region.origin_e) * 100, 1), round(-(t.n - region.origin_n) * 100, 1),
              round(t.ground * 100, 1), round(t.height, 2), round(t.radius, 2), t.variant, round(t.yaw, 1)]
             for t in trees]
     path = out_dir / "trees.json"
     path.write_text(json.dumps({"fields": ["x_cm", "y_cm", "ground_z_cm", "height_m", "crown_radius_m",
-                                           "crown_variant", "yaw_deg"], "trees": rows}, separators=(",", ":")))
+                                           "crown_variant", "yaw_deg"], "trees": rows,
+                                "contexts": list(CONTEXTS), "context": [t.context for t in trees]},
+                               separators=(",", ":")))
     protos = {"trunk": _export_glb(trunk_mesh(), out_dir / "tree_trunk.glb")}
     for k in range(CROWN_VARIANTS):
         protos[f"crown_{k}"] = _export_glb(crown_mesh(k), out_dir / f"tree_crown_{k}.glb")
@@ -245,6 +285,7 @@ def export(trees: list[Tree], region: Region, out_dir: Path) -> dict:
         "prototypes": protos,
         "crown_kinds": {f"crown_{k}": kind for k, kind in enumerate(CROWN_KINDS)},
         "conifers": sum(1 for t in trees if CROWN_KINDS[t.variant] == "conifer"),
+        "contexts": {c: sum(1 for t in trees if t.context == k) for k, c in enumerate(CONTEXTS)},
         "survey_leaf_off": surveyed_leaf_off(trees),  # False: no conifers drawn (every crown looked evergreen)
         "instance_scale": "x, y = crown_radius_m; z = height_m (prototypes are 1 m tall, 1 m crown radius)",
     }
