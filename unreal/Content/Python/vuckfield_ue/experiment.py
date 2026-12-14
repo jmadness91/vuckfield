@@ -45,7 +45,7 @@ import traceback
 
 import unreal
 
-from . import _asset_name, _load_manifest, _regions_build_dir, _world_manifest, water, world_level_path
+from . import _asset_name, _load_manifest, _regions_build_dir, _world_manifest, materials, water, world_level_path
 from . import devtools
 from .automation import (SHOT_RES, SHOT_TIMEOUT_S, _after, _level, _out_dir, _walk_level, _written,
                          pin_screen_percentage)
@@ -132,7 +132,7 @@ def _new_material(name):
     path = f"{MATERIAL_ROOT}/M_{name}"
     if lib.does_asset_exist(path):
         mat = lib.load_asset(path)
-        unreal.MaterialEditingLibrary.delete_all_material_expressions(mat)
+        materials.clear(mat, unreal.MaterialEditingLibrary)
         return mat
     return unreal.AssetToolsHelpers.get_asset_tools().create_asset(f"M_{name}", MATERIAL_ROOT, unreal.Material,
                                                                    unreal.MaterialFactoryNew())

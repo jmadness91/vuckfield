@@ -3,6 +3,7 @@ then evaluated here: what the material computes from a vertex colour, a world po
 water.flow_m_s (the formula's Python copy) and the flowmap's two phases. The shots are stills, so no check can see
 the flow's direction or speed (#156 review); this is where they are pinned."""
 import importlib
+import importlib.util
 import math
 import sys
 import types
@@ -40,6 +41,30 @@ class Material:
     def get_path_name(self):
         return "/Game/Vuckfield/Materials/M_Water.M_Water"
 
+    def get_name(self):
+        return "M_Water"
+
+
+def delete_all_as_ue58(m):
+    """MaterialEditingLibrary.delete_all_material_expressions as UE 5.8 runs it (materials.py): a range-for whose
+    begin and end are fixed when it starts, over the list it deletes from. Each delete compacts the live nodes down
+    (TArray::RemoveAll) and leaves the tail's old pointers, so the loop skips each node moved into the slot it just
+    passed and, past the new end, reads the tail again: (n - 1) // 2 of n are left. Bounded: a clear() that never
+    stops fails here instead of hanging the run (lessons, #159)."""
+    m.deletes = getattr(m, "deletes", 0) + 1
+    assert m.deletes < 100, "delete_all_material_expressions called without end"
+    slots, live = list(m.nodes), list(m.nodes)
+    for i in range(len(slots)):
+        node = slots[i]
+        if any(n is node for n in live):
+            live = [n for n in live if n is not node]
+            slots[:len(live)] = live
+    m.nodes[:] = live
+
+
+def water_outputs(m):
+    return [n for n in m.nodes if n.kind == "SingleLayerWaterMaterialOutput"]
+
 
 def fake_unreal():
     u = types.SimpleNamespace()
@@ -63,12 +88,20 @@ def fake_unreal():
         mat.outputs[prop] = (node, out)
         return True
 
+    u.calls = []  # the order of compile, wait and save
+
+    def recompile(m):
+        u.calls.append("recompile")
+        return [f"{len(water_outputs(m))} water outputs"] if len(water_outputs(m)) != 1 else []
+
     u.MaterialEditingLibrary = types.SimpleNamespace(
         create_material_expression=create, connect_material_expressions=connect,
-        connect_material_property=connect_property, delete_all_material_expressions=lambda m: m.nodes.clear(),
-        recompile_material=lambda m: [])
+        connect_material_property=connect_property, delete_all_material_expressions=delete_all_as_ue58,
+        get_num_material_expressions=lambda m: len(m.nodes), recompile_material=recompile)
+    u.AutomationUtilsBlueprintLibrary = types.SimpleNamespace(
+        finish_all_asset_compilation=lambda: u.calls.append("finish"))
     u.EditorAssetLibrary = types.SimpleNamespace(does_asset_exist=lambda p: True, load_asset=lambda p: mat,
-                                                 save_asset=lambda p: True)
+                                                 save_asset=lambda p: u.calls.append("save") or True)
     u.MaterialProperty = types.SimpleNamespace(**{p: p for p in (
         "MP_BASE_COLOR", "MP_SPECULAR", "MP_ROUGHNESS", "MP_OPACITY", "MP_NORMAL")})
     u.BlendMode = types.SimpleNamespace(BLEND_OPAQUE="opaque")
@@ -79,19 +112,24 @@ def fake_unreal():
     return u
 
 
-@pytest.fixture
-def built():
-    u = fake_unreal()
+def build(u, **kw):
+    """vuckfield_ue.water imported under the fake u, and M_Water built once."""
     with mock.patch.dict(sys.modules, {"unreal": u}):
         sys.path.insert(0, str(UE_PY))
         try:
             for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
                 del sys.modules[m]
             w = importlib.import_module("vuckfield_ue.water")
-            w.build()
+            w.build(**kw)
         finally:
             sys.path.remove(str(UE_PY))
-    return w, u.mat
+    return w
+
+
+@pytest.fixture
+def built():
+    u = fake_unreal()
+    return build(u), u.mat
 
 
 def _op(a, b, f):
@@ -208,3 +246,73 @@ def test_m_water_is_murky_single_layer_water_with_a_world_space_normal(built):
                   params={w.STRENGTH: 0.0}) == pytest.approx((0.0, 0.0, 1.0))  # Strength 0: flat
     samplers = [n for n in mat.nodes if n.kind == "TextureSampleParameter2D"]
     assert len(samplers) == 2 and all(n.props["texture"] == ("texture", w.STAND_IN_NORMAL) for n in samplers)
+
+
+# ---- rebuilding the saved asset (the -Full on 7fada0e) ---------------------------------------------------------
+def _materials():
+    spec = importlib.util.spec_from_file_location("ue_materials", UE_PY / "vuckfield_ue" / "materials.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("sessions", [1, 2, 3])
+def test_m_water_rebuilt_over_the_saved_asset_holds_only_its_own_nodes(sessions):
+    """UE 5.8's delete_all_material_expressions leaves about half the nodes, so the -Full on 7fada0e rebuilt M_Water
+    over the saved one with the last build's water output beside its own, and it did not compile (budletts, #175).
+    Each later session's build must hold what a build into an empty material holds, however many came before."""
+    fresh = fake_unreal()
+    build(fresh)
+    u = fake_unreal()
+    for _ in range(1 + sessions):  # the first is the asset as saved; each next, a later session's build over it
+        build(u)
+    assert len(u.mat.nodes) == len(fresh.mat.nodes)
+    assert len(water_outputs(u.mat)) == 1
+
+
+def test_the_package_hands_its_builders_one_clear():
+    """In the editor parked.py imports materials from the package (its guarded import falls back to None only when
+    loaded on its own): M_Car's rebuild must not meet a None there."""
+    with mock.patch.dict(sys.modules, {"unreal": fake_unreal()}):
+        sys.path.insert(0, str(UE_PY))
+        try:
+            for m in [m for m in sys.modules if m.startswith("vuckfield_ue")]:
+                del sys.modules[m]
+            pkg = importlib.import_module("vuckfield_ue")
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert pkg.parked.materials is pkg.materials and pkg.water.materials is pkg.materials
+
+
+@pytest.mark.parametrize("save", [True, False])
+def test_m_water_waits_for_its_shaders_before_it_is_used(save):
+    """Its instances read no textures until its shaders are in (GetTextureExpressionValues reads the shader map),
+    and the importer's map check follows use_water at once. build() returns only after the compile has finished,
+    saved (the importer's) or not (an experiment's). A guard: #175's forge-rise failed on budletts' broken build."""
+    u = fake_unreal()
+    build(u, save=save)
+    assert u.calls == ["recompile", "finish"] + (["save"] if save else [])
+
+
+def test_clear_repeats_the_engines_delete_until_no_node_is_left():
+    """materials.clear: each delete_all leaves (n - 1) // 2 (37 -> 18 -> 8 -> 3 -> 1 -> 0), so it calls it until the
+    count reads 0, none on an empty material, and raises on a call that deletes nothing rather than spin."""
+    materials = _materials()
+    mel = types.SimpleNamespace(delete_all_material_expressions=delete_all_as_ue58,
+                                get_num_material_expressions=lambda m: len(m.nodes))
+    mat = Material()
+    mat.nodes = [Node("Constant") for _ in range(37)]
+    assert materials.clear(mat, mel) == 5 and mat.nodes == []
+    assert materials.clear(mat, mel) == 0
+    mat.nodes = [Node("Constant") for _ in range(3)]
+    tries = []
+
+    def deletes_none(m):
+        tries.append(m)
+        assert len(tries) < 50, "clear() kept calling a delete that deletes nothing"  # bounded (lessons, #159)
+
+    stuck = types.SimpleNamespace(delete_all_material_expressions=deletes_none,
+                                  get_num_material_expressions=lambda m: len(m.nodes))
+    with pytest.raises(RuntimeError, match="M_Water: 3 material expressions left"):
+        materials.clear(mat, stuck)
+    assert len(tries) == 1

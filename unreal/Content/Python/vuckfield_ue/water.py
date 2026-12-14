@@ -16,6 +16,8 @@ import math
 
 import unreal
 
+from . import materials
+
 PATH = "/Game/Vuckfield/Materials/M_Water"
 STAND_IN_NORMAL = "/Engine/Functions/Engine_MaterialFunctions02/ExampleContent/Textures/water_n"
 NORMAL = "NormalTexture"  # vuckfield_ue.GLTF_MAPS: where Interchange's glTF instances hold normalTexture
@@ -216,7 +218,7 @@ def build(path=PATH, save=True):
     lib, mel, m = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary, unreal
     if lib.does_asset_exist(path):
         mat = lib.load_asset(path)
-        mel.delete_all_material_expressions(mat)
+        materials.clear(mat, mel)  # one delete_all leaves about half: two water outputs never compile (#175)
     else:
         folder, name = path.rsplit("/", 1)
         mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Material,
@@ -238,6 +240,10 @@ def build(path=PATH, save=True):
     errors = [str(e) for e in mel.recompile_material(mat)]
     if errors:
         raise RuntimeError(f"M_Water does not compile: {errors[:3]}")
+    # Its shaders compile after that, off the game thread, and until they are in its instances read no textures
+    # (UMaterialInterface::GetTextureExpressionValues reads the shader map): wait, so the map check that follows
+    # use_water reads them. A guard: no check has failed this way yet (#175's forge-rise was budletts' broken build).
+    unreal.AutomationUtilsBlueprintLibrary.finish_all_asset_compilation()
     if save:
         lib.save_asset(path)
     return mat, {"path": mat.get_path_name(), "extinction_per_m": list(EXTINCTION_PER_M), "albedo": list(ALBEDO),

@@ -26,6 +26,7 @@ def load(name, path):
 
 parked = load("parked", UE / "parked.py")
 verify = load("ue_verify_parked", UE / "verify.py")
+MATERIALS = load("ue_materials_parked", UE / "materials.py")
 BODIES = [{"name": b[0], "length_m": b[1], "width_m": b[2], "height_m": b[3]} for b in pipeline_cars.BODIES]
 PALETTE = [{"name": p[0], "srgb": list(p[1])} for p in pipeline_cars.PALETTE]
 FIELDS = ["x_cm", "y_cm", "ground_z_cm", "yaw_deg", "body", "colour", "where"]
@@ -256,9 +257,24 @@ def fake_unreal(centred=True, half=50.0):
             m.props[(kind, name)] = value
         return set_
 
+    def create_expression(m, cls, x, y):
+        m.__dict__.setdefault("nodes", []).append(Obj(cls))
+        return m.nodes[-1]
+
+    def delete_all_as_ue58(m):  # (n - 1) // 2 of n left, bounded: test_ue_water.delete_all_as_ue58 says why
+        m.deletes = getattr(m, "deletes", 0) + 1
+        assert m.deletes < 100, "delete_all_material_expressions called without end"
+        slots, live = list(m.nodes), list(m.nodes)
+        for i in range(len(slots)):
+            if any(n is slots[i] for n in live):
+                live = [n for n in live if n is not slots[i]]
+                slots[:len(live)] = live
+        m.nodes[:] = live
+
     u.MaterialEditingLibrary = types.SimpleNamespace(
-        delete_all_material_expressions=lambda m: None,
-        create_material_expression=lambda m, cls, x, y: Obj(cls),
+        delete_all_material_expressions=delete_all_as_ue58,
+        get_num_material_expressions=lambda m: len(m.__dict__.get("nodes", [])),
+        create_material_expression=create_expression,
         connect_material_property=connect, recompile_material=lambda m: None,
         set_material_instance_vector_parameter_value=param(None, "vector"),
         set_material_instance_scalar_parameter_value=param(None, "scalar"),
@@ -273,6 +289,7 @@ def editor(monkeypatch):
         u = fake_unreal(centred, half)
         monkeypatch.setattr(parked, "unreal", u)
         monkeypatch.setattr(parked, "_MASTER", [])
+        monkeypatch.setattr(parked, "materials", MATERIALS)  # loaded on its own, parked.py has no package
         return u
     return make
 
@@ -335,6 +352,21 @@ def test_place_draws_each_car_whole_with_one_instanced_mesh_a_material(editor, t
         tuple(parked.srgb_to_linear(v) for v in PALETTE[5]["srgb"]))
     assert red.props["parent"] is u.assets[parked.MATERIAL]
     assert set(u.links) == {"base", "rough"}
+
+
+def test_m_car_rebuilt_over_the_saved_asset_holds_only_its_own_nodes(editor):
+    """Each session rebuilds M_Car over the saved asset. UE 5.8's delete_all_material_expressions leaves (n - 1) // 2
+    of n nodes (materials.py, #175): today's two go in one call, but a saved M_Car of more (an earlier or later graph)
+    must not leave its nodes beside the new ones."""
+    u = editor()
+    parked._master()
+    saved = u.assets[parked.MATERIAL]
+    saved.nodes += [Obj("old") for _ in range(5)]  # the saved asset, a bigger graph than this one
+    for session in range(3):
+        parked._MASTER.clear()
+        mat = parked._master()
+        assert mat is saved and [n.kind.__name__ for n in mat.nodes] == ["MaterialExpressionVectorParameter",
+                                                                         "MaterialExpressionScalarParameter"], session
 
 
 def test_the_ground_under_each_car_is_traced_before_any_car_stands_there(editor, tmp_path):

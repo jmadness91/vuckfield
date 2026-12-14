@@ -29,6 +29,10 @@ try:
     import unreal
 except ImportError:  # cameras.py, pick_cameras.py and the tests read the shapes outside the editor
     unreal = None
+try:
+    from . import materials
+except ImportError:  # loaded on its own, as those do: they build no material (the tests set it)
+    materials = None
 
 CLEARANCE_M = 0.16  # the body's underside over the wheel plane
 ROOF_M = 0.05  # the roof slab's thickness
@@ -190,7 +194,7 @@ def _master():
     lib, mel = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
     if lib.does_asset_exist(MATERIAL):
         mat = lib.load_asset(MATERIAL)
-        mel.delete_all_material_expressions(mat)
+        materials.clear(mat, mel)  # one delete_all leaves about half the last build's nodes (#175)
     else:
         folder, name = MATERIAL.rsplit("/", 1)
         mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Material,

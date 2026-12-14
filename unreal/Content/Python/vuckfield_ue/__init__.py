@@ -17,7 +17,7 @@ import traceback
 
 import unreal
 
-from . import parked, place, player, verify, water
+from . import materials, parked, place, player, verify, water
 
 MANIFEST_VERSION = 2
 CONTENT_ROOT = "/Game/Vuckfield"
@@ -741,7 +741,7 @@ def _foliage_material():
     lib, mel = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
     if lib.does_asset_exist(FOLIAGE_MATERIAL):
         mat = lib.load_asset(FOLIAGE_MATERIAL)
-        mel.delete_all_material_expressions(mat)
+        materials.clear(mat, mel)  # one delete_all leaves about half the last build's nodes (#175)
     else:
         folder, name = FOLIAGE_MATERIAL.rsplit("/", 1)
         mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Material,
