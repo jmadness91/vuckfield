@@ -31,7 +31,8 @@ lanes push to main at the same time, so touch only your own lane file.
    <file>`, then `gh issue close <n>` (backticks inside `--comment "..."` run as shell commands).
 4. Checks, each gated on its own exit code (never piped), `python world-builder/check.py` from the root first:
    docs-only handoff (every changed file a `.md`) -> `VUCKFIELD_TEST_BUILD=0 python -m pytest -q
-   tests/test_pipeline.py tests/test_inputs.py` in `pipeline/` (seconds; CI runs the full suite, D108.10); with code
+   tests/test_pipeline.py tests/test_inputs.py --deselect tests/test_pipeline.py::test_textures_tile_seamlessly` in
+   `pipeline/` (~25 s; CI runs the full suite, D108.10, D108.12); with code
    changes -> the full pytest, after `python -m vuckfield build changed` when the pipeline's inputs changed.
 5. Commit (`git add` your files, `git commit -F <file>`), then `git fetch origin && git rebase origin/main`.
    decisions.md, decisions-index.md and lessons.md merge by union (`.gitattributes`): no conflict, but run

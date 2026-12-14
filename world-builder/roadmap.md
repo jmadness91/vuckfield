@@ -57,6 +57,7 @@ Vuckfield becomes a zombie survival game in the real Uckfield (D22.1, 2026-12-13
 
 ## M7: Drive
 - An unbranded, right-hand-drive car with an interior (D160.1) the player gets into and drives on the left (#160)
+- Starts with a fifth lane, `game` (the vehicle, the player, PCG, later the game), set up at the pause before (D108.12)
 - Exit test: drive from Ridgewood to the High Street and back
 
 ## M8 and on: the game

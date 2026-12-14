@@ -3945,6 +3945,33 @@ gate CLAUDE.md sets: proposed instead).
 Consequences: agent files regenerated at the pause, with no lane running but the unreal lane's resumed session (a
 resumed agent keeps its type).
 
+## D108.12: A shorter docs gate, builds beside a check's Unreal step, a game lane at M7, render_glb's camera frame
+2026-12-14. #108. The owner approved the 2026-12-13 retro's four proposals (`world-builder/memory/retros.md`).
+- **Docs gate:** a docs-only push deselects `tests/test_pipeline.py::test_textures_tile_seamlessly` (54 s of ~78: a
+  docs push cannot change a texture; CI runs it on every push). ~25 s. Edits: CLAUDE.md "Checks" item 1, the handoff
+  skill step 4, the common block.
+- **Beside a check's Unreal step** (levels, shots, walks: mostly GPU), lanes may build at `--jobs 2` and run the full
+  pytest; in its pipeline step and in an experiment, still light work only; never Blender while the editor runs.
+  `build_headless.ps1` records the step with `pushq.py check pipeline|unreal|end` (in the common git directory, as
+  the push queue); `pushq.py status` prints it with what may run. A trial: the next -Full's Unreal step is compared
+  with 2b2437b's 35.6 min (9.6 + 4.0 + 0.1 + 21.9) and the rule dropped if it grows 10 % or more. Edits: pushq.py,
+  the common block's "Shared PC", the coordinate skill's "CPU"; build_headless.ps1 by the unreal lane.
+- **A fifth lane, `game`, when M7 (drive, #160) starts:** the vehicle, the player, PCG and later the game itself;
+  `unreal` keeps the importer, materials and the checks. The one-editor rule still serialises their Unreal runs,
+  given in slots like Blender's. Until then the unreal lane carries the player (#168's overlay and fast travel).
+  Edit: roadmap M7; the lane itself (new_lane.ps1, lane_agents.py, STATE.md, CLAUDE.md's "Four lanes") at the pause
+  before M7's first step.
+- **render_glb's camera frame:** `--camera` with several `--region`s is refused unless the frame is named (the
+  tool's choice of flag), since it is read in the first region's level frame and two lanes rendered 600 m off with
+  world-level strings (2026-12-10/11). Edit: `pipeline/tools/render_glb.py`, by the buildings lane.
+Why: ~20 docs pushes a day at 54 s (~18 lane-minutes); a -Full held lane gates at --jobs 1 for its whole length
+(2026-12-10: buildings ~75 min, town ~25) though its last ~36 min are mostly GPU; the unreal lane ran 5 sessions on
+2026-12-13 and was every lane's last dependency; the render_glb slip twice.
+Rejected: a tool of its own for the check's step (pushq.py already holds shared PC state in the common git dir);
+`--jobs 2` from the check's start (its pipeline step is CPU-bound: 11.2 min against 7.7 with lanes building).
+Consequences: lane agent files regenerated now, at the pause; lanes' own files quote the old gate time until their
+next handoff.
+
 ## D147.1: Flags by a shop's trade tagged on its building way, and over a short sealed stretch between two shops' flags
 2026-12-13. #147, the town lane. Amends D127.2 rule 2. Review rv147: PASS-WITH-NOTES, notes fixed.
 

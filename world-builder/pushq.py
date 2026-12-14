@@ -17,12 +17,19 @@ pipeline change while it is still building and testing its own:
       python world-builder/pushq.py turn <lane> && git push origin HEAD:main
       (push rejected: fetch, rebase, build changed, test again, then turn and push)
     python world-builder/pushq.py done <lane>            leave the queue (pushed, or gave up): the next lane's turn
-    python world-builder/pushq.py status                 who holds the turn, who waits, how long
+    python world-builder/pushq.py status                 who holds the turn, who waits, how long; and the Unreal check's
+                                                         step, with what lanes may run beside it (D108.12)
+    python world-builder/pushq.py check pipeline|unreal|end [--tier T --sha S]
+                                                         build_headless.ps1 only: the check's step, for `status`
+
+While a check's pipeline step runs (the editor shooting befores while the regions build), lanes do light work only.
+Once its Unreal step starts (levels, shots, walks: mostly GPU), builds at --jobs 2 and the full pytest may run beside
+it (D108.12, a trial: kept if the next -Full's Unreal step grows under 10 %); never Blender while the editor runs.
 
 Docs-only pushes (lane files, STATE, decisions, lessons, cameras) never queue. A turn not renewed for HOLD_MAX_MIN is
 dropped by the next `wait`, `turn` or `status` (its holder stopped without `done`), with a line saying so; the holder
-finds out at its next `turn` (exit 4) and must not push. Join when ready to push, not before: while an Unreal check
-runs, builds and tests are held back, so wait for it to end before joining.
+finds out at its next `turn` (exit 4) and must not push. Join when ready to push, not before: in an Unreal check's
+pipeline step builds and tests are held back, so wait for its Unreal step (`status`) before joining.
 """
 from __future__ import annotations
 
@@ -144,6 +151,40 @@ def describe(state: dict) -> str:
     return "push queue:\n" + "\n".join(lines)
 
 
+def _check_file(common: Path) -> Path:
+    return common / "vuckfield-check.json"
+
+
+def unreal_running() -> bool | None:
+    """An Unreal editor runs on this PC; None when it cannot be told (not Windows, tasklist failed)."""
+    if os.name != "nt":
+        return None
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq UnrealEditor.exe", "/NH"], capture_output=True,
+                             text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return "UnrealEditor.exe" in out
+
+
+def describe_check(check: dict | None, editor: bool | None) -> str:
+    """One line: the Unreal check's step and what lanes may run beside it (D108.12)."""
+    if not check:
+        if editor:
+            return ("unreal: an editor runs with no check step recorded (an experiment, or a check from before "
+                    "D108.12): light work only (build at --jobs 1, no full pytest, no Blender)")
+        return "unreal: no check running"
+    if editor is False:
+        return (f"unreal: a check step was recorded ({check.get('phase')}, since {check.get('since')}) but no editor "
+                f"runs: it ended without `check end`; nothing held back")
+    what = f"-{check.get('tier') or '?'} on {check.get('sha') or '?'}"
+    since = f"{check.get('phase')} step for {_age_min(check.get('since')):.0f} min"
+    if check.get("phase") == "unreal":
+        return (f"unreal: check {what}, {since}: builds at --jobs 2 and the full pytest may run (D108.12); "
+                f"no Blender")
+    return f"unreal: check {what}, {since}: light work only (build at --jobs 1, no full pytest, no Blender)"
+
+
 def needs() -> list[str]:
     """Paths under the pipeline's inputs that differ from origin/main: committed since it, or uncommitted."""
     changed = _git("diff", "--name-only", "origin/main...HEAD").splitlines()
@@ -173,6 +214,10 @@ def main(argv: list[str]) -> int:
         sub.add_parser(name).add_argument("lane", choices=LANES)
     sub.add_parser("status")
     sub.add_parser("needs")
+    c = sub.add_parser("check")
+    c.add_argument("phase", choices=("pipeline", "unreal", "end"))
+    c.add_argument("--tier")
+    c.add_argument("--sha")
     args = ap.parse_args(argv)
 
     try:
@@ -189,9 +234,23 @@ def main(argv: list[str]) -> int:
     def head(state: dict) -> str | None:
         return state["queue"][0]["lane"] if state["queue"] else None
 
+    if args.cmd == "check":
+        f = _check_file(common)
+        if args.phase == "end":
+            f.unlink(missing_ok=True)
+            return 0
+        old = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        rec = {"phase": args.phase, "since": _now(), "tier": args.tier or old.get("tier"),
+               "sha": args.sha or old.get("sha")}
+        tmp = f.with_suffix(f".tmp-{uuid.uuid4().hex}")
+        tmp.write_text(json.dumps(rec), encoding="utf-8")
+        os.replace(tmp, f)
+        return 0
     if args.cmd == "status":
         state, said, _ = _update(common, lambda s: None)
-        print("\n".join(said + [describe(state)]))
+        f = _check_file(common)
+        check = json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+        print("\n".join(said + [describe(state), describe_check(check, unreal_running())]))
         return 0
     if args.cmd == "join":
         def join(s):

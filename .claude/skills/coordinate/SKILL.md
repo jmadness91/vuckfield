@@ -74,8 +74,11 @@ Unreal check, an owner answer or another lane, and when you hand off.
 - **A queue turn taken just before a -Full is held for its length** (town, 2026-12-11: 60 min, build at --jobs 1 29.5
   min, pytest waiting for the editor): let a lane join after the full, or hold the full until the push lands.
 - **Blender:** free whenever no Unreal run is on; render_glb refuses during one. Two lanes rendering at once is fine.
-- **CPU:** during a check's pipeline step (~14 min for 11 regions) lanes keep to light work. A -Full costs the lanes
-  most: on 2026-12-10 buildings lost ~75 min and town ~25 to gate builds held at --jobs 1. Call fulls when lanes are
+- **CPU:** during a check's pipeline step (~14 min for 11 regions) lanes keep to light work; in its Unreal step they
+  may build at --jobs 2 and run the full pytest (D108.12, `pushq.py status` says which step: build_headless.ps1
+  records it). A trial: compare the next -Full's Unreal step (levels + world, shots, walks) with 2b2437b's 35.6 min
+  and record the verdict in D108.12's issue; drop it if the step grows 10 % or more. A -Full costs the lanes most:
+  on 2026-12-10 buildings lost ~75 min and town ~25 to gate builds held at --jobs 1. Call fulls when lanes are
   between items, or at a pause.
 - **Push queue:** `python world-builder/pushq.py status` shows who holds the turn; a turn not renewed (`pushq.py turn`) for 45 min is
   dropped; if a lane stalls holding it, resume it or `done` it yourself. A turn under load takes 25-40 min (rebuild

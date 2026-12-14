@@ -32,8 +32,9 @@ Development is run by **World-Builder**, this repo's own agent framework (`world
 1. **Every push:** `cd pipeline && python -m pytest -q` (includes `test_unreal_contract.py`, ~7 s, and
    `test_ue_cameras.py`) and `python world-builder/check.py`. A pipeline change first rebuilds what it touched:
    `python -m vuckfield build changed` (D108.2). A **docs-only push** (every changed file a `.md`) runs check.py,
-   then `VUCKFIELD_TEST_BUILD=0 python -m pytest -q tests/test_pipeline.py tests/test_inputs.py` (~70-90 s), and never
-   rebuilds; CI runs the full suite on every push (D108.10).
+   then `VUCKFIELD_TEST_BUILD=0 python -m pytest -q tests/test_pipeline.py tests/test_inputs.py --deselect
+   tests/test_pipeline.py::test_textures_tile_seamlessly` (~25 s), and never rebuilds; CI runs the full suite on every
+   push (D108.10, D108.12).
 2. **Per batch:** `unreal\Scripts\build_headless.ps1 -Quick` (~17 min), run by the unreal lane at the coordinator's
    call: QUICK-VERIFIED.
 3. **Daily, and whenever `unreal/` changes:** `-Full` (~60 min).

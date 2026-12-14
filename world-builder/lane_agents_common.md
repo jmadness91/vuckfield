@@ -22,8 +22,9 @@
   edited decision twice (D32.1, D59.2) and a lane file over its line limit failed a 6.8-min pytest. A pipeline
   change: `python -m vuckfield build changed --jobs 3` then the full `python -m pytest -q`. **Docs-only pushes**
   (every changed file a `.md`: lane file, lessons, decisions, STATE): check.py, then `VUCKFIELD_TEST_BUILD=0 python
-  -m pytest -q tests/test_pipeline.py tests/test_inputs.py` (~70-90 s), no rebuild; CI runs the full suite (D108.10:
-  ten 7-15 min docs gates cost ~120 lane-minutes on 2026-12-11).
+  -m pytest -q tests/test_pipeline.py tests/test_inputs.py --deselect
+  tests/test_pipeline.py::test_textures_tile_seamlessly` (~25 s), no rebuild; CI runs the full suite (D108.10:
+  ten 7-15 min docs gates cost ~120 lane-minutes on 2026-12-11; D108.12: the photo seam test was 54 s of ~78).
 - **Pushing a pipeline change** (`pushq.py needs` says yes): `python world-builder/pushq.py join LANE "#<n> <what>"`,
   `wait LANE` (exit 3: call again), then rebase, `build changed`, tests, check, each followed by `pushq.py turn
   LANE` (renews the turn; exit 4: you lost it, do not push), `git push origin HEAD:main`, and
@@ -48,9 +49,11 @@
   is a ready baseline when its hash matches. Measure with every rule on, the way the build runs it (town, #127 r1).
   Measure a planned input before coding a rule on it (2026-12-09; town's speed-from-fall, 25 min built, 12-13).
   Preview builds come from an archive copy, never the worktree a gate may need.
-- **Shared PC:** while `UnrealEditor` runs (an Unreal check; `tasklist`), no Blender (render_glb refuses), no full
-  pytest, no `build changed` with more than `--jobs 1`; do reading, measuring on captured inputs, or docs. The rule
-  follows the editor, not a message. **The coordinator's warning names a launch time: from it, start nothing heavy
+- **Shared PC:** while `UnrealEditor` runs (an Unreal check or experiment; `tasklist`), no Blender (render_glb
+  refuses), and `python world-builder/pushq.py status` says what else may run: in a check's pipeline step (and in an
+  experiment) no full pytest and no `build changed` over `--jobs 1`: do reading, measuring on captured inputs, or
+  docs; in its Unreal step (levels, shots, walks) builds at `--jobs 2` and the full pytest may run (D108.12, a trial
+  kept if the next -Full's Unreal step grows under 10 %). The rule follows the editor and that line, not a message. **The coordinator's warning names a launch time: from it, start nothing heavy
   that would still be running then** (a build over `--jobs 1`, a full pytest, a preview build, Blender), and confirm
   it in your report when asked: five times a job started minutes before the editor ran through a check's pipeline
   step (2026-12-10, 12-11 twice, 12-13 twice). Never touch another lane's worktree or `build/`.
