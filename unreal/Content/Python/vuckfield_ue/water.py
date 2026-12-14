@@ -168,9 +168,10 @@ def on_water(mi):
 def use_water(meshes, flow, master=None):
     """Every material slot of a flowing-water file's meshes drawn with M_Water: the instance its glb material
     imported as is re-parented onto it (keeping its name and parameters: textures' normal map, once water.glb has
-    one, is its NormalTexture) and given the manifest's flow scale. A slot that is no material instance is left as
-    it is and counted off M_Water. An instance already on M_Water at this scale (a reused import, D47, or the world
-    level after the region levels) is left as it is: each switch recaches its shaders and saves it again (#156
+    one, is its NormalTexture) and given the manifest's flow scale and the metres one repeat of that map covers
+    (`normal_tile_m`, textures' D156.4; TileM's default without it). A slot that is no material instance is left as
+    it is and counted off M_Water. An instance already on M_Water at this scale and tile (a reused import, D47, or the
+    world level after the region levels) is left as it is: each switch recaches its shaders and saves it again (#156
     review). Returns {"slots", "on_water"} for the verifier."""
     if flow.get("attribute") != "COLOR_0":
         raise RuntimeError(f"M_Water reads its flow from COLOR_0, not {flow.get('attribute')!r}")
@@ -179,7 +180,10 @@ def use_water(meshes, flow, master=None):
         if not _MASTER:
             _MASTER.append(build()[0])
         master = _MASTER[0]
-    scale = float(flow.get("speed_scale_mps", DEFAULTS[SPEED_SCALE]))
+    want = {SPEED_SCALE: float(flow.get("speed_scale_mps", DEFAULTS[SPEED_SCALE])),
+            TILE: float(flow.get("normal_tile_m", DEFAULTS[TILE]))}
+    if not want[TILE] > 0:
+        raise RuntimeError(f"M_Water's normal map cannot repeat every {want[TILE]} m (files.water.flow.normal_tile_m)")
     slots = on = 0
     done = set()
     for mesh in meshes:
@@ -190,11 +194,13 @@ def use_water(meshes, flow, master=None):
                 continue
             if mi.get_path_name() not in done:
                 done.add(mi.get_path_name())
-                if on_water(mi) and mel.get_material_instance_scalar_parameter_value(mi, SPEED_SCALE) == scale:
+                if on_water(mi) and all(mel.get_material_instance_scalar_parameter_value(mi, k) == v
+                                        for k, v in want.items()):
                     on += 1
                     continue
                 mel.set_material_instance_parent(mi, master)
-                mel.set_material_instance_scalar_parameter_value(mi, SPEED_SCALE, scale)
+                for k, v in want.items():
+                    mel.set_material_instance_scalar_parameter_value(mi, k, v)
                 mel.update_material_instance(mi)
                 lib.save_loaded_asset(mi)
             on += int(on_water(mi))
