@@ -1176,6 +1176,25 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-14 (textures): rewriting a pushed `wip/` branch (a force-push after squashing) was refused by the
   permission classifier. Squash locally just before the push to main, and leave the wip branch's history as it is
   (or push the squash under a new name).
+- 2026-12-14 (textures, s17): pytest in an archive copy builds every region it finds unbuilt, at session start
+  (conftest, VUCKFIELD_TEST_BUILD defaults to 1). One `-k nursery` run on a copy with 2 of 11 regions built started
+  budletts beside my west-park build, a minute before a -Quick's pipeline step; I stopped it at 2.5 min. In a copy,
+  always set VUCKFIELD_TEST_BUILD=0 (the copy's own fresh builds still count as current). And a check's launch time
+  means nothing started from the warning's hour: my two jobs-1 builds started at 06:17 and 06:18 for a 06:20 launch.
+- 2026-12-14 (textures, s17): I slipped on the rules again: one `sed -i` on a test file (a one-word swap), one
+  `python -c` with a path, one empty heredoc. All harmless; the rule has no exceptions. Twice I started a foreground
+  `until` loop on a job that already had a background task to notify me, so two waiters ran. One background job,
+  one Monitor on its log line, nothing else.
+- 2026-12-14 (textures, #159): a rule about what a per-vertex value reads over a triangle can still be a test of
+  each point alone. "Zero every corner of each triangle that touches X" is "zero a vertex when X touches the six
+  triangles round it" (a hexagon on the grid), so both regions at a seam make it alike, where a test over each
+  region's own faces would not (a seam vertex sees only one side's triangles). Write the per-face rule as a
+  per-vertex neighbourhood before coding it. What one region alone draws (front steps, drives, cars) still splits a
+  seam: excuse it by name in the seam test, narrowly, and measure it (2 of 6,070 seam vertices).
+- 2026-12-14 (textures, #159 rv159b): the reviewer's surviving mutants go into your own spec before you call the
+  fixes done. Four survived the re-review (a 2.6 m prefilter, `overlaps` for `intersects`, the apron exempt, the
+  drawn set cut at the region's box); each needed a test of its own (a post 2.69 m from a vertex, a yard wholly
+  over one, a ray raster on the apron, a stone over the seam). mut159b: 33 of 33 killed in 1.7 min.
 
 ## Unreal
 
