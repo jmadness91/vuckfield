@@ -285,9 +285,9 @@ def test_textures_and_uv_scale_survive_glb_round_trip(tmp_path):
 
 def seam_breaks(name: str) -> list[str]:
     """The axes along which texture `name` wraps with a seam stronger than any boundary inside it (e.g. a mortar
-    line); test_foliage runs it on the photographic foliage cards too."""
+    line); test_foliage runs it on the photographic foliage cards too. Water's normal map (its one map, #156)."""
     from vuckfield import textures
-    a = np.asarray(textures.image(name), dtype=float)
+    a = np.asarray(textures.maps(name)[1] if name in textures.NORMAL_ONLY else textures.image(name), dtype=float)
     out = []
     for img, axis in ((a, "v"), (a.transpose(1, 0, 2), "u")):  # rows, then columns
         if axis in textures.ONE_TILE.get(name, ""):

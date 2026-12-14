@@ -39,12 +39,12 @@ BUILDING_SINK_M = 0.5
 WALL_STEP_M = 1.0  # a building's base is the lowest ground along its walls, sampled this often
 
 
-# Untextured materials. Landmarks stay a flat, unmistakable red (region acceptance criterion).
+# Flat colours, no base colour map. Landmarks stay a flat, unmistakable red (region acceptance criterion); water has
+# a normal map (textures.NORMAL_ONLY, #156).
 COLOURS = {
     "landmark": (0.5225, 0.0272, 0.0134, 1.0),  # brick red, sRGB (0.75, 0.18, 0.12); glTF's factor is linear (#16)
     "water": (0.03, 0.07, 0.08, 1.0),  # dark: water shows the sky it reflects, not its own colour
 }
-ROUGHNESS = {"water": 0.03}
 ROAD_MATERIAL = {"road": "tarmac", "footway": "footway", "structure": "paving"}  # footway: as its approaches (#127)
 DECK_THICKNESS_M = 0.8
 
@@ -64,6 +64,10 @@ def _material(name: str) -> trimesh.visual.material.PBRMaterial:
             name=f"M_{name}", baseColorTexture=textures.image(name), baseColorFactor=(255, 255, 255, 255),
             metallicFactor=0.0, roughnessFactor=textures.SPECS[name].roughness,
             alphaMode="MASK", alphaCutoff=0.5, doubleSided=True)
+    if name in textures.NORMAL_ONLY:  # water (#156): its flat colour, rippled by its normal map (M_Water's in Unreal)
+        return trimesh.visual.material.PBRMaterial(
+            name=f"M_{name}", baseColorFactor=COLOURS[name], normalTexture=textures.maps(name)[1], metallicFactor=0.0,
+            roughnessFactor=textures.SPECS[name].roughness)
     if name in textures.SPECS:
         base, normal, orm = textures.maps(name)
         if normal is not None:  # photographic (D76): roughness and metal come from the ORM map, which factors scale
@@ -75,7 +79,7 @@ def _material(name: str) -> trimesh.visual.material.PBRMaterial:
             metallicFactor=0.0, roughnessFactor=textures.SPECS[name].roughness)
     return trimesh.visual.material.PBRMaterial(
         name=f"M_{name}", baseColorFactor=COLOURS[name], metallicFactor=0.0,
-        roughnessFactor=ROUGHNESS.get(name, 0.9))
+        roughnessFactor=0.9)
 
 
 def _tile(material: str) -> float:

@@ -1099,6 +1099,18 @@ one run); "a D number is not yours until it is on main" (D108.1).
   of the drawing should stay visible. Pulling the procedural needle strip to the pinned mean would have made the
   reviewer's mutants of its colours (stem red, needles warmer) equivalent; retuning the strip's needle colour (one
   bisection, 2 s) to the mean keeps them killed by the mean test.
+- **2026-12-14 (textures, #156 review FAIL): test what the file stores, not what the mesh holds.** trimesh's glb
+  export writes `1 - v`, so the water's v, given as metres south, ran north in every built water.glb. My unit test
+  read `mesh.visual.uv` before export and pinned the wrong sign; the mutant that fixed it ("v north") was "killed".
+  My Blender preview wrote the glb's UVs itself and so looked right. The built test I had written caught it in all 8
+  regions, but I never ran it: it skips in mutate.py's copy (and with `VUCKFIELD_TEST_BUILD=0`); with building on it
+  reads whatever build is there, stale or not, and my one-region preview build sat finished beside it. Before asking for review, run the new built tests on a one-region build of the change (about
+  5 min); a test of UVs, normals or colours reads the exported glb.
+- 2026-12-14 (textures, #156 review FAIL): a new kind of material is a new case for every check that names
+  materials, in every lane. A normal-only `M_water` (T_water_N, no T_water) reads as "mismatched" in the importer's
+  `_measure_materials`, which wants `T_x` from any `M_x` with a texture of ours; the contract test checks only base
+  colour names, so tier 1 could not see it. Grep the consumers of a glb convention (`T_" + name`, `_N`) on the Unreal
+  side before introducing a material shape, and ask the owning lane early.
 
 ## Unreal
 

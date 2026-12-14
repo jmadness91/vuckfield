@@ -1,0 +1,31 @@
+{
+  "issue": 156,
+  "lane": "textures",
+  "what": "#156 step 3 (D156.4): water.glb carries textures' ripple normal map, T_water_N (ours: ripples 0.1 to 1.33 m long, slopes rms 0.1, wrapping every 4 m, M_Water's TileM), in place of the engine's water_n that M_Water samples until then; its UVs run east and south from the world's origin, M_Water's phase. The water keeps its colour. Before: M_Water's ripples from water_n; after: the same material with T_water_N (its Strength unchanged), so the ripples' size and pattern change, nothing else. From the bank, under the bridge, downstream and from the air (no 4 m pattern should show)",
+  "cameras": [
+    {
+      "id": "ripples-bridge-side",
+      "from": "547238,120893,1.7",
+      "look": "547262,120905,0.3",
+      "note": "town-centre's bridge-side viewpoint: the Uck under the High Street bridge, from its west bank"
+    },
+    {
+      "id": "ripples-under-the-bridge",
+      "from": "547276,120911.5,1.7",
+      "look": "547177,120885.5,0.3",
+      "note": "under the High Street bridge's deck, along the Uck downstream: the ripples nearest the eye, then 100 m of them"
+    },
+    {
+      "id": "ripples-river-uck",
+      "from": "547100,120873,1.7",
+      "look": "546980,120850,0.3",
+      "note": "town-centre's river-uck viewpoint: downstream from the north bank"
+    },
+    {
+      "id": "ripples-from-the-air",
+      "from": "547262,120860,35",
+      "look": "547250,120902,0",
+      "note": "35 m over the meadow south of the river, looking north over the Uck by the bridge: no tile's repeat should show"
+    }
+  ]
+}

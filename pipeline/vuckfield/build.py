@@ -316,10 +316,12 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     water_near = water.outline(ways, shapely.box(region.min_e, region.min_n, region.max_e, region.max_n).buffer(
         trees.SEARCH_PAST_M, join_style="mitre"))  # trunks keep out of it, a seam's too (#57)
     if water_mesh is not None:
-        # Flat-coloured (no texture) and no collision: the walker wades on the bed, not the surface. Its flow is in
-        # COLOR_0 (water.flow_colours, #156): blue is speed / speed_scale_mps.
+        # Flat-coloured (no base colour map: "untextured") and no collision: the walker wades on the bed, not the
+        # surface. Its flow is in COLOR_0 (water.flow_colours, #156): blue is speed / speed_scale_mps; its ripples a
+        # normal map (T_water_N) one repeat of which covers normal_tile_m of world (M_Water's TileM, D156.4).
         files["water"] = {**_export([water_mesh], out / "water.glb", "Water"), "untextured": True, "collision": False,
-                          "flow": {"attribute": "COLOR_0", "speed_scale_mps": water.SPEED_SCALE_MPS}}
+                          "flow": {"attribute": "COLOR_0", "speed_scale_mps": water.SPEED_SCALE_MPS,
+                                   "normal_tile_m": textures.WATER_TILE_M}}
     rail_parts, rail_counts, rail_ground = rail.build(ways, region, surface, dsm, beyond)  # track, platforms (#10)
     if rail_parts:
         files["rail"] = _export(rail_parts, out / "rail.glb", "Rail")

@@ -5068,3 +5068,44 @@ Why:
   name its commit.
 - Levels built before this change keep the report's line until the next check rebuilds them. A -Quick rebuilds
   `L_uckfield`; a -Full rebuilds every level.
+
+## D156.4: Water's ripples are our own normal map, T_water_N, 4 m a repeat, in water.glb; its UVs run east and south from the world's origin
+2026-12-14. #156 step 3. `textures.py` generates the water's one map, a normal map (`NORMAL_ONLY`, `_ripples`), and
+`meshes._material` gives `M_water` it as `normalTexture`, keeping its flat colour and roughness (0.03).
+- **The map:** 512 px over `WATER_TILE_M` (4 m, M_Water's `TileM`), glTF's convention (green up the image: north).
+  A height field of ripples 0.1 m to 4/3 m long (`WATER_RIPPLE_M`), each a whole number of cycles over the tile, so it
+  wraps exactly; amplitude ~ k^-2.5 (`WATER_RIPPLE_POWER`), so the slope's power falls as k^-2 and the longer ripples
+  carry more of it; slopes rms 0.1 (`WATER_SLOPE_RMS`) at full strength, differentiated spectrally, seeded. A PNG of
+  about 140 KB in each water.glb, named `T_water_N` by `glb.name_images`, REPEAT.
+- **The UVs** (`water.uv_m`): metres east and south of world.json's `origin_bng` over the tile, as the glb stores them
+  (trimesh's export writes 1 - v, so `uv_m` gives v north); `compact_uv` moves each piece by whole repeats. M_Water
+  reads the world level's X and Y, not UVs: these are for every other renderer, in that phase. (A region level puts
+  its region's origin at the level's; 6 of the 8 regions with water are 2 m off the 4 m grid there. Nothing shows.)
+- **The manifest:** `files.water.flow.normal_tile_m` (4.0), for the importer to set `TileM` from. `untextured: true`
+  stays: the water still has no base colour map.
+
+Why:
+- **Unreal's M_Water samples whatever normalTexture the glb carries** (D156.3), so the engine's `water_n`, not open
+  (D155.1), becomes a fallback only. A map made by our code needs no licence.
+- **The spectrum was chosen by looking** (Blender, town-centre's three river cameras and one from the air, s16
+  `textures-s16\r\`): k^-2 amplitude (equal slope per octave) read as sandpaper; waves up to 2 m (two cycles a tile)
+  showed the 4 m repeat in a lit tiling; ripples to 4/3 m at k^-2.5 read as a slow river's, with no repeat seen from
+  35 m.
+- **World phase, east and south:** the world level's frame is world.json's origin, and its north (120750) is 2 m off
+  the 4 m grid, so BNG's phase or a region's would put the map half a tile from M_Water's. The review found the
+  first cut's v running north in the glb (trimesh flips it on export; a test of the UVs before export pinned the
+  wrong sign): the tests now read the exported glb.
+
+Rejected:
+- **The engine's water_n kept:** UE-only content, and nothing in the glb for other renderers.
+- **JPEG:** the map is small as a PNG and keeps its 8-bit normals exact.
+- **A photographic CC0 water set:** a photograph of water is a lit surface, not a ripple field; the generated map wraps
+  exactly at any tile.
+
+Consequences:
+- **UNVERIFIED** in Unreal until a check shoots `156-water-ripples.json` (4 cameras). M_Water's `Strength` (0.6) was
+  tuned on water_n; the unreal lane may retune it on this map, and can read `normal_tile_m` into `TileM`.
+- The importer's map check (`vuckfield_ue._measure_materials`) wanted `T_x` from any `M_x` with a texture of ours, so
+  it counted `M_water` (T_water_N only) as mismatched (review): this lands only after the unreal lane's change that
+  asks for `T_x` only where the glb material has a base colour map.
+- Every water.glb grows by about 140 KB. Revisit the spectrum if the owner finds the ripples too busy or too calm.

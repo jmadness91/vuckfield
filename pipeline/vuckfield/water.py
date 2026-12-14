@@ -37,7 +37,8 @@ M_Water): the direction of the waterway that sets its level, downstream along it
 side of the vertex's nearest point, so the line's kinks do not crease the flow), at a speed typical of its kind
 (SPEED_MPS). Not from the level's fall: over the 50-100 m a region reads alike with its neighbour, the LIDAR's fall is
 noise (a third of the stations read the river rising), and the fitted level's is a staircase each region fits over its
-own reach. Ponds and water no waterway reaches stand still. flow_colours() gives the encoding.
+own reach. Ponds and water no waterway reaches stand still. flow_colours() gives the encoding. Its UVs are in the
+world level's phase (uv_m, #156 D156.4), where M_Water samples its ripples (textures' T_water_N).
 """
 from __future__ import annotations
 
@@ -50,7 +51,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 from shapely.ops import unary_union
 
-from . import meshes
+from . import meshes, world
 from .osm import Way
 from .region import Region
 
@@ -342,6 +343,16 @@ def flow_colours(f: np.ndarray) -> np.ndarray:
     return np.round(np.clip(c, 0.0, 1.0) * 255).astype(np.uint8)
 
 
+def uv_m(e, n) -> np.ndarray:
+    """(k, 2) UVs in metres of points (e, n) (BNG) from the world's origin (world.json's origin_bng, D2): east, and
+    north as trimesh takes v. The glb stores 1 - v (trimesh's export), so there v runs south, down the image: the
+    world level's X and Y, where M_Water samples its ripples (over its TileM, #156). A repeating map then lines up
+    with M_Water's and across every seam (D156.4). world.json is required: a region with water does not build without
+    it. Its origin is not part of a build's inputs yet (inputs.py, #156 town's review note)."""
+    o = world.load_definition(world.WORLD_FILE)["origin_bng"]
+    return np.column_stack([np.asarray(e, float) - o["e"], np.asarray(n, float) - o["n"]])
+
+
 def water_mesh(region: Region, pieces: list[Polygon], profiles: list[Profile], flats: list, surface,
                bank: np.ndarray | None = None) -> trimesh.Trimesh | None:
     """Triangulate the outline on the terrain's own triangles, so the surface can bend with the river's fall and
@@ -362,7 +373,7 @@ def water_mesh(region: Region, pieces: list[Polygon], profiles: list[Profile], f
     f[n[:, 2] < 0] = f[n[:, 2] < 0][:, ::-1]  # face up
     m = trimesh.Trimesh(v3, f, process=False)
     m = trimesh.Trimesh(m.vertices, m.faces[sliver_free(m.triangles, m.area_faces)], process=False)
-    m = meshes._finish(m, "water", uv_m=np.column_stack([x, y]),
+    m = meshes._finish(m, "water", uv_m=uv_m(v2[:, 0], v2[:, 1]),
                        colours=flow_colours(flow(v2[:, 0], v2[:, 1], profiles, flats)))  # #156
     # Water lies level and is lit as level: every vertex's normal points straight up (glTF +y). Averaged from its
     # faces, a fold where an edge is held down to its bank (two steep faces back to back, mostly under the ground)
