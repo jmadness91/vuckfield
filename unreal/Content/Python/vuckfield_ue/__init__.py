@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import struct
 import subprocess
 import traceback
@@ -33,6 +34,7 @@ FOLIAGE_MATERIAL = f"{CONTENT_ROOT}/Materials/M_Foliage"
 SURROUND_CONTENT = f"{CONTENT_ROOT}/World/surround"
 SURROUND_VERSION = 3  # pipeline/vuckfield/surround.py: rings with holes and skirts, under the regions' aprons
 SUBSURFACE_TINT = (0.7, 1.0, 0.45)  # sunlight through a leaf comes out a yellower green than the leaf
+SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")  # a commit id, SHA-1 or SHA-256, as git's files hold it
 
 
 def _full(path):
@@ -70,7 +72,8 @@ def _commit():
 
 def _git_head(root):
     """HEAD's commit read from the repository's own files: a checkout's .git folder, or a worktree's .git file naming
-    its folder, whose branches live in the common one (a loose ref, else packed-refs). None if it cannot be read."""
+    its folder (absolute or relative), whose branches live in the common one (a loose ref, else packed-refs; a
+    symbolic ref followed). None if it cannot be read, or what it reads is no commit (an unborn branch, a reftable)."""
     try:
         dot = os.path.join(root, ".git")
         if os.path.isfile(dot):
@@ -83,20 +86,22 @@ def _git_head(root):
             with open(os.path.join(gitdir, "commondir"), encoding="utf-8") as f:
                 common = os.path.normpath(os.path.join(gitdir, f.read().strip()))
         with open(os.path.join(gitdir, "HEAD"), encoding="utf-8") as f:
-            head = f.read().strip()
-        if not head.startswith("ref:"):
-            return head or None  # detached
-        ref = head[4:].strip()
-        for d in (gitdir, common):
-            p = os.path.join(d, *ref.split("/"))
-            if os.path.isfile(p):
-                with open(p, encoding="utf-8") as f:
-                    return f.read().strip() or None
-        with open(os.path.join(common, "packed-refs"), encoding="utf-8") as f:
-            for line in f:
-                parts = line.split()
-                if len(parts) == 2 and parts[1] == ref:
-                    return parts[0]
+            value = f.read().strip()
+        for _ in range(5):  # HEAD -> a branch -> (a symbolic ref's) branch ...
+            if not value.startswith("ref:"):
+                break
+            ref, value = value[4:].strip(), ""
+            for d in (gitdir, common):
+                p = os.path.join(d, *ref.split("/"))
+                if os.path.isfile(p):
+                    with open(p, encoding="utf-8") as f:
+                        value = f.read().strip()
+                    break
+            else:
+                with open(os.path.join(common, "packed-refs"), encoding="utf-8") as f:
+                    value = next((parts[0] for parts in map(str.split, f) if len(parts) == 2 and parts[1] == ref), "")
+        if SHA.match(value):
+            return value
     except (OSError, IndexError):
         pass
     return None

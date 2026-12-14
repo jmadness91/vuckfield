@@ -810,7 +810,7 @@ def test_the_overlay_names_the_build_the_level_carries(dt):
     t = attached(devtools, u, pc)
     assert t.build == {"commit": "abc1234", "built": "2026-12-13 22:23", "from": "level"}
     assert devtools.place.overlay_lines(t.readout(), t.data)[6] == "build abc1234  2026-12-13 22:23"
-    u.stamps = [["lamp"], ["vuckfield_build", "commit=def5678+", "built=2026-12-14T05:01:30"]]
+    u.stamps = [["vuckfield_build", "commit=def5678+", "built=2026-12-14T05:01:30"]]
     assert devtools.Tools(u.world, pc).build == {"commit": "def5678+", "built": "2026-12-14 05:01", "from": "level"}
     u.stamps = []  # a level built before the stamp: its report's (here build_info's fake)
     assert devtools.Tools(u.world, pc).build == {"commit": "abc1234", "built": "2026-12-13 22:23"}
@@ -1058,6 +1058,7 @@ def test_the_checks_selftest_passes_on_a_level_that_matches_its_manifests(dt, tm
     ("no look", ["the tools attached themselves to Play"]),
     ("no stamp", ["the overlay names the level's own build"]),  # a report's commit is not the level's own
     ("stamp names no commit", ["the overlay names the level's own build"]),
+    ("two stamps", ["the overlay names the level's own build"]),
     ("landing far", None)])
 def test_the_checks_selftest_fails_on_a_wrong_number(dt, tmp_path, fault, failing, monkeypatch):
     devtools, u, scene, pc = dt
@@ -1079,6 +1080,8 @@ def test_the_checks_selftest_fails_on_a_wrong_number(dt, tmp_path, fault, failin
         u.stamps = []
     elif fault == "stamp names no commit":  # git could not tell when it was built
         u.stamps = [["vuckfield_build", "commit=unknown", "built=2026-12-13T22:23:01"]]
+    elif fault == "two stamps":  # one a rebuild failed to clear: which build the overlay names is a guess
+        u.stamps = u.stamps + [["vuckfield_build", "commit=def5678", "built=2026-12-12T09:00:00"]]
     elif fault == "landing far":  # open ground, but past the landing's own 40 m search
         real = devtools.place.landing
 
