@@ -761,6 +761,34 @@ one run); "a D number is not yours until it is on main" (D108.1).
   start at the pavement's back, where the streets grade the ground down to it: 12-31 % under the drive cars against
   1-8 % in the DTM. Measure the slope under anything placed (corners, not only the middle) before proposing a level
   stand-in.
+- **2026-12-14 (buildings, #157): tick a review's findings one by one, each against a test that fails without its fix,
+  before writing "all fixed".** s22's handoff said every finding of town's FAIL was fixed; its 2(a) (curves read at
+  half their turn: chords either side of a point give the turn over 10 m, not 20) had only 2(b)'s fix (corners between
+  two ways) and a sharp-corner test, which both readings pass. Found reading the code at s23's start, not in a second
+  FAIL. A synthetic arc either side of the threshold (radius 30 and 45 m) separates the two readings.
+- 2026-12-14 (buildings, #157): a margin for a grid reading is only tested with the feature off the grid. The corner
+  at 80.6 m let a half-step margin live (a car 20.1 m off); at 80.2 m the same mutant leaves one at 19.7 m. Work out
+  the worst offset (here step - 0.13 m for a 90-degree corner read on 1 m chords) and put the test's corner there.
+  `mutate.py --only` takes its names in one go (`--only B2 B5`): a second `--only` replaces the first, and B2 never
+  ran in my first re-run.
+- **2026-12-14 (buildings, #157 re-review FAIL): answer a review's mutation finding with that reviewer's own spec.**
+  Town's must-fix 3 named its reviewer's survivors (`rv157\spec_kerbs.py`); my spec held s22's reviewer's R1-R20 and
+  my own, all killed, and I wrote "70 of 70". The re-review ran town's spec: the line-end bound, a stop on the pavement
+  and the half-open box still survived, and the first moved two real kerb cars when broken. Merge every earlier
+  reviewer's spec into the round's spec (`buildings-s23\make_spec_c.py`) before claiming a finding fixed. Cost: one
+  16-min review round.
+- **2026-12-14 (buildings, #157): a model of what another lane draws holds only for the shapes it was fitted on; read
+  the drawing where the rule says "as drawn".** `_rounded` models `streets._fillet` (4 / tan(a / 2) along each
+  kerb) and was right on every Nursery Lane junction. The reviews' sweeps over the town found 51, then 50, of 2,048
+  stretches short: the fillet's closing also merges nearby service ways; a side road bending within 8 m of the node
+  defeats every reading along it (`buildings-s23\probe_bent.py`: 1, 5 and 20 m are each short somewhere); the inside
+  of a curving street turns the kerb towards the side road. Probe the model against the drawn edge over shapes it
+  does not assume (bends either side, asymmetric angles, through-ways, merged ways) before choosing it over reading
+  `plan.roads_near`: the third review found the inside curve and a symmetric vee my own new cases had missed.
+- 2026-12-14 (buildings): a commit subject starting with `#` (`#157 (D157.1): ...`) is dropped as a comment whenever
+  git opens an editor on it: `rebase --continue` after a conflict did, and the squashed commit lost its subject.
+  Restore it with `git commit --amend --cleanup=verbatim -F <msg>` (detached, then cherry-pick the rest), or continue
+  with `git -c core.commentChar=';' rebase --continue`. Cost: 3 min, caught only by reading `git log`.
 
 ## Textures
 
