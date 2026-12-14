@@ -5034,3 +5034,33 @@ Consequences:
 - `unreal/Scripts/cameras.py` and `pick_cameras.py` do not load hedges yet (unreal, #158).
 - The 2009 photo dates the check, not the hedges: the 2020 survey is what is drawn.
 - **UNVERIFIED** in Unreal; how it looks is the owner's.
+## D168.2: Each level carries the commit it was built at; the overlay reads that, and a report only for an older level
+2026-12-14. #168. The overlay in the session 24 screenshot (`experiments\devtools-168\overlay-new-town.png`) read
+"build unknown 2026-12-13 22:23". The cause: that world level was built at 22:23 by the -Full on 2b2437b. That was
+before 6a5f2db added `commit` to the importer's report, so the report the overlay read named no commit.
+- **The stamp:** `build_level` and `build_world` spawn an actor `VuckfieldBuild` before they save the level. It is
+  in the folder a rebuild clears, and is tagged `vuckfield_build`, `commit=<sha>[+]` and `built=<ISO time>` (the
+  report's). `report_<level>.json` records the tags read back (`build_stamp`).
+- **The overlay** (`devtools.level_build`) reads the stamp in Play with `get_all_actors_with_tag`. It falls back to
+  the report only for a level built before the stamp.
+- **The selftest** checks that the build line names a commit (7-40 hex, optionally `+`) from the level's own stamp. A
+  report's commit does not count. So every check proves it in Unreal.
+- **`_commit()`** reads HEAD from the repository's own files when git cannot run (not on the editor's PATH, failed,
+  or hung):
+  - a checkout's `.git` folder, or a worktree's `.git` file and its common folder;
+  - a loose ref, then `packed-refs`, then a detached HEAD.
+  It gives no `+` that way, because only git can tell whether files changed.
+
+Why:
+- A report is a file beside the level, not the level. Each build of that level rewrites it, even a build that fails
+  before saving. It is gone when `Saved/` is cleaned, and before #168 it named no commit. The level itself is what the
+  Play draws.
+- Alternatives:
+  - **Matching a report's time to the check that built it** (`verified.json`'s `last_run`) matches by clocks. The
+    lane does not do that (lessons, 2026-12-10), and it would only ever help levels built before this change.
+  - **A level-wide setting** (WorldSettings) is one more engine type to fake. An actor's tags are plain, cost
+    nothing to draw, and are found by tag in Play.
+- The owner's editor may be started without git on its PATH (from the launcher). A screenshot from it should still
+  name its commit.
+- Levels built before this change keep the report's line until the next check rebuilds them. A -Quick rebuilds
+  `L_uckfield`; a -Full rebuilds every level.
