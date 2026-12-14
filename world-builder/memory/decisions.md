@@ -5110,8 +5110,8 @@ Consequences:
   asks for `T_x` only where the glb material has a base colour map.
 - Every water.glb grows by about 140 KB. Revisit the spectrum if the owner finds the ripples too busy or too calm.
 
-## D159.1: The terrain carries the grass as TEXCOORD_1, u its density and v its length, from the ground's covers; none within 1 m of anything drawn over the ground
-2026-12-14. #159, textures' half: unreal's PCG scatter reads it where its rays hit the ground.
+## D159.1: The terrain carries the grass as TEXCOORD_1, u its density and v its length, from the ground's covers; none on any terrain triangle that touches what is drawn over the ground
+2026-12-14. #159, textures' half. Unreal's PCG scatter reads it where its rays hit the ground.
 
 **Where it is stored.** It is `terrain.glb`'s second UV set: `TEXCOORD_1`, a float VEC2, one value per terrain vertex,
 interpolated across each triangle.
@@ -5131,29 +5131,54 @@ interpolated across each triangle.
 - Under a crown the grass is thinner: by `CROWN_THIN` (0.5) times the canopy's share. Litter is not thinned again.
 - The colours' blend at the world's outer edge is not applied: the surround grows no grass.
 
-**Bare ground.** The value is 0 within `BARE_M` (1 m) of everything drawn over the ground:
-- the streets (`roads_near`, `paved_near`);
-- buildings;
-- water and bridge decks;
-- the railway (`rail.build`'s covered ground).
+**Bare ground: the triangle rule.** The scatter's ray passes through everything drawn over the ground to the terrain
+under it. It reads TEXCOORD_1 interpolated over the terrain triangle it hits (`ImpactUVCoords`), and those triangles
+are 2.83 m across, wider than a path.
+- So every corner of a terrain triangle that touches what is drawn has none. The ray then reads exactly 0 anywhere on
+  what is drawn.
+- `Ground.grass` tests each vertex alone: it has none when what is drawn touches `AROUND`, the six triangles round it
+  (the grid's cells, split on the SW-NE diagonal as `meshes.TerrainSurface`'s). Both regions at a seam make that test
+  alike, and a vertex on the region's edge counts the neighbour's triangles too.
+- What is drawn (`build.py`, the bare set): the streets (`roads_near`, `paved_near`), every building near, water and
+  bridge decks, the railway's covered ground, the front steps' footprints (`doors`, c1f122e's flights) and the parked
+  cars' footprints (#157).
+- The terrain is therefore exported after `cars.place`. Its `files` key is reserved where it was, so the manifest
+  keeps its order.
+- Hedges are not bare. A card inside a hedge is hidden by it, and the hedge's foot keeps its verge. West-park has
+  2.97 ha of hedge (2.5 % of it), about 1,300 cards' worth within the scatter's 64 m radius at 4 a square metre.
+- Eaves are not bare either: the grass grows to the wall under them.
 
-The scatter's rays pass through all of these to the terrain under them. The rail is now built before the terrain is
-exported, which changes nothing else: every other glb is byte-identical.
+**What it costs.** The grass now ends up to 2.83 m short of a path, a kerb or a wall, where the first draft's vertex
+rule (none within 1 m) ended it at the kerb but left grass on narrow paths.
+- Bare vertices: 32.6 % of west-park's (25.6 % under the vertex rule) and 44.2 % of nursery-lane's.
+- The way back, if unreal's graph drops a point whose unfiltered first hit is not the ground (#159, option b): this
+  rule relaxes to the vertex rule, and the verges fill out.
+
+**Measured** (11 regions built from this commit; the ray's read at 0.25 m over everything drawn, `under.py`):
+- On west-park, the ray reads 0 on every street, path, footway, building, front step, landmark and water triangle.
+  The first draft read grass on 30.6 % of its paths.
+- The built test samples every street, water and railway triangle, every front step, every wall's foot and every
+  parked car, in every region, and reads 0 at each.
+- Seams: every seam's vertices agree, but for 2 of new-town|town-centre's 301. A front step 1.6 m from that seam is
+  drawn by new-town alone, so the vertices whose triangles reach it are bare on its side only. That is a step in the
+  scattered density along 4 m of seam; no ray reads it on anything drawn. The seam test excuses such vertices (a
+  front step or a parked car one region draws, within a vertex's reach, and bare on that side) and no others.
+- Every other glb is byte-identical to main's build; terrain.glb's accessors are too, with TEXCOORD_1 added.
 
 **Why a UV set.** A ray hit can read a UV channel (`ImpactUVCoords`, with `bSupportUVFromHitResults`), but not a
 vertex colour (unreal s21).
 - Channel 1 was free: s13 found no glb with a second UV set.
 - On a new import, Interchange puts generated lightmap UVs in the first open channel, which is 2 here
   (`InterchangeStaticMeshFactory.cpp`, `DstLightmapIndex = FirstOpenUVChannel`).
-- A reimport keeps the old index, 1. So the terrain must be imported fresh, or with lightmap UVs off.
+- The importer imports every changed glb fresh, into a folder named by its content's hash, so the reimport case
+  (which keeps the old index, 1) never arises.
 
-**Measured on west-park.**
-- 25.6 % of the vertices are bare.
-- No vertex under a drawn road, building, landmark or water triangle has grass.
-- The seam with forge-rise is identical.
+**Also in this push:** world.json's `origin_bng` is part of every region's inputs (`inputs.py`'s neighbours part).
+The water's ripples run from it (D156.4); town's review of #156 found that moving it made no region stale.
 
 **Rejected.**
 - A CPU-readable density texture per region: more files, and a second sampler in the graph.
 - PCG's Mesh Sampler on the vertex colour: Beta, and editor-time only.
+- The vertex rule alone (none within 1 m): the ray read grass on 30.6 % of west-park's paths (rv159).
 - `landuse=recreation_ground` reads as countryside, so playing fields grow long grass. That is #171, with their
   colour and paths: the grass follows the cover the colour reads.

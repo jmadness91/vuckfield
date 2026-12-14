@@ -663,21 +663,10 @@ def _drawn_over_the_ground(d, r):
                 points.append(t[upright].mean(axis=1) - 0.05 * plan)
                 kinds += [f"{f.name}:{material} wall foot"] * int(upright.sum())
                 lows.append(v[upright][:, :, 1].min(axis=1))
-    if (d / "cars.json").exists():
-        manifest = json.loads((d / "manifest.json").read_text())
-        bodies = manifest["cars"]["bodies"]
-        rows = json.loads((d / "cars.json").read_text())
-        fields = rows["fields"]
-        for row in rows["cars"]:
-            car = dict(zip(fields, row))
-            body = bodies[car["body"]]
-            bearing = np.radians(car["yaw_deg"] + 90.0)
-            along, across = np.array([np.sin(bearing), np.cos(bearing)]), np.array([np.cos(bearing), -np.sin(bearing)])
-            centre = np.array([r.origin_e + car["x_cm"] / 100, r.origin_n - car["y_cm"] / 100])
-            for s, q in ((0, 0), (0.45, 0.45), (0.45, -0.45), (-0.45, 0.45), (-0.45, -0.45)):
-                points.append((centre + s * body["length_m"] * along + q * body["width_m"] * across)[None])
-                kinds.append("cars.json")
-                lows.append([np.nan])
+    for corners in _car_corners(d, r, 0.45):  # its centre and four points just inside its corners
+        points.append(np.vstack([corners.mean(axis=0), corners]))
+        kinds += ["cars.json"] * 5
+        lows.append(np.full(5, np.nan))
     return np.concatenate(points), np.array(kinds), np.concatenate(lows)
 
 
@@ -711,13 +700,49 @@ def test_built_terrain_grows_grass_and_the_scatter_reads_none_on_what_is_drawn_o
     assert not where, (int(green.sum()), Counter(k for k, _, _ in where).most_common(), where[:5])
 
 
+def _one_sided(d, r):
+    """What only the region drawing it knows of, over the ground (BNG): its front steps (M_paving in buildings.glb
+    and its building landmarks) and its parked cars (cars.json)."""
+    parts = []
+    roads = {f"landmark_{lm['id']}.glb" for lm in r.landmarks if lm["osm"].startswith("highway=")}
+    for f in [d / "buildings.glb", *sorted(set(d.glob("landmark_*.glb")) - {d / x for x in roads})]:
+        for m in trimesh.load(f, force="scene", process=False).dump():
+            if getattr(m.visual, "material", None) is not None and m.visual.material.name == "M_paving":
+                t = m.vertices[m.faces][..., [0, 2]] * [1, -1] + [r.origin_e, r.origin_n]
+                parts.append(shapely.union_all(shapely.polygons(np.concatenate([t, t[:, :1]], axis=1))))
+    parts += [shapely.Polygon(c) for c in _car_corners(d, r)]
+    return shapely.union_all(parts) if parts else shapely.Polygon()
+
+
+def _car_corners(d, r, share=0.5):
+    """Each parked car's footprint (cars.json, as the manifest gives its body), BNG: (4, 2) corners, `share` of its
+    length and width from its centre (0.5: the car's own)."""
+    if not (d / "cars.json").exists():
+        return []
+    bodies = json.loads((d / "manifest.json").read_text())["cars"]["bodies"]
+    rows = json.loads((d / "cars.json").read_text())
+    out = []
+    for row in rows["cars"]:
+        car = dict(zip(rows["fields"], row))
+        body = bodies[car["body"]]
+        bearing = np.radians(car["yaw_deg"] + 90.0)  # Unreal's yaw: 0 east, 90 south
+        along = np.array([np.sin(bearing), np.cos(bearing)]) * body["length_m"] * share
+        across = np.array([np.cos(bearing), -np.sin(bearing)]) * body["width_m"] * share
+        centre = np.array([r.origin_e + car["x_cm"] / 100, r.origin_n - car["y_cm"] / 100])
+        out.append(np.array([centre + along + across, centre + along - across, centre - along - across,
+                             centre - along + across]))
+    return out
+
+
 def test_seams_share_their_ground_colour_and_grass():
     """Every seam of the world: the two regions' terrain vertices on the line carry one colour (the raw OSM both
     read, the same noise) and one grass (#159: the covers', none by what either draws over the ground). A polygon one
-    region's download lacks shows as a mismatch here."""
+    region's download lacks shows as a mismatch here. But a front step or a parked car is known only to the region
+    that draws it (_one_sided): a seam vertex whose triangles reach one has none on that side alone (a step in the
+    scattered density along a few metres of seam, which no ray reads on what is drawn)."""
     defn = world.load_definition()
     built = {rid for rid in defn["regions"] if regions.built(rid)}
-    checked = 0
+    checked, excused = 0, []
     pairs = []
     rs = {rid: Region.load(rid) for rid in built}
     for a in rs.values():
@@ -750,9 +775,17 @@ def test_seams_share_their_ground_colour_and_grass():
             bad.append((a.id, b.id, "colour", len(diff), len(common)))
         diff = [k for k in common if not np.array_equal(grown[a.id][k], grown[b.id][k])]
         if diff:
+            near = shapely.union_all([_one_sided(regions.path(r.id), r) for r in (a, b)])
+            reach = a.mesh_spacing_m * np.sqrt(2) + 1e-3  # as far as a vertex's triangles reach
+            one = [k for k in diff if shapely.dwithin(near, shapely.Point(k), reach)
+                   and min(grown[a.id][k][0], grown[b.id][k][0]) == 0]
+            excused += [(a.id, b.id, k) for k in one]
+            diff = sorted(set(diff) - set(one))
+        if diff:
             bad.append((a.id, b.id, "grass", len(diff), len(common), sorted(diff)[:3]))
     assert checked > 0
     assert not bad, bad
+    assert len(excused) < 0.01 * checked, excused
 
 
 def test_the_world_edge_blends_into_the_surrounds_countryside():
