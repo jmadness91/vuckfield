@@ -3972,6 +3972,32 @@ Rejected: a tool of its own for the check's step (pushq.py already holds shared 
 Consequences: lane agent files regenerated now, at the pause; lanes' own files quote the old gate time until their
 next handoff.
 
+## D108.13: Lessons seen twice on 2026-12-13/14 promoted; only the push turn's holder builds at --jobs 2 beside a check
+2026-12-14. #108. The coordinator's pause retro (coordinator session 3b; `world-builder/memory/retros.md`), under
+D108.4's rule that a lesson seen twice is promoted.
+- **Beside a check's Unreal step only the push turn's holder** may build at `--jobs 2` and run the full pytest;
+  every other lane builds at `--jobs 1` with targeted tests (narrows D108.12). Two lanes at `--jobs 2` in the 06:20
+  -Quick's Unreal step held the CPU at 100 %. `pushq.py status` says so (c66e3d2), and a check step's record goes
+  stale by pid or age (95f1df1, 4a529f4, with `pipeline/tests/test_pushq.py`). D108.12's trial moves to the next
+  session's opening check: a full at a pause, lanes parked, measures no load.
+- **The common block** (`world-builder/lane_agents_common.md`, regenerated into the four lane agents): a `#` subject
+  and `core.commentChar`; the pipeline gate's full pytest never with `VUCKFIELD_TEST_BUILD=0`, an archive copy's
+  pytest always with it; a change that reaches every region built and tested on all 11 before review; squash a WIP
+  branch before its last rebase, onto a named sha; a reviewer inherits the launch time; claim a decision ID on a
+  shared issue and grep its WIP branches.
+- **The coordinate skill:** read a background gate's summary line in its own step before pushing, and test new
+  framework logic in the same push; a lane or reviewer "waiting on its own background work" needs no message; warn
+  15 min before a launch; the CPU rule above.
+- **lessons.md Promoted:** 6, 10, 12 and 19 extended; 20-23 added.
+Why: each of these cost time twice or more on 2026-12-13/14: three dropped `#` subjects; two gates run with the wrong
+`VUCKFIELD_TEST_BUILD`; three reviews failed on regions the author had not built; two doubled decision headings and
+two doubled decision IDs (~40 min between them); seven heavy jobs into a check's launch; the coordinator's own push of
+a red gate and three needless messages to waiting lanes.
+Rejected: a check.py rule for `#` subjects (the commit is already made when check.py runs); making `decisions.py next`
+read WIP branches (they are many and stale; a claim on the issue is cheaper); tools that refuse heavy work near a
+launch (proposed to the owner in the retro instead: it changes the build tool and conftest).
+Consequences: lane agent files regenerated at this pause; lanes see the rules from their next session.
+
 ## D147.1: Flags by a shop's trade tagged on its building way, and over a short sealed stretch between two shops' flags
 2026-12-13. #147, the town lane. Amends D127.2 rule 2. Review rv147: PASS-WITH-NOTES, notes fixed.
 

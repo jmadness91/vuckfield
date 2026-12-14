@@ -51,7 +51,8 @@ Unreal check, an owner answer or another lane, and when you hand off.
   whole town session): a fresh lane's brief names, under "Known from other lanes", every ack or review it owes on an
   issue, first in its goals.
 - A lane's reviewer reports to you once its lane has stopped (three times on 2026-12-13): save the verdict to the
-  lane's scratch folder and relay it at once, with its path.
+  lane's scratch folder and relay it at once, with its path. While the lane still runs ("waiting on its own background
+  work"), the harness only notifies you: the lane has the verdict (both times on 2026-12-14), so send nothing.
 - The third time you relay the same kind of message by hand, write the lesson and propose a mechanism.
 
 ## Schedule the PC
@@ -68,21 +69,29 @@ Unreal check, an owner answer or another lane, and when you hand off.
 - **Warn lanes before a check** (it holds the PC 15-60 min), not before a short experiment: their own rule follows
   the editor (`tasklist`), not your messages. **Name the launch time** ("from 01:50 start nothing heavy that would
   still run then"), not "until the editor exits": a build or pytest started minutes before the editor runs through
-  its pipeline step (five times, 2026-12-10/11/13: the 01:50 quick's pipeline took 11.2 min against 7.7), and ask each
-  lane to confirm nothing heavy will run past it (2026-12-13 20:05: the one overlap was smaller). Fold a short
+  its pipeline step (seven times, 2026-12-10/11/13/14: the 01:50 quick's pipeline took 11.2 min against 7.7), and ask
+  each lane to confirm nothing heavy will run past it (2026-12-13 20:05: the one overlap was smaller). Warn 15 min
+  ahead, not 10: on 2026-12-14 a lane's reviewer, started before the warning reached the lane, ran a full pytest into
+  the launch, and a lane spawned with the warning started two builds at 06:17-06:18 anyway. Fold a short
   experiment into the check's slot (2026-12-11: #128's and #136's ran straight after quicks, 5 and 3.5 min).
 - **A queue turn taken just before a -Full is held for its length** (town, 2026-12-11: 60 min, build at --jobs 1 29.5
   min, pytest waiting for the editor): let a lane join after the full, or hold the full until the push lands.
 - **Blender:** free whenever no Unreal run is on; render_glb refuses during one. Two lanes rendering at once is fine.
-- **CPU:** during a check's pipeline step (~14 min for 11 regions) lanes keep to light work; in its Unreal step they
-  may build at --jobs 2 and run the full pytest (D108.12, `pushq.py status` says which step: build_headless.ps1
-  records it). A trial: compare the next -Full's Unreal step (levels + world, shots, walks) with 2b2437b's 35.6 min
-  and record the verdict in D108.12's issue; drop it if the step grows 10 % or more. A -Full costs the lanes most:
+- **CPU:** during a check's pipeline step (~14 min for 11 regions) lanes keep to light work; in its Unreal step the
+  push turn's holder may build at --jobs 2 and run the full pytest, the others --jobs 1 (D108.12, `pushq.py status`
+  says which step: build_headless.ps1 records it; two lanes at --jobs 2 held the CPU at 100 % on 2026-12-14). A trial:
+  compare a -Full's Unreal step (levels + world, shots, walks), run while lanes build, with 2b2437b's 35.6 min and
+  record the verdict on #108; drop it if the step grows 10 % or more. A full at a pause, lanes parked, measures no
+  load: run the trial's at the next session's start, as the lanes begin. A -Full costs the lanes most:
   on 2026-12-10 buildings lost ~75 min and town ~25 to gate builds held at --jobs 1. Call fulls when lanes are
   between items, or at a pause.
 - **Push queue:** `python world-builder/pushq.py status` shows who holds the turn; a turn not renewed (`pushq.py turn`) for 45 min is
   dropped; if a lane stalls holding it, resume it or `done` it yourself. A turn under load takes 25-40 min (rebuild
   ~14, full pytest ~14): when two lanes queue, tell the second to prepare (review, preview), not to pre-build.
+- **Your own pushes** gate as a lane's do. A background gate's exit code is its last command's (`; echo exit=$?`
+  exits 0): read its summary line in a step of its own before the push (2026-12-14: 95f1df1 went out in the command
+  that printed 4 failures). New framework logic gets its tests in the same push (pushq.py's check line needed two
+  review rounds from another lane's reviewer before it had any).
 - **Lane agent files** (`world-builder/lane_agents.py` writes them): change them at a pause. Rewritten while lanes
   ran, the four types vanished from this session's spawnable list (2026-12-10); spawn `general-purpose` with
   "read .claude/agents/<lane>-lane.md as your instructions" when that happens.

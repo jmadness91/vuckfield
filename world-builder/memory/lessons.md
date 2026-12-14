@@ -21,7 +21,9 @@ seen twice into CLAUDE.md, a skill or an agent (listed below), and prunes the st
 5. **Never `git stash`: the stash is shared by every worktree.** WIP goes on a pushed `wip/<lane>-<topic>` branch.
    Now: CLAUDE.md, lane agents.
 6. **Gate each step on its own exit code; never pipe a gate.** `check.py | tail && git push` pushed a red main. Now:
-   CLAUDE.md.
+   CLAUDE.md. Again 2026-12-14: the coordinator pushed 95f1df1 in the command that printed a background gate's 4
+   failures (its exit code was `echo`'s). Now also the coordinate skill: read the summary line in its own step
+   (D108.13).
 7. **A rebase that pulls pipeline code changes your base.** Rebuild before trusting a test or a number (#69's clean
    rebase crashed every build; #91/#92's numbers moved under another lane's batch). Now: `pushq.py` and
    `build changed` (D108.2), CLAUDE.md.
@@ -30,13 +32,17 @@ seen twice into CLAUDE.md, a skill or an agent (listed below), and prunes the st
    pytest beside a check. Now: CLAUDE.md, the coordinate skill.
 9. **Decision numbers raced** (#76 renumbered four times). Now: IDs keyed by issue (D108.1).
 10. **Comments and commit text with backticks go through a file** (`gh ... --body-file`, `git commit -F`); a subject
-    starting with `#` loses its line in an editor-driven rebase. Now: CLAUDE.md.
+    starting with `#` loses its line in an editor-driven rebase. Now: CLAUDE.md. Three more times on 2026-12-13/14
+    (rebase --continue, cherry-pick, squash): the common block gives the fix, `git -c core.commentChar=';'` or
+    `--cleanup=verbatim` (D108.13).
 11. **Split a time into phases before blaming the change** (unreal #76, #103). Now: the unreal lane agent, and
     `unreal-checks.md` records minutes by phase.
 12. **A heavy job started minutes before a check's launch runs through its pipeline step** (buildings' build
     2026-12-10; town's pytest and textures' preview build 2026-12-11: the 01:50 quick's pipeline 11.2 min against
     7.7). Now: the coordinator names a launch time; lanes start nothing heavy that would run past it (the lane
-    agents' common block, the coordinate skill; D108.9).
+    agents' common block, the coordinate skill; D108.9). Seven times by 2026-12-14 (a reviewer's full pytest; two
+    builds a lane started at 06:17-06:18 for a 06:20 launch): warn 15 min ahead, a reviewer inherits the launch
+    time; beside the Unreal step only the push turn's holder builds at `--jobs 2` (D108.12, D108.13).
 13. **check.py first: after every rebase and before any pytest.** decisions.md's union merge doubled an edited
     decision (D32.1, D59.2); a lane file over its limit failed a 6.8-min pytest that check.py fails in 1 s. Now: the
     common block (D108.9).
@@ -55,7 +61,19 @@ seen twice into CLAUDE.md, a skill or an agent (listed below), and prunes the st
     block (D108.11).
 19. **A run that ends in plain text never reaches the coordinator; a lane's reviewer reports to the coordinator once
     the lane has stopped** (town s24; three reviewers, 2026-12-13). Now: the common block's report line and the
-    coordinate skill's relay section (D108.11).
+    coordinate skill's relay section (D108.11). While the lane waits on its own background work, the notice needs no
+    message: the lane has the verdict (three needless messages, 2026-12-14). Now: the coordinate skill (D108.13).
+20. **The pipeline gate's full pytest runs without `VUCKFIELD_TEST_BUILD=0`; pytest in an archive copy needs it.**
+    Town's gate skipped the build-gated contract tests (83 skips against 17); textures' pytest in a copy built a
+    stray region (2026-12-14). Now: the common block's Tests line (D108.13).
+21. **A change that reaches every region is tested on all 11 built before review.** Three reviews failed on 2-3
+    regions on 2026-12-14 (hedges' seam pairs, #159, #156's built test never run). Now: the common block's "Before
+    asking for review" (D108.13).
+22. **Squash a WIP branch before its last rebase, onto a named base sha.** The union merge replayed a renamed
+    decision's heading at each rebase (town, textures, 2026-12-14). Now: the common block's "Gate once" (D108.13).
+23. **`decisions.py next` reads main only: claim a shared issue's ID on the issue and grep its WIP branches.**
+    D158.1 and D157.2 were each taken twice on 2026-12-14 (~10 min renaming; a 30-min wait on a numbering gap). Now:
+    the common block's Decisions line (D108.13).
 
 Pruned 2026-12-10 (superseded): "keep the last run's screenshots before a new run" (D89 shoots befores and afters in
 one run); "a D number is not yours until it is on main" (D108.1).

@@ -35,12 +35,17 @@ region origin; a real-data test must skip a build made before its change (gate o
 - **Scripts** through the Write tool (in the scratchpad), run with `python -I`; never heredocs or `sed` for code,
   briefs or anything holding a Windows path (both ate backslashes again on 2026-12-11). Issue and commit text with
   backticks via `--body-file` / `git commit -F`. Gate each step on its own exit code; never pipe a gate into `tail`.
+  A commit subject starting `#` is dropped as a comment whenever git opens an editor (rebase --continue,
+  cherry-pick, squash): use `git -c core.commentChar=';'` or `--cleanup=verbatim` (three times, 2026-12-13/14).
 - **Waiting** (a queue turn, a build, a check): one background waiter and Monitor. The harness moves a foreground wait
   past ~3 min to the background; stacking waiters cost minutes in two lanes on 2026-12-11.
 - **Tests:** always with `VUCKFIELD_BLENDER=C:\nonexistent\blender.exe` unless you are rendering on purpose.
   **`python world-builder/check.py` first** (1 s), after every rebase and before any pytest: a union merge doubled an
   edited decision twice (D32.1, D59.2) and a lane file over its line limit failed a 6.8-min pytest. A pipeline
-  change: `python -m vuckfield build changed --jobs 3` then the full `python -m pytest -q`. **Docs-only pushes**
+  change: `python -m vuckfield build changed --jobs 3` then the full `python -m pytest -q`, never with
+  `VUCKFIELD_TEST_BUILD=0` (that skips the build-gated contract tests: town's gate, 83 skips against 17, 12-14):
+  compare the skip count with the last gate's. In an archive copy, pytest builds every unbuilt region unless
+  `VUCKFIELD_TEST_BUILD=0` is set (textures, 12-14). **Docs-only pushes**
   (every changed file a `.md`: lane file, lessons, decisions, STATE): check.py, then `VUCKFIELD_TEST_BUILD=0 python
   -m pytest -q tests/test_pipeline.py tests/test_inputs.py --deselect
   tests/test_pipeline.py::test_textures_tile_seamlessly` (~25 s), no rebuild; CI runs the full suite (D108.10:
@@ -57,8 +62,14 @@ region origin; a real-data test must skip a build made before its change (gate o
   in scratch) before writing a visual change's tests or asking for review: looks found after tests and review cost
   textures ~2 h (#158) and town ~38 min (#143) on 2026-12-13. **Before asking for review**, run check.py and the
   quick tier on the change as it will land (fixture refreshed, a `sources.md` row for new data, new cache files in a
-  copy's own cache): a fixture and a seam test failed two reviews on 2026-12-13.
-- **Gate once, on the base you push onto:** rebase first, then build and test once after the last rebase (a rebase
+  copy's own cache): a fixture and a seam test failed two reviews on 2026-12-13. **A change that reaches every
+  region** (a new layer, a shared rule, a cache file): build all 11 in an archive copy (`--jobs 2`, ~12-16 min; or
+  the unreal lane's matching build) and run its built and seam tests there before review, and each new built test on
+  a freshly built region first: three reviews failed on 2-3 regions built on 2026-12-14 (hedges: 1 of 20 seam pairs;
+  #159; #156's built test never run).
+- **Gate once, on the base you push onto:** squash a WIP branch before its last rebase (the union merge replays a
+  renamed decision's heading at every rebase: town, textures, 2026-12-14), and squash onto the base sha you name,
+  never a moving `origin/main`. Rebase first, then build and test once after the last rebase (a rebase
   under a running pytest cost re-runs in three lanes on 2026-12-10). Build your gate after your push turn starts
   (`pushq.py wait`), or before it only when `pushq.py status` shows no pipeline change ahead of you: three gate
   builds went stale that day when another lane's pipeline push landed first.
@@ -72,13 +83,18 @@ region origin; a real-data test must skip a build made before its change (gate o
 - **Shared PC:** while `UnrealEditor` runs (an Unreal check or experiment; `tasklist`), no Blender (render_glb
   refuses), and `python world-builder/pushq.py status` says what else may run: in a check's pipeline step (and in an
   experiment) no full pytest and no `build changed` over `--jobs 1`: do reading, measuring on captured inputs, or
-  docs; in its Unreal step (levels, shots, walks) builds at `--jobs 2` and the full pytest may run (D108.12, a trial
-  kept if the next -Full's Unreal step grows under 10 %). The rule follows the editor and that line, not a message. **The coordinator's warning names a launch time: from it, start nothing heavy
-  that would still be running then** (a build over `--jobs 1`, a full pytest, a preview build, Blender), and confirm
-  it in your report when asked: five times a job started minutes before the editor ran through a check's pipeline
-  step (2026-12-10, 12-11 twice, 12-13 twice). Never touch another lane's worktree or `build/`.
-- **Decisions:** `python world-builder/decisions.py next <issue>` gives the ID (`D<issue>.<n>`), final when written;
-  skill `record-decision`. Questions for the owner: an issue labelled `owner-ask` + `lane:buildings` (question, where to
+  docs; in its Unreal step (levels, shots, walks) the push turn's holder may build at `--jobs 2` and run the full
+  pytest, every other lane `--jobs 1` and targeted tests (D108.12, a trial kept if the next -Full's Unreal step grows
+  under 10 %; two lanes at `--jobs 2` held the CPU at 100 %, 12-14). The rule follows the editor and that line, not a
+  message. **The coordinator's warning names a launch time: from it, start nothing heavy that would still be running
+  then** (a build over `--jobs 1`, a full pytest, a preview build, Blender), and confirm it in your report when
+  asked: seven times a job started minutes before the editor ran through a check's pipeline step (2026-12-10, 12-11
+  twice, 12-13 twice, 12-14 twice). A reviewer you start inherits the launch time: put it in its brief (12-14: one
+  ran a full pytest into it). Never touch another lane's worktree or `build/`.
+- **Decisions:** `python world-builder/decisions.py next <issue>` gives the ID (`D<issue>.<n>`) from main only: when
+  another lane works under the same issue, claim yours on the issue first ("taking D157.3") and grep its WIP branches
+  (D158.1 and D157.2 were taken twice on 2026-12-14; ~10 min renaming, a 30-min wait on a numbering gap). Final
+  when written; skill `record-decision`. Questions for the owner: an issue labelled `owner-ask` + `lane:buildings` (question, where to
   look, what each answer does), never a STATE.md line.
 - **Questions to another lane go on the shared issue** as a comment, not through the coordinator. Your brief lists
   "issues to watch": read their new comments (`gh issue view <n> --comments`) before each step and answer there
