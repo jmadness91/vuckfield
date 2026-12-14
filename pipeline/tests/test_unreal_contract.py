@@ -22,6 +22,8 @@ import importlib.util
 import json
 import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -326,3 +328,118 @@ def test_a_stray_flip_and_a_huge_uv_are_caught(tmp_path):
 def test_staleness_follows_the_newest_input():
     newest = newest_input()
     assert newest > 0 and not _stale(newest) and _stale(newest - 60)
+
+
+# --- build_headless.ps1 records its step for the other lanes (D108.12) ------------------------------------------------
+# pushq.py status tells the lanes what may run beside a check from the step the script records: `check pipeline` at
+# its start, `check unreal` where the pipeline step ends, `check end` on every way out. Read from the file by
+# PowerShell's own parser (structure) and the helper run with a stubbed python (its arguments).
+
+HEADLESS = ROOT / "unreal" / "Scripts" / "build_headless.ps1"
+POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
+needs_powershell = pytest.mark.skipif(POWERSHELL is None, reason="no PowerShell")
+
+PS_FACTS = r"""param([string]$Ps1)
+$ErrorActionPreference = "Stop"
+$tokens = $null; $errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($Ps1, [ref]$tokens, [ref]$errors)
+if ($errors.Count) { throw "parse errors: $($errors -join '; ')" }
+$L = "System.Management.Automation.Language"
+function Span($a) { @{ start = $a.Extent.StartOffset; end = $a.Extent.EndOffset; line = $a.Extent.StartLineNumber } }
+function InFunction($a) {
+  for ($p = $a.Parent; $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $p.Name } }
+  return $null
+}
+function Next($a) {  # the statement after $a in its own block
+  $s = @($a.Parent.Statements); $i = [array]::IndexOf($s, $a)
+  if ($i -ge 0 -and $i + 1 -lt $s.Count) { return $s[$i + 1].Extent.Text } else { return $null }
+}
+$facts = @{
+  top = @($ast.EndBlock.Statements | ForEach-Object { (Span $_) + @{ text = $_.Extent.Text } })
+  tries = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.TryStatementAst] }, $true) | ForEach-Object {
+    @{ body = (Span $_.Body); finally = $(if ($_.Finally) { Span $_.Finally } else { $null }) } })
+  calls = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object {
+    (Span $_) + @{ name = $_.GetCommandName(); text = $_.Extent.Text; func = (InFunction $_) } })
+  exits = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.ExitStatementAst] }, $true) | ForEach-Object {
+    (Span $_) + @{ func = (InFunction $_) } })
+  after_tpipeline = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+    $args[0].Extent.Text -eq '$tPipeline = Get-Date' }, $true) | ForEach-Object { Next $_ })
+}
+$facts | ConvertTo-Json -Depth 8 -Compress
+"""
+
+# The helper and what it reads, from the file, run with stubs: python records its arguments and fails (exit 5).
+PS_HELPER = r"""param([string]$Ps1, [string]$Switch)
+$ErrorActionPreference = "Stop"
+$tokens = $null; $errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($Ps1, [ref]$tokens, [ref]$errors)
+$top = @($ast.EndBlock.Statements)
+$from = @($top | Where-Object { $_.Extent.Text -like '$pushq = *' })[0]
+$to = @($top | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -eq "Set-CheckStep" })[0]
+$block = ($top[[array]::IndexOf($top, $from)..[array]::IndexOf($top, $to)] | ForEach-Object { $_.Extent.Text }) -join "`n"
+$repo = "C:\repo"; $Regions = @()
+$Quick = $Switch -eq "Quick"; $Full = $Switch -eq "Full"; $Changed = $Switch -eq "Changed"; $Rebuild = $Switch -eq "Rebuild"
+function git { "abc1234" }
+$script:calls = @()
+$py = { $script:calls += ,($args -join " "); $global:LASTEXITCODE = 5 }
+Invoke-Expression $block
+foreach ($phase in "pipeline", "unreal", "end") {
+  $global:LASTEXITCODE = 3
+  Set-CheckStep $phase
+  Write-Host "exit code after ${phase}: $LASTEXITCODE"
+}
+$script:calls | ForEach-Object { Write-Host "python: $_" }
+"""
+
+
+def _powershell(tmp_path, script, *args):
+    harness = tmp_path / "harness.ps1"
+    harness.write_text(script, encoding="utf-8")
+    r = subprocess.run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(harness), *args],
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr + r.stdout
+    return r.stdout
+
+
+def _inside(a, span):
+    return span is not None and span["start"] <= a["start"] and a["end"] <= span["end"]
+
+
+@needs_powershell
+def test_a_check_records_its_steps_and_ends_them_on_every_way_out(tmp_path):
+    f = json.loads(_powershell(tmp_path, PS_FACTS, "-Ps1", str(HEADLESS)))
+    steps = [c for c in f["calls"] if c["name"] == "Set-CheckStep"]
+    assert sorted(c["text"] for c in steps) == ["Set-CheckStep end", "Set-CheckStep pipeline", "Set-CheckStep unreal"]
+    end = next(c for c in steps if c["text"] == "Set-CheckStep end")
+    (outer,) = [t for t in f["tries"] if _inside(end, t["finally"])]
+    assert not _inside(end, outer["body"]) and end["func"] is None
+    # the pipeline step is recorded right before the try whose finally ends it: nothing can leave in between
+    i = next(k for k, s in enumerate(f["top"]) if s["start"] <= outer["body"]["start"] < s["end"])
+    assert f["top"][i - 1]["text"] == "Set-CheckStep pipeline"
+    # every way out of the script, and every step that does work, lies inside that try: its finally ends the record
+    script_exits = [e for e in f["exits"] if e["func"] is None]
+    assert script_exits and all(_inside(e, outer["body"]) for e in script_exits), script_exits
+    stops = [c for c in f["calls"] if c["name"] == "Stop-Run"]
+    assert stops and all(_inside(c, outer["body"]) for c in stops)
+    work = [c for c in f["calls"] if c["func"] is None and (c["text"].startswith("& $py") or "Start-Process" in c["text"])]
+    assert len(work) > 10, [c["text"] for c in work]
+    assert all(_inside(c, outer["body"]) for c in work), [c["text"] for c in work if not _inside(c, outer["body"])]
+    # the Unreal step begins where the pipeline step's time is taken
+    assert f["after_tpipeline"] == ["Set-CheckStep unreal"]
+    unreal = next(c for c in steps if c["text"] == "Set-CheckStep unreal")
+    assert _inside(unreal, outer["body"])
+
+
+@needs_powershell
+@pytest.mark.parametrize("switch, tier", [("Quick", "Quick"), ("Full", "Full"), ("Changed", "Changed"),
+                                          ("Rebuild", "Rebuild"), ("", "Plain")])
+def test_each_step_calls_pushq_check_and_keeps_the_exit_code(tmp_path, switch, tier):
+    out = _powershell(tmp_path, PS_HELPER, "-Ps1", str(HEADLESS), "-Switch", switch)
+    pushq = r"C:\repo\world-builder\pushq.py"
+    out = out.replace("C:\\repo/world-builder", "C:\\repo\\world-builder")  # Join-Path on Linux (CI) joins with /
+    assert [l for l in out.splitlines() if l.startswith("python: ")] == [
+        f"python: -I {pushq} check pipeline --tier {tier} --sha abc1234",
+        f"python: -I {pushq} check unreal",
+        f"python: -I {pushq} check end"]
+    for phase in ("pipeline", "unreal", "end"):  # a failed record is said, and never changes the run's exit code
+        assert f"exit code after {phase}: 3" in out and f"WARNING: pushq.py check {phase} said 5" in out
