@@ -8,8 +8,8 @@ A build records its parts in build/regions/<id>/inputs.json. The parts:
 - env: the environment variables a build's output depends on (ENV);
 - region: the region's own definition (regions/<id>.json);
 - neighbours: whether it is in the world, the definitions of the world's regions within REACH_M of it (their boxes
-  shape its OSM shift, seams, ground and apron), and every other region's road floor lines (D77: a kept line may
-  reach into any region);
+  shape its OSM shift, seams, ground and apron), every other region's road floor lines (D77: a kept line may
+  reach into any region), and the world's origin (world.json's origin_bng: the water's ripples run from it, #156);
 - data: the files in data/cache for it, those neighbours and the shared textures (name, size, time), as the build
   found them when it started, plus any it downloaded itself.
 Anything else a build reads (build/ itself: alignment caches; build/textures, the texture maps made once, #125, filed
@@ -116,6 +116,11 @@ def _world_ids() -> list[str]:
     return world.load_definition(world.WORLD_FILE)["regions"] if world.WORLD_FILE.exists() else []
 
 
+def _world_origin() -> dict | None:
+    """world.json's origin_bng: the water's ripples run from it (water.flow_uv, #156)."""
+    return world.load_definition(world.WORLD_FILE).get("origin_bng") if world.WORLD_FILE.exists() else None
+
+
 def near(region_id: str) -> tuple[list[str], list[str]]:
     """(the world's regions within REACH_M of this one, the world's other regions)."""
     ids = _world_ids()
@@ -150,7 +155,7 @@ def parts(region_id: str, files: dict[str, str] | None = None) -> dict[str, str]
         "env": _digest({k: os.environ.get(k, default) for k, default in ENV.items()}),
         "region": _digest(_definition(region_id)),
         "neighbours": _digest({"in_world": region_id in _world_ids(), "near": {r: _definition(r) for r in close},
-                               "floors": floors}),
+                               "floors": floors, "origin": _world_origin()}),
         "data": _digest(listing(region_id) if files is None else files),
     }
 

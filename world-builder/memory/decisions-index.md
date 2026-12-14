@@ -154,3 +154,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D157.2** 2026-12-14: A house's drive is drawn in roads.glb as private ground (M_drive), and drives keep off the hedges the survey saw
 - **D153.1** 2026-12-14: Storeys are counted over the door's sill on the ground alone, not over the paving drawn on it, where the door stays put
 - **D157.3** 2026-12-14: A parked car stands on its wheels: cars.json carries the wheel plane's height, pitch and roll
+- **D159.1** 2026-12-14: The terrain carries the grass as TEXCOORD_1, u its density and v its length, from the ground's covers; none on any terrain triangle that touches what is drawn over the ground

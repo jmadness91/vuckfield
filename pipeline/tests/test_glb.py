@@ -53,6 +53,49 @@ def test_a_base_colour_is_never_shared_even_when_two_materials_have_the_same_pix
     assert shown == {"M_a": "T_a", "M_b": "T_b"}
 
 
+def _attributes(data: bytes) -> list[dict]:
+    return [p["attributes"] for mesh in _doc(data)["meshes"] for p in mesh["primitives"]]
+
+
+def test_the_terrains_grass_is_stored_as_texcoord_1_textured_or_not(tmp_path):
+    """#159: trimesh writes a mesh's own vertex attribute as "_grass"; name_images gives it glTF's name, TEXCOORD_1
+    (the engine imports it as UV channel 1, which the grass scatter reads), with its values and in a glb with no
+    image as well; a glb with both is an error."""
+    import pytest
+    grass = np.linspace(0, 1, 16, dtype=np.float32).reshape(8, 2)
+    textured = meshes._finish(trimesh.Trimesh(trimesh.creation.box().vertices, trimesh.creation.box().faces,
+                                              process=False, vertex_attributes={meshes.GRASS_ATTRIBUTE: grass}),
+                              "grass", uv_m=np.zeros((8, 2)))
+    flat = meshes._finish(trimesh.Trimesh(trimesh.creation.box().vertices, trimesh.creation.box().faces,
+                                          process=False, vertex_attributes={meshes.GRASS_ATTRIBUTE: grass}), "landmark")
+    for part, uv0 in ((textured, True), (flat, False)):
+        raw = trimesh.Scene([part]).export(file_type="glb")
+        assert "_grass" in _attributes(raw)[0]  # trimesh's own name, which no engine reads
+        named = glb.name_images(raw)
+        (att,) = _attributes(named)
+        assert "_grass" not in att and ("TEXCOORD_0" in att) == uv0
+        doc = _doc(named)
+        acc = doc["accessors"][att["TEXCOORD_1"]]
+        assert (acc["type"], acc["componentType"], acc["count"]) == ("VEC2", 5126, 8)
+        view = doc["bufferViews"][acc["bufferView"]]
+        n = struct.unpack("<I", named[12:16])[0]
+        blob = named[20 + n + 8:]
+        got = np.frombuffer(blob, np.float32, 16, view.get("byteOffset", 0) + acc.get("byteOffset", 0)).reshape(8, 2)
+        assert np.array_equal(got, grass)
+        (tmp_path / "g.glb").write_bytes(named)
+        assert len(trimesh.load(tmp_path / "g.glb", force="scene").geometry) == 1
+    clash = trimesh.Scene([textured]).export(file_type="glb")
+    doc = _doc(clash)
+    doc["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_1"] = 0
+    body = json.dumps(doc).encode()
+    body += b" " * (-len(body) % 4)
+    old = struct.unpack("<I", clash[12:16])[0]
+    rest = clash[20 + old:]
+    clash = struct.pack("<4sII", b"glTF", 2, 20 + len(body) + len(rest)) + struct.pack("<II", len(body), glb.JSON_CHUNK) + body + rest
+    with pytest.raises(ValueError, match="_grass and TEXCOORD_1"):
+        glb.name_images(clash)
+
+
 def test_a_texture_slot_name_images_does_not_rebuild_is_an_error():
     """name_images rebuilds the textures from the slots it knows (glb.SLOTS); any other reference would be left
     pointing at a texture that is gone."""
