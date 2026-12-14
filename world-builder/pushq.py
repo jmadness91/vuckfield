@@ -188,15 +188,16 @@ def describe_check(check: dict | None, editor: bool | None, alive: bool | None =
     """One line: the Unreal check's step and what lanes may run beside it (D108.12). `alive`: the recording
     run's own process (build_headless.ps1's $PID, `check --pid`) still runs. A run that is not streamed builds its
     pipeline step before the editor starts, so no editor in the pipeline step says nothing; the Unreal step always
-    has one."""
+    has one. A running editor always holds the PC: after go.json the editor runs on when its script dies. $PID is
+    the PowerShell host's, which can outlive the run, so a step past STALE_MIN with no editor is stale even then."""
     if not check:
         if editor:
             return ("unreal: an editor runs with no check step recorded (an experiment, or a check from before "
                     "D108.12): light work only (build at --jobs 1, no full pytest, no Blender)")
         return "unreal: no check running"
     phase = check.get("phase")
-    if alive is False or (alive is None and (
-            (phase == "unreal" and editor is False) or _age_min(check.get("since")) > STALE_MIN.get(phase, 60))):
+    if editor is not True and (alive is False or (phase == "unreal" and editor is False)
+                               or _age_min(check.get("since")) > STALE_MIN.get(phase, 60)):
         return (f"unreal: a check step was recorded ({phase}, since {check.get('since')}) but its run is gone: it "
                 f"ended without `check end`; nothing held back")
     what = f"-{check.get('tier') or '?'} on {check.get('sha') or '?'}"
