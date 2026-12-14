@@ -1111,6 +1111,19 @@ one run); "a D number is not yours until it is on main" (D108.1).
   `_measure_materials`, which wants `T_x` from any `M_x` with a texture of ours; the contract test checks only base
   colour names, so tier 1 could not see it. Grep the consumers of a glb convention (`T_" + name`, `_N`) on the Unreal
   side before introducing a material shape, and ask the owning lane early.
+- **2026-12-14 (textures, #159 review FAIL): test what the consumer reads, not what the file stores.** The grass
+  channel was 0 at every terrain vertex within 1 m of a road, and the built test checked those vertices. But the
+  engine's ray reads the value interpolated across the 2.83 m triangle it hits, so a footpath narrower than a
+  triangle took grass from corners on either side: u > 0 on 30.6 % of west-park's paths. Before choosing a rule for a
+  per-vertex value, write down how the consumer samples it (interpolated? clamped? at which LOD?) and test the
+  sampled value over the area it governs.
+- 2026-12-14 (textures, #159 review FAIL): a WIP review needs every region built from the commit. I built two
+  regions; the worktree's real-data tests all skipped, because another lane's new cache file made every build stale
+  by "data". The reviewer's 11-region build found 5 vertices under front steps in 4 regions (25 min). Build them all
+  (`build changed --jobs 3` in an archive copy, about 15 min) before asking, when the change is in every region.
+- 2026-12-14 (textures): rewriting a pushed `wip/` branch (a force-push after squashing) was refused by the
+  permission classifier. Squash locally just before the push to main, and leave the wip branch's history as it is
+  (or push the squash under a new name).
 
 ## Unreal
 
