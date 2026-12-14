@@ -334,7 +334,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     # #45, not just the carriageway's centreline width) and the water (#57); hedges too, and decks (#158).
     clear = shapely.MultiPolygon(streets._polygons(shapely.union_all(
         [g for g in (rail_ground, street_surfaces, water_near) if g is not None])))
-    hedge_parts, hedge_counts = hedges.build(
+    hedge_parts, hedge_counts, hedge_cover = hedges.build(
         region, ways, drawn_roads, every_building, shapely.union_all([clear, *map(streets.deck_footprint, decks)]),
         surface, world.nearby_regions(region, hedges.WINDOW_M))
     if hedge_parts:  # #158: low vegetation's volumes, collision on (a hedge is a wall to the walker)
@@ -370,7 +370,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                         "z": round(float(terrain.sample(e, n)), 2)},
         })
 
-    files["roads"] = _export(road_parts, out / "roads.glb", "Roads")
+    files["roads"] = {}  # written once the drives are drawn in it (below); here, so the files keep their order
     files["buildings"] = _export(
         # on `beyond`: the part of a building past the edge stands on the ground drawn there (the apron or the
         # neighbour's terrain), not on the edge repeated (#20)
@@ -380,13 +380,22 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                                choices=roof_choices, walls=wall_choices, drawn=drawn_ground, doors=doors),
         out / "buildings.glb", "Buildings")
     tree_list = trees.detect(region, terrain, dsm, dsm_first, every_building, drawn_roads, surface, clear=clear)
-    # Parked cars (#157): on drives, at kerbs and in car parks; the first slice's streets and car parks only. They
-    # stand on the ground as drawn, the landmark roads' tarmac too (Nursery Lane is one; the steps' `drawn_ground`
-    # reads roads.glb's alone)
+    # Parked cars (#157): on drives, at kerbs and in car parks; the first slice's streets and car parks only, off the
+    # hedges (D157.2). The households' drives first, which roads.glb draws (private ground: no door, kerb or pavement
+    # piece above read it; it reshapes no ground); then the cars, standing on the ground as drawn, the drives and the
+    # landmark roads' tarmac too (Nursery Lane is one; the steps' `drawn_ground` reads roads.glb's streets alone).
+    car_args = (region, street_plan, street_surfaces, buildings, every_building, doors)
+    car_more = (ways, stops, tree_list, cars.FIRST_SLICE.get(region.id))
+    drives: list = []
+    cars.place(*car_args, steps.DrawnGround(beyond, [], (region.origin_e, region.origin_n)), *car_more, drives=drives,
+               hedges=hedge_cover)
+    drive = streets.drive_mesh(drives, region, surface, street_plan.paved_near, drawn_ground)  # flush with paving
+    if drive is not None:
+        road_parts.append(drive)
+    files["roads"] = _export(road_parts, out / "roads.glb", "Roads")
     car_ground = steps.DrawnGround(beyond, road_parts + [p for parts in landmark_road_parts.values() for p in parts],
                                    (region.origin_e, region.origin_n))
-    car_list, car_stats = cars.place(region, street_plan, street_surfaces, buildings, every_building, doors,
-                                     car_ground, ways, stops, tree_list, cars.FIRST_SLICE.get(region.id))
+    car_list, car_stats = cars.place(*car_args, car_ground, *car_more, hedges=hedge_cover)
 
     roof_counts = _roof_material_counts(buildings, surface, alone, seen | seam_seen, roof_choices,
                                         shops | seam_shops, [w for w in every_building if w.id not in owned], seam_houses)
@@ -444,6 +453,10 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             # pieces together are from the whole (float noise, under 1e-6 m^2)
             "paved_m2": {k: round(g.area, 1) for k, g in street_plan.paved_by.items()},
             "paved_by_error_m2": float(f"{streets.partition_error(street_plan):.3g}"),
+            # #157: the households' drives roads.glb draws (D157.2), inside the region's box; only where there are
+            # any, so a region with no parked cars keeps the manifest it had (an Unreal check re-imports on a change)
+            **({"drives_m2": round(float(sum(d.intersection(shapely.box(*bbox)).area for d in drives)), 1)}
+               if drives else {}),
             "wall_materials": dict(sorted(Counter(wall_choices[w.id] for w in buildings
                                                   if w.id not in claimed).items())),  # D76
             # every touching pair of pitched-roof houses, and those with two walls (whether wall_groups joined them)

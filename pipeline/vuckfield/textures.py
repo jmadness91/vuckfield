@@ -178,6 +178,9 @@ SPECS = {
     # Hedges and shrubs (#158, hedges.py): opaque (their volumes' walls and tops), u along a wall and v up it, the top
     # planar. Town's stand-in (_hedge) until a photographed set.
     "hedge": Spec(1.0, 0.9),
+    # A house's drive (#157, D157.2: streets.drive_mesh, planar UVs in the world's phase). Town's stand-in until the
+    # textures lane picks its own (block paving, gravel, tarmac): the footway's procedural asphalt.
+    "drive": Spec(FOOTWAY_TILE_M, 0.9),
     # Railways (#10, rail.py): the track bed is one tile across (3.25 m) with 5 concrete sleepers along it.
     "track": Spec(3.25, 0.95),
     "ballast": Spec(1.0, 0.95),
@@ -393,7 +396,7 @@ def _make(name: str) -> np.ndarray:
         return a * (np.array(photos.GRASS_MEAN, float) / a.reshape(-1, 3).mean(axis=0))
     if name == "tarmac":  # its photograph's mean, so its wear (vertex colours) draws the same without the set
         return _colour(photos.TARMAC_MEAN, _fbm(21, octaves=(8, 64, 128), gains=(0.3, 0.4, 0.3)), 0.35)
-    if name == "footway":  # as the tarmac: its photograph's mean, so its wear draws the same without the set
+    if name in ("footway", "drive"):  # as the tarmac: its photograph's mean, so its wear draws the same without the set
         return _mean_to(_colour(photos.FOOTWAY_MEAN, _fbm(23, octaves=(16, 64, 128), gains=(0.3, 0.4, 0.3)), 0.3),
                         photos.FOOTWAY_MEAN)
     if name == "paving":   # 450 mm flags, 6 x 6 per tile

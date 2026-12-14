@@ -5109,3 +5109,57 @@ Consequences:
   it counted `M_water` (T_water_N only) as mismatched (review): this lands only after the unreal lane's change that
   asks for `T_x` only where the glb material has a base colour map.
 - Every water.glb grows by about 140 KB. Revisit the spectrum if the owner finds the ripples too busy or too calm.
+
+## D157.2: A house's drive is drawn in roads.glb as private ground (M_drive), and drives keep off the hedges the survey saw
+2026-12-14. #157. Town. `streets.drive_mesh` and `drive_lift`; `hedges.build`'s third value (the cover);
+`cars.place(hedges=)`; `build.py`; `textures.SPECS["drive"]`. (Buildings' cars' stance, D157.2 on their branch, becomes D157.3: this landed first.) Review rv157:
+PASS-WITH-NOTES, notes fixed.
+- **Drawn:** the households' drives (`cars.place(drives=)`, D157.1: each drive's spots as one slab down to the street's
+  surfaces, off them) are one more mesh of roads.glb, material `M_drive`. Private ground: not in the street plan, so
+  no door, kerb, pavement piece or flags rule reads it, and it reshapes no ground (it is known only after the doors
+  and the trunks, which stand on the shaped ground). On the ground's own triangles (`streets.conform`), cut at the
+  region's box; its top `drive_lift` over the ground: on paving's edge the pavement's own lift as drawn (the streets'
+  drawn top, `steps.DrawnGround`, read DRIVE_READ_M 2 cm inside the pavement at the point nearest: 0.15 m, lower
+  where its kerb caps it, kept within 0.03-0.15 m), so it meets the pavement flush, falling evenly to 0.03 m (the
+  tarmac's) 1 m in, and 0.03 m beyond (a drive is not a 15 cm slab across a front garden); a skirt 0.05 m into the
+  ground on every edge but the region's own; UVs planar in the world's phase.
+- **Its material** `M_drive` (`textures.SPECS["drive"]`, the footway's tile): town's stand-in, the footway's procedural
+  asphalt, until the textures lane picks one (block paving, gravel). Not `M_footway`: parked cars are tested off
+  paving by its materials (`test_cars`), and textures can give drives their own look without touching streets.
+- **Drives keep off hedges,** as they keep off trunks: `hedges.build` hands over each piece as found (whole, over its
+  window 20 m past the box), grown by COVER_M (0.101 m: the simplified outline strays at most SIMPLIFY_M from it), and
+  `cars.place` adds them to what drives and car park bays keep clear of.
+- **The cars stand on the drives:** `build.py` calls `cars.place` once for the drives, draws them, then once more with
+  the ground as drawn including them (0.5 s on nursery-lane). The drives do not read the ground (`homes`), so both
+  calls find the same ones.
+- **The manifest's `counts.drives_m2`** only where a region draws drives: a region with none keeps the manifest it
+  had, so an Unreal check does not re-import it (`check_plan.region_print` hashes the manifest).
+Why: on nursery-lane, 4 of the 9 drives lay on hedge pieces (13.3, 4.7, 1.3 and 0.9 m^2) and 3 drive cars stood in a
+hedge (2.5, 1.06, 0.35 m^2). The hedge is measured (returns the 2020 survey classed as vegetation, 0.8-3.5 m; parked
+cars are class 1); the drive is inferred from room (no photo covers Nursery Lane). And both regions at a seam find
+the same hedge pieces (D158.2), while a drive is known only to its house's region: a drive that keeps off the pieces
+found over the window keeps off the neighbour's hedges too.
+Rejected:
+- **Hedges keep off the drives** (town's plan of 2026-12-13, on #157): the hedges would be cut by what only one side of
+  a seam knows; a piece crossing a seam cut on one side (or split below the 4 m^2 floor) would differ there.
+  It would also move `hedges.build` after the doors and the trees. It kept every drive car (12) where this keeps 8.
+- **The drive at the pavement's lift all over** (0.15 m): a raised slab with a 15 cm edge across the garden.
+- **The drive's edge at LIFT_PAVED_M alone** (the first draft): one mouth on nursery-lane stood up to 8.4 cm over a
+  pavement its kerb capped lower, over 1.1 m (review rv157).
+- **The drive in `M_footway`:** buildings' built test reads M_footway as paving cars keep off, and one material could
+  not be given a drive's look apart from the pavement's.
+- **A drives.glb of its own:** the agreed interface was a layer of roads.glb (comment 7680668177); the importer and the
+  cars' tests read roads.glb as the street surfaces' file.
+Consequences:
+- nursery-lane: drives 9 -> 8, their spots 17 -> 11, drive cars 12 -> 8, kerb cars 3 -> 6, cars unplaced 2 -> 3; cars
+  in a hedge 3 -> 0. 160.2 m^2 of drives drawn (manifest `counts.drives_m2`). Every other region draws none (only
+  the first slice has cars) and its glbs are unchanged.
+- Flush: along the drives' outlines beside a pavement, read 1 cm either side every 5 cm, 572 of 572 readings meet its
+  top within 1.3 mm (the ramp's own fall over 2 cm); with the edge at LIFT_PAVED_M alone, 21 stood up to 8.4 cm over
+  it at one mouth (547615.1/119585.4). Tested as built (`test_drives`).
+- The stand-in draws about 10 % lighter than the footway beside it in a photo build (the footway is a photo with wear
+  colours, the drive the procedural asphalt with none): the textures lane's to choose.
+- No dropped kerb at a drive's mouth: the carriageway's kerb stays (M7 drive, #160).
+- A drive crossing a seam is cut at the box with no skirt there, and the neighbour does not draw the rest: none lies
+  within 80 m of a seam today; the town-wide step must hand such drives over (buildings' D157.1 list).
+- **UNVERIFIED** in Unreal (M_drive is a new material, T_drive its texture); how it looks is the owner's.

@@ -25,6 +25,11 @@ to SINK_M under the ground (streets' skirts), except along a seam, where the nei
 world's edge they close the hedge. Material M_hedge (textures.SPECS["hedge"]): the top's UVs planar in metres in the
 world's phase (as the tarmac's), the walls' in metres along the outline and up from their foot. One node per TILE_M
 tile of the BNG grid (Unreal makes each its own mesh).
+
+What parked cars keep off (#157, D157.2): the pieces as found, grown by COVER_M (the most the drawn outline strays
+from them), `build`'s third value. A drive is inferred from room, a hedge measured, so the drive gives way, as it does
+to a trunk (cars.place(hedges=)); and the pieces are found whole over the window, so a drive near a seam keeps off the
+neighbour's hedges too, which cutting the hedges by the drives could not do (only the house's region knows its drive).
 """
 from __future__ import annotations
 
@@ -55,6 +60,7 @@ SMOOTH_M = 0.35
 SLIVER_M = 0.15        # what the keep-out's cut leaves under twice this wide goes
 MIN_AREA_M2 = 4.0
 SIMPLIFY_M = 0.1       # Douglas-Peucker tolerance of the drawn outline (inside CLEAR_OFF_M)
+COVER_M = SIMPLIFY_M + 1e-3  # the drawn outline lies within this of the piece found (and its corners snapped on the box)
 SINK_M = 0.3           # walls reach this far under the drawn ground
 TILE_M = 100.0         # one node per tile of the BNG grid this size
 QUAD_SEGS = 2          # the smoothing's arcs: segments a quarter circle
@@ -344,16 +350,18 @@ def hedge_meshes(polys: list, region: Region, surface, hs: Heights, past_box=Non
 
 
 def build(region: Region, ways: list[Way], roads: list[Way], buildings: list[Way], clear, surface,
-          nearby: list[Region] = ()) -> tuple[list[trimesh.Trimesh], dict]:
-    """(hedges.glb's meshes, the manifest's counts: pieces drawn and their area); nothing without vegetation tops.
+          nearby: list[Region] = ()) -> tuple[list[trimesh.Trimesh], dict, list]:
+    """(hedges.glb's meshes, the manifest's counts: pieces drawn and their area, what parked cars keep off: each piece
+    as found over the window, grown by COVER_M); nothing without vegetation tops.
     ways: the region's OSM (their barrier=hedge lines); roads: the drawn roads; buildings: every building near;
     clear: what trunks keep off, decks too; surface: the drawn ground; nearby: the regions within WINDOW_M (their
     rasters and how they draw the pieces)."""
     win = read_window(region, nearby)
     if win is None:
-        return [], {}
+        return [], {}, []
     low, veg = low_cells(win, [w.line() for w in ways if w.tags.get("barrier") == "hedge"])
     found = pieces(win, low, keep_out(region, roads, buildings, clear))
     polys = drawn(found, region)
     counts = {"pieces": len(polys), "area_m2": round(float(sum(p.area for p in polys)), 1)}
-    return hedge_meshes(polys, region, surface, heights(win, low, veg), beyond(found, nearby)), counts
+    cover = [p.buffer(COVER_M) for p in found]  # 8 segments a quarter circle: its chords fall 0.5 mm short of COVER_M
+    return hedge_meshes(polys, region, surface, heights(win, low, veg), beyond(found, nearby)), counts, cover

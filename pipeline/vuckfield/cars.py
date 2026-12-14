@@ -10,7 +10,8 @@ are Census 2021 TS045's over Uckfield's four wards (HOUSEHOLD_CARS: none 13.0 %,
 Drives. A house's drive is where the gap between its front and its street leaves room for a car (DRIVE_W_M by
 DRIVE_L_M): a spot square to the street, from the back of the street's surfaces (carriageway and pavement) in towards
 the house; clear of every building (BUILDING_CLEAR_M; front steps too), of the door's path (PATH_W_M: straight out
-to the street ahead, and the shortest way to any street surface), of tree trunks and of the other drives; nearer this
+to the street ahead, and the shortest way to any street surface), of tree trunks, of hedges (`place(hedges=)`: the
+survey saw them, the drive is inferred; D157.2; car park bays too) and of the other drives; nearer this
 house than any other building (its plot), and with no carriageway between the door and it (round a corner, the
 street's side turns away from the house). Of those within DRIVE_REACH_M along the street of the door, the one nearest
 the door's path is the drive; a spot beside it (away from the path) takes a second car, one behind it a third. Its
@@ -706,7 +707,8 @@ def _capacity(way: Way) -> int | None:
 # --- all together ------------------------------------------------------------------------------------------------
 
 def place(region: Region, plan, surfaces, houses: list[Way], every_building: list[Way], doors: dict, drawn,
-          ways: list[Way], points, trees_: list, slice_=None, drives: list | None = None) -> tuple[list[Car], dict]:
+          ways: list[Way], points, trees_: list, slice_=None, drives: list | None = None,
+          hedges=()) -> tuple[list[Car], dict]:
     """The region's parked cars and their counts. plan: the street plan (streets.plan); surfaces: every street surface
     near (carriageways and paving, BNG); houses: the buildings the region draws; every_building: all near, owned or
     not; doors: building way id -> (its drawn front door's foot (2, 2) BNG, its flight's footprint or None)
@@ -718,7 +720,9 @@ def place(region: Region, plan, surfaces, houses: list[Way], every_building: lis
     each, from the back of the street's surfaces in) as one slab, the wedge between two side by side round a curve
     and the strip between them and the street's surfaces paved, down to the street, off it. It is known only
     after building_meshes (the doors) and trees.detect (the trunks), which read the shaped ground and the drawn streets:
-    a layer drawn from it comes after those, and cannot reshape the ground they stood on."""
+    a layer drawn from it comes after those, and cannot reshape the ground they stood on. hedges: BNG Polygons drives
+    and bays keep off, as they keep off trunks (hedges.build's third value: the hedges as the 2020 survey saw them,
+    over its window past the region, so a drive near a seam keeps off the neighbour's too; #157, D157.2)."""
     stats = {"households": 0, "household_cars": {str(k): 0 for k, _ in HOUSEHOLD_CARS}, "wanted": 0,
              "drives": 0, "drive_spots": 0, "placed": {w: 0 for w in WHERE}, "kerb_none": 0, "kerb_unplaced": 0,
              "bays": 0}
@@ -727,6 +731,7 @@ def place(region: Region, plan, surfaces, houses: list[Way], every_building: lis
     shapely.prepare(surfaces)
     streets = streets_of(plan)
     trunks = [Point(t.e, t.n).buffer(trees.TRUNK_RADIUS * t.radius + TRUNK_CLEAR_M, quad_segs=4) for t in trees_]
+    trunks += list(hedges)  # kept clear of alike (D157.2)
     want = set(slice_.get("streets", ()))
     hs = homes(region, houses, doors, streets, surfaces, plan.roads_near, every_building, trunks, want)
     if drives is not None:  # Polygons: a slab something it keeps clear of cuts is handed over in parts

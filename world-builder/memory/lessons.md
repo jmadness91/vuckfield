@@ -511,6 +511,24 @@ one run); "a D number is not yours until it is on main" (D108.1).
   hedge the camera was for. Put `look` on the subject's face, on the same line (0.5 m past the first hit), so the
   view does not change. Run the other lane's new `cameras.py` from its WIP branch with `--build` on a build that
   draws the new layer.
+- 2026-12-14 (town, #157): where two layers meet, let the one only one region knows give way to the one both see.
+  A drive is inferred by its house's region alone; a hedge piece is found by both regions at a seam (D158.2). Cutting
+  hedges by drives would have made the seam depend on one side's input. Measuring both ways on a captured build
+  (`town-s27\cap157.py`, 2 min) settled it: 3 cars in a hedge -> 0 at the cost of 4 drive cars, against my plan
+  posted the night before.
+- 2026-12-14 (town, #157): a material name is an input to other lanes' tests. Drawing drives in `M_footway` passed
+  my tests and would have failed buildings' `test_the_first_slice_as_built` (it reads M_footway as paving that cars
+  keep off), found only by running it on my scratch build. Grep every reader of a material before reusing it for a
+  new surface; a new one is a line in `textures.SPECS`.
+- 2026-12-14 (town, #157): `decisions.py next` reads main only. It said D157.2 while buildings' WIP already named
+  D157.2 in five test docstrings, and `decisions.py check` rejects a gap (D157.1, D157.3). Before writing an ID
+  into code, `git grep 'D<issue>\.' origin/wip/<lane>-*` for the issue's other lanes; the first to land takes the
+  next number, the other renames after the rebase (town held the push turn first and took D157.2: a script over the
+  11 files that named it, ~3 min).
+- 2026-12-14 (town, #157): `cameras.py check` prints camera strings in the world level's frame; `render_glb.py
+  --region` with them renders black unless given `--camera-level world` (two black renders, ~4 min). And put a
+  view's target on the subject's top or at a car's waist: a target 0.2 m under a drive on rising ground lay behind
+  the rise (meets grass at 7.3 m).
 
 ## Buildings
 

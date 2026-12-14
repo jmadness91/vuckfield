@@ -1,0 +1,25 @@
+{
+  "issue": 157,
+  "lane": "town",
+  "what": "#157 drives (D157.2): each household's drive (cars.place's drives) drawn in roads.glb as private ground, M_drive (town's stand-in, the footway's procedural asphalt, until textures pick one): on the shaped ground, flush with the pavement it meets and 3 cm over the ground a metre in, a skirt all round; drives keep off the 2020 survey's hedges as they keep off trunks, so no car stands in a hedge. Nursery Lane's drives; the cars themselves are unreal's stand-ins",
+  "cameras": [
+    {
+      "id": "drives-above",
+      "from": "547600,119655,15",
+      "look": "547602.9,119614.5,-0.2",
+      "note": "nursery-lane: Nursery Lane from 15 m up, looking south along it: grey slabs from the pavements' backs into the front gardens on both sides (the target on a drive's top, 0.2 m under it on the line)"
+    },
+    {
+      "id": "drive-from-the-lane",
+      "from": "547612,119600,1.7",
+      "look": "547618.5,119605.5,0.3",
+      "note": "nursery-lane: from the pavement south of it, a drive off the pavement, flush at its mouth, rising with the ground to the house beside its door; its car on it (the target over the drive, at a car's waist)"
+    },
+    {
+      "id": "drive-turning-head",
+      "from": "547603,119575,1.7",
+      "look": "547604.2,119584.7,-0.2",
+      "note": "nursery-lane: between two houses south of the turning head, a drive falling from the pavement towards the camera"
+    }
+  ]
+}

@@ -341,6 +341,31 @@ def test_heights_and_walls_stand_on_the_drawn_ground_one_mesh_a_tile():
     assert (counts[inverse.ravel()][np.tile(top, 3)] == 2).all()
 
 
+def test_what_parked_cars_keep_off_covers_every_hedge_drawn_and_its_neighbours(monkeypatch):
+    """build's third value (#157, D157.2): each piece as found over the window, grown by COVER_M. The drawn outline is
+    simplified (Douglas-Peucker, SIMPLIFY_M) and strays past the piece found at a concave bend: the cover still holds
+    it, and no more than COVER_M past the piece. A piece past the region's box (its neighbour's hedge) is in it too."""
+    region = _region()
+    win = _world(-20, -20, 120, 120)
+    # an L of vegetation with a ragged inner edge (concave bends, which the simplified outline cuts across), and a
+    # piece 6 m past the east edge
+    ell = shapely.union_all([shapely.box(10, 10, 40, 14), shapely.box(10, 10, 14, 40),
+                             *[shapely.box(14, 14 + 3 * k, 14 + 0.5 * (k % 3 + 1), 15.5 + 3 * k) for k in range(8)]])
+    _paint(win, ell, 2.0)
+    _paint(win, shapely.box(104, 50, 110, 56), 2.0)
+    monkeypatch.setattr(hedges, "read_window", lambda r, nearby=(), reach=hedges.WINDOW_M: _cut(win, r))
+    parts, counts, cover = hedges.build(region, [], [], [], None, _Slope())
+    found, _, _ = _pieces(_cut(win, region), region)
+    drawn = shapely.union_all(hedges.drawn(found, region))
+    whole = shapely.union_all(cover)
+    assert len(cover) == len(found) == 2 and counts["pieces"] == 1
+    assert drawn.difference(shapely.union_all(found)).area > 1e-3  # the simplified outline strays past the piece...
+    assert drawn.difference(whole).area < 1e-9                     # ...but not past the cover
+    assert whole.difference(shapely.union_all(found).buffer(hedges.COVER_M + 1e-6)).area < 1e-9
+    assert whole.intersects(shapely.box(104, 50, 110, 56))         # the neighbour's piece, past the box
+    assert hedges.COVER_M == pytest.approx(hedges.SIMPLIFY_M + 1e-3)
+
+
 def test_each_wall_goes_in_the_mesh_of_the_top_it_bounds():
     """Also a wall standing on a tile's edge (E 100, the edge of a top in the west tile), and where a seam drops some
     of the walls (the west neighbour draws on past E 0)."""
@@ -441,6 +466,11 @@ def test_built_neighbours_draw_their_hedges_to_meet_on_their_seam(pair):
     x, y = pair
     if not (regions.built(x) and regions.built(y)):
         pytest.skip(f"{x} and {y} not both built")
+    from vuckfield import inputs  # a pair built from other inputs (one region rebuilt alone) need not meet (unreal, #158)
+    stale = {rid: why for rid in pair if (why := inputs.stale(rid))}
+    if stale:
+        pytest.skip("built from other inputs: " + "; ".join(f"{r} ({', '.join(w)})" for r, w in stale.items())
+                    + ": python -m vuckfield build changed")
     rx, ry = Region.load(x), Region.load(y)
     seam = shapely.box(rx.min_e, rx.min_n, rx.max_e, rx.max_n).boundary.intersection(
         shapely.box(ry.min_e, ry.min_n, ry.max_e, ry.max_n).boundary)

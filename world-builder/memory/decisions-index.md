@@ -151,3 +151,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D158.2** 2026-12-14: Hedges and shrubs are the 2020 survey's low vegetation drawn as volumes in hedges.glb, each cell read from the raster of the region whose box holds it
 - **D168.2** 2026-12-14: Each level carries the commit it was built at; the overlay reads that, and a report only for an older level
 - **D156.4** 2026-12-14: Water's ripples are our own normal map, T_water_N, 4 m a repeat, in water.glb; its UVs run east and south from the world's origin
+- **D157.2** 2026-12-14: A house's drive is drawn in roads.glb as private ground (M_drive), and drives keep off the hedges the survey saw
