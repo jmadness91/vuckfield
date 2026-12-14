@@ -437,7 +437,7 @@ def test_use_water_reparents_each_imported_instance_onto_m_water_once(tmp_path):
         got = w.use_water([_slots(shared, own), _slots(shared, plain)], dict(FLOW, speed_scale_mps=1.5), master=master)
     assert got == {"slots": 4, "on_water": 3}  # the plain material is no instance: left alone, counted off it
     assert shared.parent is master and own.parent is master
-    assert shared.scalars == own.scalars == {w.SPEED_SCALE: 1.5}
+    assert shared.scalars == own.scalars == {w.SPEED_SCALE: 1.5, w.TILE: w.DEFAULTS[w.TILE]}  # no tile: TileM's own
     assert u.updated == [shared, own] and u.saved == [shared, own]  # each instance once, however many slots
     with pytest.raises(RuntimeError, match="COLOR_0"):
         w.use_water([_slots(own)], {"attribute": "TEXCOORD_1"}, master=master)
@@ -453,11 +453,30 @@ def test_use_water_leaves_an_instance_already_on_m_water_at_its_scale(tmp_path):
     w = _water_module(u)
     master = types.SimpleNamespace(get_path_name=lambda: w.PATH + ".M_Water")
     done, rescaled = _MI("/Game/V/water/h/M_water", parent=master), _MI("/Game/V/water/h/M_pond", parent=master)
-    done.scalars[w.SPEED_SCALE], rescaled.scalars[w.SPEED_SCALE] = 1.5, 1.0
+    retiled = _MI("/Game/V/water/h/M_lake", parent=master)
+    done.scalars.update({w.SPEED_SCALE: 1.5, w.TILE: 2.5})
+    rescaled.scalars.update({w.SPEED_SCALE: 1.0, w.TILE: 2.5})
+    retiled.scalars.update({w.SPEED_SCALE: 1.5, w.TILE: 4.0})
     with mock.patch.dict(sys.modules, {"unreal": u}):
-        got = w.use_water([_slots(done, rescaled, done)], dict(FLOW, speed_scale_mps=1.5), master=master)
-    assert got == {"slots": 3, "on_water": 3}
-    assert u.updated == [rescaled] and u.saved == [rescaled] and rescaled.scalars == {w.SPEED_SCALE: 1.5}
+        got = w.use_water([_slots(done, rescaled, done, retiled)], dict(FLOW, speed_scale_mps=1.5, normal_tile_m=2.5),
+                          master=master)
+    assert got == {"slots": 4, "on_water": 4}
+    assert u.updated == [rescaled, retiled] and u.saved == [rescaled, retiled]
+    assert rescaled.scalars == retiled.scalars == {w.SPEED_SCALE: 1.5, w.TILE: 2.5}
+
+
+def test_use_water_repeats_the_normal_map_over_the_manifests_tile(tmp_path):
+    """textures' T_water_N (D156.4) covers files.water.flow.normal_tile_m metres a repeat: M_Water's TileM is that."""
+    u = _water_unreal(tmp_path)
+    w = _water_module(u)
+    master = types.SimpleNamespace(get_path_name=lambda: w.PATH + ".M_Water")
+    mi = _MI("/Game/V/water/h/M_water")
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        w.use_water([_slots(mi)], dict(FLOW, normal_tile_m=3.0), master=master)
+        assert mi.parent is master and mi.scalars == {w.SPEED_SCALE: 1.0, w.TILE: 3.0}
+        for bad in (0, -4.0):
+            with pytest.raises(RuntimeError, match="normal_tile_m"):
+                w.use_water([_slots(_MI("/Game/V/water/h/M_x"))], dict(FLOW, normal_tile_m=bad), master=master)
 
 
 def test_use_water_builds_m_water_once_a_session(tmp_path):
