@@ -1,18 +1,18 @@
 # Lane: unreal
 
-Last updated: 2026-12-14 05:55 (session 25: #156/#158/D108.12 on main, 2f324e3; #168's build stamp D168.2 on main)
+Last updated: 2026-12-14 08:50 (session 26: -Quick f9847c4 PASS; #157's car stand-ins on main, e8f84b3, D157.4)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
 Runs the Unreal check for every lane: the only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- **Main is verified up to 2b2437b** (full, 22:13-22:50, 36.4 min). Next: the **-Quick at the coordinator's call**,
-  after town's #158 hedges land: it carries 158-leaf-cards.json, 156-water-ripples.json (if textures' T_water_N is
-  on main), the hedges' camera file, and the first selftest (36 checks, the 36th D168.2's build stamp). Then the
-  pause's -Full: D108.12's trial (Unreal step against 2b2437b's 35.6 min, verdict on #108; dropped at +10 %).
-  The owner walks `L_uckfield` (and adds Fab packs, D155.2) in this worktree's project between checks: `tasklist`
-  before any launch; never import or rebuild under the owner's editor.
+- **Main is verified up to 2b2437b** (full) and **f9847c4** (quick, 06:20-06:55, 34.5 min). Next: the **pause's -Full**
+  at the coordinator's call (lanes parked: a clean baseline for D108.12's trial). It carries #157's cars (e8f84b3,
+  157-parked-cars.json; town's 157-drives.json; buildings' 153-storeys-over-ground.json) and #158's merged hedges
+  if town's D158.3 lands. Watch the cars check ("every parked car drawn on its ground") and the smoke walk past
+  nursery-lane's kerb car 8 (0.27 m from the walk line; #157). The owner walks `L_uckfield` (and adds Fab packs,
+  D155.2) in this worktree's project between checks: `tasklist` before any launch.
 - Check tiers (D89). Run as a background PowerShell command with a 7,200,000 ms timeout: `Push-Location <worktree>;
   & <worktree>\unreal\Scripts\build_headless.ps1 -Quick *>&1 | Tee-Object -FilePath <worktree>\unreal\Saved\Vuckfield\
   run-<sha>.log; Pop-Location`. Keep alive in the foreground with `unreal\Scripts\waitfor.py LOG ^AUTOMATION 160`
@@ -40,36 +40,38 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   the level's own stamp (D168.2): a level built before it shows its report's line ("unknown" before #168) until a
   check rebuilds it; an experiment's selftest on such a level fails its 36th check.
 
-## Done this session (25)
-- On main (be18542..2f324e3), reviewed PASS-WITH-NOTES (all fixed; 28/31, then 9/9 mutants): cameras.py and
-  pick_cameras count `hedges.glb` solid (#158); M_Water's TileM from `normal_tile_m`, float32-tolerant (#156); the
-  map check asks M_x for T_x only with a base colour map (textures' normal-only M_water, #156: their step 3 can land);
-  `--pid $PID` on `check pipeline` (D108.12); the build-reading flow tests skip a stale nursery-lane (coordinator).
-- #168 follow-up (D168.2, wip/unreal-168b 94f562d): the overlay's "build unknown" was a level built before
-  6a5f2db. Each level now carries a `VuckfieldBuild` stamp (commit, time); the overlay and the selftest read it;
-  `_commit()` reads .git's files when git cannot run. Reviewed PASS-WITH-NOTES (fixed); mutants 17/17, the reviewer's 16/21, the fixes' 5/6 (survivors equivalent).
-- #157: answered buildings' pitch/roll (FRotator signs) and asked for `wheels_z_cm` beside `ground_z_cm`.
+## Done this session (26)
+- **-Quick on f9847c4: AUTOMATION PASS, QUICK-VERIFIED** (1deee90): 34.5 min; hedges.glb's 820 meshes took ~14 of
+  ~27 import minutes; testing tools PASS (36), the D168.2 stamp read back; pairs judged (156 ripples, 158 hedges and
+  leaf cards). M_Water's Strength 0.6 kept on T_water_N (#156). #159: (b) the ray filter later, textures' (a) now.
+- **#157 on main, e8f84b3 (D157.4): parked cars' stand-ins**, UNVERIFIED in Unreal. `vuckfield_ue/parked.py`: engine
+  boxes and cylinders per cars.json row (by name), on buildings' wheel plane (D157.3) turned as UE's FRotationMatrix;
+  one actor and one ISM per material a region; M_Car built in Python. verify.py: every car whole, the editor's trace
+  under each car's middle within 10 cm of `ground_z_cm` (36/36 within 0.1 cm). cameras.py/pick_cameras see cars as
+  solid; check_plan prints cars.json. Camera file `157-parked-cars.json` (5 views). Review rv157 PASS-WITH-NOTES;
+  mutants 30/30 and the reviewer's 26/29 (cabin width, `_instanced`'s flag left). Asked on #157 (7691608446):
+  buildings, one set of wheel points (tyres -9.1..+13.9 cm off today); town/buildings, kerb cars off walk lines;
+  town's 157-drives and textures' 127-paving cameras now meet cars.
 
-## Done earlier (sessions 4-24; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237, 064b070, 88606ab, da68ad4, 07f256d)
+## Done earlier (sessions 4-25; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237, 064b070, 88606ab, da68ad4, 07f256d, 1deee90)
+- 25: cameras see hedges; M_Water's TileM (#156); D168.2 build stamp; `--pid` on `check pipeline` (D108.12).
 - 24: D108.12 (build_headless records its step); #168's testing tools (D168.1), experiment `devtools-168` PASS.
 - 23: M_Water reviewed and on main (2b2437b), its -Full PASS. 21-22: #159's PCG prototype works; #156 D156.1, M_Water.
 - 19-20: -Full 9223d56 and -Quick 31b95c1 PASS; #128 (D128.1's pin), #149 (D149.1), #155 (D155.2). 4-18: checks
   PASS from 20cd5dd on; #136, #138, #139, D89 tiers, D90, pick_cameras, experiment.ps1, D57, #29, #121, #122.
 
 ## Next
-1. The -Quick at the coordinator's call: pairs per camera file, `testing tools: PASS/FAIL` (36 checks), the stamp in
-   `report_world.json` (`build stamp` ok, `build_stamp` 3 strings). Then the pause's -Full (D108.12's trial).
-2. #157's car stand-ins (cars.json is on main, c1f122e): read `wheels_z_cm`, `pitch_deg`, `roll_deg` once buildings
-   push them, else stand level on `ground_z_cm`; `check_plan.region_print` hashes cars.json in that push; camera file
-   `157-parked-cars.json` (Nursery Lane's drives and kerb, Highlands Car Park).
-3. M_Water's `Strength` (0.6) on `T_water_N` at the check that shoots `156-water-ripples.json`. #158's 4 distinct
-   crown textures (97 MB over 11 regions) could be deduplicated on import.
-4. After the owner adds Fab packs (#160, #161): `git status --short --ignored unreal/Content`; sources.md rows (D155.2).
-5. #159's next slice (a real tuft, the density channel: textures' TEXCOORD_1); #160, #161 design.
+1. The pause's -Full at the coordinator's call: the cars check, `157-parked-cars.json`'s pairs, the smoke walk past
+   kerb car 8, budletts' roof-valley smear (lighting), D108.12's verdict on #108.
+2. #159's (b) slice: a second ray without the tag filter drops points whose first hit is not the ground; water blocks
+   the graph's trace channel but not the pawn; test 0 cards on anything but terrain (west-park), `grass-high` again.
+3. #157 follow-ups: read wheel points from the manifest once buildings publish them (then tighten
+   TYRE_GROUND_M to 0.03 m); a test for `_instanced`'s collide flag. #158's 4 crown textures deduplicated on import.
+4. After the owner adds Fab packs (#160, #161): `git status --short --ignored unreal/Content`; sources.md rows.
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.
 - How the town LOOKS is unverified until the owner has seen the pairs (STATE.md, Owner asks) or walked the world.
 - #54 (woods and fields past the edge) and #62 (does the black past a region level's edge matter?).
-- #118: `origin/wip/unreal-normals` (old) waits on the owner; `wip/unreal-149`, `-156`, `-hedges-tilem`, `-s25` are
-  merged and can go with it.
+- #118: `origin/wip/unreal-normals` (old) waits on the owner; `wip/unreal-149`, `-156`, `-hedges-tilem`, `-s25`,
+  `-168b` are merged and can go with it.
