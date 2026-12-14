@@ -9,6 +9,49 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-14 06:20-06:55, -Quick on f9847c4 (textures' #158 leaf cards 302ce38 D158.1 and #156 T_water_N 31f65af D156.4; town's #158 hedges da718b9 D158.2; unreal's be18542..2f324e3 and D168.2 41d8219..eaaa193): AUTOMATION PASS, QUICK-VERIFIED
+- 34.5 min (17.8 on e29ad25), by phase:
+  - befores 0.4: 13 cameras of three files, 06:21:35-06:21:56, the editor up from 06:20:22.
+  - pipeline 15.6, 06:20:18-06:35:50: 11 of 11 built in 14.9 min at `-Jobs 4`. Town-centre took 894 s, the
+    others 24-290 s. Only 4 regions were pre-imported during it (harlands, ringles-cross, west-park, budletts):
+    each import took 1.5-4.1 min.
+  - the Unreal step 18.8, 06:35:50-06:54:35:
+    - imports + world 16.7: the other 7 regions at 1.5-4.3 min each (town-centre 4.3), then the world level.
+      `imports: 183 imported, 30 reused`.
+    - shots 1.1: 42 world views. Afters 0.3. Smoke walk and the #168 selftest 0.4.
+- **Why it was slow: hedges.glb.** Each region's hedges are one mesh per hedge: 820 meshes over 11 files, 13-130 a
+  region, each imported, built and saved as its own asset.
+  - Hedges took about 14 of the run's ~27 import minutes: town-centre's 130 in 142 s, ridgewood's 81 in 57 s.
+  - At e29ad25 all 11 regions were pre-imported inside a 14.2 min pipeline. Here imports fell behind after the
+    fourth.
+  - This costs only when hedges' bytes change. Asked of town on #158: a few meshes a region would cut it.
+- PC (D108.12):
+  - At launch (06:20): town's full pytest (from 06:12), textures' build of west-park (from 06:18:48) and a pytest.
+    Buildings' `build changed --jobs 3` (06:06-06:20) ended just before.
+  - Pipeline step: textures' single build and a mutate.py; buildings' probe and a pytest.
+  - Unreal step: textures and town each ran `build changed --jobs 2` from 06:36-06:37 (four builds); the CPU
+    read 100 % at 06:48.
+  - The Unreal step here is imports, not walks, so it says nothing of D108.12's trial (2b2437b's 35.6 min).
+- **#168:** `testing tools: PASS (36 checks)`. `report_world.json` `build_stamp` is
+  `["vuckfield_build", "commit=f9847c4", "built=2026-12-14T06:36:00"]`, and the step `build stamp` is ok.
+  The selftest's 36th check: `{"commit": "f9847c4", "built": "2026-12-14 06:36", "from": "level"}`, one stamp.
+- Diff `reports\quick-f9847c4\` against 2b2437b: 41 of 42 world views changed by over 1.0 % (1.1-26.4 %).
+  - Every one is the hedges (new in all 11 regions), the leaf cards (8 crown prototypes, every region) or the
+    ripples.
+  - New bytes: hedges.glb, the tree crowns and trees.json in all 11; water.glb in the 8 with water.
+  - budletts/pig-and-butcher (26.4 %): hedges along its corner. A dark smear in the pub's roof valley is new,
+    though its buildings.glb is unchanged: lighting, to look at in the -Full's region shot.
+- Pairs (captions judged):
+  - `156-water-ripples-f9847c4\`: 02 under the bridge is the best view, calmer broad swells instead of water_n's
+    chop; 01 and 03 the banks. Strength 0.6 kept.
+  - `158-hedges-f9847c4\`: 01 a garden hedge along a path; 03 and 04 one hedge across each seam. 02 from 30 m up
+    is the CHECK: the shrubs read as flat-topped blocks.
+  - `158-leaf-cards-f9847c4\`: 02 clumps of beech leaves with sky between them instead of stretched plates; 04
+    conifer sprays; 03 Eastbourne Road; 05 the same mean colour from the air.
+- Camera notes:
+  - 156-water-ripples/ripples-river-uck was MOVED +10 degrees: on 2b2437b's level its line met the bank at 33 m.
+  - 158-leaf-cards' three NOT CLEAR views are as their file says (the crown is the subject).
+
 ## 2026-12-13 22:13-22:50, -Full on 2b2437b (the pause's land: unreal's #149 D149.1 and #128's pin D128.1 from wip/unreal-149 as 334731f, M_Water #156 D156.3 6ca40b8 + 2b2437b; town's #156 0aaa571 D156.2; everything since 9223d56's full, quick-verified at e29ad25): AUTOMATION PASS
 - 36.4 min (37.5 on 9223d56), by phase:
   - pipeline 0.5: nothing rebuilt (build/ at 7c5e172, and no pipeline input has changed since).

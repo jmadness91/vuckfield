@@ -42,18 +42,15 @@ Run by the unreal lane only, at the coordinator's call, in tiers (D89): 1 the co
 `-Quick` per batch (world level only; QUICK-VERIFIED); 3 `-Full` daily (and whenever `unreal/` changes). Cameras
 for each visual change: `world-builder\cameras\<issue>-<slug>.json`, committed with it; the next check pairs them.
 Every run, with phase times and pair folders: `world-builder/memory/unreal-checks.md`.
-- Last run: 2026-12-13 22:13-22:50, **-Full on 2b2437b**, at the pause. It carried unreal's #149 (D149.1),
-  #128's pin (D128.1) and M_Water (#156, D156.3), town's #156 flow (D156.2), and everything since 9223d56.
-  **AUTOMATION PASS**, 36.4 min:
-  - pipeline 0.5 (nothing rebuilt), befores 0.2, levels + world 9.6, shots 4.0 (144 views), afters 0.1,
-    walks 21.9 (the same as 9223d56's: the pin costs the walks nothing).
-  - 7 of 144 views changed by over 1 %, all explained, none by the pin: the pinned shots match the sharp sessions
-    (energy 1.05x 9223d56's).
-  - #149 pruned 54 earlier import folders (2157 MB) in 1.7 s. Two pairs, as meant (M_Water: a murky, rippled Uck):
-    `unreal\Saved\Vuckfield\pairs\{156-m-water,156-water-flow}-2b2437b\`.
-- Before it: 2026-12-13 20:05-20:23, **-Quick on e29ad25**: **PASS, QUICK-VERIFIED**, 17.8 min.
-- **Main is verified up to 2b2437b** (full). Next full due by 22:13 on 2026-12-14, called at a pause (D108.10), or
-  sooner if `unreal/` changes.
+- Last run: 2026-12-14 06:20-06:55, **-Quick on f9847c4**. It carried textures' leaf cards (#158, D158.1) and
+  T_water_N (#156, D156.4), town's hedges (#158, D158.2), and unreal's #156/#158 import changes and D168.2 stamp.
+  **AUTOMATION PASS, QUICK-VERIFIED**, 34.5 min: pipeline 15.6 (all 11 rebuilt), then imports + world 16.7
+  (hedges.glb's 820 meshes took ~14 of ~27 import minutes; #158), shots 1.1, afters 0.3, walk + selftest 0.4.
+  - Testing tools PASS (36 checks), the stamp f9847c4. 41 of 42 world views changed by over 1 %: the hedges, the
+    leaf cards and the ripples. Pairs as meant: `pairs\{156-water-ripples,158-hedges,158-leaf-cards}-f9847c4\`.
+- Before it: 2026-12-13 22:13-22:50, **-Full on 2b2437b**: **PASS**, 36.4 min (unreal step 35.6).
+- **Main is verified up to 2b2437b** (full) and **f9847c4** (quick). `unreal/` has changed since 2b2437b, so a full
+  is due: the pause's -Full (D108.12's trial), by 22:13 on 2026-12-14 at the latest.
 
 ## Owner asks
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label
