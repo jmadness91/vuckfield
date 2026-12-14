@@ -7,51 +7,44 @@ D80, D83), and the building parts of meshes (shared with care: build.py, meshes.
 `cars.py`, from the coordinator, 2026-12-13). Queue: `gh issue list --label lane:buildings`.
 
 ## Now
-- **#157 first slice on main (c1f122e, D157.1).** Waiting on unreal's answer on #157: pitch/roll sign conventions
-  (my proposal there). Town has the `drives=` interface for its hard-standing step.
+- **#153 and #157's stance on main (76cdee3, af55dac; D153.1, D157.3).** Both UNVERIFIED in Unreal: #153's cameras
+  `world-builder/cameras/153-storeys-over-ground.json` (8 views) go in the next check; #157's columns draw nothing
+  until unreal's stand-ins read them (their camera file `157-parked-cars.json`).
+- Owner looks call (on #153's cameras): 16 houses fall to storeys of about 2.0 m; five pairs of semis' rows split.
 
-## Done this session (twenty-third buildings session, 2026-12-14)
-- **#157 pushed: c1f122e** (`cars.py`, `test_cars.py` 76 tests, `build.py`, `meshes.building_meshes(doors=)`,
-  `osm.read_points`; fixture's `cars` key; D157.1). The importer ignores `cars.json`, so nothing is drawn yet: no
-  camera file, UNVERIFIED in Unreal. nursery-lane: 11 households want 17 cars; 12 on 9 drives (17 spots), 3 at the
-  kerb, 2 unplaced; 22 in 36 bays. Other regions: `count` 0.
-  - Reviewed as town three times: FAIL (221eec7), then PASS-WITH-NOTES twice; every note fixed before the push.
-  - This session's rules: bends by tangents 20 m apart, every metre, a metre's margin; junctions closed 10 m past the
-    mouth as `_fillet` rounds it (`_rounded`: 4 / tan(a / 2), each corner off its own branch, 16 m disk); each drive
-    one slab (hull of the spots side by side, closed at 0.25 m) down to the street's surfaces.
-  - Mutation: `buildings-s23\mut157d.py` (every earlier spec merged): 107 of 119, then the re-aims and new tests;
-    survivors argued in its docstring (X1, W2-W5, G5, G7).
-  - Gate: all 11 built (12.2 min); glbs identical to main's (nursery-lane vs unreal's main build; forge-rise and
-    new-barn-lane vs an archive build of main; the rest vs b9248b8's, only #158's crowns differ). Full pytest 2353
-    passed (15.5 min).
-- **D108.12: render_glb `--camera-level world|<region>`** (9ba04ff): refuses `--camera` with several `--region`s
-  unless the frame is named; each viewpoint read in its own region's frame (was 632 m off). Tests in
-  `test_render_glb.py`.
-- **#169 (town):** `_fillet` drops fillets at some bearings; commented that `cars._rounded` copies its disk (asked
-  town to name it).
-- Posted on #157: cars.json on main for unreal, the pitch/roll proposal, town's findings answered, the drives
-  interface and its build-order caveat.
-- Lessons (Buildings): review findings ticked one by one; grid margins off the grid; a reviewer's own spec; a model
-  of another lane's drawing; `#` subjects lost to an editor; a baseline's hash per region; unique mutant names.
+## Done this session (twenty-fourth buildings session, 2026-12-14)
+- **#153 (D153.1):** storeys counted over the door's sill on the bare ground, kept only where the door's foot stays
+  (s21's cut moved 12 doors and lost two flights). 27 buildings change, 9 gain a top row; manifest counts
+  `storeys_recounted` / `storeys_recount_refused`. Review (textures' view) PASS-WITH-NOTES, all fixed: a two-wing
+  test, the counts (9 not 7: clad facades' v), cameras on the clamp cases. Mutation `buildings-s24\mut153.py` 16/18
+  (Q3, Q7 argued) + the reviewer's `rv153\mutV.py` 6/7 (V5 harmless).
+- **#157 (D157.3, town's drives took D157.2):** cars.json gains `wheels_z_cm`, `pitch_deg`, `roll_deg` (unreal's
+  answer: UE's FRotator signs, a new column, `ground_z_cm` unchanged). Review (unreal's view) PASS-WITH-NOTES, fixed:
+  a twisted saddle and car park cars in the unit tests, the numbers. Mutation `mut157e.py` 18/18, `rv157e\mutU.py`
+  21/21. As built: within 0.001 m and 0.011 degrees of the glbs' ground.
+- Gate: all 11 built (13.3 min, on 3b5afcf); full pytest 2484 passed, 7 skipped (16.3 min).
+- Junction mouths as drawn (D157.1's town-wide step, slice 1): prototype v2 on `wip/buildings-junctions`
+  (f98e780, `wip-junctions/README.md`): short closures town-wide 50 -> 6 (over 0.3 m), 13 -> 3 (over 3 m).
+- Lessons (Buildings): a waiter after reading comments; a field's meaning never changes in place; background `cd`;
+  another lane's build as baseline; a parked cut re-measured on what it must not move.
 
 ## Next
-1. **#157 follow-ups.** Read #157 for unreal's answer, then push `pitch_deg` (nose up +) and `roll_deg` (left side up
-   +) from `steps.DrawnGround` at the four wheel points (0.8 of length and width); queue, gate, review. Answer town on
-   #157 about wiring `drives=`. Town-wide step later (D157.1's list): read junction mouths off `plan.roads_near` (the
-   reviewer's sweep and a candidate inside-curve fix: `buildings-s23\review3\sweep.py`, `cars_fix.py`), one-way
-   streets, chaining ways, seams, `building=yes` houses, mapped driveways.
-2. **#153 (p3):** port `wip/buildings-153` (0cff76a), spec `buildings-s21\mut153.py`, review, queue, push.
+1. **Junction mouths as drawn** from `wip/buildings-junctions`: re-make `cars_drawn2.py` from the current cars.py,
+   then Belmont Road's merged service ways (a carriageway within the drawing's closing reach, measured in streets.py),
+   tests (inside curve, bent side road, merged service way), mutation, the sweep, review from town's side; retire
+   `_rounded`, answer #169.
+2. The rest of D157.1's town-wide step: one-way streets, chaining ways, seams, `building=yes` houses, mapped
+   driveways.
 3. #30, then #152 (p3), #154.
 
-Scratch `buildings-s23\` (may be gone): `run_cars.py` and `cmp_place.py <cap> <cars.py>` (re-run the placer on
-`buildings-s22\cap_nl.pkl` in 0.5 s), `front_gap.py`, `drives_cap.py`, `probe_bent.py`, `probe_seam.py`,
-`cmp_all.py` / `cmp_some.py` (builds by region), `build_copy.py <copy> <region>` (a copy's own vuckfield asserted),
-`mut157d.py`, `review3\` (the last review: sweep, fix candidate, specs).
+Scratch `buildings-s24\` (may be gone): captures of building_meshes' inputs for all 11 regions
+(`cap_<region>.pkl`, from `buildings-s21\cap_bm.py`), `probe_gate2.py` (the gate's door moves per capture),
+`diff153.py` / `doors_all.py` (glb diffs with UVs, doors), `measure_cars.py` (cars against the glbs), `door_cams.py`
+(camera spots in front of doors), `render153.py`, `look153\after\pairs\`, `base24\build\` (main's build at 252ec93).
 
 Lane venv: `pipeline\.venv\Scripts\python -I`. Docs-only gate: check.py, then `VUCKFIELD_TEST_BUILD=0 python -m
 pytest -q tests/test_pipeline.py tests/test_inputs.py --deselect tests/test_pipeline.py::test_textures_tile_seamlessly`
-(~25-40 s). Blender befores: `--build <dir>` with `<dir>\regions\<id>\`. `wip/buildings-153` stays until #153 is on
-main.
+(~25-40 s). Blender befores: `--build <dir>` with `<dir>\regions\<id>\`. `wip/buildings-153` can go (#153 on main).
 
 ## Blocked / waiting on user
 - #141: the two blocks of flats' height (53 taking 55's render).
