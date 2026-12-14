@@ -1298,3 +1298,12 @@ one run); "a D number is not yours until it is on main" (D108.1).
   The reviewer's main note was that the landing paths (a roof, the river) ran only under the fake. Two selftest steps
   now land on a landmark's roof and on open water in every check (+~15 s), and the attach goes through Play's own
   hook. Write the in-editor test for each path a fake cannot vouch for together with the fake's test.
+- 2026-12-14 (unreal, #168): a check another check implies cannot be killed. Three of 117 mutants survived. The
+  "landed off it" checks were implied by "on open ground", because a roof or the water is never ground. The fix
+  (~8 min) gave each its own property, the landing's 40 m bound, with a fault that lands past it. Also, a failed Play
+  retried every look; a count of tries killed that mutant.
+  - After a rebase, my full gate failed 4 importer-flow tests: textures' refreshed fixture names 8 crown glbs, and
+    my stale build/ held 5. Those tests open build/'s glbs. A rebuild of nursery-lane (1.9 min) and a rerun of the
+    UE files (12 s) cleared them; diagnosing cost ~5 min.
+  - When a rebase brings a change to `tests/fixtures/nursery-lane.manifest.json`, rebuild nursery-lane before the
+    gate. A mutation copy has no build/: name the flow file's tests by node id.

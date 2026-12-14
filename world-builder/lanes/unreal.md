@@ -1,6 +1,6 @@
 # Lane: unreal
 
-Last updated: 2026-12-14 (session 24: #168's testing tools, D168.1; D108.12's step records in build_headless.ps1)
+Last updated: 2026-12-14 04:30 (session 24 handoff: #168 and D108.12 on main, 3b30b95; hedges and TileM on a wip)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
@@ -8,7 +8,9 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
 
 ## Now
 - **Main is verified up to 2b2437b** (full, 22:13-22:50, 36.4 min). Next full due by 22:13 on 2026-12-14, at a pause
-  (D108.10), or sooner if `unreal/` changes (`check_plan.UNREAL_SIDE`).
+  (D108.10). It is now due anyway: 3b30b95 changed `unreal/` (#168, D108.12), and textures' #158 crowns rebuild all 11.
+  That -Full is D108.12's trial: compare its Unreal step with 2b2437b's 35.6 min and post the verdict on #108 (the
+  trial is dropped at +10 %). It is also the selftest's first check (`testing tools: PASS/FAIL` under each part).
   The owner walks `L_uckfield` (and adds Fab packs, D155.2) in this worktree's project between checks: `tasklist`
   before any launch; never import or rebuild under the owner's editor.
 - Check tiers (D89). Run as a background PowerShell command with a 7,200,000 ms timeout: `Push-Location <worktree>;
@@ -43,24 +45,27 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
 
 ## Done this session (24)
 - D108.12: build_headless.ps1 records its step (`pushq.py check pipeline|unreal|end`), reviewed PASS (28/28 mutants).
-- #168: the testing tools (D168.1), reviewed PASS-WITH-NOTES (all fixed); the experiment `devtools-168` PASSES 40
-  checks live (a landmark's roof and the river landed off, real F6/Tab/F7). Usage posted on #168.
+- #168: the testing tools (D168.1, 6a5f2db on main), reviewed PASS-WITH-NOTES (all fixed), 119 of 119 mutants
+  killed. The experiment `devtools-168` PASSES 40 checks live (a landmark's roof and the river landed off, real
+  F6/Tab/F7): `unreal\Saved\Vuckfield\experiments\devtools-168\overlay-new-town.png`. No camera file (no look
+  changes). UNVERIFIED in a check: the next -Full runs its selftest. Usage posted on #168.
+- On `wip/unreal-hedges-tilem` (4bd2018), not on main: `cameras.py` counts `hedges.glb` as solid (#158) and
+  `use_water` sets `TileM` from `files.water.flow.normal_tile_m` (#156); 9 of 9 mutants killed; said on both.
 
 ## Done earlier (sessions 4-23; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237, 064b070, 88606ab, da68ad4)
 - 23: M_Water reviewed and on main (2b2437b), its -Full PASS; #158 answered (`hedges` into cameras.py's solids).
-- 22: #159's PCG prototype works (6a1cb39, `pcg-159b`); #156: COLOR_0 reaches the material linear; M_Water (1ba607a).
-- 21: #156's SLW spike (D156.1: M_Water is SLW); #159 designed and its `pcg:` op; the -Quick on e29ad25 PASS.
+- 21-22: #159's PCG prototype works (6a1cb39, `pcg-159b`); #156: D156.1 (SLW), COLOR_0 linear, M_Water; -Quick e29ad25.
 - 20: the -Quick on 31b95c1 PASS; #128's pin reviewed (FAIL, then PASS-WITH-NOTES) on wip/unreal-149; #155 (D155.2).
 - 19: the -Full on 9223d56 PASS; #128 found (D128.1's pin on the wip); #149 (D149.1) on the wip; #146 closed. 4-18:
   checks PASS from 20cd5dd on; #136, #138, #139, D89 tiers, D90, pick_cameras, experiment.ps1, D57, #29, #121, #122.
 
 ## Next
-1. `hedges` into `cameras.py`'s solid files (line 202, `GROUND + ("buildings",)`), with a test, before the first
-   check that shoots town's hedges (#158).
-2. #157's car stand-ins once buildings' `cars.json` is on main. Their kerb placer failed town's review at 21:25 with
-   three must-fixes.
-3. TileM once textures give their tile (#156). The owner's look at the moving river: M_Water's speeds and the ponds'
-   once-a-second "pulse" are theirs to judge.
+1. Push `wip/unreal-hedges-tilem` (4bd2018): the reviewer (town's and textures' side: #158, #156), rebase, the full
+   pytest, push, before the pause's -Full and before town's hedges are shot. Not a pipeline input: no queue.
+2. The pause's -Full (the coordinator calls it): D108.12's verdict on #108, the selftest's verdict, the pairs.
+3. #157's car stand-ins once buildings' `cars.json` is on main (their kerb placer: a re-review pending). #158's 4
+   distinct crown textures (97 MB over 11 regions) could be deduplicated on import. M_Water's `Strength` on
+   `T_water_N` once it lands. The owner's look at the moving river (speeds, the ponds' pulse) is theirs.
 4. After the owner adds Fab packs (#160, #161): `git status --short --ignored unreal/Content` names their folders;
    fill sources.md's rows (D155.2); commit or undo what the owner's editor changed in tracked files (the uproject,
    Config) before the next check's rebase. #155 closes when the rows are filled.
@@ -72,4 +77,4 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
 - How the town LOOKS is unverified until the owner has seen the pairs (STATE.md, Owner asks) or walked the world.
 - #54 (woods and fields past the edge) and #62 (does the black past a region level's edge matter?).
 - #118: `origin/wip/unreal-normals` (unmerged, old) stays until the owner answers about old wip branches;
-  `wip/unreal-149` and `wip/unreal-156` are now merged and can go with them.
+  `wip/unreal-149` and `wip/unreal-156` are now merged and can go with them (`wip/unreal-168`: merged, deleted).
