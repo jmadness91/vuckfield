@@ -913,6 +913,14 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-14 (buildings, s25): join the push queue when the change is review-ready, or keep a waiter on the turn. I
   joined with a review pending; the turn came while I fixed its findings and stood unnoticed 3 min with town waiting
   behind it, then I released it (`done`, `join` again).
+- 2026-12-14 (buildings, #157 s25): re-run the sweep after a fix that changes behaviour, before quoting its numbers.
+  I removed the far-kerb extension after town's review but left D157.5 and the commit message quoting the sweep of the
+  commit before (51 -> 3 short stretches); the reviewer re-ran it: 51 -> 9, 15 -> 1 over 3 m. A text-only fix, but a
+  decision that cites numbers must cite the commit it lands with (`sweep2.py worktree`, 72 s).
+- **2026-12-14 (buildings, s25): waiting on a long job, hand back STATUS waiting; never end a turn in plain text.** I
+  ended a turn with "waiting on the build" while my gate build ran and I held the push turn; the coordinator saw a
+  session ended with no report and had to resume me to finish the push (the brief says it: report STATUS waiting,
+  naming what runs). Cost: one coordinator relay at the pause.
 
 ## Textures
 
