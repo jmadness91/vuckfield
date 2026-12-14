@@ -1,9 +1,11 @@
-"""Runs at editor startup: adds a Vuckfield menu: the joined world (if built) and one entry per region."""
+"""Runs at editor startup: the testing tools (#168: the overlay and fast travel in Play, D168.1), and a Vuckfield menu:
+the joined world (if built) and one entry per region."""
 import os
 
 import unreal
 
 import vuckfield_ue
+from vuckfield_ue import devtools
 
 
 def _register_menu():
@@ -32,4 +34,6 @@ def _register_menu():
     menus.refresh_all_widgets()
 
 
-_register_menu()
+devtools.install()  # first: the editor's Standalone Game (-game) has no menus to register
+if unreal.is_editor():
+    _register_menu()

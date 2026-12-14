@@ -4816,3 +4816,86 @@ Consequences:
   harmless since every card's rim is clear.
 - Revisit if the owner finds one layout per band too regular, the needle cards' ends or the PNGs' import cost
   too much, or the small tall band too stretched (#158).
+## D168.1: The testing tools are Python in the editor process: an overlay and fast travel in Play, never in a cooked game
+2026-12-14. #168. A position overlay and fast travel run in any Play of the uncooked editor process: Play in the
+editor, or the editor's Standalone Game. The editor side is `vuckfield_ue/devtools.py`; the numbers are in
+`vuckfield_ue/place.py`, pure Python and unit-tested.
+- **The overlay** is in the top right. It shows:
+  - BNG E/N and the grid reference;
+  - latitude and longitude;
+  - the ground's and the eye's height in m OD;
+  - the grid bearing with its compass point, the true bearing, and the pitch;
+  - the Unreal location and rotation;
+  - the level and the region;
+  - the build's commit and time, from the importer's report, whose `commit` is new here.
+- **Keys:** F6 hides or shows the overlay. F7 copies the view: two camera-file entries, whose id is the grid
+  reference and the bearing, and a BNG line, also logged as `VUCKFIELD VIEW`. Tab opens the travel list; in it,
+  Up/Down move, Right opens a region, Left closes it, Enter goes. The keys are read each frame from the player's key
+  states (`is_input_key_down`), so the game's input assets bind nothing.
+- **Console:** `py vf.py <command>`, where the command is go <E N | grid ref>, view <x,y,z,pitch,yaw>, back, list,
+  copy, overlay [on|off], where or help.
+- **The switch:**
+  - At the editor's start, `init_unreal.py` installs a look, twice a second, for a Play to give the overlay to. The
+    HUD class is made by Python (`@unreal.uclass`) and given to the player with `client_set_hud`, in Play only.
+  - The Python plugin's module is `UncookedOnly`, so no cooked or packaged build runs any of it.
+  - No asset refers to it: GM_Vuckfield keeps the engine's HUD.
+  - It is off with `-unattended` (every check and experiment), with `-VuckfieldNoDevTools`, with
+    `VUCKFIELD_DEVTOOLS=0`, and in a build packaged for distribution.
+  - A Play it cannot start in is warned about once, not twice a second.
+- **Landing:** a jump traces down in 1 m rings, out to 40 m, and stands the walker on the nearest open ground.
+  - Open ground is terrain, a road, rail, the surround, or a landmark within 1 m above the ground under it (a bridge
+    deck).
+  - It is never a roof, a trunk, another landmark or water. Water has no collision, so it is made query-only on the
+    visibility channel while it is traced, and put back to none after, even when the trace fails.
+- **The checks:** every check's world-level Play runs `devtools.selftest` after its walks, so the shots and walks run
+  without the tools.
+  - It turns the look on for itself, so it attaches as the owner's Play does.
+  - It makes two jumps to two street viewpoints: the console's `go`, then the travel list's keys. At each it reads
+    the overlay's numbers against the manifest: BNG within 0.1 m, the region, the ground within 0.5 m.
+  - It then checks a camera-file `view` and back twice.
+  - It travels to the first landmark whose place is not open ground, and checks the landing is off it, on open
+    ground, facing it.
+  - It finds a spot where water is the first thing down, `go`es there, and checks the landing is off the water, on
+    open ground, with the water's collision back to none.
+  - Last, a copy. The copy never goes to the owner's clipboard.
+  - Its verdict joins the check's, and build_headless prints it. Its two shots go to `Saved/Vuckfield/devtools`.
+  - `experiment.ps1 -Play` runs it live: the real clipboard (its text put back after), and real F6, Tab and F7
+    presses posted to the editor's window.
+
+Why:
+- **No C++ toolchain on this PC.** A Python-made class exists only where Python runs, which is the uncooked editor
+  process, so nothing has to be kept out of the cook by hand.
+- **Keys:**
+  - F1-F5 are the engine's view modes (BaseInput.ini), `~` is the console, and Shift+F1 frees the mouse.
+  - F8 ejects from Play and F9 is `shot showui`. F10 is a system key to Windows (WM_SYSKEYDOWN, the menu bar). F11 is
+    the editor's immersive mode and F12 breaks into the debugger.
+  - F6, F7 and Tab are bound by neither the game nor the editor's Play. SViewport stops Slate's Tab navigation.
+- **`py vf.py`:** neither Python nor Blueprint can mark a function exec (FUNC_Exec), and `ke *` needs the function's
+  name typed. `py <file> <args>` is the plugin's own form.
+- **Measured** (experiment `devtools-168`, 2026-12-14): 40 checks PASS live, in 14 s.
+  - Nursery Lane's highlands-pub view by `go`, and New Town's roundabout view by the list, each read their BNG to
+    the 0.1 m and their ground within 0.04 m.
+  - The Highlands (its place is on its roof) was landed 9.0 m off, facing it to 0.001 degrees.
+  - The Uck in town-centre (TQ 46924 21199) was landed 1.0 m off, and the water's collision was back to none.
+  - The real F6, Tab and F7 presses reached the player's input once the Play viewport had focus.
+  - The real clipboard held the camera entry.
+
+Rejected:
+- **A Blueprint HUD or UMG widget built by script, like BP_Walker:** it is an asset, cooked into the game unless
+  excluded by hand.
+- **C++ (a cheat manager, `#if !UE_BUILD_SHIPPING`):** no toolchain.
+- **Enhanced Input actions for the keys:** assets in the game's mapping context.
+- **The overlay in the top left:** on-screen debug messages and the engine's warnings draw there.
+
+Consequences:
+- **UNVERIFIED:**
+  - the editor's own start: `init_unreal.py`'s install without `-unattended` runs only under the tests' fake (every
+    Unreal run so far had `-unattended`), though the look it installs runs in each check's selftest;
+  - the editor's Standalone Game (the experiment ran Play in the editor);
+  - how the overlay reads to the owner (legibility, which lines matter).
+  The owner's next session answers all three.
+- Each check's world Play is about 15 s longer.
+- The selftest picks its views and landmark from the manifests. If a lane moves nursery-lane's or new-town's first
+  street viewpoint, or the drawn ground drifts more than 0.5 m from a viewpoint's `ground_m`, the check fails, and
+  its printed line names the step.
+- A packaged game, if one is ever wanted (M7 on), needs these tools again in C++. Revisit then.

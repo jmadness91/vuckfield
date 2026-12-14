@@ -27,7 +27,7 @@ import unreal
 from . import _full, _load_manifest, _asset_name, _world_manifest, CONTENT_ROOT, available_regions, build_level
 from . import build_world, world_level_path, IMPORTED, IMPORTS, REUSE, STALE_IMPORTS
 from . import _import_glb, _open_or_create_level, _prepare_mesh, _region_content, _regions_build_dir, FROM_RECORD
-from . import player, verify
+from . import devtools, player, verify
 from . import walk as walk_mod
 
 SHOT_RES = (1920, 1080)
@@ -414,11 +414,14 @@ def _shoot(level_path, name, viewpoints, out, fresh=True, keep=frozenset(), sett
             unreal.log(f"VUCKFIELD SHOT {region}/{vp['id']}: {found or 'MISSING'}")
 
 
-def _walk_level(level_path, region, manifest, out, pace="sprint", fast=None):
+def _walk_level(level_path, region, manifest, out, pace="sprint", fast=None, live=False):
     """Play the level, check the walker spawned on the road, then walk every route at `pace`
     ("walk": the player's normal speed; "sprint": Left Shift, quicker to test and harder on collision).
     `manifest` is a region's, or the world's (whose walks cross region seams). fast: a time dilation to try each
-    walk at first; one that fails is walked again at WALK_DILATION, whose result stands (#103)."""
+    walk at first; one that fails is walked again at WALK_DILATION, whose result stands (#103).
+    In the world level the testing tools are tested after the walks (#168, devtools.selftest: out["devtools"], its
+    shots in Saved/Vuckfield/devtools); live: with the real clipboard and real key presses (an experiment, never a
+    check)."""
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
     gs = unreal.GameplayStatics
@@ -439,6 +442,8 @@ def _walk_level(level_path, region, manifest, out, pace="sprint", fast=None):
     world, pawn = state["world"], state["pawn"]
     try:
         yield from _walk_routes(world, pawn, region, manifest, out, pace, fast)
+        if region == "world" and pawn is not None:  # #168: attached on purpose, after the walks walked without it
+            yield from devtools.selftest(world, out, os.path.join(_out_dir(), "devtools"), live=live)
     finally:
         if world is not None:
             gs.set_global_time_dilation(world, 1.0)
@@ -623,6 +628,7 @@ def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None, st
     viewpoints and walks to shoot and walk (D57; a plan without them: all). stream: check_plan.py's prestart.json
     instead (#103): the editor starts before the pipeline and reads the plan when go.json appears."""
     ctx = {"regions": regions}
+    devtools.suppress("automation")  # #168: never on in a check's own Play (their walks); selftest attaches on purpose
     if plan is None and stream is None and not regions:
         ctx["regions"] = available_regions()
     summary = {"started": datetime.datetime.now().isoformat(timespec="seconds"),
@@ -651,7 +657,8 @@ def run(regions=None, screenshots=True, walks=True, pace="sprint", plan=None, st
         builds_ok = all(r["verdict"] == "PASS" for r in parts)
         walks_ok = all(w["ok"] for r in parts for w in r.get("walks", []))
         spawn_ok = all(r["spawn"]["ok"] for r in parts if "spawn" in r)
-        summary["verdict"] = "PASS" if (builds_ok and shots_ok and walks_ok and spawn_ok and not summary["error"]
+        tools_ok = all(r["devtools"]["ok"] for r in parts if "devtools" in r)  # #168
+        summary["verdict"] = "PASS" if (builds_ok and shots_ok and walks_ok and spawn_ok and tools_ok and not summary["error"]
                                         and len(summary["regions"]) == len(ctx["regions"] or [])) else "FAIL"
         os.makedirs(_out_dir(), exist_ok=True)
         with open(os.path.join(_out_dir(), "automation.json"), "w", encoding="utf-8") as f:

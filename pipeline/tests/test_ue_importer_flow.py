@@ -27,6 +27,29 @@ class Vec:
         self.x, self.y, self.z = x, y, z
 
 
+class FakeHUD:
+    """unreal.HUD, as far as the testing tools' overlay uses it (#168): it measures and draws text and rectangles."""
+
+    def __init__(self):
+        self.texts, self.rects = [], []
+
+    @classmethod
+    def static_class(cls):
+        return cls
+
+    def get_class(self):
+        return types.SimpleNamespace(get_name=lambda: type(self).__name__)
+
+    def get_text_size(self, text, font=None, scale=1.0):
+        return 7.0 * len(text), 14.0
+
+    def draw_rect(self, color, x, y, w, h):
+        self.rects.append((x, y, w, h))
+
+    def draw_text(self, text, color, x, y, font=None, scale=1.0, scale_position=False):
+        self.texts.append((text, x, y))
+
+
 class FakeComponent:
     """A static mesh component's properties, with Unreal's defaults for the ones the importer sets."""
     ignore = ()  # property names whose writes are lost (an injected bug)
@@ -235,6 +258,10 @@ def fake_unreal(saved_dir, fail_import=None):
             pass
 
     u.ScopedSlowTask = SlowTask
+    # Python-generated classes (vuckfield_ue.devtools' HUD, #168): here the decorators leave a plain class
+    u.uclass = lambda *a, **kw: (lambda cls: cls)
+    u.ufunction = lambda *a, **kw: (lambda f: f)
+    u.HUD = FakeHUD
     return u
 
 

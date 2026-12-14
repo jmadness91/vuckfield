@@ -201,6 +201,13 @@ try {
       Write-Host ("  walk {0}: {1} ({2} of {3} m, x{4}{5}{6})" -f $w.id, $(if ($w.ok) { "PASS" } else { "FAIL" }), $w.reached_m, $w.length_m, $w.dilation, $how, $(if ($w.reason) { ", " + $w.reason } else { "" }))
     }
     if ($r.Value.walked_in_world) { Write-Host ("  walked in the world: {0}" -f ($r.Value.walked_in_world -join ", ")) }
+    if ($r.Value.devtools) {  # #168: the testing tools' selftest, after the world's walks; it counts in the verdict
+      $d = $r.Value.devtools
+      $bad = @($d.checks | Where-Object { -not $_.ok } | ForEach-Object { $_.check })
+      $why = $(if ($bad.Count) { "; failed: " + ($bad -join ", ") } else { "" }) +
+             $(if ($d.error) { "; " + @($d.error.Trim() -split "`n")[-1] } else { "" })
+      Write-Host ("  testing tools: {0} ({1} checks{2})" -f $(if ($d.ok) { "PASS" } else { "FAIL" }), @($d.checks).Count, $why)
+    }
     foreach ($shot in $r.Value.screenshots) { Write-Host ("  {0,-22} {1}" -f $shot.id, ($(if ($shot.ok) { $shot.file } else { "MISSING" }))) }
   }
   foreach ($c in @($plan.carry.PSObject.Properties)) {

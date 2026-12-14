@@ -39,13 +39,16 @@ import json
 import math
 import os
 import re
+import shutil
 import time
 import traceback
 
 import unreal
 
 from . import _asset_name, _load_manifest, _regions_build_dir, _world_manifest, water, world_level_path
-from .automation import (SHOT_RES, SHOT_TIMEOUT_S, _after, _level, _out_dir, _written, pin_screen_percentage)
+from . import devtools
+from .automation import (SHOT_RES, SHOT_TIMEOUT_S, _after, _level, _out_dir, _walk_level, _written,
+                         pin_screen_percentage)
 
 SETTLE_S = 8.0  # Lumen re-converges over a few seconds after lighting or visibility changes
 # A settle sweep (#121): each shot comes after a cut from the view a check shoots before it, settled there PRE_S as a
@@ -826,6 +829,19 @@ def _steps(spec, summary):
     os.makedirs(out_dir, exist_ok=True)
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     yield lambda: not registry.is_loading_assets()
+    if spec.get("play"):  # #168: Play the world level and run the checks' test of the testing tools, its shots kept here
+        devtools.suppress("experiment")
+        rec = summary["play"] = {}
+        yield from _walk_level(path, "world", {**_world_manifest(), "walks": []}, rec, live=True)
+        for s in rec.get("devtools", {}).get("shots", []):
+            dest = os.path.join(out_dir, os.path.basename(s["file"]))
+            if s["ok"]:
+                shutil.copyfile(s["file"], dest)
+            summary["shots"].append({"view": "play", "index": len(summary["shots"]), "variant": "devtools",
+                                     "file": dest if s["ok"] else None, "ok": s["ok"]})
+        if not rec.get("devtools", {}).get("ok"):
+            summary["error"] = f"devtools selftest failed: {json.dumps(rec.get('devtools'), default=str)[:2000]}"
+        return
     if not les.load_level(path):
         raise RuntimeError(f"could not load {path}")
     les.editor_set_viewport_realtime(True)

@@ -11,6 +11,7 @@ import json
 import math
 import os
 import struct
+import subprocess
 import traceback
 
 import unreal
@@ -45,6 +46,24 @@ def _repo_root():
 
 def _regions_build_dir():
     return os.path.join(_repo_root(), "build", "regions")
+
+
+def _commit():
+    """The commit the repository is at (short), "+" when files git tracks have changed: what a level was built from
+    (the dev tools' overlay reads it from the report, #168). None if git cannot tell."""
+    try:
+        def git(*args):
+            # --no-optional-locks: `status` never takes the index lock from a git command running beside it
+            return subprocess.run(["git", "--no-optional-locks", "-C", _repo_root(), *args], capture_output=True,
+                                  text=True, timeout=20,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        head = git("rev-parse", "--short", "HEAD")
+        if head.returncode:
+            return None
+        dirty = git("status", "--porcelain", "--untracked-files=no").stdout.strip()
+        return head.stdout.strip() + ("+" if dirty else "")
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def available_regions():
@@ -301,6 +320,7 @@ class _Report:
             "region": region_id,
             "engine_version": unreal.SystemLibrary.get_engine_version(),
             "started": datetime.datetime.now().isoformat(timespec="seconds"),
+            "commit": _commit(),
             "steps": [],
             "verdict": "FAIL",
         }

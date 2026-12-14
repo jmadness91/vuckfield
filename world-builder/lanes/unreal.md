@@ -1,6 +1,6 @@
 # Lane: unreal
 
-Last updated: 2026-12-13 (session 23 handoff: the pause's land 2b2437b, its -Full PASS; M_Water on main and verified)
+Last updated: 2026-12-14 (session 24: #168's testing tools, D168.1; D108.12's step records in build_headless.ps1)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
@@ -34,20 +34,19 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
 - Pushing docs only (D108.10): `check.py`, then `VUCKFIELD_TEST_BUILD=0 python -m pytest -q tests/test_pipeline.py
   tests/test_inputs.py` in `pipeline/` (63 s); never rebuild build/ to push.
 
-## Done this session (23)
-- M_Water reviewed: PASS-WITH-NOTES (18.7 min), fixed in 1e0711b. The graph is now tested by an evaluator
-  (`tests/test_ue_water.py`; 49 of 55 mutants killed, all 12 graph ones), and an instance already on M_Water is left alone.
-- **The pause's land on main**: 334731f merges wip/unreal-149 (#149, #128's pin); 6ca40b8 + 2b2437b are M_Water.
-  The gate's full pytest passed 2088 in 13.2 min. Its **-Full on 2b2437b PASSed** (unreal-checks.md):
-  - 7 flagged views, all explained;
-  - the pairs `156-m-water-2b2437b` and `156-water-flow-2b2437b` are as meant: a murky, rippled Uck.
-- Notes kept: once `T_water_N` lands, measure water's materials after `use_water` (the reused path reads
-  `NormalTexture_TilingMethod` on M_Water); "No inputs to Single Layer Water" was logged 4 times a run (cosmetic);
-  156-m-water.json repeats two of town's views; the world report has no M_Water check (its regions' do).
-- #158 answered: `hedges` goes into cameras.py's solid files.
-- This worktree's build/ is at 7c5e172. It equals 2b2437b's inputs, so it is a ready baseline.
+- **The testing tools (#168, D168.1)** in any Play of the editor (never a cooked game, never a check's own Play):
+  the overlay (top right: BNG, grid ref, lat/lon, ground and eye m OD, bearing, Unreal xyz, level, region, build).
+  **F6** hides it; **F7** copies the view as camera-file entries; **Tab** the travel list (Up/Down, Right opens,
+  Left closes, Enter goes). Console: `py vf.py go <E N | TQ ...>`, `view <x,y,z,pitch,yaw>`, `back`, `list`, `copy`,
+  `overlay on|off`, `where`, `help`. Off: `-VuckfieldNoDevTools` or `VUCKFIELD_DEVTOOLS=0`. Every check runs its
+  selftest after the world's walks; `experiment.ps1 -Name x -Level world -Play` runs it live (real keys, clipboard).
 
-## Done earlier (sessions 4-22; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237, 064b070, 88606ab)
+## Done this session (24)
+- D108.12: build_headless.ps1 records its step (`pushq.py check pipeline|unreal|end`), reviewed PASS (28/28 mutants).
+- #168: the testing tools (D168.1); the experiment `devtools-168` PASSES 30 checks live.
+
+## Done earlier (sessions 4-23; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237, 064b070, 88606ab, da68ad4)
+- 23: M_Water reviewed and on main (2b2437b), its -Full PASS; #158 answered (`hedges` into cameras.py's solids).
 - 22: #159's PCG prototype works (6a1cb39, `pcg-159b`); #156: COLOR_0 reaches the material linear; M_Water (1ba607a).
 - 21: #156's SLW spike (D156.1: M_Water is SLW); #159 designed and its `pcg:` op; the -Quick on e29ad25 PASS.
 - 20: the -Quick on 31b95c1 PASS; #128's pin reviewed (FAIL, then PASS-WITH-NOTES) on wip/unreal-149; #155 (D155.2).
