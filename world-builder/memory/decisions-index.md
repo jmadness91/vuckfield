@@ -153,3 +153,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D156.4** 2026-12-14: Water's ripples are our own normal map, T_water_N, 4 m a repeat, in water.glb; its UVs run east and south from the world's origin
 - **D157.2** 2026-12-14: A house's drive is drawn in roads.glb as private ground (M_drive), and drives keep off the hedges the survey saw
 - **D153.1** 2026-12-14: Storeys are counted over the door's sill on the ground alone, not over the paving drawn on it, where the door stays put
+- **D157.3** 2026-12-14: A parked car stands on its wheels: cars.json carries the wheel plane's height, pitch and roll

@@ -67,7 +67,7 @@ TERRACES = ((NORTH_TERRACE, True), (SOUTH_TERRACE, False), (EAST_TERRACE, False)
 HOUSES = {**NORTH_DEEP, **NORTH_TERRACE, **SOUTH_TERRACE, **EAST_TERRACE}
 
 
-def _scene(deg, wanted, wide=False, crossing=True, drives=None):
+def _scene(deg, wanted, wide=False, crossing=True, drives=None, ground=None):
     to_bng, along = _frame(deg)
     width = {"width": "8"} if wide else {}
     main = Way(1, {"highway": "residential", "name": "Main Street", **width},
@@ -99,15 +99,15 @@ def _scene(deg, wanted, wide=False, crossing=True, drives=None):
     surfaces = shapely.union_all([plan.roads_near, plan.paved_near])
     pts = [(*to_bng(-35.0, 0.0), {"highway": "crossing"})] if crossing else []
     out, stats = _placed(region, plan, surfaces, houses, doors, [main, side, *paths, *houses], pts, wanted,
-                         drives=drives)
+                         drives=drives, ground=ground)
     return out, stats, plan, to_bng, along, houses
 
 
-def _placed(region, plan, surfaces, houses, doors, ways, pts, wanted, parks=(), drives=None):
+def _placed(region, plan, surfaces, houses, doors, ways, pts, wanted, parks=(), drives=None, ground=None):
     real = cars.household_cars
     cars.household_cars = lambda i: wanted.get(i, 0)
     try:
-        return cars.place(region, plan, surfaces, houses, houses, doors, _Flat(), ways, pts, [],
+        return cars.place(region, plan, surfaces, houses, houses, doors, ground or _Flat(), ways, pts, [],
                           {"streets": ("Main Street",), "parks": tuple(parks)}, drives)
     finally:
         cars.household_cars = real
@@ -926,16 +926,135 @@ def test_yaw_is_unreals(east, north, yaw):
     assert cars.yaw_deg(east, north) == pytest.approx(yaw)
 
 
+def _ue_axes(pitch, yaw, roll):
+    """The rows of Unreal's FRotationMatrix(FRotator(pitch, yaw, roll)), as RotationTranslationMatrix.h writes them: the
+    body's forward, right and up axes in Unreal's world (x east, y south, z up)."""
+    sp, cp = math.sin(math.radians(pitch)), math.cos(math.radians(pitch))
+    sy, cy = math.sin(math.radians(yaw)), math.cos(math.radians(yaw))
+    sr, cr = math.sin(math.radians(roll)), math.cos(math.radians(roll))
+    return (np.array([cp * cy, cp * sy, sp]),
+            np.array([sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp]),
+            np.array([-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp]))
+
+
+class _Plane:
+    """Ground rising `east` metres a metre to the east and `north` to the north, 40 m at the scenes' origin."""
+
+    def __init__(self, east, north):
+        self.east, self.north = east, north
+
+    def sample(self, e, n):
+        return 40.0 + self.east * (np.asarray(e, float) - E0) + self.north * (np.asarray(n, float) - N0)
+
+
+@pytest.mark.parametrize("deg", [0.0, 37.0, 151.0, 263.0])
+@pytest.mark.parametrize("east, north", [(0.3, 0.0), (0.0, -0.12), (0.21, 0.17), (-0.05, 0.31)])
+def test_a_car_stands_on_a_slope_as_unreals_rotator_turns_it(deg, east, north):
+    """D157.3: on a sloping plane, FRotator(pitch_deg, yaw, roll_deg) turns the body's up axis onto the plane's normal
+    and its forward axis along the nose, in the plane; wheels_z_cm is the plane under its middle. At a real origin,
+    the nose turned every way: rolled about the axis it has already pitched, roll is not the bare slope across (nose
+    east, 0.21 rise ahead and 0.17 to the left: 9.45 degrees, not atan(0.17)'s 9.65)."""
+    ground = _Plane(east, north)
+    nose = (math.cos(math.radians(deg)), math.sin(math.radians(deg)))
+    c = (E0 + 31.7, N0 - 12.4)
+    for body in (0, 7):
+        z, pitch, roll = cars.stance(ground, c, np.array(nose), body)
+        assert z == pytest.approx(float(ground.sample(c[0], c[1])), rel=0, abs=1e-9)
+        yaw = math.degrees(math.atan2(-nose[1], nose[0]))  # Unreal's y is south
+        forward, right, up = _ue_axes(pitch, yaw, roll)
+        normal = np.array([-east, north, 1.0]) / math.sqrt(1 + east ** 2 + north ** 2)  # z = ... + east x - north y
+        assert float(up @ normal) == pytest.approx(1.0, rel=0, abs=1e-12)
+        assert abs(float(forward @ normal)) < 1e-9 and abs(float(right @ normal)) < 1e-9  # both in the plane
+        assert float(forward[:2] @ np.array([nose[0], -nose[1]])) > 0.9
+
+
+@pytest.mark.parametrize("deg", [0.0, 115.0])
+def test_a_nose_uphill_pitches_up_and_a_left_side_uphill_rolls_up(deg):
+    """D157.3's signs, as unreal asked on #157: pitch_deg positive nose up, roll_deg positive left side up (seen from
+    behind, facing the nose)."""
+    f = np.array([math.cos(math.radians(deg)), math.sin(math.radians(deg))])
+    left = np.array([-f[1], f[0]])
+    c = (E0 + 3.0, N0 + 4.0)
+    _, pitch, roll = cars.stance(_Plane(*(0.1 * f)), c, f, 1)       # uphill ahead
+    assert pitch == pytest.approx(math.degrees(math.atan(0.1))) and roll == pytest.approx(0.0, abs=1e-9)
+    _, pitch, roll = cars.stance(_Plane(*(0.1 * left)), c, f, 1)    # uphill to the left
+    assert roll == pytest.approx(math.degrees(math.atan(0.1))) and pitch == pytest.approx(0.0, abs=1e-9)
+    _, pitch, roll = cars.stance(_Plane(*(-0.1 * left)), c, f, 1)   # uphill to the right
+    assert roll == pytest.approx(-math.degrees(math.atan(0.1)))
+
+
+def test_a_car_stands_on_its_wheels_not_its_middle():
+    """D157.3: the plane is read at the four wheel points, WHEELS (0.8) of the body's length and width about its
+    middle, so a car over a hollow (the drive's grading meeting the pavement's) or astride a crown stands on its wheels:
+    wheels_z_cm is their mean, not the ground under its middle."""
+    f = np.array([math.cos(0.4), math.sin(0.4)])
+    left = np.array([-f[1], f[0]])
+    c = np.array([E0 - 17.3, N0 + 8.9])
+
+    class _Hollow:  # 0.1 m per metre squared along the car, 0.3 across it, and twisted (a saddle: no wheel plane's tilt)
+        def sample(self, e, n):
+            d = np.stack([np.asarray(e, float) - c[0], np.asarray(n, float) - c[1]], axis=-1)
+            return 40.0 + 0.1 * (d @ f) ** 2 + 0.3 * (d @ left) ** 2 + 0.05 * (d @ f) * (d @ left)
+    assert cars.WHEELS == 0.8
+    for body in (0, 7):
+        _, length, width, _, _ = cars.BODIES[body]
+        z, pitch, roll = cars.stance(_Hollow(), c, f, body)
+        assert z == pytest.approx(40.0 + 0.1 * (0.4 * length) ** 2 + 0.3 * (0.4 * width) ** 2, rel=0, abs=1e-9)
+        assert abs(pitch) < 1e-6 and abs(roll) < 1e-6
+
+
+def test_every_placed_car_stands_on_its_wheels():
+    """D157.3 through `place`: every car, on its drive, at the kerb or in a car park's bay, carries the stance of the
+    ground under it (here
+    a plane rising across Main Street and along it, and a hump under each car's middle): its wheels' height, pitch and
+    roll, and the ground under its middle as ground_z_cm, as before."""
+    plane = _Plane(0.06, -0.09)
+    out = _scene(17.0, {wid: 3 for wid in HOUSES}, ground=plane)[0]
+    middles = np.array([(c.e, c.n) for c in out])
+
+    class _Humped:  # the plane, and 0.2 m higher within 0.3 m of each car's middle
+        def sample(self, e, n):
+            e, n = np.asarray(e, float), np.asarray(n, float)
+            d = np.min(np.hypot(e[..., None] - middles[:, 0], n[..., None] - middles[:, 1]), axis=-1)
+            return plane.sample(e, n) + np.where(d < 0.3, 0.2, 0.0)
+    out = _scene(17.0, {wid: 3 for wid in HOUSES}, ground=_Humped())[0]
+    assert {cars.WHERE[c.where] for c in out} == {"drive", "kerb"} and len(out) == len(middles)
+    for c in out:
+        assert (c.wheels, c.pitch, c.roll) == cars.stance(plane, (c.e, c.n), np.array(c.nose), c.body)
+        assert c.ground == pytest.approx(float(plane.sample(c.e, c.n)) + 0.2, rel=0, abs=1e-9)
+    assert min(abs(c.pitch) for c in out) > 1.0 and min(abs(c.roll) for c in out) > 1.0
+    # and in a car park's bays, along an aisle
+    to_bng, _ = _frame(23.0)
+    park = Way(500, {"amenity": "parking"}, _box(to_bng, 0, 0, 60, 26))
+    aisle = Way(501, {"highway": "service", "service": "parking_aisle"}, [to_bng(-5, 13), to_bng(65, 13)])
+    region = _region()
+    plan = streets.plan([aisle], [], [], region)
+    surfaces = shapely.union_all([plan.roads_near, plan.paved_near])
+
+    def parked(ground):
+        return cars.place(region, plan, surfaces, [], [], {}, ground, [park, aisle], [], [],
+                          {"streets": (), "parks": (500,)})[0]
+    middles = np.array([(c.e, c.n) for c in parked(plane)])  # (_Humped reads these)
+    out = parked(_Humped())
+    assert {cars.WHERE[c.where] for c in out} == {"park"} and len(out) == len(middles) > 10
+    for c in out:
+        assert (c.wheels, c.pitch, c.roll) == cars.stance(plane, (c.e, c.n), np.array(c.nose), c.body)
+        assert c.ground == pytest.approx(float(plane.sample(c.e, c.n)) + 0.2, rel=0, abs=1e-9)
+    assert min(abs(c.pitch) for c in out) > 1.0 and min(abs(c.roll) for c in out) > 1.0
+
+
 def test_cars_json_is_rows_read_by_name(tmp_path):
     """cars.json: `fields` and rows in the trees' frame (x_cm east, y_cm = -(north), from the region's origin); the
     manifest entry names its bodies with sizes, the palette in sRGB and the places."""
     region = _region()
-    car = cars.Car(E0 + 12.345, N0 - 6.5, 41.25, (0.0, 1.0), 3, 2, 1, 7)
+    car = cars.Car(E0 + 12.345, N0 - 6.5, 41.25, (0.0, 1.0), 3, 2, 1, 7, 41.0712, -3.456, -1.234)
     entry = cars.export([car], {"placed": {}}, region, tmp_path)
     data = json.loads((tmp_path / "cars.json").read_text())
-    assert data["fields"] == ["x_cm", "y_cm", "ground_z_cm", "yaw_deg", "body", "colour", "where"]
+    assert data["fields"] == ["x_cm", "y_cm", "ground_z_cm", "yaw_deg", "body", "colour", "where", "wheels_z_cm",
+                              "pitch_deg", "roll_deg"]
     assert dict(zip(data["fields"], data["cars"][0])) == {"x_cm": 1234.5, "y_cm": 650.0, "ground_z_cm": 4125.0,
-                                                          "yaw_deg": 270.0, "body": 3, "colour": 2, "where": 1}
+                                                          "yaw_deg": 270.0, "body": 3, "colour": 2, "where": 1,
+                                                          "wheels_z_cm": 4107.1, "pitch_deg": -3.46, "roll_deg": -1.23}
     assert entry["file"] == "cars.json" and entry["count"] == 1 and entry["where"] == ["drive", "kerb", "park"]
     assert entry["bodies"][3] == {"name": "compact_suv", "length_m": 4.4, "width_m": 1.84, "height_m": 1.62}
     assert entry["palette"][0]["name"] == "black" and all(0 <= v <= 1 for p in entry["palette"] for v in p["srgb"])
@@ -996,8 +1115,9 @@ def test_the_first_slice_as_built():
     """nursery-lane's cars.json as built (D157.1): Nursery Lane's drives and kerb, Highlands Car Park's bays. Read
     against what is drawn: no car on a building or its steps (buildings.glb's tops), on paving (roads.glb's footways),
     or on another car; a kerb car wholly on the tarmac drawn (roads.glb's, Nursery Lane's own glb), nose along Nursery
-    Lane with the traffic; a car park car inside Highlands Car Park; each standing on the ground drawn under its
-    middle."""
+    Lane with the traffic; a car park car inside Highlands Car Park; ground_z_cm the ground drawn under its middle, and
+    each standing on its wheels on the ground drawn (D157.3: wheels_z_cm, pitch and roll the plane through the glbs'
+    ground at its four wheel points)."""
     from vuckfield import align, inputs, osm
     m = regions.manifest("nursery-lane")
     if "cars" not in m:
@@ -1006,6 +1126,9 @@ def test_the_first_slice_as_built():
     entry = m["cars"]
     here = regions.path("nursery-lane")
     data = json.loads((here / entry["file"]).read_text())
+    if "wheels_z_cm" not in data["fields"]:
+        assert inputs.stale("nursery-lane"), "nursery-lane built by the current code without its cars' pitch"
+        pytest.skip("nursery-lane built before D157.3: python -m vuckfield build changed")
     rows = [dict(zip(data["fields"], r)) for r in data["cars"]]
     assert len(rows) == entry["count"] and entry["where"] == list(cars.WHERE)
     origin = (m["coordinates"]["origin_bng"]["e"], m["coordinates"]["origin_bng"]["n"])
@@ -1041,10 +1164,23 @@ def test_the_first_slice_as_built():
     lane = [shapely.LineString(warped(w.coords)) for w in ways
             if w.tags.get("name") == "Nursery Lane" and "highway" in w.tags]
     park = shapely.Polygon(warped(next(w for w in ways if w.id == 416461234).coords))
-    for fp, kind, (e, n, z), nose in zip(fps, kinds, mids, noses):
+    for r, fp, kind, (e, n, z), nose in zip(rows, fps, kinds, mids, noses):
         assert built.covered(fp) < 1e-3, (kind, e, n)
         assert paving.covered(fp) < 1e-3, (kind, e, n)
+        # D157.3: on its wheels (0.8 of its length and width about its middle), on the ground drawn under them
+        b = entry["bodies"][r["body"]]
+        f = np.array(nose)
+        wa, wb = 0.4 * b["length_m"], 0.4 * b["width_m"]
+        fl, fr, rl, rr = [ground.height(*(np.array([e, n]) + sa * wa * f + sb * wb * np.array([-f[1], f[0]])))
+                          for sa in (1, -1) for sb in (1, -1)]
+        up_nose = ((fl + fr) - (rl + rr)) / (4 * wa)
+        # (as built on 2026-12-14: within 0.001 m and 0.014 degrees; a sign flipped or the axes swapped would be off
+        # by up to 23 degrees on the drives, 14 in the car park)
         assert abs(z - ground.height(e, n)) < 0.02, (kind, e, n, z)
+        assert abs(r["wheels_z_cm"] / 100 - (fl + fr + rl + rr) / 4) < 0.005, (kind, e, n, r["wheels_z_cm"])
+        assert abs(r["pitch_deg"] - math.degrees(math.atan(up_nose))) < 0.05, (kind, e, n, r["pitch_deg"])
+        assert abs(r["roll_deg"] - math.degrees(math.atan2(((fl + rl) - (fr + rr)) / (4 * wb), math.hypot(1, up_nose)))
+                   ) < 0.05, (kind, e, n, r["roll_deg"])
         if kind != "kerb":  # a drive or a bay: off every carriageway and aisle drawn
             assert tarmac.covered(fp) < 1e-3, (kind, e, n)
         if kind == "kerb":

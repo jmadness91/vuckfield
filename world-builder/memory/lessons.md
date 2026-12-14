@@ -846,6 +846,24 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-14 (buildings, #157): give every mutant a name unique across the merged specs. `--only D1` ran both my new
   D1 and s22's D1 (both killed, so it went unseen until the log listed two), and the reviewer hit the same with K14
   and K23. Prefix each round's mutants with a fresh letter.
+- 2026-12-14 (buildings, #157): read an issue's comments before arming a waiter on its comment count. Unreal answered
+  the pitch/roll question at 05:02, before my waiter took its baseline count, so it would never have fired; I found
+  the answer only by re-reading the issue. And keep to one waiter: I stacked a second one and had to stop it.
+- 2026-12-14 (buildings, #157): a field must not change meaning in place. I proposed `ground_z_cm` become the wheel
+  plane's height. Unreal answered: the importer would read it and nothing would fail. Propose a new column instead
+  (`wheels_z_cm`); a reader then fails loudly on a missing field, never quietly on a changed one.
+- 2026-12-14 (buildings): `cd X && (A) & (B)` in a background Bash call runs B outside X. One sweep of a pair failed
+  on a missing module and was re-run in the foreground. Put the `cd` inside each group, or use absolute paths.
+- 2026-12-14 (buildings, #153/#157 gate): a baseline can be another lane's build when every region's
+  `inputs.parts()` matches a `git archive` copy of main's (`buildings-s23\code_hash.py` per region). Town's build at
+  05:08 matched 252ec93 in all eleven, so I copied it (746 MB, 1 s) instead of building one (about 25 min at
+  `--jobs 3`).
+- **2026-12-14 (buildings, #153): a cut parked for a session is re-measured on the world before it is pushed, and
+  measured on what it must not move.** s21's recount was measured on rows (13 gained, 0 lost); the s24 build showed it
+  moved 12 doors (a new storey height parts the wall pieces a door's bay spans) and lost two flights. Read every
+  door's foot and flight before and after (`buildings-s24\probe_gate2.py` on captures of all 11 regions, 6 min) as
+  well as the feature changed. Also: `python -c "..."` in Bash runs backticks in the code as commands (a docstring's
+  `turn` vanished): edits go through a script written with the Write tool, as the rules say.
 
 ## Textures
 

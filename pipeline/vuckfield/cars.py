@@ -42,7 +42,12 @@ building, street surface (the aisles are drawn as service roads) and trunk; occu
 
 cars.json: rows read by name (`fields`), in trees.json's frame: x_cm east and y_cm = -(north) from the region's
 origin, ground_z_cm the ground as drawn under the car's middle (steps.DrawnGround, AOD); yaw_deg as Unreal turns (0
-nose east, 90 south: the compass bearing - 90); body, colour and where index the manifest entry's lists.
+nose east, 90 south: the compass bearing - 90); body, colour and where index the manifest entry's lists. A car stands
+on its wheels (`stance`, D157.3): on the plane through the ground as drawn at its four wheel points (WHEELS of its
+length and width about its middle), wheels_z_cm that plane's height under its middle (AOD), pitch_deg (nose up +) and
+roll_deg (left side up +) as Unreal's FRotator turns a body's up axis onto the plane's normal: a drive slopes with the
+streets' grading down to the pavement (12-31 % under nursery-lane's drive cars), and a level car would bury or float
+its ends by up to 0.67 m.
 """
 from __future__ import annotations
 
@@ -91,7 +96,8 @@ PALETTE = (
     ("bronze", (0.45, 0.30, 0.16), 2.9),
 )
 WHERE = ("drive", "kerb", "park")
-FIELDS = ("x_cm", "y_cm", "ground_z_cm", "yaw_deg", "body", "colour", "where")
+FIELDS = ("x_cm", "y_cm", "ground_z_cm", "yaw_deg", "body", "colour", "where", "wheels_z_cm", "pitch_deg", "roll_deg")
+WHEELS = 0.8  # a car's wheels stand this share of its length apart, and of its width (D157.3)
 # The first slice (#157): these streets' houses and kerbs, and these car parks; the rest of the town follows
 FIRST_SLICE = {"nursery-lane": {"streets": ("Nursery Lane",), "parks": (416461234,)}}
 
@@ -135,12 +141,15 @@ FIT_M = 1e-3                     # a car or bay "inside" a surface may cross its
 class Car:
     e: float
     n: float
-    ground: float
+    ground: float              # AOD: the ground as drawn under its middle
     nose: tuple[float, float]  # unit vector, BNG (east, north)
     body: int
     colour: int
     where: int
     owner: int                 # the house's or the car park's way id
+    wheels: float              # AOD under its middle, on the plane its wheels stand on (stance)
+    pitch: float               # degrees, nose up +
+    roll: float                # degrees, left side up +
 
     def footprint(self) -> Polygon:
         _, length, width, _, _ = BODIES[self.body]
@@ -872,14 +881,37 @@ def _car(c, nose, drawn, body: int, colour: int, where: int, owner: int) -> Car:
     nose = np.asarray(nose, float)
     nose = nose / max(float(np.hypot(*nose)), 1e-12)
     z = float(np.asarray(drawn.sample(np.array([c[0]]), np.array([c[1]])), float)[0])
-    return Car(float(c[0]), float(c[1]), z, (float(nose[0]), float(nose[1])), body, colour, where, owner)
+    wheels, pitch, roll = stance(drawn, c, nose, body)
+    return Car(float(c[0]), float(c[1]), z, (float(nose[0]), float(nose[1])), body, colour, where, owner, wheels, pitch,
+               roll)
+
+
+def stance(drawn, c, nose, body: int) -> tuple[float, float, float]:
+    """(wheels, pitch_deg, roll_deg) of a body standing at c (BNG) with its nose along `nose` (a unit vector): the plane
+    through the ground as drawn at its four wheel points (WHEELS of its length and width about its middle; the least
+    squares plane, each wheel off it by the ground's twist alone): its height under the middle (the four's mean), and
+    the turns Unreal's FRotator(pitch, yaw, roll) needs to bring the body's up axis onto the plane's normal: pitch
+    nose up +, atan(rise towards the nose); roll left side up +, atan2(rise towards the left, hypot(1, that)), as
+    FRotationMatrix rolls about the axis it has already pitched (D157.3)."""
+    _, length, width, _, _ = BODIES[body]
+    f = np.asarray(nose, float)
+    left = np.array([-f[1], f[0]])
+    a, b = WHEELS * length / 2, WHEELS * width / 2
+    pts = np.array([np.asarray(c, float) + sa * a * f + sb * b * left for sa in (1, -1) for sb in (1, -1)])
+    fl, fr, rl, rr = np.asarray(drawn.sample(pts[:, 0], pts[:, 1]), float)
+    up_nose = ((fl + fr) - (rl + rr)) / (4 * a)  # metres per metre
+    up_left = ((fl + rl) - (fr + rr)) / (4 * b)
+    pitch = math.degrees(math.atan(up_nose))
+    roll = math.degrees(math.atan2(up_left, math.hypot(1.0, up_nose)))
+    return float((fl + fr + rl + rr) / 4), pitch, roll
 
 
 def export(cars: list[Car], stats: dict, region: Region, out_dir: Path) -> dict:
     """cars.json; returns the manifest's `cars` entry (never under `files`: the importer loads every file there as a
     glb)."""
     rows = [[round((c.e - region.origin_e) * 100, 1), round(-(c.n - region.origin_n) * 100, 1),
-             round(c.ground * 100, 1), c.yaw_deg, c.body, c.colour, c.where] for c in cars]
+             round(c.ground * 100, 1), c.yaw_deg, c.body, c.colour, c.where, round(c.wheels * 100, 1),
+             round(c.pitch, 2), round(c.roll, 2)] for c in cars]
     path = out_dir / "cars.json"
     path.write_text(json.dumps({"fields": list(FIELDS), "cars": rows}, separators=(",", ":")))
     return {

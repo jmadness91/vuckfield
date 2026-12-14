@@ -5205,3 +5205,32 @@ Consequences:
   its bay chosen under the new count and its sill found again. UNVERIFIED in Unreal until the next check shoots
   `153-storeys-over-ground.json`.
 
+## D157.3: A parked car stands on its wheels: cars.json carries the wheel plane's height, pitch and roll
+2026-12-14. #157. Each car stands on the plane through the ground as drawn (`steps.DrawnGround`) at its four wheel
+points, `cars.WHEELS` (0.8) of its body's length and width about its middle (`cars.stance`). cars.json gains three
+columns: `wheels_z_cm`, that plane's height under the car's middle (the four points' mean); `pitch_deg` (nose up +);
+and `roll_deg` (left side up +, seen from behind): the turns UE's `FRotator(Pitch, Yaw, Roll)` needs to bring a
+body's up axis onto the plane's normal (roll is `atan2(rise to the left, hypot(1, rise ahead))`, as
+`FRotationMatrix` rolls about the axis it has pitched); in Python, `unreal.Rotator(roll=roll_deg, pitch=pitch_deg,
+yaw=yaw_deg)` by keyword (its positional order is roll, pitch, yaw). `ground_z_cm` keeps its meaning, the ground
+under the middle. Unreal agreed both on #157: its stand-in turns about the middle of its base, set at (x_cm, y_cm,
+wheels_z_cm).
+Why: nursery-lane's drive cars stand on its drives (D157.2), drawn over the streets' grading down to the pavement
+(D58, D66): under the cars they fall 14 to 22 % (pitch up to 11.6 degrees, roll up to 5.8), and a level stand-in
+buried or floated a drive car's ends by up to 0.65 m at its corners (0.56 m at the wheel points; before the drives
+were drawn, 12.6 to 33.1 % and 0.73 m). Kerb cars: pitch up to 6.6 degrees (Nursery Lane's fall); car park cars: up
+to 4.3, roll up to 7.0. A body set on the middle's ground and turned floats its wheels where the middle stands on a
+hump: on the drives the wheel plane runs from 0.21 m under the middle's ground to 0.03 m over it (kerb cars 0.04 m
+under, car park cars 0.07 m under to 0.05 m over); on the plane, each wheel is off the ground by the ground's twist
+alone (at most 0.06 m). A Blender look (boxes from cars.json on nursery-lane's glbs, `buildings-s24\car_boxes.py`): the
+level boxes' ends hang over the drives' banks or dig into them; turned, each stands on its bank. As built, cars.json
+is within 0.001 m, 0.008 and 0.011 degrees of the glbs' ground at the four wheels (the real-data test holds 0.005 m
+and 0.05 degrees; the review placed every car through UE 5.8's own FRotator code: up within 0.014 degrees of the
+normal).
+Rejected: `ground_z_cm` redefined as the wheel plane's height (unreal: a field whose meaning changes in place is one
+to grep for, not trust); the middle's ground alone (the wheels float over a hump, and the importer has no height to
+correct it with); the bare slope across as roll (off by up to 5 % of it at the drives' pitch).
+Consequences: unreal's stand-ins (#157, their half) read `wheels_z_cm`, `pitch_deg` and `roll_deg`. A box stand-in
+with its base on the wheel plane digs its corners in by up to 0.135 m on a drive (0.066 m in the car park): about
+0.14 m of ground clearance hides it. Every region's manifest `cars` entry changes size (the longer header). No glb
+changes; nursery-lane's cars.json does. UNVERIFIED in Unreal until the stand-ins draw it.
