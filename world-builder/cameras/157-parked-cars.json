@@ -1,0 +1,37 @@
+{
+  "issue": 157,
+  "lane": "unreal",
+  "what": "#157 parked cars' stand-ins (the importer's vuckfield_ue/parked.py, D157.4): each car in cars.json drawn as a painted body, a glass cabin, a roof and four tyres (a van a cab and a load box), its size from the manifest's body, its paint from the palette, on its drive, kerb or bay, standing on buildings' wheel plane where cars.json gives one (D157.3) and level on its ground otherwise. Highlands Car Park from above and across its east row, a drive car, the kerb on Nursery Lane, and a car on a sloping drive close up, its tyres on the ground",
+  "cameras": [
+    {
+      "id": "car-park-above",
+      "from": "547556,120046,10",
+      "look": "547549.3,120072.9,0.8",
+      "note": "nursery-lane: Highlands Car Park (OSM way 416461234) from 10 m up to its south: its 22 cars in their bays, their colours and bodies (the target on the blue supermini in the middle row)"
+    },
+    {
+      "id": "car-park-row",
+      "from": "547543.6,120081.8,1.7",
+      "look": "547557.5,120089.8,0.8",
+      "note": "nursery-lane: Highlands Car Park at eye height from its west aisle, across to the east row of bays and the green estate in it (the target on its side)"
+    },
+    {
+      "id": "drive-car",
+      "from": "547608.5,119591.6,1.7",
+      "look": "547604.5,119584.7,0.8",
+      "note": "nursery-lane: a silver hatchback on its drive (town's M_drive, D157.2) off Nursery Lane, 8 m off (the target on its roof line)"
+    },
+    {
+      "id": "kerb-row",
+      "from": "547606.6,119607.2,1.7",
+      "look": "547612.6,119617.6,0.8",
+      "note": "nursery-lane: north-east up Nursery Lane along the six cars at its kerb, the blue van (its cab and load box) 7 m off, the rest beyond it"
+    },
+    {
+      "id": "slope-wheels",
+      "from": "547619.1,119660.3,0.8",
+      "look": "547613.3,119658.7,0.3",
+      "note": "nursery-lane: a silver hatchback on a drive up the hill (about 1 in 10), 6 m off its front corner at knee height: its tyres on the ground (buildings' wheel plane, D157.3), none floating, none buried"
+    }
+  ]
+}

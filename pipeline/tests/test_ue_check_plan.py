@@ -617,6 +617,23 @@ def test_a_full_check_is_due_a_day_after_the_last(cp, tmp_path):
     assert plan(cp, quick=True)["full_due"]
 
 
+def test_a_change_to_a_regions_parked_cars_alone_changes_its_print(cp, tmp_path):
+    """#157: the importer draws a stand-in for each row of cars.json, so its bytes are in the region's print; a
+    manifest with no cars (count 0, every region but the first slice's) lists no cars.json."""
+    d = tmp_path / "build" / "regions" / "a"
+    m = json.loads((d / "manifest.json").read_text())
+    (d / "cars.json").write_text('{"fields": [], "cars": [[1]]}')
+    m["cars"] = {"file": "cars.json", "count": 0}
+    (d / "manifest.json").write_text(json.dumps(m))
+    assert "cars.json" not in cp.region_print("a")["files"]
+    m["cars"]["count"] = 1
+    (d / "manifest.json").write_text(json.dumps(m))
+    first = cp.region_print("a")
+    assert "cars.json" in first["files"]
+    (d / "cars.json").write_text('{"fields": [], "cars": [[2]]}')  # the same size, other bytes: the manifest is as was
+    assert cp.region_print("a")["fingerprint"] != first["fingerprint"]
+
+
 def test_the_shots_of_a_passing_run_are_kept_with_the_prints_that_drew_them(cp, tmp_path):
     """#146's contract with shots_report.keep: after a passing run, full or quick, the record's level matches the run's
     plan, so the shots kept then (baseline-full after a full, previous before the next quick) carry its regions' and

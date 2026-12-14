@@ -21,7 +21,8 @@ The sight test (the lesson of 2026-12-09: of ~60 cameras given as coordinates, o
 in a crown): the eye in a tree crown, under a roof or in a hedge, and the line to the target ("look", or else the first surface on
 the view axis) blocked by a mesh or a crown short of it. A blocked camera swings round its target (10-45 degrees
 either way) at the same height over the ground, then 1 m higher; it is kept as given if nothing is clear. The drawn
-ground is terrain, roads (paving, kerbs) and rail; solid things are buildings, hedges and landmarks; crowns are ellipsoids
+ground is terrain, roads (paving, kerbs) and rail; solid things are buildings, hedges, landmarks and parked cars (the
+importer's stand-ins, vuckfield_ue/parked.py's boxes from cars.json, #157); crowns are ellipsoids
 from trees.json, each as wide and as tall as its prototype's cards (tree_crown_<k>.glb, scaled as Unreal scales it).
 """
 from __future__ import annotations
@@ -53,6 +54,10 @@ SWINGS = (10, -10, 20, -20, 30, -30, 45, -45)
 _spec = importlib.util.spec_from_file_location("glbs", HERE / "glbs.py")
 glbs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(glbs)
+# The cars' shapes as the importer draws them; the file alone, not its package (whose __init__ needs the editor)
+_spec = importlib.util.spec_from_file_location("parked", HERE.parent / "Content" / "Python" / "vuckfield_ue" / "parked.py")
+parked = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(parked)
 
 
 class CameraError(ValueError):
@@ -184,7 +189,7 @@ def hits(T: np.ndarray, O: np.ndarray, d: np.ndarray) -> np.ndarray:
 
 class Scene:
     """build/'s regions as triangles in BNG metres (east, north, up), loaded per region on first use, by kind:
-    "ground" (terrain, roads, rail), "solid" (buildings, hedges, landmarks); and the tree crowns."""
+    "ground" (terrain, roads, rail), "solid" (buildings, hedges, landmarks, parked cars); and the tree crowns."""
 
     def __init__(self, build: Path):
         self.regions = []
@@ -194,7 +199,7 @@ class Scene:
             o = (c["origin_bng"]["e"], c["origin_bng"]["n"])
             box = [o[0] + v for v in c["extent_local_m"]["x_east"]] + [o[1] + v for v in c["extent_local_m"]["y_north"]]
             self.regions.append({"dir": Path(man).parent, "id": m.get("region"), "origin": o, "box": box,
-                                 "trees": (m.get("trees") or {}).get("file"), "parts": None})
+                                 "trees": (m.get("trees") or {}).get("file"), "cars": m.get("cars"), "parts": None})
         if not self.regions:
             raise CameraError(f"no built regions under {build}: build them first (python -m vuckfield build all)")
 
@@ -211,6 +216,12 @@ class Scene:
                 parts.append({"kind": "ground" if kind in GROUND else "solid", "glb": f"{r['id']}/{path.stem}",
                               "material": mat, "T": B.astype(np.float64),
                               "lo": B[..., :2].min(1).astype(np.float32), "hi": B[..., :2].max(1).astype(np.float32)})
+        cars = r.get("cars") or {}
+        if cars.get("count") and (r["dir"] / cars["file"]).exists():
+            T = car_triangles(json.loads((r["dir"] / cars["file"]).read_text(encoding="utf-8")), cars["bodies"],
+                              r["origin"])
+            parts.append({"kind": "solid", "glb": f"{r['id']}/cars", "material": "car", "T": T,
+                          "lo": T[..., :2].min(1).astype(np.float32), "hi": T[..., :2].max(1).astype(np.float32)})
         crowns = []
         if r["trees"] and (r["dir"] / r["trees"]).exists():
             t = json.loads((r["dir"] / r["trees"]).read_text(encoding="utf-8"))
@@ -255,6 +266,16 @@ class Scene:
         return max(z) if z else None
 
 
+def car_triangles(doc: dict, bodies: list, origin) -> np.ndarray:
+    """Every part of every car in cars.json (doc) as 12 triangles, BNG metres (east, north, up): (n, 3, 3)."""
+    T = []
+    for row in parked.rows(doc):
+        for corners in parked.boxes(row, bodies):
+            c = np.array([(origin[0] + x / 100, origin[1] - y / 100, z / 100) for x, y, z in corners])
+            T.extend(c[list(face)] for face in parked.BOX_FACES)
+    return np.array(T, dtype=np.float64).reshape(-1, 3, 3)
+
+
 def crown_shape(path: Path) -> tuple[float, float, float]:
     """A crown prototype's (base, top) in tree heights and half-width in crown radii: the importer scales each
     instance by (radius, radius, height) (vuckfield_ue._place_trees)."""
@@ -294,7 +315,8 @@ def judge(scene: Scene, eye, target) -> tuple[str | None, str]:
     over = next((p for p in w["parts"] if p["kind"] == "solid" and hits(p["T"], eye, np.array([0.0, 0.0, 1.0])).size),
                 None)
     if over is not None:
-        return ("the eye is in a hedge" if over["glb"].endswith("/hedges") else "the eye is under a roof"), ""
+        why = {"/hedges": "the eye is in a hedge", "/cars": "the eye is in a car"}
+        return next((v for k, v in why.items() if over["glb"].endswith(k)), "the eye is under a roof"), ""
     d = target - eye
     dist = float(np.linalg.norm(d))
     d = d / dist

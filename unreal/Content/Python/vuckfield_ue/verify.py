@@ -17,6 +17,9 @@ MAX_Z_ERROR_CM = 10.0           # per file: bounds centre and size, up
 # A street viewpoint's eye is 1.7 m above the drawn terrain; a downward trace must meet ground (terrain,
 # or a road 15 cm above it) about that far down. Much less means a roof or a stray collision hull.
 MAX_GROUND_ERROR_M = 0.5
+# A parked car's middle (#157): the editor's trace finds the drawn ground within this of the pipeline's ground_z_cm
+# (the same triangles: a few cm at most). A car in a hedge (1-3 m up) or placed in the wrong frame is far past it.
+CAR_GROUND_CM = 10.0
 # Unreal may drop a few degenerate triangles on build; any real simplification (Nanite fallback, LODs)
 # removes far more. Region 2's terrain went from 650,000 to 1,046 with Nanite on.
 MAX_TRIANGLE_LOSS = 0.005
@@ -106,7 +109,7 @@ def _centre_m(bounds):
 
 
 def evaluate(manifest, measured, materials=None, ground=None, triangles=None, trees=None, distance_fields=None,
-             half_uvs=None, colours_lost=None, water=None):
+             half_uvs=None, colours_lost=None, water=None, cars=None):
     """manifest: parsed manifest.json (v2). measured: {file_key: {"centre": xyz_cm, "extent": xyz_cm}}.
     materials (optional): {file_key: {"slots": n, "textured": n, "default": n[, "mismatched": n, "unmapped": n,
     "untiled": n, "problems": [...]]}} from the imported meshes.
@@ -118,6 +121,10 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
     colours_lost (optional): {file_key: meshes lacking the vertex colours their glb gives} (0 expected).
     water (optional): {file_key: {"slots", "on_water"}} for each file the manifest gives a flow (D156.2): every slot
       drawn with M_Water (D156.3); a flowing file unreported fails.
+    cars (optional, #157): parked.place's counts ({} if the importer has none). Checked wherever the manifest gives
+      cars (count > 0): every car of cars.json drawn with all its parts, and the editor's own trace finding the
+      ground under each car's middle where the pipeline put it (within CAR_GROUND_CM: not in a hedge, not floating);
+      {} (unreported) fails.
     Returns {"verdict": "PASS"|"FAIL", "checks": [...], "fit": {...}}."""
     checks = []
 
@@ -190,6 +197,23 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
                   trees["foliage"] == n and no_df == n,
                   f"{trees['foliage']} of {n} crown prototypes on M_Foliage; {no_df} of {n} without distance-field "
                   f"lighting")
+
+    want_cars = (manifest.get("cars") or {}).get("count") or 0
+    if cars is not None and want_cars:
+        if not cars:
+            check("every parked car drawn on its ground (#157)", False, "cars not reported by the importer")
+        else:
+            want = cars.get("want") or {}
+            drawn = (cars.get("expected") == want_cars and cars.get("placed") == want
+                     and all(want.get(k) for k in ("paint", "glass", "tyre")))
+            gaps = cars.get("ground_gaps_cm")
+            off = None if gaps is None else sum(1 for g in gaps if g is None or abs(g) > CAR_GROUND_CM)
+            grounded = gaps is not None and len(gaps) == want_cars and off == 0
+            worst = max((abs(g) for g in gaps or () if g is not None), default=None)
+            check("every parked car drawn on its ground (#157)", drawn and grounded,
+                  f"{cars.get('expected')} of {want_cars} cars ({cars.get('stance')} stance); parts {cars.get('placed')} "
+                  f"of {cars.get('want')}; {off} with no ground found or off it by over {CAR_GROUND_CM:.0f} cm "
+                  f"(worst {worst} cm)")
 
     if distance_fields is not None:
         wide = wide_files(manifest)

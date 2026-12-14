@@ -12,7 +12,7 @@
   bng:<E>,<N>       a spot on the ground: an 'along' camera low (2.5-6 m) on the local roads' axis and a
                     'side' camera across it, higher (session 5's road picker).
 A camera is clear when its sight line to the target (and, for a roof, to most of the footprint's corners) stays 0.7 m
-over the terrain, roads, rails, landmarks and building tops (a 1 m grid of the max height per cell, from every region
+over the terrain, roads, rails, landmarks, building tops and parked cars (a 1 m grid of the max height per cell, from every region
 in build/; the target building's own cells are left out) and outside every tree crown (a cylinder of crown radius
 + 1 m from a tenth of the tree's height, below a conifer's crown base, to its top + 0.5 m; trunks are not tested).
 Street-level cameras placed by hand missed twice (a gable wall, a shop in front); side cameras at crown height landed
@@ -30,8 +30,16 @@ import os
 import sys
 import xml.etree.ElementTree as ET
 
+import importlib.util
+
 import numpy as np
 import trimesh
+
+# The cars' shapes as the importer draws them (#157); the file alone, not its package (whose __init__ needs the editor)
+_spec = importlib.util.spec_from_file_location("parked", os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Content", "Python", "vuckfield_ue", "parked.py"))
+parked = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(parked)
 
 W = 90.0  # half window round a target, m
 CLEAR_M = 0.7
@@ -63,9 +71,30 @@ def geoms(d, name):
     return _scenes[key]
 
 
+def cars_tops(d, oe, on):
+    """Each parked car of the region in d (its manifest's `cars`, cars.json) as its plan box and top: [(e_lo, n_lo,
+    e_hi, n_hi, top AOD m)], from the stand-ins' parts (vuckfield_ue/parked.py)."""
+    man = os.path.join(d, "manifest.json")
+    if not os.path.exists(man):  # a folder of glbs alone (the tests')
+        return []
+    with open(man, encoding="utf-8") as f:
+        cars = json.load(f).get("cars") or {}
+    path = os.path.join(d, cars.get("file", "cars.json"))
+    if not cars.get("count") or not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    out = []
+    for row in parked.rows(doc):
+        c = np.array([corner for box in parked.boxes(row, cars["bodies"]) for corner in box])
+        e, n = oe + c[:, 0] / 100, on - c[:, 1] / 100
+        out.append((e.min(), n.min(), e.max(), n.max(), c[:, 2].max() / 100))
+    return out
+
+
 class Window:
-    """Max height per 1 m cell (terrain, roads, rails, buildings, hedges, landmarks), the terrain alone, and the tree crowns
-    round (e0, n0)."""
+    """Max height per 1 m cell (terrain, roads, rails, buildings, hedges, landmarks, parked cars), the terrain alone, and
+    the tree crowns round (e0, n0)."""
 
     def __init__(self, regs, e0, n0):
         self.e0, self.n0 = e0, n0
@@ -88,6 +117,11 @@ class Window:
                         grids = (self.top, self.ground) if name == "terrain" else (self.top,)
                         for grid in grids:
                             grid[r0:r1 + 1, c0:c1 + 1] = np.maximum(grid[r0:r1 + 1, c0:c1 + 1], h)
+            for e_lo, n_lo, e_hi, n_hi, top in cars_tops(d, oe, on):
+                if e_hi > e0 - W and e_lo < e0 + W and n_hi > n0 - W and n_lo < n0 + W:
+                    c0, c1 = max(0, int(e_lo - (e0 - W))), min(size - 1, int(e_hi - (e0 - W)))
+                    r0, r1 = max(0, int(n_lo - (n0 - W))), min(size - 1, int(n_hi - (n0 - W)))
+                    self.top[r0:r1 + 1, c0:c1 + 1] = np.maximum(self.top[r0:r1 + 1, c0:c1 + 1], top)
             tp = os.path.join(d, "trees.json")
             if os.path.exists(tp):
                 with open(tp, encoding="utf-8") as f:

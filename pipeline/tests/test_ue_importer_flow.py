@@ -294,6 +294,14 @@ def skip_unless_the_build_is_the_fixtures():
         pytest.skip(f"nursery-lane's build is not the fixture's ({', '.join(why)}): python -m vuckfield build changed")
 
 
+def cars_placed(manifest, gap_cm=0.0):
+    """What parked.place reports for every car of the manifest drawn whole on its ground (#157)."""
+    n = (manifest.get("cars") or {}).get("count", 0)
+    parts = {"paint": 2 * n, "glass": n, "tyre": 4 * n}
+    return {"expected": n, "placed": dict(parts), "want": dict(parts), "ground_gaps_cm": [gap_cm] * n,
+            "stance": "ground"}
+
+
 def run(tmp_path, unreal_module=None, build_dir=None, setup=None, **kw):
     """build_dir: a build/regions stand-in holding nursery-lane's glbs (default: the repo's build/, skipped unless it
     was built from the inputs as they are). setup(ue): a last change to the freshly imported vuckfield_ue before it
@@ -316,6 +324,7 @@ def run(tmp_path, unreal_module=None, build_dir=None, setup=None, **kw):
                 ue._glb_maps = lambda path: {}
             n = MANIFEST.get("trees", {}).get("count", 0)  # instancing needs the real editor (verified in UE)
             ue._place_trees = lambda trees, *a: {"expected": n, "trunk": n, "crown_0": n}
+            ue.parked.place = lambda cars, *a: cars_placed(MANIFEST)
             if setup:
                 setup(ue)
             verdict = ue.build_level("nursery-lane")
@@ -413,6 +422,72 @@ def test_flowing_water_is_drawn_with_m_water_and_checked(tmp_path, monkeypatch, 
     assert report["water"] == {"water": result}
     (check,) = [c for c in report["checks"] if c["name"].startswith("flowing water drawn with M_Water")]
     assert check["ok"] is ok and (verdict == "PASS") is ok
+
+
+@pytest.mark.parametrize("gap_cm, ok", [(0.0, True), (-6.0, True), (150.0, False)])
+def test_parked_cars_are_drawn_after_the_ground_and_checked(tmp_path, gap_cm, ok):
+    """#157: a region whose manifest gives cars draws them (parked.place, at the region's offset, through the
+    importer's own spawn, instancing and ground trace), and the verifier judges what it reports: a car 1.5 m over its
+    ground fails. On the world level (run_world: no build/ needed, so mutate.py's copy runs it too)."""
+    assert MANIFEST["cars"]["count"] > 0  # the fixture has cars (nursery-lane, the first slice)
+    calls, labels = [], []
+
+    def setup(ue):
+        spawn = ue._spawn
+
+        def spawned(actors, obj, label, *a, **kw):
+            labels.append(label)
+            return spawn(actors, obj, label, *a, **kw)
+
+        def place(cars, src, actors, offset, prefix, spawn, instanced, ground):
+            calls.append((cars["count"], tuple(offset), prefix, spawn is ue._spawn, instanced is ue._instanced,
+                          ground is ue._ground_z, list(labels)))
+            return cars_placed(MANIFEST, gap_cm)
+        ue._spawn = spawned
+        ue.parked.place = place
+
+    verdict, report, _ = run_world(tmp_path, [[155000.0, -40000.0, 0.0]], setup=setup)
+    ((count, offset, prefix, *helpers, before),) = calls
+    assert (count, offset, prefix, helpers) == (MANIFEST["cars"]["count"], (155000.0, -40000.0, 0.0), "r0/",
+                                                [True, True, True])
+    drawn = {label.split("/", 1)[1].rsplit("_", 1)[0] for label in before if label.startswith("r0/")}
+    assert set(MANIFEST["files"]) <= drawn  # the ground (and all else) placed first: the trace meets what is drawn
+    region = report["regions"]["r0"]
+    (check,) = [c for c in region["checks"] if c["name"].startswith("every parked car")]
+    assert check["ok"] is ok and (verdict == "PASS") is ok and (region["verdict"] == "PASS") is ok
+    assert region["cars"]["ground_gaps_cm"] == [gap_cm] * MANIFEST["cars"]["count"]
+
+
+def test_cars_the_importer_could_not_place_fail_the_region(tmp_path):
+    def setup(ue):
+        def place(*a):
+            raise RuntimeError("no cube")
+        ue.parked.place = place
+
+    verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]], setup=setup)
+    assert verdict == "FAIL" and report["regions"]["r0"]["verdict"] == "FAIL"
+    assert [s["step"] for s in report["steps"] if not s["ok"]] == ["r0/cars"]
+    (check,) = [c for c in report["regions"]["r0"]["checks"] if c["name"].startswith("every parked car")]
+    assert not check["ok"] and "not reported" in check["detail"]
+
+
+def _hit(blocking, distance_cm=0.0):
+    return types.SimpleNamespace(to_tuple=lambda: (blocking, False, 0.5, distance_cm) + (None,) * 14)
+
+
+@pytest.mark.parametrize("hit, want", [(_hit(True, 170.0), 5000.0 - 170.0), (_hit(True, 0.0), 5000.0),
+                                       (_hit(False, 0.0), None), (None, None)])
+def test_the_ground_trace_reads_the_hit_height_off_the_line(tmp_path, hit, want):
+    """_ground_z: the first blocking hit's z is the line's start less the hit's distance (HitResult.to_tuple: blocking
+    first, distance fourth); a line that meets nothing blocking, or no result, is None. The line it traces is the one
+    asked for."""
+    u = fake_unreal(tmp_path)
+    lines = []
+    u.SystemLibrary.line_trace_single = lambda world, start, end, *a: lines.append((start, end)) or hit
+    ue = _import_ue(u)
+    assert ue._ground_z(10.0, 20.0, 5000.0, 4000.0) == want
+    ((start, end),) = lines
+    assert (start.x, start.y, start.z, end.x, end.y, end.z) == (10.0, 20.0, 5000.0, 10.0, 20.0, 4000.0)
 
 
 def test_water_without_a_flow_is_left_on_its_glb_material(tmp_path, monkeypatch):
@@ -811,8 +886,9 @@ def test_walk_waits_for_play_to_end_even_without_a_walker(tmp_path):
     assert waits[-1]()
 
 
-def run_world(tmp_path, offsets, ignore_spawn_location=False, surround=None, defer=False, lib=None):
-    """defer: vuckfield_ue.STALE_IMPORTS's, as a check's run sets it (#149); lib: EditorAssetLibrary fakes to use."""
+def run_world(tmp_path, offsets, ignore_spawn_location=False, surround=None, defer=False, lib=None, setup=None):
+    """defer: vuckfield_ue.STALE_IMPORTS's, as a check's run sets it (#149); lib: EditorAssetLibrary fakes to use;
+    setup(ue): a last change to the freshly imported vuckfield_ue before it builds. Needs no build/ (no glbs read)."""
     u = fake_unreal(tmp_path)
     for name, fake in (lib or {}).items():
         setattr(u.EditorAssetLibrary, name, fake)
@@ -838,6 +914,9 @@ def run_world(tmp_path, offsets, ignore_spawn_location=False, surround=None, def
             ue._import_folder = lambda path, dest: f"{dest}/fakehash"  # no glb files for fake regions
             n = MANIFEST.get("trees", {}).get("count", 0)
             ue._place_trees = lambda trees, *a: {"expected": n, "trunk": n, "crown_0": n}
+            ue.parked.place = lambda cars, *a: cars_placed(MANIFEST)
+            if setup:
+                setup(ue)
             verdict = ue.build_world()
         finally:
             sys.path.remove(str(UE_PY))
@@ -942,6 +1021,7 @@ def session(tmp_path, u, world_regions=("nursery-lane",)):
     ue._import_folder = lambda path, dest: f"{dest}/fakehash"
     n = MANIFEST.get("trees", {}).get("count", 0)
     ue._place_trees = lambda trees, *a: {"expected": n, "trunk": n, "crown_0": n}
+    ue.parked.place = lambda cars, *a: cars_placed(MANIFEST)
     return ue
 
 

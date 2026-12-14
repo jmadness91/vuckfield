@@ -138,6 +138,8 @@ def region_print(rid: str) -> dict:
     names = {info["file"] for info in m["files"].values()}
     if m.get("trees"):
         names |= {m["trees"]["file"], *(p["file"] for p in m["trees"]["prototypes"].values())}
+    if (m.get("cars") or {}).get("count"):  # #157: the importer draws a stand-in for each row
+        names.add(m["cars"]["file"])
     files = {name: sha1(d / name) for name in sorted(names)}
     return {"fingerprint": _combine({"manifest": hashlib.sha256(json.dumps(m, sort_keys=True).encode()).hexdigest(),
                                      **files}), "files": files}

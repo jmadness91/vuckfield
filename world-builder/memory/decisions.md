@@ -5234,3 +5234,46 @@ Consequences: unreal's stand-ins (#157, their half) read `wheels_z_cm`, `pitch_d
 with its base on the wheel plane digs its corners in by up to 0.135 m on a drive (0.066 m in the car park): about
 0.14 m of ground clearance hides it. Every region's manifest `cars` entry changes size (the longer header). No glb
 changes; nursery-lane's cars.json does. UNVERIFIED in Unreal until the stand-ins draw it.
+
+## D157.4: Parked cars are drawn by the importer as stand-ins of engine boxes and cylinders, on buildings' wheel plane, checked on the editor's own ground
+2026-12-14. #157. Unreal. `vuckfield_ue/parked.py` (new); `vuckfield_ue/__init__.py` (`_place_cars`, `_instanced`,
+`_ground_z`); `verify.py` (`CAR_GROUND_CM`); `cameras.py` and `pick_cameras.py` (cars solid); `check_plan.py` (cars.json
+in a region's print). Cameras `157-parked-cars.json`. Review rv157: PASS-WITH-NOTES, notes 1, 2 and 4 fixed, 3 tested.
+- **Drawn:** each row of a region's cars.json (read by field name) as a painted body from 0.16 m up to the belt line
+  (about 0.65 of the height), a dark glass cabin set back and leaning in on it, a painted roof slab and four tyres (a
+  van: a glass cab and a painted load box), sized from the manifest's body and per-body shares (`PROFILES`; a body
+  the table does not name draws as a family hatch). One actor `<prefix>Cars` per region, one instanced mesh per
+  material: a paint per palette colour (`MI_Car_<colour>`, sRGB to linear), glass and tyre, on one master `M_Car`
+  (Colour, Roughness) built in Python like M_Foliage. Bodies, cabins and roofs collide (the walker meets a car);
+  tyres do not.
+- **Where it stands:** at (x_cm, y_cm, wheels_z_cm) turned by FRotator(pitch_deg, yaw_deg, roll_deg), buildings'
+  stance (D157.3; all three columns or none, else an error); level on ground_z_cm without them. A part's turn is
+  composed with the car's in Python (UE's FRotationMatrix and FMatrix::Rotator), so the tests reach the geometry and
+  the editor only adds instances.
+- **Checked in the editor:** before any car is placed, a line from 3 m over each car's middle to 3 m under must meet
+  the drawn ground within CAR_GROUND_CM (10 cm) of ground_z_cm (a car in a hedge or in the wrong frame is metres
+  off), and every row must be drawn with all its parts. The engine shapes must be centred metres, else the import
+  stops. The sight tests see cars: cameras.py adds each part's box as a solid; pick_cameras raises its height grid
+  over each car's plan box.
+- **Built-data tests** (`test_ue_parked.py`): each tyre's foot within 0.15 m of the drawn ground and each floor no
+  deeper than 0.10 m into it; every walk's line at least 0.15 m off each car's colliding parts.
+  `test_unreal_contract.py` reads cars.json's columns by name.
+Why: #157's cars (D157.1-D157.3) needed drawing before the free car pack (#160) is chosen. Boxes from the engine's own
+shapes need no asset, no import and no new build output, and read as cars at street distance (a body, a glass band, a
+roof, wheels; CPU renders of the five cameras). On nursery-lane: 36 cars, 10 components, 254 instances.
+Rejected:
+- **A car glb per body from the pipeline:** a new build output and import per region for a stand-in the car pack
+  replaces; the importer's instances cost nothing to import.
+- **One box per car:** reads as a crate; the glass band and the wheels make it a car at 20 m.
+- **The editor tracing its own ground to stand each car:** the pipeline knows the drive (D157.2) and buildings the
+  wheel plane (D157.3); the editor checks their ground rather than replacing it, so the previews and Unreal agree.
+- **Belt lines at 0.53-0.60 of the height** (the first draft): the glass band read as half the car in the renders.
+Consequences:
+- On nursery-lane as built (af55dac): ground gaps within 0.1 cm (36 of 36). Tyre feet off the drawn ground by -9.1 to
+  +13.9 cm (13 floating and 31 buried by over 2 cm): buildings fit the plane at 0.8 of the length (cars.WHEELS), the
+  tyres stand at the axles (about 0.62), and drives' mouths are graded 0.12 m in 1 m. Two floors cut 9.2 and 5.3 cm
+  into a drive's crest. To close: one set of wheel points for both (asked of buildings on #157).
+- The six kerb cars stand 0.27-0.85 m from eight walks' lines, the -Quick's smoke walk too: the walker's capsule
+  (0.34 m) glances off car 8 by 7 cm, parallel; expected to slide by, UNVERIFIED (asked of town and buildings).
+- UNVERIFIED in Unreal until a check runs it: the next -Quick or -Full imports and checks nursery-lane's cars, and
+  `157-parked-cars.json` shoots them. The car pack (#160) replaces the shapes, not the placement or the check.

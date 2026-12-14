@@ -17,7 +17,7 @@ import traceback
 
 import unreal
 
-from . import place, player, verify, water
+from . import parked, place, player, verify, water
 
 MANIFEST_VERSION = 2
 CONTENT_ROOT = "/Game/Vuckfield"
@@ -497,8 +497,12 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
     trees = None
     if manifest.get("trees"):
         trees = report.step(f"{prefix}trees", lambda: _place_trees(manifest["trees"], src, content, actors, offset, prefix))
+    cars = None
+    if (manifest.get("cars") or {}).get("count"):  # #157: after the ground they stand on and the trunks
+        cars = report.step(f"{prefix}cars", lambda: _place_cars(manifest["cars"], src, actors, offset, prefix))
     return {"spawned": spawned, "imported": imported, "materials": materials, "triangles": triangles, "trees": trees,
-            "distance_fields": distance_fields, "half_uvs": uvs, "colours_lost": colours, "water": waters}
+            "cars": cars, "distance_fields": distance_fields, "half_uvs": uvs, "colours_lost": colours,
+            "water": waters}
 
 
 def _no_distance_field_lighting(placed):
@@ -521,13 +525,16 @@ def _verify_region(manifest, placed, ground, offset, data):
     data["triangles"] = placed["triangles"]
     if placed["trees"] is not None:
         data["trees"] = placed["trees"]
+    if placed["cars"] is not None:
+        data["cars"] = placed["cars"]
     data["distance_fields"] = placed["distance_fields"]
     data["half_uvs"], data["colours_lost"] = placed["half_uvs"], placed["colours_lost"]
     data["water"] = placed["water"]
     return verify.evaluate(manifest, measured, {k: m for k, m in placed["materials"].items() if m is not None}, ground,
                            {k: n for k, n in placed["triangles"].items() if n is not None}, placed["trees"],
                            {k: n for k, n in placed["distance_fields"].items() if n is not None},
-                           half_uvs=placed["half_uvs"], colours_lost=placed["colours_lost"], water=placed["water"])
+                           half_uvs=placed["half_uvs"], colours_lost=placed["colours_lost"], water=placed["water"],
+                           cars=placed["cars"] or {})
 
 
 def _world_manifest():
@@ -648,6 +655,43 @@ def _place_surround(actors, wm):
     return {"file": src, "triangles": triangles, "rings": [r["cell_m"] for r in info["rings"]], "actors": len(placed)}
 
 
+def _instanced(holder, mesh, collide):
+    """An instanced mesh component of `mesh` added to the actor holder. Colliding ones block like everything else;
+    the others (tree crowns, cars' tyres) do not, and are out of distance-field lighting."""
+    sds = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    lib = unreal.SubobjectDataBlueprintFunctionLibrary
+    root = sds.k2_gather_subobject_data_for_instance(holder)[0]
+    handle, fail = sds.add_new_subobject(unreal.AddNewSubobjectParams(
+        parent_handle=root, new_class=unreal.InstancedStaticMeshComponent))
+    comp = lib.get_object(lib.get_data(handle))
+    if comp is None:
+        raise RuntimeError(f"could not add an instanced mesh component: {fail}")
+    comp.set_static_mesh(mesh)
+    comp.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS if collide
+                               else unreal.CollisionEnabled.NO_COLLISION)
+    if not collide:
+        # A crown of cards has a solid distance field: Lumen and sky occlusion then see each crown as an opaque
+        # blob, and everything inside it went black (median luminance 2 -> 15 with this off, river-uck).
+        comp.set_editor_property("affect_distance_field_lighting", False)
+    return comp
+
+
+def _ground_z(x, y, z_from, z_to):
+    """The first blocking hit's z (cm) on the line from (x, y, z_from) down to z_to (simple collision, as the walker
+    meets it), or None."""
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    hit = unreal.SystemLibrary.line_trace_single(
+        world, unreal.Vector(x, y, z_from), unreal.Vector(x, y, z_to),
+        unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, [], unreal.DrawDebugTrace.NONE, True)
+    fields = hit.to_tuple() if hit is not None else None
+    return z_from - fields[3] if fields and fields[0] else None
+
+
+def _place_cars(cars, src, actors, offset=(0.0, 0.0, 0.0), prefix=""):
+    """The region's parked cars (#157) as stand-ins (parked.py), after the ground they stand on is placed."""
+    return parked.place(cars, src, actors, offset, prefix, _spawn, _instanced, _ground_z)
+
+
 def _place_trees(trees, src, content, actors, offset=(0.0, 0.0, 0.0), prefix=""):
     """One 'Trees' actor with an instanced mesh per prototype (trunk; crown variants), one instance per
     LIDAR tree, scaled (crown radius, crown radius, height). Trunks collide like everything else; crowns
@@ -663,24 +707,9 @@ def _place_trees(trees, src, content, actors, offset=(0.0, 0.0, 0.0), prefix="")
         rows = json.load(f)["trees"]
 
     holder = _spawn(actors, unreal.Actor, f"{prefix}Trees", f"{prefix}Trees")
-    sds = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
-    lib = unreal.SubobjectDataBlueprintFunctionLibrary
-    root = sds.k2_gather_subobject_data_for_instance(holder)[0]
 
     def component(mesh, collide):
-        handle, fail = sds.add_new_subobject(unreal.AddNewSubobjectParams(
-            parent_handle=root, new_class=unreal.InstancedStaticMeshComponent))
-        comp = lib.get_object(lib.get_data(handle))
-        if comp is None:
-            raise RuntimeError(f"could not add an instanced mesh component: {fail}")
-        comp.set_static_mesh(mesh)
-        comp.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS if collide
-                                   else unreal.CollisionEnabled.NO_COLLISION)
-        if not collide:
-            # A crown of cards has a solid distance field: Lumen and sky occlusion then see each crown as an opaque
-            # blob, and everything inside it went black (median luminance 2 -> 15 with this off, river-uck).
-            comp.set_editor_property("affect_distance_field_lighting", False)
-        return comp
+        return _instanced(holder, mesh, collide)
 
     def transform(row):
         x, y, z, h, r, _, yaw = row

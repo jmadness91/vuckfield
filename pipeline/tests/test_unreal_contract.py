@@ -159,6 +159,36 @@ def built_regions() -> list[str]:
     return sorted(p.parent.name for p in (ROOT / "build" / "regions").glob("*/manifest.json"))
 
 
+@pytest.mark.parametrize("region_id", built_regions() or ["(none built)"])
+def test_cars_json_gives_the_importer_every_field_it_reads_by_name(region_id):
+    """#157 (D157.3, D157.4): a region's cars.json, where its manifest gives cars, has the columns the importer's
+    stand-ins read by name (vuckfield_ue/parked.py: REQUIRED; buildings' stance all three or none), one row a car,
+    every body and colour an index into the manifest's bodies and palette, every number finite."""
+    if region_id == "(none built)" or not regions.built(region_id):
+        pytest.skip("not built")
+    m = regions.manifest(region_id)
+    cars = m.get("cars") or {}
+    if not cars.get("count"):
+        pytest.skip(f"{region_id} draws no cars")
+    why = inputs.stale(region_id)
+    if why:
+        pytest.skip(f"{region_id}: built from other inputs ({', '.join(why)}): python -m vuckfield build changed")
+    spec = importlib.util.spec_from_file_location("parked_contract", ROOT / "unreal" / "Content" / "Python"
+                                                  / "vuckfield_ue" / "parked.py")
+    parked = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(parked)
+    doc = json.loads((regions.path(region_id) / cars["file"]).read_text(encoding="utf-8"))
+    rows = parked.rows(doc)  # raises on a missing column or a stance in part
+    assert len(rows) == cars["count"]
+    assert all(set(parked.STANCE) <= set(r) for r in rows), "buildings' stance (D157.3) missing"
+    for b in cars["bodies"]:
+        assert {"name", "length_m", "width_m", "height_m"} <= set(b)
+    assert all(len(p["srgb"]) == 3 for p in cars["palette"])
+    for r in rows:
+        assert 0 <= int(r["body"]) < len(cars["bodies"]) and 0 <= int(r["colour"]) < len(cars["palette"]), r
+        assert all(np.isfinite(float(r[k])) for k in parked.REQUIRED + parked.STANCE), r
+
+
 def region_files(region_id: str) -> list[tuple[str, Path, dict]]:
     """(file name, path, manifest entry) of every glb the region's manifest lists, trees' prototypes too; skips the
     test when the region is not built or its build is stale."""
