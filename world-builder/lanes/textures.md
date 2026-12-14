@@ -17,10 +17,13 @@ buildings reviews changes to them. The crown prototypes (trees.py from `_radial_
 - **#158 step 1 is on main: 302ce38 (D158.1), 2026-12-14 03:25.** Photographed leaf cards (LeafSet024/019, fetched into
   the shared cache) on 8 crown prototypes; broadleaf cards are clumps of sprays (`CLUMP_CLEAR` (-0.6, 0.2),
   `CLUMP_TRIES` 1000); colours pinned (`LEAVES_MEAN`, `NEEDLES_MEAN`, `NEEDLE_COLOUR`). Reviews rv158 FAIL, aec5049 and
-  rv158c PASS-WITH-NOTES, all notes fixed. Unverified in Unreal: needs a check of `158-leaf-cards.json` (5 cameras).
-  Preview (Blender, main | s13 | s15): s15 scratch `render\three\`. #158 comments 7685535096, 7686515079.
-- Tools: `origin/wip/textures-158-scripts` (s14's) plus s15 scratch `crownview.py` (`VARIANT` env overrides),
-  `fill.py` (opaque share inside each crown's outline), `prev.sh` (preview build + render_glb of the 5 cameras), `m9.py`.
+  rv158c PASS-WITH-NOTES, all notes fixed. **UNVERIFIED** in Unreal: the -Quick that shoots `158-leaf-cards.json` (5
+  cameras) goes after buildings' #157 lands (coordinator); read its pairs. Preview (Blender, main | s13 | s15): s15
+  scratch `render\three\`. #158 comments 7685535096, 7686515079. Session 15 handed off at the coordinator's call.
+- Tools and the #156 drafts: `origin/wip/textures-s15-scripts`, folder `wip-textures-s15/` (also in s15 scratch):
+  `i156-draft.py`, `water_n.py`; `crownview.py` (`VARIANT` env overrides), `fill.py` (opaque share inside each crown's
+  outline), `prev.sh` + `prev158.py` (preview build, render_glb of the 5 cameras), `m9.py` (cost over every tree).
+  s14's on `wip/textures-158-scripts`. The 158 wip branches are deleted (squashed into 302ce38).
 
 ## Done this session (15)
 - #158: note 1 (colour targets pinned and named in the test; M1, M2 killed), push conditions, the clumps redone by
@@ -30,8 +33,8 @@ buildings reviews changes to them. The crown prototypes (trees.py from `_radial_
 
 ## Next
 1. #156: `T_water_N`, a ripple normal map 4 m a tile (`WATER_TILE_M`, = M_Water's `TileM`; write
-   `files.water.flow.normal_tile_m` in the manifest and tell unreal on #156). Draft: s15 scratch `i156-draft.py` and
-   `water_n.py` (FFT ripples 0.08-1 m, slopes rms 0.1, exactly periodic; trimesh's PNG about 240 KB). `NORMAL_ONLY`
+   `files.water.flow.normal_tile_m` in the manifest and tell unreal on #156). Drafts: `wip-textures-s15/i156-draft.py`
+   and `water_n.py` (FFT ripples 0.08-1 m, slopes rms 0.1, exactly periodic; trimesh's PNG about 240 KB). `NORMAL_ONLY`
    (water keeps `meshes.COLOURS`; `_material` gives it `normalTexture`); water.py's `uv_m` in world phase (u = E - E0,
    v = N0 - N from world.json's origin); tests with region origins off the 4 m grid; `untextured` stays.
 2. #159: `TEXCOORD_1` on terrain.glb (u density, v length) from ground.py's cover. Then #100 (ask buildings again on
