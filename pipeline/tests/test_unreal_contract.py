@@ -285,6 +285,13 @@ def test_a_normal_only_material_is_named_as_the_map_check_follows_it(tmp_path):
     bad = {**got["M_water"], "maps": {"normalTexture": {**got["M_water"]["maps"]["normalTexture"], "image": "T_water"}}}
     assert map_faults(bad) == ["normalTexture T_water"]
     assert map_faults({**got["M_water"], "name": "water"}) == ["maps on a material not named M_*"]
+    orm = {"image": "T_brick_ORM", "source": 2, "wrap": (REPEAT, REPEAT)}
+    walls = {"name": "M_brick", "maps": {"metallicRoughnessTexture": orm, "occlusionTexture": orm}}
+    assert map_faults(walls) == []
+    assert map_faults({**walls, "maps": {**walls["maps"], "occlusionTexture": {**orm, "source": 3}}}) == [
+        "occlusion and metallic-roughness from two images"]
+    assert map_faults({**walls, "maps": {**walls["maps"], "occlusionTexture": {**orm, "wrap": (REPEAT, 33648)}}}) == [
+        "maps tile differently"]  # a facade mirrored in v in one map only: a seam every two storeys (D70)
 
 
 @needs_build

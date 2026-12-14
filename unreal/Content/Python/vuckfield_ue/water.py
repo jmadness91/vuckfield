@@ -12,6 +12,8 @@ so the mesh needs no UVs and no tangents. The map is the parameter NormalTexture
 material's normalTexture. The importer re-parents the water glb's material instance onto M_Water (use_water), so a
 normal map that water.glb carries replaces the default here, the engine's water_n, with no change on this side.
 """
+import math
+
 import unreal
 
 PATH = "/Game/Vuckfield/Materials/M_Water"
@@ -194,8 +196,9 @@ def use_water(meshes, flow, master=None):
                 continue
             if mi.get_path_name() not in done:
                 done.add(mi.get_path_name())
-                if on_water(mi) and all(mel.get_material_instance_scalar_parameter_value(mi, k) == v
-                                        for k, v in want.items()):
+                # Unreal holds a scalar as float32: 3.3 m would never equal its double and be set again every run
+                if on_water(mi) and all(math.isclose(mel.get_material_instance_scalar_parameter_value(mi, k), v,
+                                                     rel_tol=1e-6) for k, v in want.items()):
                     on += 1
                     continue
                 mel.set_material_instance_parent(mi, master)

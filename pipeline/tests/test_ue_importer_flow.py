@@ -265,9 +265,23 @@ def fake_unreal(saved_dir, fail_import=None):
     return u
 
 
+def skip_unless_the_build_is_the_fixtures():
+    """The repo's nursery-lane glbs stand behind the committed fixture (MANIFEST) only when they were built from
+    the inputs as they are now: after a rebase that refreshed the fixture, a stale build holds other files (8 crown
+    glbs named, 5 built: four tests failed, 2026-12-14), and a test that expects FAIL would pass for that reason.
+    Such a build, or none (a mutate.py copy), skips the test, saying why, as the real-data tests skip (regions.py)."""
+    from vuckfield import inputs
+    why = inputs.stale("nursery-lane")
+    if why:
+        pytest.skip(f"nursery-lane's build is not the fixture's ({', '.join(why)}): python -m vuckfield build changed")
+
+
 def run(tmp_path, unreal_module=None, build_dir=None, setup=None, **kw):
-    """build_dir: a build/regions stand-in holding nursery-lane's glbs (default: the repo's build/). setup(ue): a
-    last change to the freshly imported vuckfield_ue before it builds."""
+    """build_dir: a build/regions stand-in holding nursery-lane's glbs (default: the repo's build/, skipped unless it
+    was built from the inputs as they are). setup(ue): a last change to the freshly imported vuckfield_ue before it
+    builds."""
+    if build_dir is None:
+        skip_unless_the_build_is_the_fixtures()
     u = unreal_module or fake_unreal(tmp_path, **kw)
     with mock.patch.dict(sys.modules, {"unreal": u}):
         sys.path.insert(0, str(UE_PY))
@@ -291,6 +305,25 @@ def run(tmp_path, unreal_module=None, build_dir=None, setup=None, **kw):
             sys.path.remove(str(UE_PY))
     report = json.loads((tmp_path / "Vuckfield" / "report_nursery-lane.json").read_text())
     return verdict, report, u.logs
+
+
+def test_a_build_from_other_inputs_skips_the_tests_that_read_it(tmp_path, monkeypatch):
+    """The guard: the repo's nursery-lane built from other inputs, or not built, skips each run() that reads it, with
+    the reason and the command; a run on a build_dir of the test's own reads that and is never skipped."""
+    from vuckfield import inputs
+    for why in (["code", "data"], ["not built"]):
+        monkeypatch.setattr(inputs, "stale", lambda region, why=why: why if region == "nursery-lane" else [])
+        with pytest.raises(pytest.skip.Exception) as skipped:
+            run(tmp_path)
+        assert skipped.value.msg == (f"nursery-lane's build is not the fixture's ({', '.join(why)}): "
+                                     "python -m vuckfield build changed")
+    try:  # a skip here would skip this test, not fail it
+        verdict, _, _ = run(tmp_path, build_dir=tmp_path / "nothing-built")  # its own glbs (none): read, so it fails
+        monkeypatch.setattr(inputs, "stale", lambda region: [])
+        skip_unless_the_build_is_the_fixtures()  # built from the inputs as they are: the tests run
+    except pytest.skip.Exception as e:
+        pytest.fail(f"skipped: {e.msg}")
+    assert verdict == "FAIL"
 
 
 def test_successful_build_passes_and_writes_report(tmp_path):
@@ -463,6 +496,16 @@ def test_use_water_leaves_an_instance_already_on_m_water_at_its_scale(tmp_path):
     assert got == {"slots": 4, "on_water": 4}
     assert u.updated == [rescaled, retiled] and u.saved == [rescaled, retiled]
     assert rescaled.scalars == retiled.scalars == {w.SPEED_SCALE: 1.5, w.TILE: 2.5}
+    # Unreal holds each scalar as float32: an instance set to 3.3 m reads back 3.2999999523..., and is still done
+    f32 = lambda x: struct.unpack("<f", struct.pack("<f", x))[0]  # noqa: E731
+    held = _MI("/Game/V/water/h/M_mere", parent=master)
+    held.scalars.update({w.SPEED_SCALE: f32(1.3), w.TILE: f32(3.3)})
+    assert f32(3.3) != 3.3
+    u.updated.clear()
+    u.saved.clear()
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        got = w.use_water([_slots(held)], dict(FLOW, speed_scale_mps=1.3, normal_tile_m=3.3), master=master)
+    assert got == {"slots": 1, "on_water": 1} and u.updated == [] and u.saved == []
 
 
 def test_use_water_repeats_the_normal_map_over_the_manifests_tile(tmp_path):
@@ -598,6 +641,12 @@ def test_a_material_with_only_a_normal_map_is_not_asked_for_a_base_colour(tmp_pa
     assert (got["mismatched"], got["unmapped"]) == (0, 1) and "M_water does not use T_water_N" in got["problems"][0]
     # a base colour map in the glb: M_render must show T_render, not only some texture of ours
     assert ue._measure_materials([mesh("M_render")], {"M_render": maps["M_render"]})["mismatched"] == 1
+    # a facade (textures' T_x, T_x_N): a base colour and a normal map, showing another material's colour
+    used["M_brick"] = ["T_render", "T_brick_N"]
+    params[("M_brick", "NormalTexture")] = "T_brick_N"
+    brick = {"M_brick": {"BaseColorTexture": ("T_brick", (0, 0)), "NormalTexture": ("T_brick_N", (0, 0))}}
+    got = ue._measure_materials([mesh("M_brick")], brick)
+    assert (got["mismatched"], got["unmapped"]) == (1, 0)
     # a material the glb does not name is not vouched for: it is still asked for T_pond
     assert ue._measure_materials([mesh("M_pond")], water)["mismatched"] == 1
 

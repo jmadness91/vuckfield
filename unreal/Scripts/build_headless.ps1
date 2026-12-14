@@ -27,9 +27,10 @@
   one is re-checked in its own level; the world level is rebuilt, and in it only the viewpoints and walks near a
   changed region are shot and walked again (D57); nothing changed, no further editor work. Any change to the Unreal
   side, or the engine, or a last full check over 24 h old, makes it a full check.
-  Each run records its step for the other lanes (D108.12): `pushq.py check pipeline` at its start (with this
-  script's process id: a record whose run is gone is stale), `check unreal` when the pipeline step ends, `check end`
-  on every way out; `pushq.py status` says what may run beside it.
+  Each run records its step for the other lanes (D108.12): `pushq.py check pipeline` at its start (with $PID,
+  the PowerShell that runs it: the lane's background run has its own, so a record whose run is gone is stale),
+  `check unreal` when the pipeline step ends, `check end` on every way out; `pushq.py status` says what may run beside
+  it.
   A complete passing run is recorded in unreal\Saved\Vuckfield\verified.json.
   An editor window appears and closes itself when done (hard limit: -TimeoutMinutes, 120; the run gives up at 110).
   Outputs in unreal\Saved\Vuckfield\: report_<region>.json, screenshots\<region>\<viewpoint>.png, automation.json,
