@@ -22,10 +22,11 @@ driveway is drawn as a carriageway, so no spot lies on one yet (the town-wide st
 Kerbs. A household's cars its drive cannot hold park at a kerb, parallel, KERB_GAP_M off it, the nose with the traffic
 on its side (rule 248), where the Highway Code's rule 243 allows (D157.1, with town on #157):
 - on residential and unclassified roads only (KERB_CLASSES);
-- not within JUNCTION_M of a junction's mouth as drawn (where the other carriageway's edges meet the kerb, and on as
-  far as each corner's kerb radius, streets.FILLET_M, reaches along it: further in an acute corner; of a way through
-  the node, read off its branch nearest that corner), opposite one on a road too narrow for two sides, nor of a dead
-  end;
+- not within JUNCTION_M of a junction's mouth as drawn (D157.5): a stretch of the kerb past which the drawn carriageway
+  (Streets.roads_near) runs on and joins another carriageway, off the street's own surface: a side road's mouth with
+  its rounded corners, or a way the drawing merged in short of the kerb (streets._fillet's closing; within JOIN_M);
+  not a driveway's (its mouth is one), nor the way continuing the street where only the two meet, nor the drawing's
+  rounding of the street's own kink; opposite one on a road too narrow for two sides; nor of a dead end;
 - not on a bend (the whole BEND_M over which the line turns more than BEND_DEG);
 - not across a drive's mouth or a path's end (MOUTH_M either side of it; a path mapped to the kerb, with no node on
   the road, whose drawn end comes within MOUTH_END_M of it, counts);
@@ -115,7 +116,12 @@ DRIVE_SEAM_M = 0.25              # gaps between a drive's spots up to twice this
 
 KERB_CLASSES = frozenset({"residential", "unclassified", "living_street"})
 KERB_GAP_M = 0.25                # a kerb car's side this far off the kerb
-JUNCTION_M = 10.0                # rule 243: not within 10 m of a junction
+JUNCTION_M = 10.0                # rule 243: not within 10 m of a junction('s mouth as drawn)
+MOUTH_READ_M = 0.02              # a kerb's drawn edge is read this far past its line
+MOUTH_STEP_M = 0.05              # every this far along it
+MOUTH_GAP_M = 0.5                # gaps in it shorter than this are read as drawn on
+JOIN_M = 2 * FILLET_M            # drawn tarmac past a kerb is a mouth where it reaches another carriageway this near:
+                                 # streets._fillet's closing (radius FILLET_M) bridges no wider gap
 BEND_M, BEND_DEG = 20.0, 30.0    # a bend: the kerb turning more than this over this length (a curve of radius under
                                  # 38 m; town on #157)
 BEND_STEP_M = 1.0                # the turn read every this far
@@ -344,45 +350,78 @@ def _carried_on(st: Street, at_node: dict, through: Counter) -> tuple[LineString
     return LineString(coords), before
 
 
-def _away(way: Way, p, u: np.ndarray, side: float) -> tuple[np.ndarray, np.ndarray] | None:
-    """The unit directions a carriageway leaves node p in, into the given side (+1 left of u, -1 right), each read 5 m
-    along it: of its branches on that side, the one nearest +u and the one nearest -u (the same one where only one goes
-    that way; both of a way passing through the node can); None if none does."""
-    line = way.line()
-    s = float(line.project(Point(p)))
-    ws = []
-    for t in (min(s + 5.0, line.length), max(s - 5.0, 0.0)):
-        if abs(t - s) < 0.5:
+def _departures(st: Street, side: float, carriageway) -> list[tuple[float, float, np.ndarray]]:
+    """The stretches (s0, s1, points) of a kerb past which the drawn carriageway runs on beyond its line: read
+    MOUTH_READ_M out every MOUTH_STEP_M, gaps under MOUTH_GAP_M read as drawn on; the points those of the stretch off
+    the street's own surface (a kink's inside is its own; a stretch with none is not one)."""
+    s = np.arange(0.0, st.line.length + 1e-9, MOUTH_STEP_M)
+    q, t = st.at(s)
+    x = q + _left(t) * side * (st.half + MOUTH_READ_M)
+    drawn = shapely.contains_xy(carriageway, x[:, 0], x[:, 1])
+    past = drawn & ~shapely.contains_xy(_own(st), x[:, 0], x[:, 1])
+    idx = np.flatnonzero(drawn)
+    if not len(idx):
+        return []
+    out = []
+    for run in np.split(idx, np.flatnonzero(np.diff(s[idx]) > MOUTH_GAP_M) + 1):
+        hit = run[past[run]]
+        if len(hit):
+            out.append((float(s[run[0]]), float(s[run[-1]]), x[hit]))
+    return out
+
+
+def _own(st: Street):
+    """The street's own surface, a hair wider than drawn (MOUTH_READ_M / 2), so its own edge is never read past."""
+    return st.line.buffer(st.half + MOUTH_READ_M / 2, quad_segs=16)
+
+
+def _surfaces_near(st: Street, others, tree, through: Counter) -> tuple[list, list]:
+    """The other carriageways' surfaces (`others`: (way, its surface), no driveway's) within JOIN_M of the street's
+    kerbs, not its own way's; and, apart, the surface of the way that continues it within STREET_DEPTH_M of a node where
+    only the two meet: (surfaces, continuing)."""
+    ends = {_key(p) for p in (st.way.coords[0], st.way.coords[-1])}
+    out, on = [], []
+    for j in tree.query(st.line.buffer(st.half + JOIN_M, quad_segs=4)):
+        o, g = others[int(j)]
+        if o is st.way:
             continue
-        w = np.asarray(line.interpolate(t).coords[0], float) - np.asarray(p, float)[:2]
-        w /= max(float(np.hypot(*w)), 1e-12)
-        if (u[0] * w[1] - u[1] * w[0]) * side > 0:
-            ws.append(w)
-    if not ws:
-        return None
-    return max(ws, key=lambda w: float(u @ w)), min(ws, key=lambda w: float(u @ w))
+        for e in (o.coords[0], o.coords[-1]):
+            if _key(e) in ends and through[_key(e)] == 2:
+                disk = Point(e).buffer(STREET_DEPTH_M)
+                on.append(g.intersection(disk))
+                g = g.difference(disk)
+        if not g.is_empty:
+            out.append(g)
+    return out, on
 
 
-def _rounded(near: tuple[float, float], at: float, half: float, u: np.ndarray,
-             v: tuple[np.ndarray, np.ndarray] | None):
-    """A side road's mouth (s0, s1) along a kerb, where its edges meet it, widened to where the drawn kerb leaves its
-    line: streets._fillet rounds each corner to FILLET_M, which reaches FILLET_M / tan(a / 2) along the kerb in a wedge
-    of a (u: the street's way at the node `at`; v: the side road's branches nearest +u, towards s1's corner, and
-    nearest -u, towards s0's: `_away`), within its disk of 4 FILLET_M round the node."""
-    if v is None:
-        return near[0] - FILLET_M, near[1] + FILLET_M
-    ahead, back = (math.acos(float(np.clip(u @ w, -1.0, 1.0))) for w in v)  # the wedge towards -s is pi - back
-    disk = math.sqrt(max((4 * FILLET_M) ** 2 - half ** 2, 0.0))
-    lo = near[0] - FILLET_M / max(math.tan((math.pi - back) / 2), 1e-9)
-    hi = near[1] + FILLET_M / max(math.tan(ahead / 2), 1e-9)
-    return min(max(lo, at - disk), near[0]), max(min(hi, at + disk), near[1])
+def _mouths(st: Street, runs, carriageway, surfaces, continuing=()) -> list[tuple[float, float]]:
+    """Of a kerb's departures (`_departures`), the mouths: those whose drawn tarmac past the kerb, off the street's own
+    surface and the continuing way's (`_surfaces_near`), reaches another carriageway's surface within JOIN_M of the kerb
+    (a side road's mouth and its fillets, or a way streets._fillet's closing merged in, short of the kerb; not the
+    drawing's rounding of the street's own kink, nor of its turn into the way continuing it)."""
+    if not runs or not surfaces:
+        return []
+    free = carriageway.intersection(st.line.buffer(st.half + JOIN_M, quad_segs=4)).difference(_own(st))
+    if continuing:
+        free = free.difference(shapely.union_all(continuing))
+    parts = list(shapely.get_parts(free))
+    tree = shapely.STRtree(parts)
+    joined = shapely.union_all(surfaces)
+    out = []
+    for a, b, x in runs:
+        hit = {int(j) for j in tree.query(shapely.points(x), predicate="intersects")[1]}
+        if any(parts[j].intersects(joined) for j in hit):
+            out.append((a, b))
+    return out
 
 
-def kerbs(streets: list[Street], which, all_ways, points) -> dict:
+def kerbs(streets: list[Street], which, all_ways, points, carriageway) -> dict:
     """Both kerbs, by (street index, side), of the streets `which` (indices) of the kerbs' classes, each with its
     forbidden stretches (junctions, dead ends, bends, mouths of driveways and paths, crossings and stops); a narrow
     street's side is chosen later (`one_side`), once the drives' mouths are known. all_ways: every warped way (roads
-    and paths); points: (e, n, tags) of crossings and bus stops."""
+    and paths); points: (e, n, tags) of crossings and bus stops; carriageway: the carriageways as drawn
+    (streets.Streets.roads_near), whose edges the junctions are read off."""
     carriage = [w for w in all_ways if "highway" in w.tags and w.tags.get("area") != "yes"
                 and meshes.road_width(w) is not None and w.tags["highway"] not in meshes.FOOTWAY_CLASSES]
     through = _degrees([w for w in carriage if w.tags.get("service") != "driveway"])
@@ -395,6 +434,9 @@ def kerbs(streets: list[Street], which, all_ways, points) -> dict:
               and (w.tags.get("service") == "driveway" or w.tags["highway"] in meshes.FOOTWAY_CLASSES)
               and meshes.road_width(w) is not None]
     mouth_tree = shapely.STRtree([w.line() for w in mouths]) if mouths else None
+    others = [(w, w.line().buffer(meshes.road_width(w) / 2, quad_segs=4)) for w in carriage
+              if w.tags.get("service") != "driveway" and len(w.coords) >= 2]
+    other_tree = shapely.STRtree([g for _, g in others])
     out = {}
     for i in which:
         st = streets[i]
@@ -403,30 +445,15 @@ def kerbs(streets: list[Street], which, all_ways, points) -> dict:
         narrow = 2 * st.half < TWO_SIDES_M
         mine = {side: Kerb(st, side) for side in (1.0, -1.0)}
         nodes = {_key(p): p for p in st.way.coords}
-        # junctions: every other carriageway at a node where three or more segments meet, closed JUNCTION_M past its
-        # mouth as drawn: where its edges meet the kerb, and on as far as each corner's kerb radius reaches (`_rounded`);
-        # on a street too narrow for two sides, the far kerb opposite that mouth too
-        for k, p in nodes.items():
-            if through[k] < 3:
-                continue
-            at = float(st.line.project(Point(p)))
-            u = st.at(at)[1][0]
-            for o in at_node.get(k, []):
-                if o is st.way or o.tags.get("service") == "driveway":
-                    continue
-                # flat ends: a round one at the node would reach the far kerb of a T and read as its own mouth
-                body = o.line().intersection(Point(p).buffer(STREET_DEPTH_M + JUNCTION_M)).buffer(
-                    meshes.road_width(o) / 2, quad_segs=4, cap_style="flat")
-                mouth = {}
-                for side in (1.0, -1.0):
-                    near = _intervals_of(st, body, side)
-                    if near is not None:
-                        lo, hi = _rounded(near, at, st.half, u, _away(o, p, u, side))  # each corner its own branch
-                        mouth[side] = (lo - JUNCTION_M, hi + JUNCTION_M)
-                for side, kerb in mine.items():
-                    span = mouth.get(side, mouth.get(-side) if narrow else None)  # opposite: a car leaves no lane
-                    if span is not None:
-                        kerb.forbid(*span)
+        # junctions as drawn: every stretch of the kerb past which the drawn carriageway runs on and joins another
+        # carriageway (`_mouths`), closed JUNCTION_M past each end; on a street too narrow for two sides, the far kerb
+        # opposite it too
+        surfaces, continuing = _surfaces_near(st, others, other_tree, through)
+        mouths_of = {side: _mouths(st, _departures(st, side, carriageway), carriageway, surfaces, continuing)
+                     for side in (1.0, -1.0)}
+        for side, kerb in mine.items():
+            for a, b in mouths_of[side] + (mouths_of[-side] if narrow else []):
+                kerb.forbid(a - JUNCTION_M, b + JUNCTION_M)
         # dead ends: a way's end no other carriageway meets
         for p in (st.way.coords[0], st.way.coords[-1]):
             if every[_key(p)] == 1:
@@ -758,7 +785,7 @@ def place(region: Region, plan, surfaces, houses: list[Way], every_building: lis
             cars.append(_car(c, nose, drawn, _body(h.way.id, k), _colour(h.way.id, k), 0, h.way.id))
     # kerbs: both sides, less the drives' mouths; a narrow street's cars on the side with more room
     named = [i for i, st in enumerate(streets) if st.way.tags.get("name") in want]
-    kb = kerbs(streets, named, ways, points)
+    kb = kerbs(streets, named, ways, points, plan.roads_near)
     for h in hs:
         if h.mouth is not None and (h.street, h.side) in kb:
             kb[(h.street, h.side)].forbid(h.mouth[0] - MOUTH_M, h.mouth[1] + MOUTH_M)

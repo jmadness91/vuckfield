@@ -158,3 +158,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D158.3** 2026-12-14: Each region's hedges.glb holds one mesh a 500 m tile of the BNG grid
 - **D159.1** 2026-12-14: The terrain carries the grass as TEXCOORD_1, u its density and v its length, from the ground's covers; none on any terrain triangle that touches what is drawn over the ground
 - **D158.4** 2026-12-14: Each tree carries where it grows (riverside, woods, street, garden, field), in trees.json beside the rows
+- **D157.5** 2026-12-14: A kerb is closed 10 m past a junction's mouth as the carriageway is drawn, read off the drawing, not a model of its fillet

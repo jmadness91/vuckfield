@@ -5432,3 +5432,44 @@ Consequences:
   their order, and on every built region a context for each row; trunks within 9.95 m of drawn water are riverside,
   within 5.95 m of a drawn carriageway (landmark roads too) riverside, woods or street; and over 30 m inside the box
   every street trunk within 6.5 m of a drawn carriageway, every riverside one within 10.5 m of drawn water.
+## D157.5: A kerb is closed 10 m past a junction's mouth as the carriageway is drawn, read off the drawing, not a model of its fillet
+2026-12-14. #157, #169. D157.1's junction rule (rule 243: no car within 10 m of a junction) reads the mouth off the
+drawn carriageway (`Streets.roads_near`), which `cars.kerbs` now takes. Along each kerb, every 0.05 m (MOUTH_STEP_M),
+0.02 m past its line (MOUTH_READ_M), it finds the stretches past which drawn tarmac runs on (`_departures`; gaps under
+MOUTH_GAP_M, 0.5 m, read as drawn on). A stretch is a junction's mouth (`_mouths`) where that tarmac, less the
+street's own surface and the continuing way's (below), joins another carriageway's surface within JOIN_M (2 FILLET_M,
+the widest gap `streets._fillet`'s closing bridges) of the kerb. A side road's mouth and its rounded corners join it;
+so does a way the drawing merged in short of the kerb. The kerb is closed JUNCTION_M past each end, and on a street
+under TWO_SIDES_M the far kerb opposite the mouth too, and no further (a driveway's mouth or corners running on there
+keep their own MOUTH_M rule). Not mouths: a driveway's, the way continuing the street where only the two meet (its
+surface within STREET_DEPTH_M of the node, which is also taken out of the tarmac read past the kerb, so the rounding
+of the street's turn into it joins no side road on it), and the drawing's rounding of the street's own kink (it joins
+nothing). `_rounded` and `_away`, the model of the fillet (4 / tan(a / 2) along each kerb within its 16 m disk), are
+retired.
+Why: the model held only for the shapes it was fitted on (lessons, 2026-12-14). Over every residential junction
+node in the town's OSM (`buildings-s25\sweep2.py`, the s23 reviewers' sweep, driveways drawn), main's model closed
+51 of 2,048 side-road stretches short of 10 m past the drawn mouth by over 0.3 m, 15 by over 3 m, 4 left open, and 3
+of 10 split carriageways open. Its misses were side roads bending within 8 m of the node, the inside of a curving
+street, at some bearings a corner #169 leaves square, and ways the closing merges in (Belmont Road's service ways
+152223055 and 152223047, which end 3.5-5 m short of its kerb). Read off the drawing: 9 short by over 0.3 m, 1 by
+over 3 m, none open, no split carriageway open; none is a missed mouth (the sweep calls a stretch a side road's by
+distance alone). 3 are slivers where the closing rounds the street's own kink 2.3-3 m before a side road's corner
+(Cedars Close twice, Old Timbers Lane); they join no other carriageway, so the closure runs 10 m from the corner, not
+from the sliver. 6 are a narrow street's far kerb, drawn on past the stretch opposite a mouth, which is all it closes:
+Mallard Drive 30318157 by 8.78 m (driveway 723326815, mapped along the kerb, drawn merged), and slivers of 0.45-0.9 m
+on Browns Lane, Uplands Close, Cedars Close, Snatts Road and Markland Way. The prototype that tested only whether the drawn points touched another surface (v2,
+`wip/buildings-junctions`) left Belmont's merged mouth open (6 short, 3 open).
+Rejected: the model refined further (every new shape found another miss, three reviews running); a mouth wherever
+another carriageway's surface lies within JOIN_M of the drawn tarmac, joined or not (a kink's sliver opposite a T
+would read as one, the side road's end 1.25 m off across an 8 m street); carrying the far kerb's closure on along its
+own drawn edge (town's review, rv157j: 81 % of the metres it added were past driveways); naming the fillet's disk as a
+constant for cars to import (#169's request: nothing needs it now).
+Consequences: no nursery-lane car moves (all 36 alike on a capture of the build's inputs); the first slice's kerbs
+close as before. Over town's sweep (`rv157j\rv_sweep3.py`: every rule, 40 m round each of 546 junction nodes, 1,914
+kerb neighbourhoods) it closes 816 m more than the model on 366 and 638 m less on 912; the most it opens is Hereford Way's ring (1211294275, 27-29 m the model closed past the drawn mouth).
+The kerbs follow whatever streets.py draws, but JOIN_M must stay the widest gap `_fillet`'s closing bridges: a change
+to the closing's radius (#169) changes JOIN_M with it (it reads FILLET_M), a change to its reach or shape must check
+it (tests pin a way merged 6 m short, and tarmac 10.25 m off left out). Open, as under the model: a mouth on the
+continuing way within 10 m of the node is not carried back onto the street's kerb (Mallard Drive 30318157 at
+547910.4,120286.4; Hempstead Lane): the town-wide step's chaining of ways (D157.1) closes it. A way meeting itself
+(Keld Close's loop, 60267195) is its own way and closes nothing there, as before.

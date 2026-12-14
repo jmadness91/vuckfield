@@ -889,6 +889,30 @@ one run); "a D number is not yours until it is on main" (D108.1).
   door's foot and flight before and after (`buildings-s24\probe_gate2.py` on captures of all 11 regions, 6 min) as
   well as the feature changed. Also: `python -c "..."` in Bash runs backticks in the code as commands (a docstring's
   `turn` vanished): edits go through a script written with the Write tool, as the rules say.
+- **2026-12-14 (buildings, #157 s25): measure a proposal's other effects before agreeing to it on a shared issue.** I
+  answered unreal's wheel-points proposal "yes, in my next push" on #157 and only then measured it on a capture: the
+  tyres came within the ground's twist, but floors in the ground went from 2 points to 6, the van's by 0.108 m against
+  unreal's 0.10 m test. A second comment had to park it (`wip/buildings-wheels`) and a third move the decision ID.
+  Measure what the proposal moves besides its target (here the other check of the same stand-in), then answer once.
+  Cost: ~15 min and two extra comments other lanes must read.
+- 2026-12-14 (buildings, #157 s25): build a rule's inputs from the fullest argument, and run the unit tests before
+  trusting a sweep. `kerbs`' first draft took the other carriageways from its `streets` list; the sweep passes every
+  street of the plan, the unit tests only the kerb's own, so the sweep was right and all 22 junction tests failed with
+  nothing closed. The other surfaces now come from `all_ways`.
+- 2026-12-14 (buildings, #157 s25): a sweep's class is a distance, not a reading: the s23 sweep calls a departure a
+  "side road" when another surface lies within 5 m, so the drawing's rounding of a street's own kink 2-3 m before a
+  side road's corner counts as a short mouth. Plot each residual (`buildings-s25\dbg_kerb.py`) before calling it a
+  miss; the three left after D157.5 are such slivers.
+- **2026-12-14 (buildings, #157 s25, review FAIL): every behaviour a change adds goes in its decision and a test before
+  review.** A narrow street's far kerb was also carried on along its own drawn edge; neither D157.5 nor a test said so,
+  and town's review (rv157j) found 81 % of the metres it added were past driveways. The fix was to remove it. Before
+  asking for review, read the diff against the decision line by line: each branch is in the text and has a test.
+- 2026-12-14 (buildings, s25): a waiter's filter must match the log's own words. mutate.py prints `SURVIVED`; my
+  Monitor grepped `survived` and stayed silent 30 min while survivors existed. Grep case-insensitively (`grep -i`),
+  or on the summary line the tool always prints.
+- 2026-12-14 (buildings, s25): join the push queue when the change is review-ready, or keep a waiter on the turn. I
+  joined with a review pending; the turn came while I fixed its findings and stood unnoticed 3 min with town waiting
+  behind it, then I released it (`done`, `join` again).
 
 ## Textures
 

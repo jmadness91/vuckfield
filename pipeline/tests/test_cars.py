@@ -39,6 +39,12 @@ def _region():
     return _region_at(E0, N0)
 
 
+def _drawn(ways, at=None):
+    """The carriageways as streets.plan draws them (roads_near), in a region round `at` (default: the ways' first
+    node)."""
+    return streets.plan(ways, [], [], _region_at(*(at or ways[0].coords[0]))).roads_near
+
+
 def _box(to_bng, x0, y0, x1, y1):
     return [to_bng(x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0))]
 
@@ -398,7 +404,7 @@ def test_only_residential_unclassified_and_living_streets_take_kerb_cars():
     for highway, kept in (("residential", True), ("unclassified", True), ("living_street", True), ("tertiary", False),
                           ("primary", False), ("service", False)):
         way = Way(1, {"highway": highway}, [(0.0, 0.0), (100.0, 0.0)])
-        assert bool(cars.kerbs([cars.Street(way, way.line(), 2.75)], [0], [way], [])) == kept, highway
+        assert bool(cars.kerbs([cars.Street(way, way.line(), 2.75)], [0], [way], [], _drawn([way]))) == kept, highway
 
 
 def test_a_crossing_or_stop_by_the_street_closes_15_m_of_both_kerbs():
@@ -407,7 +413,7 @@ def test_a_crossing_or_stop_by_the_street_closes_15_m_of_both_kerbs():
     way = Way(1, {"highway": "residential"}, [(0.0, 0.0), (300.0, 0.0)])
     pts = [(60.0, -(2.75 + 4.0), {"highway": "bus_stop"}), (130.0, 0.0, {"highway": "crossing"}),
            (220.0, 2.75 + 6.0, {"highway": "bus_stop"})]
-    kb = cars.kerbs([cars.Street(way, way.line(), 2.75)], [0], [way], pts)
+    kb = cars.kerbs([cars.Street(way, way.line(), 2.75)], [0], [way], pts, _drawn([way]))
     for kerb in kb.values():
         for at in (60.0, 130.0):
             assert not kerb.free(at - 15.0 + 0.1, 0.1) and not kerb.free(at + 15.0 - 0.1, 0.1)
@@ -509,13 +515,17 @@ def test_kerb_cars_keep_rule_243_on_the_side_with_room(deg):
     assert len(kerb) >= 12, stats
     side = shapely.LineString([to_bng(0, 0), to_bng(0, 60)]).buffer(2.75)
     path = shapely.LineString([to_bng(-60, -2.75), to_bng(-60, -40)]).buffer(0.9)
+    main = Way(1, {}, [to_bng(-100, 0), to_bng(0, 0), to_bng(100, 0)])
+    lo, hi = (s - 100.0 for s in _drawn_mouth(cars.Street(main, main.line(), 2.75), 1.0, plan.roads_near, to_bng(0, 0)))
+    assert -2.75 - cars.FILLET_M <= lo < -2.75 and 2.75 < hi <= 2.75 + cars.FILLET_M  # the side street's, as drawn
     for c in kerb:
         x, y = _local(along, c)
         fp = c.footprint()
         _, length, width, _, _ = cars.BODIES[c.body]
         assert abs(y + 2.75 - cars.KERB_GAP_M - width / 2) < 1e-6, (x, y)   # the south kerb, 0.25 m off it
         assert float(np.dot(c.nose, along)) < -1 + 1e-9                   # with the traffic
-        assert abs(x) - length / 2 >= 2.75 + cars.FILLET_M + cars.JUNCTION_M - 1e-6  # opposite the junction's mouth
+        assert (x + length / 2 <= lo - cars.JUNCTION_M + 1e-6
+                or x - length / 2 >= hi + cars.JUNCTION_M - 1e-6)                   # opposite the junction's mouth
         assert abs(x) + length / 2 <= 100 - cars.JUNCTION_M + 1e-6         # the dead ends
         assert abs(x + 35.0) - length / 2 >= cars.CROSSING_M - 1e-6        # the crossing
         assert fp.distance(path) >= cars.MOUTH_M - 1e-6                    # the path's mouth
@@ -579,89 +589,25 @@ def test_a_narrow_streets_side_is_the_one_with_room_and_on_a_tie_its_right():
     assert sorted(cars.one_side({(0, 1.0): a, (0, -1.0): b})) == [(0, -1.0), (0, 1.0)]
 
 
-@pytest.mark.parametrize("half", [2.75, 4.0])
-def test_a_junction_closes_10_m_of_kerb_from_its_mouth_and_opposite_it_on_a_narrow_street(half):
-    """A side street (5.5 m) meets from the north at x = 50: the north kerb is closed JUNCTION_M either side of its
-    mouth as drawn (where the side street's edges meet it, x = 47.25 and 52.75, and the corners' kerb radius,
-    streets.FILLET_M, past those), not of the node; the south kerb too where the street is under TWO_SIDES_M, open
-    where it is wider. The drawn carriageway's edge leaves the kerb's line FILLET_M from the side street's edge."""
-    main = Way(1, {"highway": "residential", "width": str(2 * half)}, [(0.0, 0.0), (50.0, 0.0), (100.0, 0.0)])
-    side = Way(2, {"highway": "residential"}, [(50.0, 0.0), (50.0, 40.0)])
-    kb = cars.kerbs([cars.Street(main, main.line(), half)], [0], [main, side], [])
-    north, south = kb[(0, 1.0)], kb[(0, -1.0)]
-    mouth = 2.75 + cars.FILLET_M
-    lo, hi = 50.0 - mouth - cars.JUNCTION_M, 50.0 + mouth + cars.JUNCTION_M
-    closed = [north, south] if 2 * half < cars.TWO_SIDES_M else [north]
-    for kerb in closed:
-        assert not kerb.free(lo + 0.1, 0.1) and not kerb.free(hi - 0.1, 0.1)
-        assert kerb.free(lo - 0.1, 0.1) and kerb.free(hi + 0.1, 0.1)
-    if 2 * half >= cars.TWO_SIDES_M:
-        assert south.free(50.0, 2 * (mouth + cars.JUNCTION_M))
-    # the fillet as streets.plan draws it: the north kerb's line runs on the tarmac's edge up to the mouth as drawn,
-    # and inside it the edge has turned away (a 4 m radius 1.3 m off the line half a metre from the side street's edge)
-    plan = streets.plan([main, side], [], [], _region_at(50.0, 0.0))
-    edge = plan.roads_near.boundary
-    for x in (50.0 - mouth - 0.3, 50.0 + mouth + 0.3):
-        assert edge.distance(Point(x, half)) < 0.05, x
-    for x in (50.0 - 3.25, 50.0 + 3.25):
-        assert edge.distance(Point(x, half)) > 1.0, x
-
-
-def test_a_driveway_at_a_junctions_node_closes_only_its_mouth():
-    """A driveway from the node where a side street meets an 8 m street is a mouth (a metre past its edges), not a
-    junction: the far kerb stays open past it."""
-    main = Way(1, {"highway": "residential", "width": "8"}, [(0.0, 0.0), (50.0, 0.0), (100.0, 0.0)])
-    side = Way(2, {"highway": "residential"}, [(50.0, 0.0), (50.0, 40.0)])
-    drive = Way(3, {"highway": "service", "service": "driveway"}, [(50.0, 0.0), (50.0, -15.0)])
-    kb = cars.kerbs([cars.Street(main, main.line(), 4.0)], [0], [main, side, drive], [])
-    south = kb[(0, -1.0)]
-    m = 1.75 + cars.MOUTH_M  # a driveway's half width and the mouth's margin
-    assert not south.free(50.0 - m + 0.1, 0.1) and not south.free(50.0 + m - 0.1, 0.1)
-    assert south.free(50.0 - m - 0.1, 0.1) and south.free(50.0 + m + 0.1, 0.1)
-
-
-@pytest.mark.parametrize("turn", [23.0, 77.0])
-@pytest.mark.parametrize("deg", [45.0, 60.0, 120.0])
-def test_a_skewed_junction_closes_10_m_past_its_mouth_as_drawn(deg, turn):
-    """A side street leaving a 5.5 m street at 45, 60 or 120 degrees (a real origin, turned): each kerb is closed 10 m
-    past the mouth as streets._fillet rounds it, from where each of the side street's edges meets the kerb on as far as
-    a 4 m kerb radius reaches along it in that corner (4 / tan(a / 2): further in an acute one, less in an obtuse),
-    within its 16 m disk round the node; the far kerb opposite that too. That covers what streets.plan draws."""
-    to_bng, _ = _frame(turn)
-    a = math.radians(deg)
-    main = Way(1, {"highway": "residential"}, [to_bng(-100, 0), to_bng(0, 0), to_bng(100, 0)])
-    side = Way(2, {"highway": "residential"}, [to_bng(0, 0), to_bng(40 * math.cos(a), 40 * math.sin(a))])
-    st = cars.Street(main, main.line(), 2.75)
-    kb = cars.kerbs([st], [0], [main, side], [])
-    kerb_line = st.line.offset_curve(2.75)
-    corners = kerb_line.intersection(side.line().buffer(2.75, cap_style="flat"))
-    c0, c1 = sorted(st.line.project(Point(q)) for q in shapely.get_coordinates(corners)[[0, -1]])
-    disk = math.sqrt(16.0 ** 2 - 2.75 ** 2)
-    lo = max(c0 - 4.0 / math.tan((math.pi - a) / 2), 100.0 - disk)
-    hi = min(c1 + 4.0 / math.tan(a / 2), 100.0 + disk)
-    for kerb in kb.values():
-        assert not kerb.free(lo - 10.0 + 0.1, 0.1) and not kerb.free(hi + 10.0 - 0.1, 0.1)
-        assert kerb.free(lo - 10.0 - 0.1, 0.1) and kerb.free(hi + 10.0 + 0.1, 0.1)
-    # and the drawn carriageway's edge leaves the kerb's line within that (where its fillet is drawn: one corner in four
-    # of these turns has none, which the closure covers all the same)
-    edge = streets.plan([main, side], [], [], _region()).roads_near.boundary
-    ss = np.arange(70.0, 130.0, 0.05)
-    off = [edge.distance(Point(kerb_line.interpolate(t))) > 0.02 for t in ss]
-    assert lo <= ss[off.index(True)] and ss[len(off) - 1 - off[::-1].index(True)] <= hi
-
-
-def _margins(st: cars.Street, kerb: cars.Kerb, plan, node) -> list[tuple[float, float]]:
-    """How far the kerb is closed before and after its mouth as streets.plan draws it, within 16 m of the node: where
-    the drawn tarmac lies off the kerb's line (by 0.02 m); a closure the line's end cuts counts as reaching on."""
+def _drawn_mouth(st: cars.Street, side: float, roads, node, reach: float = 16.0):
+    """Where the drawn tarmac lies past a kerb's line (by 0.02 m, read every 0.05 m) off the street's own surface,
+    within `reach` of the node: (first, last) along the street, or None."""
     ss = np.arange(0.0, st.line.length, 0.05)
     q, t = st.at(ss)
-    x = q + cars._left(t) * kerb.side * (st.half + 0.02)
+    x = q + cars._left(t) * side * (st.half + 0.02)
     own = st.line.buffer(st.half + 0.01, quad_segs=16)
-    drawn = (shapely.contains_xy(plan.roads_near, x[:, 0], x[:, 1]) & ~shapely.contains_xy(own, x[:, 0], x[:, 1])
-             & (np.hypot(*(x - np.asarray(node)).T) < 16.0))
-    if not drawn.any():
+    drawn = (shapely.contains_xy(roads, x[:, 0], x[:, 1]) & ~shapely.contains_xy(own, x[:, 0], x[:, 1])
+             & (np.hypot(*(x - np.asarray(node)).T) < reach))
+    return (float(ss[drawn][0]), float(ss[drawn][-1])) if drawn.any() else None
+
+
+def _margins(st: cars.Street, kerb: cars.Kerb, plan, node, mouth=None) -> list[tuple[float, float]]:
+    """How far the kerb is closed before and after a mouth (default: its own as streets.plan draws it, `_drawn_mouth`;
+    none drawn: []); a closure the line's end cuts counts as reaching on; none holding the mouth: (0, 0)."""
+    m = mouth if mouth is not None else _drawn_mouth(st, kerb.side, plan.roads_near, node)
+    if m is None:
         return []
-    a, b = float(ss[drawn][0]), float(ss[drawn][-1])
+    a, b = m
     merged = []
     for lo, hi in sorted(kerb.forbidden):
         if merged and lo <= merged[-1][1]:
@@ -672,19 +618,88 @@ def _margins(st: cars.Street, kerb: cars.Kerb, plan, node) -> list[tuple[float, 
     return [(a - lo if lo > 0.0 else np.inf, hi - b if hi < st.line.length else np.inf)]
 
 
-@pytest.mark.parametrize("shape", ["through", "through back", "vee", "arc"])
+def _just_past(got) -> bool:
+    """Every margin JUNCTION_M, to within the reading's step (a closure the line's end cuts reaches on)."""
+    return bool(got) and all(m == np.inf or cars.JUNCTION_M - 1e-6 <= m <= cars.JUNCTION_M + cars.MOUTH_STEP_M + 1e-6
+                             for ms in got for m in ms)
+
+
+def _both_mouths(st, plan, node):
+    """The span of both kerbs' drawn mouths: what a street too narrow for two sides closes on each."""
+    ms = [m for side in (1.0, -1.0) if (m := _drawn_mouth(st, side, plan.roads_near, node)) is not None]
+    return min(a for a, _ in ms), max(b for _, b in ms)
+
+
+@pytest.mark.parametrize("half", [2.75, 4.0])
+def test_a_junction_closes_10_m_past_its_mouth_as_drawn_and_opposite_it_on_a_narrow_street(half):
+    """A side street (5.5 m) meets from the north at x = 50: the north kerb is closed JUNCTION_M either side of its
+    mouth as streets.plan draws it (where the drawn tarmac leaves the kerb's line: about the corners' kerb radius,
+    streets.FILLET_M, past the side street's edges at x = 47.25 and 52.75), and no further; the south kerb opposite it
+    too where the street is under TWO_SIDES_M, and open where it is wider."""
+    main = Way(1, {"highway": "residential", "width": str(2 * half)}, [(0.0, 0.0), (50.0, 0.0), (100.0, 0.0)])
+    side = Way(2, {"highway": "residential"}, [(50.0, 0.0), (50.0, 40.0)])
+    plan = streets.plan([main, side], [], [], _region_at(50.0, 0.0))
+    st = cars.Street(main, main.line(), half)
+    kb = cars.kerbs([st], [0], [main, side], [], plan.roads_near)
+    north, south = kb[(0, 1.0)], kb[(0, -1.0)]
+    a, b = _drawn_mouth(st, 1.0, plan.roads_near, (50.0, 0.0))
+    reach = 2.75 + cars.FILLET_M  # the fillet's tangent point; read 0.02 m off the line, a little inside it
+    assert 50.0 - reach <= a < 50.0 - reach + 0.6 and 50.0 + reach - 0.6 < b <= 50.0 + reach, (a, b)
+    assert _drawn_mouth(st, -1.0, plan.roads_near, (50.0, 0.0)) is None
+    for kerb in [north, south] if 2 * half < cars.TWO_SIDES_M else [north]:
+        got = _margins(st, kerb, plan, (50.0, 0.0), (a, b))
+        assert _just_past(got), (kerb.side, got)
+    if 2 * half >= cars.TWO_SIDES_M:
+        assert south.free(50.0, 2 * (reach + cars.JUNCTION_M))
+
+
+def test_a_driveway_at_a_junctions_node_closes_only_its_mouth():
+    """A driveway from the node where a side street meets an 8 m street is a mouth (a metre past its edges), not a
+    junction, though the drawing rounds its corners as a junction's: the far kerb stays open past it."""
+    main = Way(1, {"highway": "residential", "width": "8"}, [(0.0, 0.0), (50.0, 0.0), (100.0, 0.0)])
+    side = Way(2, {"highway": "residential"}, [(50.0, 0.0), (50.0, 40.0)])
+    drive = Way(3, {"highway": "service", "service": "driveway"}, [(50.0, 0.0), (50.0, -15.0)])
+    st = cars.Street(main, main.line(), 4.0)
+    plan = streets.plan([main, side, drive], [], [], _region_at(50.0, 0.0))
+    assert _drawn_mouth(st, -1.0, plan.roads_near, (50.0, 0.0)) is not None  # the drive's rounded corners
+    kb = cars.kerbs([st], [0], [main, side, drive], [], plan.roads_near)
+    south = kb[(0, -1.0)]
+    m = 1.75 + cars.MOUTH_M  # a driveway's half width and the mouth's margin
+    assert not south.free(50.0 - m + 0.1, 0.1) and not south.free(50.0 + m - 0.1, 0.1)
+    assert south.free(50.0 - m - 0.1, 0.1) and south.free(50.0 + m + 0.1, 0.1)
+
+
+@pytest.mark.parametrize("turn", [23.0, 77.0])
+@pytest.mark.parametrize("deg", [45.0, 60.0, 120.0])
+def test_a_skewed_junction_closes_10_m_past_its_mouth_as_drawn(deg, turn):
+    """A side street leaving a 5.5 m street at 45, 60 or 120 degrees (a real origin, turned): each kerb is closed
+    JUNCTION_M past the mouth as streets.plan draws it, and no further: its fillets reach further along the kerb in an
+    acute corner, less in an obtuse one, and at some bearings one is not drawn at all (#169); the far kerb opposite it
+    too."""
+    to_bng, _ = _frame(turn)
+    a = math.radians(deg)
+    node = to_bng(0, 0)
+    main = Way(1, {"highway": "residential"}, [to_bng(-100, 0), node, to_bng(100, 0)])
+    side = Way(2, {"highway": "residential"}, [node, to_bng(40 * math.cos(a), 40 * math.sin(a))])
+    st = cars.Street(main, main.line(), 2.75)
+    plan = streets.plan([main, side], [], [], _region())
+    kb = cars.kerbs([st], [0], [main, side], [], plan.roads_near)
+    mouth = _both_mouths(st, plan, node)
+    got = [m for kerb in kb.values() for m in _margins(st, kerb, plan, node, mouth)]
+    assert _just_past(got), got
+
+
+@pytest.mark.parametrize("shape", ["through", "through back", "vee", "arc", "arc inside", "bent ahead", "bent back"])
 def test_a_junction_on_a_curve_or_a_way_through_it_closes_10_m_past_its_mouth_as_drawn(shape):
-    """Junctions off the plain T `_rounded` models (a real origin, turned 23 degrees), each kerb closed at least
-    JUNCTION_M past the mouth as streets.plan draws it:
+    """Junctions off the plain T (a real origin, turned 23 degrees), each kerb closed JUNCTION_M past the mouth as
+    streets.plan draws it (both kerbs' mouths: the street is too narrow for two sides), and no further:
     - a street ending where another way passes through the node and turns, both its branches on the street's left (drawn
-      either way): the corner behind is read off the branch nearest that way (square), not the one carrying on;
-    - a street crossed by a way through the node whose two branches leave on its left at 40 and 150 degrees: each
-      corner off its own (by its direction, not by how far it is from square);
+      either way);
+    - a street crossed by a way through the node whose two branches leave on its left at 40 and 150 degrees;
     - a street curving through the node (radius 60 m, the node 50 m along), a side road 60 degrees off it on the
-      outside: the street's way read at the node.
-    (The model falls short, left for the town-wide step's reading of the drawn edge, D157.1: on a side road that bends
-    within 8 m of the node, which defeats any one reading along it, and on the inside of a curving street, where the
-    kerb turns towards the side road past the node: 6.4 m closed past the mouth at 60 degrees on a 40 m curve.)"""
+      outside; and on the inside of a 40 m curve, where the kerb turns towards the side road past the node;
+    - a side road bending within 4 m of the node (70 to 20 degrees off the street; 90 to 130), which no one reading
+      of its direction gets right (buildings-s23's probe_bent.py: 1, 5 and 20 m are each short somewhere)."""
     to_bng, _ = _frame(23.0)
     tags = {"highway": "residential"}
     node = to_bng(0, 0)
@@ -697,16 +712,190 @@ def test_a_junction_on_a_curve_or_a_way_through_it_closes_10_m_past_its_mouth_as
         main = Way(1, tags, [to_bng(-100, 0), node, to_bng(100, 0)])
         other = Way(2, tags, [to_bng(40 * math.cos(math.radians(40)), 40 * math.sin(math.radians(40))), node,
                               to_bng(40 * math.cos(math.radians(150)), 40 * math.sin(math.radians(150)))])
+    elif shape.startswith("arc"):
+        r, a = (60.0, -60.0) if shape == "arc" else (40.0, 60.0)
+        ts = (np.arange(0.0, 120.1, 2.0) - 50.0) / r  # the node at t = 0
+        main = Way(1, tags, [to_bng(r * math.sin(t), r - r * math.cos(t)) for t in ts])
+        other = Way(2, tags, [node, to_bng(40 * math.cos(math.radians(a)), 40 * math.sin(math.radians(a)))])
     else:
-        ts = (np.arange(0.0, 120.1, 2.0) - 50.0) / 60.0  # the node at t = 0
-        main = Way(1, tags, [to_bng(60 * math.sin(t), 60 - 60 * math.cos(t)) for t in ts])
-        a = math.radians(-60.0)
-        other = Way(2, tags, [node, to_bng(40 * math.cos(a), 40 * math.sin(a))])
+        (a, b, r) = (70.0, 20.0, 4.0) if shape == "bent ahead" else (90.0, 130.0, 3.0)
+        a, b = math.radians(a), math.radians(b)
+        bend = (r * math.cos(a), r * math.sin(a))
+        main = Way(1, tags, [to_bng(-100, 0), node, to_bng(100, 0)])
+        other = Way(2, tags, [node, to_bng(*bend), to_bng(bend[0] + 40 * math.cos(b), bend[1] + 40 * math.sin(b))])
     st = cars.Street(main, main.line(), 2.75)
-    kb = cars.kerbs([st], [0], [main, other], [])
     plan = streets.plan([main, other], [], [], _region())
-    got = [m for side in (1.0, -1.0) for m in _margins(st, kb[(0, side)], plan, node)]
-    assert got and all(min(m) >= cars.JUNCTION_M - 0.1 for m in got), got
+    kb = cars.kerbs([st], [0], [main, other], [], plan.roads_near)
+    mouth = _both_mouths(st, plan, node)
+    got = [m for side in (1.0, -1.0) for m in _margins(st, kb[(0, side)], plan, node, mouth)]
+    assert _just_past(got), got
+
+
+@pytest.mark.parametrize("short_m,deg", [(3.0, 23.0), (6.0, 0.0), (6.0, 23.0), (9.0, 23.0)])
+def test_a_way_the_drawing_merges_into_the_street_closes_10_m_past_the_merge(short_m, deg):
+    """An 8 m street (two sides) with a side street leaving north at its node, and a service way ending short_m short
+    of its south kerb 8 m east of the node, not at it (Belmont Road's service ways 152223055 and 152223047, which end
+    3.5-5 m short): 3 or 6 m short, streets._fillet's closing round the node merges it into the street, and the south
+    kerb is closed JUNCTION_M past the tarmac drawn past it, and no further; 9 m short, past what the closing bridges
+    (2 FILLET_M), nothing is drawn past the south kerb and it stays open. A real origin, turned."""
+    to_bng, _ = _frame(deg)
+    node = to_bng(0, 0)
+    main = Way(1, {"highway": "residential", "width": "8"}, [to_bng(-100, 0), node, to_bng(100, 0)])
+    side = Way(2, {"highway": "residential"}, [node, to_bng(0, 40)])
+    end, x = -4.0 - short_m - 3.5 / 2, 8.0 if short_m < 8 else 4.0  # a service way is 3.5 m wide; its end within the
+    service = Way(3, {"highway": "service"}, [to_bng(x, end), to_bng(x, -60.0)])  # closing's 16 m disk round the node
+    ways = [main, side, service]
+    st = cars.Street(main, main.line(), 4.0)
+    plan = streets.plan(ways, [], [], _region())
+    kb = cars.kerbs([st], [0], ways, [], plan.roads_near)
+    south = kb[(0, -1.0)]
+    mouth = _drawn_mouth(st, -1.0, plan.roads_near, node)
+    if short_m < 2 * streets.FILLET_M:
+        assert mouth is not None and mouth[1] - mouth[0] > 3.0, mouth
+        assert _just_past(_margins(st, south, plan, node)), _margins(st, south, plan, node)
+    else:
+        assert mouth is None and south.free(100.0, 60.0)
+
+
+@pytest.mark.parametrize("far_m", [12.0, 16.0])
+def test_tarmac_joined_to_a_carriageway_beyond_the_closings_reach_is_no_mouth(far_m):
+    """A driveway from a node of an 8 m street runs south to a service way across its end: 12 m off the street's middle
+    (6.25 m from the kerb to the service way's edge), the closing merges the service way into the street along 30 m,
+    a mouth closed JUNCTION_M past; 16 m off (10.25 m: past JOIN_M, 2 FILLET_M, what the closing bridges) the drawn
+    tarmac past the kerb joins it only along the driveway, which is no junction: the south kerb is closed only across
+    the driveway's mouth (MOUTH_M past its edges)."""
+    to_bng, _ = _frame(23.0)
+    node = to_bng(0, 0)
+    main = Way(1, {"highway": "residential", "width": "8"}, [to_bng(-100, 0), node, to_bng(100, 0)])
+    drive = Way(2, {"highway": "service", "service": "driveway"}, [node, to_bng(0, -far_m)])
+    service = Way(3, {"highway": "service"}, [to_bng(-30, -far_m), to_bng(0, -far_m), to_bng(30, -far_m)])
+    ways = [main, drive, service]
+    st = cars.Street(main, main.line(), 4.0)
+    plan = streets.plan(ways, [], [], _region())
+    kb = cars.kerbs([st], [0], ways, [], plan.roads_near)
+    south = kb[(0, -1.0)]
+    mouth = _drawn_mouth(st, -1.0, plan.roads_near, node, reach=40.0)
+    if far_m < 14.0:
+        assert mouth[1] - mouth[0] > 20.0, mouth  # the service way drawn joined to the street
+        assert _just_past(_margins(st, south, plan, node, mouth)), _margins(st, south, plan, node, mouth)
+    else:
+        m = 1.75 + cars.MOUTH_M
+        assert mouth is not None and not south.free(100.0, 2 * m - 0.2)  # the drive's own mouth only
+        assert south.free(100.0 - m - 5.1, 10.0) and south.free(100.0 + m + 5.1, 10.0), south.forbidden
+
+
+@pytest.mark.parametrize("deg", [23.0, 77.0])
+def test_a_narrow_streets_far_kerb_is_closed_opposite_a_mouth_and_no_further(deg):
+    """A 5.5 m street (one side) with a side street leaving north at its node and a driveway leaving south 6 m along:
+    the south kerb is closed JUNCTION_M past the side street's drawn mouth, as the north is, and not carried on along
+    the driveway's drawn mouth and corners (a driveway is no junction; its mouth is closed MOUTH_M past its edges)."""
+    to_bng, _ = _frame(deg)
+    node = to_bng(0, 0)
+    main = Way(1, {"highway": "residential"}, [to_bng(-100, 0), node, to_bng(6, 0), to_bng(100, 0)])
+    side = Way(2, {"highway": "residential"}, [node, to_bng(0, 40)])
+    drive = Way(3, {"highway": "service", "service": "driveway"}, [to_bng(6, 0), to_bng(6, -15)])
+    ways = [main, side, drive]
+    st = cars.Street(main, main.line(), 2.75)
+    plan = streets.plan(ways, [], [], _region())
+    kb = cars.kerbs([st], [0], ways, [], plan.roads_near)
+    a, b = _drawn_mouth(st, 1.0, plan.roads_near, node)
+    c, d = _drawn_mouth(st, -1.0, plan.roads_near, to_bng(6, 0))
+    assert c < b + 0.5 and d > b + 4.0, (a, b, c, d)  # the driveway's corners run on past the side street's mouth
+    for side_ in (1.0, -1.0):
+        assert _just_past(_margins(st, kb[(0, side_)], plan, node, (a, b))), (side_, kb[(0, side_)].forbidden)
+
+
+@pytest.mark.parametrize("c_off", [4.0, 8.0])
+def test_the_drawings_rounding_of_the_streets_turn_into_the_next_way_joins_no_side_road_on_it(c_off):
+    """An 8 m street (two sides) continuing into another 8 m way that turns 25 degrees right at their node (only the
+    two meet there), a side road leaving that way on the outside of the turn c_off m along it: the closing round the
+    side road's node rounds the turn's inside, past the street's south kerb, and that tarmac runs on into the next
+    way's, which joins the side road's; but the next way is the street's own carried on, so the south kerb's rounding
+    is no mouth and it stays open up to the node (rv157j's finding 3)."""
+    to_bng, _ = _frame(23.0)
+    node = to_bng(0, 0)
+    t = math.radians(-25.0)
+    tags = {"highway": "residential", "width": "8"}
+    a = Way(1, tags, [to_bng(-100, 0), node])
+    cx, cy = c_off * math.cos(t), c_off * math.sin(t)
+    b = Way(2, tags, [node, to_bng(cx, cy), to_bng(100 * math.cos(t), 100 * math.sin(t))])
+    c = Way(3, {"highway": "residential"}, [to_bng(cx, cy), to_bng(cx - 40 * math.sin(t), cy + 40 * math.cos(t))])
+    ways = [a, b, c]
+    st = cars.Street(a, a.line(), 4.0)
+    plan = streets.plan(ways, [], [], _region())
+    assert _drawn_mouth(st, -1.0, plan.roads_near, node) is not None  # the turn's inside, rounded
+    kb = cars.kerbs([st], [0], ways, [], plan.roads_near)
+    assert kb[(0, -1.0)].free(100.0 - 44.9, 89.8), kb[(0, -1.0)].forbidden  # from the dead end's 10 m to the node
+
+
+@pytest.mark.parametrize("drawn", ["on", "in", "out", "back"])
+@pytest.mark.parametrize("through", [False, True])
+def test_a_wider_way_continuing_the_street_is_no_junction_unless_a_third_meets_there(through, drawn):
+    """A 5.5 m street running straight on, at a node 100 m along, into an 8 m way (the two ways drawn on through the
+    node, both into it, both out of it, or back): the wider way's round end is drawn past both kerbs for the last
+    2.9 m, but only the two meet, so it is no mouth, and the kerbs stay open up to the node (the next way's surface
+    counts again from STREET_DEPTH_M round the node, which its end lies within here). With a side road at that node too,
+    the drawn tarmac past the kerbs is a junction's: closed JUNCTION_M past it."""
+    to_bng, _ = _frame(23.0)
+    node = to_bng(0, 0)
+    first = [to_bng(-100, 0), node] if drawn in ("on", "in") else [node, to_bng(-100, 0)]
+    second = [node, to_bng(100, 0)] if drawn in ("on", "out") else [to_bng(100, 0), node]
+    main = Way(1, {"highway": "residential"}, first)
+    wide = Way(2, {"highway": "residential", "width": "8"}, second)
+    ways = [main, wide] + ([Way(3, {"highway": "service"}, [node, to_bng(0, -40)])] if through else [])
+    line = shapely.LineString([to_bng(-100, 0), node])  # the street's line runs into the node, however its way runs
+    st = cars.Street(main, line, 2.75)
+    plan = streets.plan(ways, [], [], _region())
+    kb = cars.kerbs([st], [0], ways, [], plan.roads_near)
+    a, b = _drawn_mouth(st, 1.0, plan.roads_near, node)
+    assert a < 97.3 and b > 99.9 and (through or a > 97.0), (a, b)  # the round end, from 2.9 m short of the node
+    mouth = _both_mouths(st, plan, node)  # too narrow for two sides: each kerb closed past both mouths
+    for kerb in kb.values():
+        if through:
+            assert _just_past(_margins(st, kerb, plan, node, mouth)), _margins(st, kerb, plan, node, mouth)
+        else:
+            assert kerb.free(100.0 - 30.0, 59.9), kerb.forbidden  # open from the dead end's 10 m to the node
+
+
+def test_a_kinks_rounding_just_before_a_side_roads_corner_does_not_carry_its_closure():
+    """An 8 m street turning 25 degrees left at a vertex 10 m before a side road's node, the side road leaving on the
+    turn's inside (north): the closing rounds the turn's inside 1.6 m either side of the vertex, 1.75 m short of
+    where the side road's corner leaves the kerb; that rounding joins nothing, and the north kerb is closed JUNCTION_M
+    before the corner, not before the rounding (Cedars Close 60887347 and Old Timbers Lane 60145712 have one)."""
+    to_bng, _ = _frame(23.0)
+    node = to_bng(0, 0)
+    t = math.radians(25.0)
+    main = Way(1, {"highway": "residential", "width": "8"},
+               [to_bng(-10 - 100 * math.cos(t), 100 * math.sin(t)), to_bng(-10, 0), node, to_bng(100, 0)])
+    side = Way(2, {"highway": "residential"}, [node, to_bng(0, 40)])
+    st = cars.Street(main, main.line(), 4.0)
+    plan = streets.plan([main, side], [], [], _region())
+    kb = cars.kerbs([st], [0], [main, side], [], plan.roads_near)
+    runs = [(a, b) for a, b, _ in cars._departures(st, 1.0, plan.roads_near)]
+    assert len(runs) == 2 and 1.0 < runs[1][0] - runs[0][1] < 2.5 and runs[0][0] < 100.0 < runs[0][1], runs
+    mouth = _drawn_mouth(st, 1.0, plan.roads_near, node, reach=8.0)  # the side road's alone
+    assert abs(mouth[0] - runs[1][0]) < 1e-6, (mouth, runs)
+    assert _just_past(_margins(st, kb[(0, 1.0)], plan, node, mouth)), kb[(0, 1.0)].forbidden
+
+
+@pytest.mark.parametrize("deg", [23.0, 77.0])
+def test_the_drawings_rounding_of_the_streets_own_kink_is_no_mouth(deg):
+    """An 8 m street (two sides) turning 25 degrees right at a node, a side street leaving it north on the outside of
+    the turn: streets._fillet's closing rounds the inside of the turn too, so a little tarmac is drawn past the south
+    kerb there, but it joins no other carriageway (the street's own surface lies between it and the side street's,
+    1.25 m off), and the south kerb stays open. Belmont Road's north kerb at its node with 60828649 has one."""
+    to_bng, _ = _frame(deg)
+    node = to_bng(0, 0)
+    t = math.radians(-25.0)
+    main = Way(1, {"highway": "residential", "width": "8"},
+               [to_bng(-100, 0), node, to_bng(100 * math.cos(t), 100 * math.sin(t))])
+    side = Way(2, {"highway": "residential"}, [node, to_bng(-10, 40)])
+    st = cars.Street(main, main.line(), 4.0)
+    plan = streets.plan([main, side], [], [], _region())
+    assert _drawn_mouth(st, -1.0, plan.roads_near, node) is not None
+    kb = cars.kerbs([st], [0], [main, side], [], plan.roads_near)
+    assert kb[(0, -1.0)].free(100.0, 60.0)  # the node at 100 m; the dead ends' closures end 10 m in from each end
+    assert _just_past(_margins(st, kb[(0, 1.0)], plan, node))
 
 
 @pytest.mark.parametrize("layout", ["out", "along", "in", "short", "driveway"])
@@ -723,7 +912,7 @@ def test_a_corner_between_ways_closes_20_m_of_each_kerb(layout):
     ways = [Way(i + 1, tags, w) for i, w in enumerate(ways)]
     extra = [Way(9, {"highway": "service", "service": "driveway"}, [c, to_bng(8, 8)])] if layout == "driveway" else []
     sts = [cars.Street(w, w.line(), 2.75) for w in ways]
-    kb = cars.kerbs(sts, range(len(sts)), ways + extra, [])
+    kb = cars.kerbs(sts, range(len(sts)), ways + extra, [], _drawn(ways + extra, c))
     whole = shapely.LineString([west, c, south])
     corner = whole.project(Point(c))
     for (i, side), kerb in kb.items():
@@ -747,7 +936,7 @@ def test_a_mouth_closes_the_kerb_only_where_its_path_or_drive_meets_it():
             Way(3, {"highway": "footway"}, [(80.0, 2.75 + 0.9 + 0.8), (80.0, 30.0)]),
             Way(4, {"highway": "footway"}, [(70.0, -(2.75 + 0.9 + 1.5)), (70.0, -30.0)]),
             Way(5, {"highway": "service", "service": "driveway"}, [(30.0, 0.0), (30.0, 15.0)])]
-    kb = cars.kerbs([st], [0], ways, [])
+    kb = cars.kerbs([st], [0], ways, [], _drawn(ways, (50.0, 0.0)))
     north, south = kb[(0, 1.0)], kb[(0, -1.0)]
     m = 0.9 + cars.MOUTH_M  # a footway's half width and the mouth's margin
     for kerb in (north, south):
@@ -807,7 +996,7 @@ def test_a_curve_is_a_bend_by_its_turn_over_20_m(deg, radius, bend):
     pts = [(-60.0, 0.0), *arc, (radius, radius + 60.0)]
     way = Way(1, {"highway": "residential"}, [to_bng(x, y) for x, y in pts])
     st = cars.Street(way, way.line(), 2.75)
-    kb = cars.kerbs([st], [0], [way], [])
+    kb = cars.kerbs([st], [0], [way], [], _drawn([way], to_bng(radius, radius)))
     assert len(kb) == 2
     a0, a1 = 60.0, way.line().length - 60.0  # the curve's ends along the line
     reach = cars.BEND_M - math.radians(cars.BEND_DEG) * radius  # past each end, 20 m still turn over 30 degrees
