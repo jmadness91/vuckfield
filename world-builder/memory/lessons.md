@@ -1283,3 +1283,18 @@ one run); "a D number is not yours until it is on main" (D108.1).
   and the pin reproduces that state (energy 1.05x). One `sharpness.py` run on the baseline (10 s) would have shown
   it before the run. Also, the run log (`run-<sha>.log`) is written at the end, so a Monitor filtered on it heard
   nothing for 30 min. Watch progress in `Saved\Logs\Vuckfield.log` (`LogPython: VUCKFIELD`) instead.
+- 2026-12-14 (unreal, D108.12): a PowerShell test that runs on CI runs on Linux pwsh. The helper test passed here,
+  but the real `Join-Path` throws on `C:\repo` there (no such drive), which would have failed all five cases on main;
+  the reviewer caught it (FAIL). Stub `Join-Path` in the harness, and pass a token such as `none` for an empty
+  argument: `pwsh -File` drops empty ones. Also, never edit the worktree under your own gate: an edit to the
+  `test_ue_*` files during my full pytest made its result unreadable, and I stopped it and ran it again.
+- 2026-12-14 (unreal, #168): a key test in Play needs the editor's own facts, found by trying them in an experiment.
+  - Posted WM_KEYDOWN/UP reach Play only once its viewport has focus:
+    `unreal.WidgetLibrary.set_input_mode_game_only(pc)`, then `set_focus_to_game_viewport()`. In 5.8 the class is
+    `WidgetLibrary`; `WidgetBlueprintLibrary` does not exist in Python.
+  - The `shot` command takes `-nosuffix` with its dash (FParse::Param), or it appends `00000` to the file name.
+  - Each cost one experiment rerun (~4 min). A grep of the engine source for the class and the switch, as for M_Water's
+    pins, would have found both in a minute.
+  The reviewer's main note was that the landing paths (a roof, the river) ran only under the fake. Two selftest steps
+  now land on a landmark's roof and on open water in every check (+~15 s), and the attach goes through Play's own
+  hook. Write the in-editor test for each path a fake cannot vouch for together with the fake's test.

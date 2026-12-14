@@ -43,7 +43,8 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
 
 ## Done this session (24)
 - D108.12: build_headless.ps1 records its step (`pushq.py check pipeline|unreal|end`), reviewed PASS (28/28 mutants).
-- #168: the testing tools (D168.1); the experiment `devtools-168` PASSES 30 checks live.
+- #168: the testing tools (D168.1), reviewed PASS-WITH-NOTES (all fixed); the experiment `devtools-168` PASSES 40
+  checks live (a landmark's roof and the river landed off, real F6/Tab/F7). Usage posted on #168.
 
 ## Done earlier (sessions 4-23; detail in this file at d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237, 064b070, 88606ab, da68ad4)
 - 23: M_Water reviewed and on main (2b2437b), its -Full PASS; #158 answered (`hedges` into cameras.py's solids).
