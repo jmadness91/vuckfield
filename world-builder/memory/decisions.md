@@ -4899,3 +4899,71 @@ Consequences:
   street viewpoint, or the drawn ground drifts more than 0.5 m from a viewpoint's `ground_m`, the check fails, and
   its printed line names the step.
 - A packaged game, if one is ever wanted (M7 on), needs these tools again in C++. Revisit then.
+## D157.1: Parked cars stand where there is room: drives in front gardens, Highway Code kerbs, bays along car parks' aisles
+2026-12-13. #157. The first slice (`cars.FIRST_SLICE`): nursery-lane's households on Nursery Lane, and Highlands Car
+Park (416461234). `cars.place` writes `cars.json` in the format unreal gave on #157 (rows read by `fields`, trees.json's
+frame, `yaw_deg` = (bearing - 90) mod 360) and a top-level manifest `cars` entry (bodies, palette in sRGB, where,
+stats), never under `files`.
+1. **Households.** A building of `cars.HOUSES` with a drawn front door (`building_meshes`' new `doors` out-parameter)
+   is a household, on the street its door faces. Its cars: 0-3 by Census 2021 TS045's shares over Uckfield's four wards
+   (13.0, 39.5, 34.2, 13.3 %); each car's body (the eight of D160.1, mostly superminis and hatches) and colour (DVLA
+   via RAC) by share. All seeded by way id (blake2b), so a rebuild parks the same car in the same place.
+2. **Drives, by room.** A 2.6 x 5.5 m spot square to the street, from the back of the street surfaces in, 0.3 m clear
+   of every building, off the door's path (1.2 m wide: straight out to the street ahead, and the shortest way to any
+   street surface) and its flight, off street surfaces, trunks and earlier drives; in the house's own plot (nearer its
+   walls than another building's), with no carriageway between its door and it, and within 12 m of the door along the
+   street. The nearest to the door's path first, then one beside it, then one behind.
+3. **Kerbs, by the Highway Code (rule 243).** Cars a household's drive does not hold stand 0.25 m off a kerb of a
+   residential, unclassified or living street, with the traffic, a metre apart, wholly on the carriageway drawn and
+   off paving; never within 10 m of a junction's mouth as drawn (from where the other carriageway's edges meet the
+   kerb on as far as each corner's 4 m kerb radius, `streets.FILLET_M`, reaches along it: 4 / tan(a / 2) in a corner
+   of a, within the fillet's 16 m disk; of a way through the node, its branch nearest that corner; opposite it too on
+   a street under 7.5 m), of a dead end, within 15 m of a
+   crossing or bus stop, across a drive's or path's mouth (1 m either side; a path mapped to the kerb without a node
+   counts), or on a bend (the whole 20 m over which the line turns more than 30 degrees, its
+   tangents 20 m apart: a curve of radius under 38 m; read every metre, refusing a metre more; and through a corner
+   where two ways meet end to end). A street under 7.5 m keeps one side: the one with more room once its drives'
+   mouths are out (a tie: its right). Own street first, then any kerb within 50 m of the door. Every household's first
+   car takes its place before any household's second (its drive's cars counted).
+4. **Car parks.** 2.4 x 4.8 m bays square to each mapped aisle (a service way through the car park), both sides,
+   wholly inside it, off buildings, trunks and street surfaces, side by side; filled to its access's occupancy
+   (customers 60 %, private 75 %, else 70 %), at most `capacity` bays; no van in a bay.
+Why: room is what every region has; the alternatives are not there. The 2009 aerial photo covers 13 % of nursery-lane
+(neither Nursery Lane nor the car park) and 0-15 % of seven of the eleven regions; the EA's 2020 nDSM at 1 m shows no
+reliable cars. As built (nursery-lane, 0.5 s): 11 households want 17 cars; 12 on 9 drives (17 spots), 3 at the kerb,
+2 unplaced (the turning head's: its kerbs are all forbidden, and the free kerb in reach is taken); 22 cars in 36 bays.
+Rejected: drives read off the photo (no cover here; kept for calibrating the rule town-wide where it covers); the
+kerb side with more front doors (Nursery Lane's west: its drives' mouths leave room for 1 of 5 cars); kerbs only
+within 30 m (the turning head's houses are 33-48 m from the nearest open kerb); a bend as the stretch read alone (a car
+4 m from a 90-degree corner); a bend read as the angle between the chords 10 m either side of a point (a curve's turn
+over 10 m: town's review found 1,100 m of the town's sharper curves left open, Roman Way's 64 degrees among them); a
+junction closed a right angle's 4 m past its edges whatever the corner (the review: 44 of the town's 1,345 corners on
+kerb streets 2 m or more short, Knights Meadow's and Keld Drive's about 10 m).
+Consequences: drive cars stand on the terrain until town draws each drive's hard standing (#157, town's answer):
+`cars.place(drives=)` hands over the drives in BNG as Polygons (each household's spots as one slab, with a car on it
+or not: the wedge between spots side by side round a curve, gaps under 0.5 m, and the strip between the spots and
+the street's surfaces, a spot standing up to 0.15 m behind them, paved over, down to the street with no ground left
+between, and all still off the street and what a drive keeps clear of), for town's step after #158 (not wired yet).
+They are known only after
+`building_meshes` (the doors) and `trees.detect` (the trunks), which read the shaped ground and the drawn streets: a
+layer drawn from them comes after those and cannot reshape the ground under them without moving what was placed on
+it. That ground is the streets' grading down to the pavement (D58, D66): it falls 12-31 % under nursery-lane's drive
+cars (the DTM under them 1-8 %), and a level stand-in buries or floats a drive car's ends by up to 0.67 m: hence
+pitch and roll from the ground as drawn (asked of unreal on #157). A mapped driveway
+is drawn as a carriageway, so no drive spot lies on one (124 in the town; none on Nursery Lane); its mouth is closed a
+metre past its edges, not past its drawn corners' fillets. With the town-wide step (town's review notes): one-way
+streets; a street's ways chained through the nodes where two meet (a split can keep opposite sides, the gap between
+cars is lost across it, and a corner one short way further on, past a straight way under 20 m, is not read); car parks
+seeded by bay position; kerbs and car parks across a seam (a drive car is its house's region's; a kerb or car park
+car the region's holding its middle, half-open box), tested drawn once over every seam; `building=yes` and
+`residential` houses (1,467 of the 4,952 buildings within 25 m of a kerb street), whose drives' mouths nothing keeps
+clear yet; a junction's mouth read off the drawn edge (`plan.roads_near`) rather than modelled. The reviews' sweeps
+of the town's 2,048 junction stretches find the model 50 more than 0.3 m short and 13 more than 3 m (51 and 14 before
+each corner read its own branch), for three causes: `_fillet`'s closing merges nearby service ways and aisles into the
+mouth (Bolton Close, Mallard Drive, Brookside); a side road bends within 8 m of the node (no one reading along it is
+right: bent 50 degrees 4 m out, 7.9 m closed past the drawn mouth); and the inside of a curving street, where the kerb
+turns towards the side road past the node (17 of the 50 and part of 9: Shelduck Avenue 2.56 m short, Campbell Close
+1.5, Farriers Way 1.3; synthetic, a side road 60 degrees off the inside of a 40 / 60 / 100 m curve: 6.4 / 7.9 / 9.0 m
+closed past its mouth). A mouth within 10 m of a split carries onto the next way's kerb (Harlands Mews). The model's
+16 m disk copies `_fillet`'s (town's to name, #169). None of these is on Nursery Lane (its junctions closed 10.06-10.2
+m past the drawn mouth). UNVERIFIED in Unreal until the importer's stand-ins draw it.

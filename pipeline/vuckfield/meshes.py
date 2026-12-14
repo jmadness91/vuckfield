@@ -1181,7 +1181,8 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
                     street=None, roads=None, public=None, stats: dict | None = None,
                     seen: dict[int, aerial.Seen] | None = None,
                     choices: dict[int, tuple[str, str]] | None = None,
-                    walls: dict[int, str] | None = None, drawn=None) -> list[trimesh.Trimesh]:
+                    walls: dict[int, str] | None = None, drawn=None,
+                    doors: dict | None = None) -> list[trimesh.Trimesh]:
     """One mesh per material (walls incl. floors, roofs). `fitted` holds LIDAR roofs by way id;
     buildings without one get tag/default heights. `override` forces one material for walls and
     roof (landmarks: the whole building stays highlighted). street: the street and path surfaces, roads: the
@@ -1193,7 +1194,8 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
     way id (roof_choice). choices: roof materials by way id (roof_choices: semis matched, #63);
     a way not in it takes its own roof_choice. walls: wall kinds by way id (wall_choices: semis matched); a way not in
     it takes its own wall_material. drawn: the ground as drawn, streets on the terrain (steps.DrawnGround), which front
-    steps are planned on (#92; default `surface`)."""
+    steps are planned on (#92; default `surface`). doors: gets each drawn front door by way id, as (its foot: its sill's
+    two ends, (2, 2) BNG; its flight's footprint (BNG) or None), which parked cars keep clear of (cars.py, #157)."""
     fitted, seen, choices, walls = fitted or {}, seen or {}, choices or {}, walls or {}
     groups: dict[str, list[roofs.Part]] = {}
     if street is not None and not street.is_empty:
@@ -1335,6 +1337,8 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
             if stats is not None and len(g["door"].faces):
                 stats["front_doors"] = stats.get("front_doors", 0) + 1
             foot = g["door"].verts[:2, :2] + (ox, oy) if len(g["door"].faces) else None
+            if doors is not None and foot is not None:
+                doors[way.id] = (foot, None)
             if foot is not None and steps.needed(foot, floor_z, surface if drawn is None else drawn, outlines[k]):
                 if stats is not None:
                     stats["front_doors_over_ground"] = stats.get("front_doors_over_ground", 0) + 1
@@ -1361,6 +1365,10 @@ def building_meshes(ways: list[Way], region: Region, surface: TerrainSurface,
             groups.setdefault(override or cap_material, []).append(roofs.ridge_caps(way.polygon(), roof, (ox, oy)))
     flights, trimmed, touching = steps.apart([f for f in flights if f is not None])
     groups.setdefault("paving", []).extend(steps.part(f, (ox, oy)) for f in flights if f.treads)
+    if doors is not None:
+        for f in flights:
+            if f.treads and f.way_id in doors:
+                doors[f.way_id] = (doors[f.way_id][0], f.footprint())
     if stats is not None:  # drawn; short of the ground; none (no room for even a doorstep, or a pavement at the sill)
         counts = {"front_steps": sum(bool(f.treads) for f in flights),
                   "front_steps_short": sum(bool(f.short and f.treads) for f in flights),

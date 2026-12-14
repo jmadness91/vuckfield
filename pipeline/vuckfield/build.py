@@ -13,7 +13,7 @@ import numpy as np
 import shapely
 import trimesh
 
-from . import aerial, align, bridges, floors, glb, ground, heightmap, inputs, meshes, osm, outlines, rail, roofs, routes, sources, steps, streets, textures, trees, viewpoints, water, world
+from . import aerial, align, bridges, cars, floors, glb, ground, heightmap, inputs, meshes, osm, outlines, rail, roofs, routes, sources, steps, streets, textures, trees, viewpoints, water, world
 from .region import Region, bng_to_lonlat, lonlat_to_bng
 from .terrain import Terrain
 
@@ -215,6 +215,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     raw_shops = np.array(osm.read_shop_points(sources.fetch_osm(region, refresh)), dtype=float).reshape(-1, 2)
     sdx, sdy = field.at(raw_shops[:, 0], raw_shops[:, 1])
     shop_points = list(zip((raw_shops[:, 0] + sdx).tolist(), (raw_shops[:, 1] + sdy).tolist()))
+    stops = cars.stops(sources.fetch_osm(region), field)  # crossings and bus stops parked cars keep off (#157)
     shops = _buildings_containing(buildings, shop_points)
     unseen = {wid for wid, k in outline_checks.items() if k.verdict == "not-seen"}  # by the 2020 point cloud (#59)
     # standing in a larger building the point cloud saw, which runs on past them: taken as built since (D59.2)
@@ -328,6 +329,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     ground.wear(road_parts, region)  # the tarmac's wear in its vertex colours (#127)
     street_surfaces = shapely.union_all([street_plan.roads_near, street_plan.paved_near])  # not cut at the seam
     door_stats: dict = {}
+    doors: dict = {}  # each drawn front door and its flight, which parked cars keep clear of (#157)
+    drawn_ground = steps.DrawnGround(beyond, road_parts, (region.origin_e, region.origin_n))
 
     landmark_info = []
     claimed: set[int] = set()
@@ -362,9 +365,20 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         meshes.building_meshes([w for w in buildings if w.id not in claimed], region, beyond, fitted, shops=shops,
                                street=street_surfaces, roads=street_plan.roads_near,
                                public=street_plan.public_near, stats=door_stats, seen=seen,
-                               choices=roof_choices, walls=wall_choices,
-                               drawn=steps.DrawnGround(beyond, road_parts, (region.origin_e, region.origin_n))),
+                               choices=roof_choices, walls=wall_choices, drawn=drawn_ground, doors=doors),
         out / "buildings.glb", "Buildings")
+    # Trunks keep off the track and platforms, off every street surface drawn (carriageways, pavements and paths, #45,
+    # not just the carriageway's centreline width) and out of the water (#57).
+    tree_list = trees.detect(region, terrain, dsm, dsm_first, every_building, drawn_roads, surface,
+                             clear=shapely.MultiPolygon(streets._polygons(shapely.union_all(
+                                 [g for g in (rail_ground, street_surfaces, water_near) if g is not None]))))
+    # Parked cars (#157): on drives, at kerbs and in car parks; the first slice's streets and car parks only. They
+    # stand on the ground as drawn, the landmark roads' tarmac too (Nursery Lane is one; the steps' `drawn_ground`
+    # reads roads.glb's alone)
+    car_ground = steps.DrawnGround(beyond, road_parts + [p for parts in landmark_road_parts.values() for p in parts],
+                                   (region.origin_e, region.origin_n))
+    car_list, car_stats = cars.place(region, street_plan, street_surfaces, buildings, every_building, doors,
+                                     car_ground, ways, stops, tree_list, cars.FIRST_SLICE.get(region.id))
 
     roof_counts = _roof_material_counts(buildings, surface, alone, seen | seam_seen, roof_choices,
                                         shops | seam_shops, [w for w in every_building if w.id not in owned], seam_houses)
@@ -475,13 +489,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
         "player_start": routes.player_start(region, surface, drawn_roads, decks, {lm["id"]: lm for lm in landmark_info}),
         "walks": routes.resolve(region, surface, drawn_roads, decks),
         # Not in `files`: the importer instances these prototypes at every tree instead of placing them.
-        # Trunks keep off the track and platforms, off every street surface drawn (carriageways, pavements and
-        # paths, #45, not just the carriageway's centreline width) and out of the water (#57).
-        "trees": trees.export(trees.detect(region, terrain, dsm, dsm_first, every_building, drawn_roads, surface,
-                                           clear=shapely.MultiPolygon(streets._polygons(shapely.union_all(
-                                               [g for g in (rail_ground, street_surfaces, water_near)
-                                                if g is not None])))),
-                              region, out),
+        "trees": trees.export(tree_list, region, out),
+        # Not in `files` either (the importer loads every file there as a glb): rows of cars for its stand-ins (#157)
+        "cars": cars.export(car_list, car_stats, region, out),
         "bridges": [d.as_dict() for d in decks if d.footprint().intersects(shapely.box(*bbox))],  # drawn here
         # and the decks past the edge the ground here is shaped round, which the neighbour draws (#32)
         "bridges_past_edge": sorted(d.bridge_id for d in decks if not d.footprint().intersects(shapely.box(*bbox))),
