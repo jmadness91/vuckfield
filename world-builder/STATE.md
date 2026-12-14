@@ -1,6 +1,6 @@
 # Vuckfield state
 
-Last updated: 2026-12-11
+Last updated: 2026-12-14
 
 Shared index (D31). Four lanes (D70) build in parallel, one Claude Code session each in its own worktree, run by a
 coordinator session on `c:\source\vuckfield` (main; skill `coordinate`). Each lane's own state (Now / Done / Next /
@@ -18,10 +18,10 @@ Blocked) is in `world-builder/lanes/<lane>.md`, printed at session start with th
   Next region: to choose (#32). Direction (D22.1):
   a zombie survival game in the real Uckfield; the realistic town first, M6 the lived-in look (#156-#159),
   M7 drive (#160), the game designed with the owner (#162). Claude builds all Unreal-side work.
-- Framework (#108, D108.1-D108.10, 2026-12-10/13): decision IDs `D<issue>.<n>`; pipeline-changing pushes take turns in
-  `world-builder/pushq.py`; `python -m vuckfield build changed` rebuilds only regions whose recorded inputs changed
-  (comments and docstrings do not count); `world-builder/mutate.py` for mutation checks; lane agents from
-  `world-builder/lane_agents.py`; retros in `world-builder/memory/retros.md`.
+- Framework (#108, D108.1-D108.13, 2026-12-10/14): decision IDs `D<issue>.<n>`; pipeline-changing pushes take turns
+  in `world-builder/pushq.py` (`status` also says what may run beside a check, D108.12); `build changed` rebuilds only
+  regions whose recorded inputs changed; `mutate.py` for mutation checks; lane agents from `lane_agents.py`; retros in
+  `memory/retros.md`. Testing tools (#168) in any Play of the editor: F6, F7, Tab, `py vf.py help`.
 - History before the lanes (2026-12-07): git log and decisions D1-D30.
 
 ## Lanes

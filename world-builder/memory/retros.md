@@ -249,3 +249,104 @@ the quicks and the full, #128, the research report, the SLW sheet, PCG grass, #1
    is now. Cost: one more session at a time; the one-editor rule still serialises their runs.
 3-4. From 2026-12-10, still open: (2) --jobs 2 and the full pytest once a check's pipeline step has ended; (5)
    render_glb.py refuses world-level --camera strings with several --region.
+
+## 2026-12-14, coordinator session 3b (02:03-11:45): three sessions a lane, #168's testing tools, M6 drawn
+
+**Delivered.** The owner approved the 12-13 retro's four proposals (D108.12) and asked for #168; each lane then ran
+three sessions (town 26-28, buildings 23-25, textures 15-17, unreal 24-26, and 27 for the pause's check), 11
+pipeline pushes (47 commits on main in all), each reviewed and gated through the queue. One -Quick (f9847c4, PASS)
+and the pause's -Full: FAIL on 7fada0e (#175), fixed and PASS on 5a70592 (39.9 min); main verified up to 5a70592.
+- unreal: #168 (D168.1, 6a5f2db): the position overlay (F6), the view copied as camera entries (F7), the travel list
+  (Tab) and `py vf.py`, never in a cooked game; D168.2 (41d8219) stamps each level with its commit; D108.12's step
+  record in build_headless.ps1 (a2c9a34, d72e8ff); hedges solid in the sight test, TileM from the manifest, the map
+  check for a normal-only material, the flow tests' stale-build guard (be18542..2f324e3); #157's car stand-ins
+  (D157.4, e8f84b3); #175, materials built in Python emptied before a rebuild (5a70592).
+- textures: #158 step 1, photographed leaves in clumps (D158.1, 302ce38); #156 step 3, T_water_N (D156.4, 31f65af);
+  #159, the grass channel TEXCOORD_1 (D159.1, 10a17d5).
+- town: #158 hedges from the 2020 survey's low vegetation (D158.2, da718b9), one mesh a 500 m tile (D158.3,
+  d575116: their import 141 s against 747); #157 drives as private ground (D157.2, 8fa15a1); trees' context in
+  trees.json and `Streets.drawn_near` (D158.4, feffef9).
+- buildings: #157 cars.json (D157.1, c1f122e) and its wheel plane (D157.3, af55dac); render_glb `--camera-level`
+  (9ba04ff); #153 storeys over the bare sill (D153.1, 76cdee3); #157 junction mouths read off the drawn
+  carriageway (D157.5, f8d9069).
+- coordinator: D108.12 (b9248b8) and D108.13 (327f5b8, this retro's promotions); pushq.py's check line fixed
+  twice from unreal's reviewer and tested (95f1df1, 4a529f4: tests/test_pushq.py, 19 tests, 8/8 mutants); only the
+  push turn's holder at --jobs 2 beside a check's Unreal step (c66e3d2); #176 opened for the editor's SM6 warning.
+
+**Went well.**
+- The owner's #168 went from request to reviewed, live-tested tools on main in ~2 h (02:16-04:20: an experiment
+  ran 40 checks in 14 s), and its "build unknown" follow-up in the next session.
+- Questions between lanes went on issues and were answered there: unreal's map check for textures' normal-only
+  water (#156), hedges as solid for cameras (#158), the cars' columns and signs (#157), #159's ray filter. I relayed
+  each once at most; no relay by hand repeated three times.
+- The docs gate: 21-23 s (was ~78). The standing Blender slot: no GPU round trips all session.
+- Lanes used waits: unreal wrote D168.2 in an archive copy during its own gate (~15 min won); textures drafted #159
+  while blocked on unreal (~45 min) and #171 while queued (34 min).
+- One -Quick carried three visual changes and the tools' first selftest (36 checks).
+
+**What slowed us (numbers).**
+- Gates: `build changed` of all 11 regions 9.8-18.1 min and the full pytest 15.5-17.8 min under load, ~28-33 min a
+  pipeline push. Two new shared cache files (LeafSet024/019 at 03:26, veg_tops at 05:29) and nearly every pipeline
+  push rebuilt all 11 in every lane.
+- Reviews that failed on what a full build shows: town's hedges (its tests ran on 3 of 11 regions, 1 of 20 seam
+  pairs), textures' #159 (2 regions; the reviewer's 11-region build took 25 min) and #156 (its own built test never
+  run: trimesh writes 1 - v); buildings' #157 (a model of town's fillet tested on its own shapes, 2 rounds, ~60 min of
+  fixes) and D157.5 (a far-kerb extension in neither the decision nor a test: ~60 min of fixes, ~20 of re-review);
+  unreal's stand-ins (three defects measurable first: tyres, crests, walks; ~30 min of fixes); D108.12's ps1 test
+  (CI's Linux pwsh).
+- Decision IDs taken twice under one issue: D158.1 (textures/town), D157.2 (town/buildings: ~10 min renaming, 3
+  mutants rerun) and D157.4 waiting ~30 min on D157.3 (decisions.py fails on a gap).
+- Commit subjects starting `#` stripped by git's editor: buildings (rebase), town (rebase --continue), after unreal on
+  12-13: ~5 min each.
+- A union merge doubled a decision's heading at rebase: town (D158.1), textures (D159.1), ~3-5 min each (check.py
+  caught both).
+- Heavy jobs into the 06:20 launch, the 6th and 7th times: town's reviewer's full pytest (started 06:05, before the
+  warning reached the lane: the reviewer call held it 22.8 min), textures' builds at 06:17-06:18 and a stray build from
+  pytest in an archive copy without VUCKFIELD_TEST_BUILD=0. The launch waited 13 min for buildings' build to end.
+- The pause's -Full failed on unreal's own importer (#175: UE 5.8's `delete_all_material_expressions` leaves about
+  half the nodes, so M_Water kept two outputs; it passed on 2b2437b by node order): ~85 min wall (46.3 + 39.9), the
+  fix and its review inside the failed run's walks. Its Unreal step, lanes parked: 39.4 min against 35.6 (44 more
+  glbs; walks 21.9 both), so D108.12's line is 43.3 min, tried under load at the next session's start.
+- The -Quick: 34.5 min against 17.8. Hedges' 820 meshes took ~14 of 27 import minutes (fixed by D158.3); two lanes at
+  --jobs 2 in its Unreal step held the CPU at 100 % (the cap, c66e3d2).
+- Queue waits: town ~45 min behind buildings, textures 34 min behind town; textures ~45 min on unreal's map check.
+- A checkout's stale build/ failed the importer-flow tests twice (unreal ~7 min, me): guarded in 2f324e3.
+- My slips: I pushed 95f1df1 in the same command that printed its gate's 4 failures (environmental, but unread: the
+  background run's exit was echo's); pushq.py's new check logic went out untested and unreal's reviewer found three
+  holes in two rounds; I logged estimated times twice and corrected them.
+- Context: 12 lane sessions, 1.2-3.5 h each; two compacted once (unreal 26, textures 17); I handed two over on
+  context (textures 15 at 318k, unreal 25 at 364k) and a fresh unreal session ran the check.
+- Owner: answered the proposals and #168 at 02:03; at the pause had three merged or parked wip branches deleted
+  (buildings-junctions, -junctions2, -157) and reported the editor's SM6 notification (#176); open from today: the hedges' look from the air (#158), #153's
+  short storeys and unmatched semis, trying #168, the river's speeds and the ponds' pulse (#156).
+
+**Lessons that repeated, and where they went (D108.13).**
+- `#` subjects (three times): the common block gives `git -c core.commentChar=';'` / `--cleanup=verbatim`
+  (Promoted 10).
+- `VUCKFIELD_TEST_BUILD` both ways (town's gate without the contract tests, textures' stray build): the Tests line
+  (Promoted 20).
+- A change that reaches every region, built on all 11 before review (three reviews): "Before asking for review"
+  (Promoted 21).
+- Squash before the last rebase, onto a named sha (two doubled headings): "Gate once" (Promoted 22).
+- Decision IDs under a shared issue (twice): claim on the issue, grep WIP branches (Promoted 23).
+- Heavy jobs into a launch (now seven): warn 15 min ahead, a reviewer inherits the launch time, the holder-only
+  `--jobs 2` (Promoted 12; the coordinate skill).
+- My own: a background gate's summary line read in its own step (Promoted 6); no message to a lane or reviewer
+  waiting on its own background work (three today; Promoted 19); new framework logic tested in the same push.
+- Pruned: none superseded this time; the hedge import cost is fixed in code (D158.3), not a rule.
+
+**Proposed, not made (the owner's call).**
+1. **Tools that refuse heavy work near a launch.** `pushq.py check soon --at HH:MM`, set by the coordinator with its
+   warning; from then until `check end`, `vuckfield build` refuses `--jobs` over 1 and the conftest refuses to build
+   a region, except for the push turn's holder in the check's Unreal step. Why: seven overlaps despite the rule in
+   the agent file, the brief and a named launch time, each 3-4 min on a check's pipeline step (and a 13-min wait to
+   launch). Edits: pushq.py, the build command, `tests/conftest.py`, the coordinate skill; ~1 h of a lane plus review.
+2. **Start M7 (drive, #160) next session, with the fifth lane `game` set up first** (D108.12): `new_lane.ps1 game`,
+   lane_agents.py, STATE.md, CLAUDE.md's "Four lanes"; its first goals #160's vehicle and taking #168's tools over
+   from unreal. The alternative: keep M6's looks (#156-#159) going until the owner has walked them.
+3. **Reuse main's build instead of rebuilding it.** The lane that pushes a pipeline change has just built main as it
+   lands; `build changed` in another worktree (and the check's pipeline step, 15.6 min this morning) would copy a
+   region whose recorded `inputs.json` matches from a store under the common git dir, and build only what differs. A
+   lane's own pipeline change still builds. Today nearly every pipeline push rebuilt all 11 regions in each worktree
+   (9.8-18.1 min a time). Risk: #135 (one texture differed by a level from the same inputs): the contract tests still
+   run on the copy. Edits: `pipeline/vuckfield/inputs.py` and the build command, by the town lane; ~2 h with tests.
