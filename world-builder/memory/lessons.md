@@ -1271,7 +1271,8 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-13 (unreal, #149): `mutate.py`'s copy has no `build/`, and four importer-flow tests that read the repo's
   glbs fail there rather than skip, so the baseline failed (one rerun, ~3 min). Deselect them in the spec's TESTS
   (`--deselect tests/test_ue_importer_flow.py::<name>`; spec `scratchpad\unreal-s19\mut149_spec.py`). They still run
-  in the checkout and in CI, which both have `build/`.
+  in the checkout and in CI, which both have `build/`. (Since 2f324e3 they skip, saying why, unless nursery-lane was
+  built from the inputs as they are: no deselect needed.)
 - **2026-12-13 (unreal, #128): when every view differs by one factor, check the capture's resolution first.** Four
   sessions of guesses (textures, eye adaptation, streaming) went to a far wood that looked sparse. The answer took one
   5-minute experiment: the editor viewport's screen percentage, which each session chose for itself. Shots taken at
@@ -1368,3 +1369,21 @@ one run); "a D number is not yours until it is on main" (D108.1).
     UE files (12 s) cleared them; diagnosing cost ~5 min.
   - When a rebase brings a change to `tests/fixtures/nursery-lane.manifest.json`, rebuild nursery-lane before the
     gate. A mutation copy has no build/: name the flow file's tests by node id.
+- 2026-12-14 (unreal, #168 D168.2 review): a fake that hands back what was set hides the type the engine returns.
+  The importer-flow fake gave actor tags back as the strs written, and Unreal gives `unreal.Name`s, which `json.dump`
+  refuses. A mutant that dropped `str()` survived, though in Unreal it would have made `build_level` raise in its
+  `finally`. Give a fake the engine's shapes (Names, structs) for anything that reaches JSON or a comparison.
+  - The same review: a fallback that reads git's own files must check that what it read is a commit id. A symbolic
+    ref gave `ref: re` as the commit. Real layouts to test: a relative worktree `.git`, packed refs with peeled lines,
+    a symbolic ref, an unborn branch.
+  - On Windows, git hides a worktree's `.git` file, and Python cannot open a hidden file for writing
+    (PermissionError). Unlink it first.
+- 2026-12-14 (unreal, s25): develop the next item in a `git archive` copy while your own gate runs. The full pytest
+  took 17 min, under three lanes' builds and a pytest. The lesson of 12-14 forbids edits under one's own gate, so I
+  wrote #168's follow-up in `scratchpad\unreal-s25\dev` (`git archive HEAD pipeline unreal/Content/Python
+  unreal/Scripts world-builder regions world.json`). I ran its UE tests there with `PYTHONPATH=<copy>/pipeline
+  VUCKFIELD_TEST_BUILD=0`, and its mutation spec with the copy's own `world-builder/mutate.py` (17 of 17, 1.4 min).
+  I copied the five files back after the push. The gate's wait became ~15 min of work. Copy back only files the
+  rebase did not touch (`git diff --stat <archived> HEAD -- <files>` empty).
+  - A heredoc for a 6-line Python edit slipped through once this session (no backslashes, so no harm). The rule has
+    no exceptions: use the Write tool, then `python -I`.
