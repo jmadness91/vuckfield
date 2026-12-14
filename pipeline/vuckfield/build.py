@@ -309,8 +309,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     # Ground past the world's edge under this region's buildings that hang over it (#20); at a seam the neighbour's.
     footprints = {w.id: shapely.make_valid(w.polygon()) for w in buildings}
     apron = meshes.apron_cells(beyond.grid, list(footprints.values()), world_area, limit=beyond.extent())
-    files["terrain"] = _export([meshes.terrain_mesh(region, surface, (beyond.grid, apron), ground_cover)],
-                               out / "terrain.glb", "Terrain")
+    files["terrain"] = {}  # written once the front steps and the parked cars are known (below); here, for the order
     pieces, profiles, flats = water.build(region, ways, surface, beyond, seams=world.seams(region))
     water_mesh = water.water_mesh(region, pieces, profiles, flats, surface, water.banks(region, ways, beyond))
     water_near = water.outline(ways, shapely.box(region.min_e, region.min_n, region.max_e, region.max_n).buffer(
@@ -396,6 +395,16 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     car_ground = steps.DrawnGround(beyond, road_parts + [p for parts in landmark_road_parts.values() for p in parts],
                                    (region.origin_e, region.origin_n))
     car_list, car_stats = cars.place(*car_args, car_ground, *car_more, hedges=hedge_cover)
+    # No grass grows under what is drawn over the ground (#159): streets, buildings and their front steps, water,
+    # decks, the railway, the drives and the parked cars on them
+    flights = [f for _, f in doors.values() if f is not None]
+    bare = shapely.union_all([g for g in (street_plan.roads_near, street_plan.paved_near, house_area, water_and_decks,
+                                          rail_ground) if g is not None]
+                             + flights + list(drives) + [c.footprint() for c in car_list])
+    files["terrain"] = {**_export([meshes.terrain_mesh(region, surface, (beyond.grid, apron), ground_cover, bare)],
+                                  out / "terrain.glb", "Terrain"),
+                        # TEXCOORD_1 (ground.Ground.grass): u the grass's density, v its length, 0 .. 1 each
+                        "grass": {"attribute": "TEXCOORD_1", "density": "u", "length": "v"}}
 
     roof_counts = _roof_material_counts(buildings, surface, alone, seen | seam_seen, roof_choices,
                                         shops | seam_shops, [w for w in every_building if w.id not in owned], seam_houses)

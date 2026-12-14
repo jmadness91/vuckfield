@@ -156,3 +156,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D157.3** 2026-12-14: A parked car stands on its wheels: cars.json carries the wheel plane's height, pitch and roll
 - **D157.4** 2026-12-14: Parked cars are drawn by the importer as stand-ins of engine boxes and cylinders, on buildings' wheel plane, checked on the editor's own ground
 - **D158.3** 2026-12-14: Each region's hedges.glb holds one mesh a 500 m tile of the BNG grid
+- **D159.1** 2026-12-14: The terrain carries the grass as TEXCOORD_1, u its density and v its length, from the ground's covers; none on any terrain triangle that touches what is drawn over the ground

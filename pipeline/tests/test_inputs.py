@@ -26,6 +26,13 @@ def _definition(rid, e0, n0, size=500.0, **extra):
             "landmarks": [], "acceptance": [], **extra}
 
 
+ORIGIN = {"e": 500.0, "n": 250.0}
+
+
+def _world(root: Path, ids: list[str], origin: dict = ORIGIN):
+    (root / "world.json").write_text(json.dumps({"origin_bng": origin, "regions": ids}))
+
+
 @pytest.fixture
 def tw(tmp_path, monkeypatch):
     regs, cache, out, pipe = (tmp_path / n for n in ("regions", "cache", "build", "pipeline"))
@@ -34,7 +41,7 @@ def tw(tmp_path, monkeypatch):
     defs = {"a": _definition("a", 0, 0), "b": _definition("b", 500, 0), "c": _definition("c", 5000, 0)}
     for rid, d in defs.items():
         (regs / f"{rid}.json").write_text(json.dumps(d))
-    (tmp_path / "world.json").write_text(json.dumps({"regions": ["a", "b", "c"]}))
+    _world(tmp_path, ["a", "b", "c"])
     for d in ("a", "b", "c", "textures/ambientcg-Bricks085"):  # a pinned set (photos.SETS), a folder deeper
         (cache / d).mkdir(parents=True)
         (cache / d / "f.bin").write_bytes(b"one")
@@ -78,8 +85,10 @@ CHANGES = {  # name: (what to do, the parts that must change)
     "a far region's floor lines": (lambda tw, mp: _edit_definition(tw, "c", road_floors=[
         {"road": "r", "ways": [1], "floor": [[5100, 100], [5200, 100]], "floor_width_m": 6.0}]),
                                    {"neighbours"}),
-    "leaving the world": (lambda tw, mp: (tw.root / "world.json").write_text(json.dumps({"regions": ["b", "c"]})),
+    "leaving the world": (lambda tw, mp: _world(tw.root, ["b", "c"]),
                           {"neighbours", "data"}),  # data: no neighbour's cache read any more
+    "the world's origin moved": (lambda tw, mp: _world(tw.root, ["a", "b", "c"], {"e": 500.0, "n": 251.0}),
+                                 {"neighbours"}),  # the water's ripples run from it (#156)
     "own data replaced": (lambda tw, mp: (tw.cache / "a" / "f.bin").write_bytes(b"two!"), {"data"}),
     "own data touched only": (lambda tw, mp: _bump_mtime(tw.cache / "a" / "f.bin"), {"data"}),
     "own data added": (lambda tw, mp: (tw.cache / "a" / "g.bin").write_bytes(b"new"), {"data"}),
@@ -110,14 +119,14 @@ def test_a_lone_region_leaving_the_world_changes_its_neighbours_part(tw):
     even with no neighbour within reach (review of #108)."""
     before = inputs.parts("c")  # c: no region within reach
     assert inputs.near("c")[0] == []
-    (tw.root / "world.json").write_text(json.dumps({"regions": ["a", "b"]}))
+    _world(tw.root, ["a", "b"])
     after = inputs.parts("c")
     assert {p for p in inputs.PARTS if before[p] != after[p]} == {"neighbours"}
 
 
 def test_a_neighbour_exactly_at_the_reach_is_close(tw):
     (tw.regs / "d.json").write_text(json.dumps(_definition("d", 0, 500 + inputs.REACH_M)))
-    (tw.root / "world.json").write_text(json.dumps({"regions": ["a", "b", "c", "d"]}))
+    _world(tw.root, ["a", "b", "c", "d"])
     close, far = inputs.near("a")
     assert sorted(close) == ["b", "d"] and far == ["c"]
 

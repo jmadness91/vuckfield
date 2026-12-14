@@ -28,8 +28,11 @@ whose members one download lacks is whole in the other's: town-centre lacked two
 trees: past its own LIDAR a region reads its neighbours' (#107: the dense canopy's blur reaches 32 m past a seam;
 the LIDAR reaches 64 m past a region's box, but nursery-lane's cached DTM only 10 m).
 The tarmac's wear (#127, tarmac_colours) is here too: its vertex colours, by place alone, as the ground's noise.
+And the grass near the player (#159, Ground.grass): its density and length per terrain vertex, from the same covers.
 """
 from __future__ import annotations
+
+import math
 
 import numpy as np
 import shapely
@@ -70,6 +73,18 @@ WEAR_OCTAVES = ((4.0, 0.25), (15.0, 0.4), (60.0, 0.35))  # the tarmac's wear (#1
 SEEDS = {"bright": 11, "dry": 23, "field": 37, "wear": 41, "footway": 43}
 EDGE_FADE_M = 30.0  # the world's outer edge: blended into the countryside over this far in
 EDGE_WL = 50.0      # with no noise shorter than this (two of surround.RINGS[0]'s 25 m cells; a test holds them alike)
+# Grass near the player (#159): the terrain's TEXCOORD_1, which Unreal's PCG scatter reads where its rays hit the
+# ground: u the grass's density (a share of the most the scatter draws a square metre), v its length (0 a mown lawn,
+# 1 long meadow grass), each cover's (density, length); the countryside's from grazed pasture to meadow by its fields
+GRASS = {"lawn": (1.0, 0.15), "wood": (0.1, 0.5), "scrub": (0.6, 0.8), "meadow": (1.0, 1.0)}
+PASTURE = (1.0, 0.4)
+CROWN_THIN = 0.5  # grass under a full canopy this much thinner (the leaf litter's, sparse already, not again)
+# None under what is drawn over the ground (roads, paving, front steps, buildings, water, rail, parked cars): the
+# terrain runs on under them, and the scatter's ray reads TEXCOORD_1 interpolated over the terrain triangle it hits,
+# 2.83 m across, wider than a path. So every corner of a triangle that touches them has none: a vertex has none when
+# they touch AROUND, the six triangles round it (in cells: the grid's cells split on the SW-NE diagonal, as
+# meshes.TerrainSurface's), a test of the point alone, which both regions at a seam make alike.
+AROUND = ((1, 0), (1, 1), (0, 1), (-1, 0), (-1, -1), (0, -1))
 
 
 def cover_of(tags: dict) -> str | None:
@@ -262,6 +277,27 @@ class Ground:
         if edge.any():
             tint = tint * (1 - edge) + _countryside_tint(e, n, EDGE_WL) * edge
         return to_colour0(tint)
+
+    def grass(self, e, n, drawn=None, cell_m: float = 0.0) -> np.ndarray:
+        """(k, 2) float32 TEXCOORD_1 at BNG points (#159): the grass's density and length (GRASS), 0 .. 1 each, by the
+        covers' shares (raw_shares: the town's lawn mown, the countryside's pasture to meadow by its fields), thinner
+        under a crown (CROWN_THIN); none at a vertex of the terrain's grid (cells cell_m a side) whose triangles
+        (AROUND) touch `drawn` (a BNG geometry: what is drawn over the ground)."""
+        e, n = np.asarray(e, np.float64).ravel(), np.asarray(n, np.float64).ravel()
+        raw = self.raw_shares(e, n)
+        t = field(e, n)[:, None]
+        country = np.array(PASTURE) * (1 - t) + np.array(GRASS["meadow"]) * t
+        out = raw[:, :4] @ np.array([GRASS[c] for c in COVER_NAMES[:4]]) + raw[:, 4:5] * country
+        out[:, 0] *= 1 - CROWN_THIN * raw[:, -2] * (1 - raw[:, 1 + PRIORITY.index("wood")])
+        if drawn is not None and not drawn.is_empty:
+            if cell_m <= 0:
+                raise ValueError("what is drawn over the ground needs the terrain's cell size")
+            shapely.prepare(drawn)
+            # only a vertex within the farthest corner of its triangles can have one touch it
+            k = np.flatnonzero(shapely.dwithin(drawn, shapely.points(e, n), cell_m * math.sqrt(2) * (1 + 1e-9)))
+            hexes = shapely.polygons(np.column_stack([e[k], n[k]])[:, None, :] + np.array(AROUND) * cell_m)
+            out[k[shapely.intersects(drawn, hexes)]] = 0.0
+        return np.clip(out, 0, 1).astype(np.float32)
 
 
 def _countryside_tint(e, n, min_wl: float = 0.0) -> np.ndarray:

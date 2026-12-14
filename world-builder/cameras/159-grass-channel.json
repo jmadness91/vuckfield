@@ -1,0 +1,25 @@
+{
+  "issue": 159,
+  "lane": "textures",
+  "what": "#159 (D159.1): terrain.glb gains a second UV set, TEXCOORD_1 (the grass's density and length, for unreal's PCG grass scatter: none on any terrain triangle that touches a street, path, building, front step, water or parked car). M_grass reads only TEXCOORD_0, and the import's lightmap UVs go to channel 2, so nothing should change: before and after alike. A difference means the import moved something. The views are unreal's PCG experiment's: the pavilion's playing field and its paths, near and from 6 m, and the school's wooded path",
+  "cameras": [
+    {
+      "id": "grass-pavilion",
+      "from": "546560,121240,1.7",
+      "look": "546530,121268,0.5",
+      "note": "west-park's pavilion viewpoint: the playing field (West Park Recreation Ground) towards the pavilion"
+    },
+    {
+      "id": "grass-pavilion-high",
+      "from": "546575,121225,6",
+      "look": "546530,121270,0",
+      "note": "6 m over the playing field towards the pavilion: the paths the first draft's grass reached"
+    },
+    {
+      "id": "grass-school-wood",
+      "from": "546815,121618,1.7",
+      "look": "546806,121596,0.3",
+      "note": "west-park's school viewpoint from Rocks Road: the wood's floor by the school"
+    }
+  ]
+}
