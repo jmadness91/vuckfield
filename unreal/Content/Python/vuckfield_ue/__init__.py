@@ -16,7 +16,7 @@ import traceback
 
 import unreal
 
-from . import player, verify, water
+from . import place, player, verify, water
 
 MANIFEST_VERSION = 2
 CONTENT_ROOT = "/Game/Vuckfield"
@@ -50,7 +50,8 @@ def _regions_build_dir():
 
 def _commit():
     """The commit the repository is at (short), "+" when files git tracks have changed: what a level was built from
-    (the dev tools' overlay reads it from the report, #168). None if git cannot tell."""
+    (its stamp and report, which the dev tools' overlay reads, #168). An editor that cannot run git (none on its
+    PATH) reads HEAD from the repository's files instead, with no "+": only git can tell. None if neither can."""
     try:
         def git(*args):
             # --no-optional-locks: `status` never takes the index lock from a git command running beside it
@@ -58,12 +59,56 @@ def _commit():
                                   text=True, timeout=20,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         head = git("rev-parse", "--short", "HEAD")
-        if head.returncode:
-            return None
-        dirty = git("status", "--porcelain", "--untracked-files=no").stdout.strip()
-        return head.stdout.strip() + ("+" if dirty else "")
+        if not head.returncode:
+            dirty = git("status", "--porcelain", "--untracked-files=no").stdout.strip()
+            return head.stdout.strip() + ("+" if dirty else "")
     except (OSError, subprocess.SubprocessError):
-        return None
+        pass
+    sha = _git_head(_repo_root())
+    return sha[:7] if sha else None
+
+
+def _git_head(root):
+    """HEAD's commit read from the repository's own files: a checkout's .git folder, or a worktree's .git file naming
+    its folder, whose branches live in the common one (a loose ref, else packed-refs). None if it cannot be read."""
+    try:
+        dot = os.path.join(root, ".git")
+        if os.path.isfile(dot):
+            with open(dot, encoding="utf-8") as f:
+                gitdir = os.path.normpath(os.path.join(root, f.read().split("gitdir:", 1)[1].strip()))
+        else:
+            gitdir = dot
+        common = gitdir
+        if os.path.isfile(os.path.join(gitdir, "commondir")):
+            with open(os.path.join(gitdir, "commondir"), encoding="utf-8") as f:
+                common = os.path.normpath(os.path.join(gitdir, f.read().strip()))
+        with open(os.path.join(gitdir, "HEAD"), encoding="utf-8") as f:
+            head = f.read().strip()
+        if not head.startswith("ref:"):
+            return head or None  # detached
+        ref = head[4:].strip()
+        for d in (gitdir, common):
+            p = os.path.join(d, *ref.split("/"))
+            if os.path.isfile(p):
+                with open(p, encoding="utf-8") as f:
+                    return f.read().strip() or None
+        with open(os.path.join(common, "packed-refs"), encoding="utf-8") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) == 2 and parts[1] == ref:
+                    return parts[0]
+    except (OSError, IndexError):
+        pass
+    return None
+
+
+def _stamp_build(actors, data):
+    """The level's own record of its build, for the dev tools' overlay (#168, D168.2): an actor tagged place.BUILD_TAG,
+    `commit=` and `built=` (the report's). The level carries it into every Play, so a screenshot names its build
+    whatever has happened to Saved/'s reports since. Returns the tags read back."""
+    a = _spawn(actors, unreal.Actor, "VuckfieldBuild", "Environment")
+    a.set_editor_property("tags", place.build_tags(data.get("commit"), data["started"]))
+    return [str(t) for t in a.get_editor_property("tags")]
 
 
 def available_regions():
@@ -377,6 +422,7 @@ def _build(region_id, report):
 
         task.enter_progress_frame(1, "Lighting")
         report.step("lighting", lambda: _spawn_environment(actors))
+        report.data["build_stamp"] = report.step("build stamp", lambda: _stamp_build(actors, report.data))
 
         task.enter_progress_frame(1, "Camera")
         report.step("camera and player start",
@@ -537,6 +583,7 @@ def _build_world(report):
         report.data["surround"] = report.step("surround", lambda: _place_surround(actors, wm))
         task.enter_progress_frame(1, "Lighting")
         report.step("lighting", lambda: _spawn_environment(actors))
+        report.data["build_stamp"] = report.step("build stamp", lambda: _stamp_build(actors, report.data))
         task.enter_progress_frame(1, "Player start")
         report.step("player start", lambda: _place_world_start(actors, wm.get("player_start")))
         task.enter_progress_frame(1, "Saving")

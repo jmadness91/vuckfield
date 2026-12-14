@@ -111,7 +111,8 @@ def fake_unreal(saved_dir, fail_import=None):
     u.Vector, u.Rotator = Vec, lambda *a, **kw: (a, kw)
     u.LinearColor = lambda *a: a
     u.StaticMesh = type("StaticMesh", (), {})
-    for cls in ("DirectionalLight", "SkyAtmosphere", "SkyLight", "ExponentialHeightFog", "PlayerStart", "PostProcessVolume"):
+    for cls in ("DirectionalLight", "SkyAtmosphere", "SkyLight", "ExponentialHeightFog", "PlayerStart", "PostProcessVolume",
+                "Actor"):
         setattr(u, cls, type(cls, (), {}))
     u.ComponentMobility = types.SimpleNamespace(MOVABLE="movable")
     u.Paths = types.SimpleNamespace(project_dir=lambda: str(ROOT / "unreal") + "/",
@@ -223,11 +224,16 @@ def fake_unreal(saved_dir, fail_import=None):
     def spawn_obj(obj, loc, rot):
         return FakeActor(obj, loc)  # honours the location, so region offsets in the world are tested
 
+    u.spawned = []
+
     def spawn_cls(cls, loc, rot):
         a = FakeActor(None)
+        a.cls, a.props = cls, {}
         a.light_component = mock.MagicMock()
-        a.get_editor_property = lambda name: mock.MagicMock()  # e.g. the post-process volume's settings
-        a.set_editor_property = lambda name, value: None
+        # what was set reads back (the build stamp's tags); anything else as a struct to set (the volume's settings)
+        a.get_editor_property = lambda name: a.props[name] if name in a.props else mock.MagicMock()
+        a.set_editor_property = a.props.__setitem__
+        u.spawned.append(a)
         return a
 
     actors = types.SimpleNamespace(spawn_actor_from_object=spawn_obj, spawn_actor_from_class=spawn_cls,
@@ -1052,6 +1058,82 @@ def test_a_mesh_that_should_be_coloured_and_is_not_is_lost(tmp_path, rows, meshe
     ue._glb_mesh_colours = lambda path: rows
     fakes = [types.SimpleNamespace(get_name=lambda n=n: n, colours=c) for n, c in meshes.items()]
     assert ue._colours_lost(fakes, "x.glb") == lost
+
+
+def test_each_level_carries_the_commit_it_was_built_at(tmp_path):
+    """#168 follow-up: the overlay of 2026-12-13 22:23 read "build unknown", its level built before the reports named a
+    commit. Each level now carries its own build (an actor tagged vuckfield_build, commit= and built=, in the folder
+    a rebuild clears), stamped before it is saved: every Play names it, whatever happens to Saved/'s reports."""
+    u = fake_unreal(tmp_path)
+    at_save, seen = [], [0]
+
+    def save():  # the stamps among the actors spawned since the last save
+        new, seen[0] = u.spawned[seen[0]:], len(u.spawned)
+        at_save.append([(a.label, a.folder, a.props.get("tags")) for a in new if a.cls is u.Actor])
+        return True
+
+    u.get_editor_subsystem(u.LevelEditorSubsystem).save_current_level = save
+    with mock.patch.dict(sys.modules, {"unreal": u}):
+        try:
+            ue = session(tmp_path, u)
+            ue._commit = lambda: "abc1234+"
+            assert ue.build_level("nursery-lane") == "PASS" and ue.build_world() == "PASS"
+        finally:
+            sys.path.remove(str(UE_PY))
+    assert len(at_save) == 2
+    for name, stamps in zip(("nursery-lane", "world"), at_save):
+        report = json.loads((tmp_path / "Vuckfield" / f"report_{name}.json").read_text())
+        want = ["vuckfield_build", "commit=abc1234+", f"built={report['started']}"]
+        assert stamps == [("VuckfieldBuild", f"{ue.ACTOR_FOLDER}/Environment", want)], name
+        assert report["commit"] == "abc1234+" and report["build_stamp"] == want
+        assert ue.place.build_from_tags(want) == {"commit": "abc1234+", "from": "level",
+                                                  "built": report["started"].replace("T", " ")[:16]}
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="no git")
+def test_the_commit_is_named_even_where_git_cannot_run(tmp_path):
+    """An editor started without git on its PATH reads HEAD from the repository's files: a checkout, a worktree (its
+    branch in the common folder), packed refs, a detached HEAD. With git, "+" says tracked files have changed."""
+    def git(cwd, *a):
+        return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a],
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    repo, wt = tmp_path / "repo", tmp_path / "wt"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    (repo / "f.txt").write_text("a")
+    git(repo, "add", "f.txt")
+    git(repo, "commit", "-q", "-m", "one")
+    git(repo, "worktree", "add", "-q", "-b", "lane/x", str(wt))
+    (wt / "f.txt").write_text("b")
+    git(wt, "commit", "-q", "-am", "two")
+    sha, wsha = git(repo, "rev-parse", "HEAD"), git(wt, "rev-parse", "HEAD")
+    assert sha != wsha
+    ue = _import_ue(fake_unreal(tmp_path))
+
+    def commit(root, can_run_git=True):
+        ue._repo_root = lambda: str(root)
+        if can_run_git:
+            return ue._commit()
+        with mock.patch.object(ue.subprocess, "run", side_effect=FileNotFoundError("git")):
+            return ue._commit()
+
+    for root, full in ((repo, sha), (wt, wsha)):
+        assert commit(root) == git(root, "rev-parse", "--short", "HEAD")
+        assert commit(root, can_run_git=False) == full[:7]
+    (repo / "f.txt").write_text("changed")
+    assert commit(repo) == git(repo, "rev-parse", "--short", "HEAD") + "+"
+    assert commit(repo, can_run_git=False) == sha[:7]  # git alone can tell a changed file
+    git(repo, "checkout", "-q", "--", "f.txt")
+    git(repo, "pack-refs", "--all")  # the branches move into packed-refs
+    assert not (repo / ".git" / "refs" / "heads" / "lane" / "x").exists()
+    assert commit(repo, can_run_git=False) == sha[:7] and commit(wt, can_run_git=False) == wsha[:7]
+    git(repo, "checkout", "-q", "--detach")
+    assert commit(repo, can_run_git=False) == sha[:7]
+    assert commit(tmp_path / "no-repo", can_run_git=False) is None
+    with mock.patch.object(ue.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 20)):
+        ue._repo_root = lambda: str(wt)
+        assert ue._commit() == wsha[:7]  # a git that hangs: the files
 
 
 def test_the_world_reuses_what_the_region_levels_imported_in_the_same_session(tmp_path):

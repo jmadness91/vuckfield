@@ -594,6 +594,26 @@ class PC:
                 self.hud.receive_draw_hud(1920, 1080)
 
 
+class Name:
+    """unreal.Name: no str itself; str() gives its text."""
+
+    def __init__(self, text):
+        self.text = text
+
+    def __str__(self):
+        return self.text
+
+
+class Stamp:
+    """The importer's build stamp as Play finds it: an actor whose tags are Names."""
+
+    def __init__(self, tags):
+        self.tags = [Name(t) for t in tags]
+
+    def get_editor_property(self, name):
+        return {"tags": self.tags}[name]
+
+
 class Clock:
     """devtools' time: a second passes each time it is read."""
 
@@ -625,9 +645,12 @@ def dt(tmp_path, monkeypatch):
     u.CollisionChannel = types.SimpleNamespace(ECC_VISIBILITY="visibility")
     u.CollisionEnabled = types.SimpleNamespace(QUERY_ONLY="query", NO_COLLISION="none")
     u.StaticMeshActor = type("StaticMeshActor", (), {})
+    # the importer's stamp in the level (vuckfield_ue._stamp_build): an actor's tags, as Unreal gives Names back
+    u.stamps = [["vuckfield_build", "commit=abc1234", "built=2026-12-13T22:23:01"]]
     u.GameplayStatics = types.SimpleNamespace(
         get_player_controller=lambda w, i: pc if w is u.world else None,
         get_all_actors_of_class=lambda w, cls: list(scene.actors.values()),
+        get_all_actors_with_tag=lambda w, tag: [Stamp(s) for s in u.stamps if w is u.world and tag in s],
         set_global_time_dilation=lambda w, d: None)
     u.command_line, u.packaged, u.shoot = "UnrealEditor.exe vuckfield.uproject", False, True
 
@@ -778,6 +801,37 @@ def test_build_info_reads_the_importers_report(tmp_path):
     assert dtools.build_info("L_new_town", str(tmp_path)) == {"commit": "unknown", "built": ""}
     assert dtools.build_info("L_elsewhere", str(tmp_path)) is None
     assert dtools.build_info("L_uckfield", str(tmp_path / "missing")) is None
+
+
+def test_the_overlay_names_the_build_the_level_carries(dt):
+    """#168 follow-up: the build line reads the importer's stamp in the level in Play, and the report only for a level
+    built before it (the report of 2026-12-13 22:23 named no commit: "build unknown")."""
+    devtools, u, scene, pc = dt
+    t = attached(devtools, u, pc)
+    assert t.build == {"commit": "abc1234", "built": "2026-12-13 22:23", "from": "level"}
+    assert devtools.place.overlay_lines(t.readout(), t.data)[6] == "build abc1234  2026-12-13 22:23"
+    u.stamps = [["lamp"], ["vuckfield_build", "commit=def5678+", "built=2026-12-14T05:01:30"]]
+    assert devtools.Tools(u.world, pc).build == {"commit": "def5678+", "built": "2026-12-14 05:01", "from": "level"}
+    u.stamps = []  # a level built before the stamp: its report's (here build_info's fake)
+    assert devtools.Tools(u.world, pc).build == {"commit": "abc1234", "built": "2026-12-13 22:23"}
+
+    def broken(world, tag):
+        raise RuntimeError("no such function")
+
+    u.stamps = [["vuckfield_build", "commit=def5678", "built=x"]]
+    u.GameplayStatics.get_all_actors_with_tag = broken
+    assert devtools.Tools(u.world, pc).build == {"commit": "abc1234", "built": "2026-12-13 22:23"}
+
+
+def test_a_stamps_tags_are_read_back_as_written():
+    place = _devtools_alone().place
+    tags = place.build_tags("abc1234+", "2026-12-14T05:01:30")
+    assert tags == ["vuckfield_build", "commit=abc1234+", "built=2026-12-14T05:01:30"]
+    assert place.build_from_tags(tags) == {"commit": "abc1234+", "built": "2026-12-14 05:01", "from": "level"}
+    assert place.build_from_tags(place.build_tags(None, "t")) == {"commit": "unknown", "built": "t", "from": "level"}
+    assert place.build_from_tags(tags[1:]) is None and place.build_from_tags(None) is None  # no stamp
+    assert place.COMMIT.match("abc1234+") and place.COMMIT.match("0123456789abcdef0123456789abcdef01234567")
+    assert not any(place.COMMIT.match(c) for c in ("unknown", "abc123", "abc1234++", "ABC1234", ""))
 
 
 def test_go_stands_on_open_ground(dt):
@@ -978,7 +1032,8 @@ def test_the_checks_selftest_passes_on_a_level_that_matches_its_manifests(dt, tm
     res = out["devtools"]
     assert res["error"] is None, res["error"]
     assert [c["check"] for c in res["checks"] if not c["ok"]] == []
-    assert res["ok"] is True and len(res["checks"]) == 35
+    assert res["ok"] is True and len(res["checks"]) == 36
+    assert res["checks"][-1]["check"] == "the overlay names the level's own build"
     names = [c["check"] for c in res["checks"]]
     assert names[:3] == ["the tools attached themselves to Play", "the overlay's HUD", "console go: said (a/high-st)"]
     assert "travel: E (b/lane)" in names and "landmark: landed off it (a/landmark St Saviour)" in names
@@ -1001,6 +1056,8 @@ def test_the_checks_selftest_passes_on_a_level_that_matches_its_manifests(dt, tm
     ("water never solid", ["a spot on the water"]),
     ("every landmark on the ground", ["a landmark not on open ground"]),
     ("no look", ["the tools attached themselves to Play"]),
+    ("no stamp", ["the overlay names the level's own build"]),  # a report's commit is not the level's own
+    ("stamp names no commit", ["the overlay names the level's own build"]),
     ("landing far", None)])
 def test_the_checks_selftest_fails_on_a_wrong_number(dt, tmp_path, fault, failing, monkeypatch):
     devtools, u, scene, pc = dt
@@ -1018,6 +1075,10 @@ def test_the_checks_selftest_fails_on_a_wrong_number(dt, tmp_path, fault, failin
     elif fault == "no look":
         u.is_editor = lambda: False  # _look finds no game world (here the standalone search finds none either)
         u.ObjectIterator = lambda cls: iter(())
+    elif fault == "no stamp":
+        u.stamps = []
+    elif fault == "stamp names no commit":  # git could not tell when it was built
+        u.stamps = [["vuckfield_build", "commit=unknown", "built=2026-12-13T22:23:01"]]
     elif fault == "landing far":  # open ground, but past the landing's own 40 m search
         real = devtools.place.landing
 
@@ -1051,7 +1112,7 @@ def test_the_selftest_attaches_without_its_look_when_the_look_fails(dt, tmp_path
     drive(devtools.selftest(u.world, out, str(tmp_path / "shots")), pc)
     res = out["devtools"]
     assert [c["check"] for c in res["checks"] if not c["ok"]] == ["the tools attached themselves to Play"]
-    assert len(res["checks"]) == 35
+    assert len(res["checks"]) == 36
 
 
 def test_the_selftest_never_lets_an_error_through(dt, tmp_path):
@@ -1073,7 +1134,7 @@ def test_an_error_after_every_check_passed_still_fails_the_selftest(dt, tmp_path
     out = {}
     drive(devtools.selftest(u.world, out, str(tmp_path / "shots")), pc)
     res = out["devtools"]
-    assert all(c["ok"] for c in res["checks"]) and all(s["ok"] for s in res["shots"]) and len(res["checks"]) == 35
+    assert all(c["ok"] for c in res["checks"]) and all(s["ok"] for s in res["shots"]) and len(res["checks"]) == 36
     assert res["ok"] is False and "ValueError: boom" in res["error"]
 
 
@@ -1347,11 +1408,13 @@ def test_the_water_search_finds_open_water_not_under_a_bridge(dt):
     assert t.find_water(limit=1) is None
 
 
-@pytest.mark.parametrize("head, status, want", [(0, "", "abc1234"), (0, " M unreal/x.py\n", "abc1234+"),
-                                                (128, "", None), ("raise", "", None)])
-def test_the_report_names_the_commit_its_level_was_built_from(tmp_path, monkeypatch, head, status, want):
+@pytest.mark.parametrize("head, status, files, want", [
+    (0, "", "f" * 40, "abc1234"), (0, " M unreal/x.py\n", "f" * 40, "abc1234+"),
+    (128, "", "f" * 40, "fffffff"), ("raise", "", "f" * 40, "fffffff"),  # git failed, or none: HEAD from the files
+    ("raise", "", None, None)])
+def test_the_report_names_the_commit_its_level_was_built_from(tmp_path, monkeypatch, head, status, files, want):
     u = fake_unreal(tmp_path)
-    calls = []
+    calls, read = [], []
 
     def run(args, **kw):
         calls.append(args)
@@ -1368,13 +1431,16 @@ def test_the_report_names_the_commit_its_level_was_built_from(tmp_path, monkeypa
                 del sys.modules[m]
             ue = importlib.import_module("vuckfield_ue")
             monkeypatch.setattr(ue.subprocess, "run", run)
+            monkeypatch.setattr(ue, "_git_head", lambda root: read.append(root) or files)
             report = ue._Report("a")
         finally:
             sys.path.remove(str(UE_PY))
     assert report.data["commit"] == want
     assert all(c[:2] == ["git", "--no-optional-locks"] for c in calls)  # never the index lock
     if head == 0:
-        assert calls[1][-3:] == ["status", "--porcelain", "--untracked-files=no"]
+        assert calls[1][-3:] == ["status", "--porcelain", "--untracked-files=no"] and read == []
+    else:
+        assert read == [ue._repo_root()]
 
 
 @pytest.mark.parametrize("tools_ok", [True, False])
