@@ -529,6 +529,12 @@ one run); "a D number is not yours until it is on main" (D108.1).
   --region` with them renders black unless given `--camera-level world` (two black renders, ~4 min). And put a
   view's target on the subject's top or at a car's waist: a target 0.2 m under a drive on rising ground lay behind
   the rise (meets grass at 7.3 m).
+- 2026-12-14 (town, #157): `shapely.get_rings` of a MultiPolygon is empty. My built flush test looped over the drives'
+  rings and passed on the build with the 8.4 cm lip it was written for. Run a new built test on the build that has
+  the defect before trusting it, and assert how much it read (`get_rings(get_parts(g))`; 572 readings).
+- 2026-12-14 (town, #157): the reviewer I started at 06:05 ran a full pytest from 06:12 to 06:21, into the -Quick
+  launched at 06:20; the coordinator's warning reached me only when the agent call returned (22 min later). Put the
+  next check's launch time, or "none named: check `pushq.py status` before any full pytest", in every review brief.
 
 ## Buildings
 

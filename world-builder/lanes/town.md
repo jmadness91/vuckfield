@@ -1,45 +1,45 @@
 # Lane: town
 
-Last updated: 2026-12-14 (session 26, handoff after #158's hedges landed)
+Last updated: 2026-12-14 (session 27, handoff after #157's drives landed)
 Folder `c:\source\vuckfield-town`, branch `lane/town`. Owns regions, terrain, roads and streets, water, bridges,
 seams and the world join: `regions/`, `pipeline/vuckfield/` osm, terrain, streets, align, floors, world, region,
 sources, rail, water, trees' placement, hedges (shared with care: build.py, meshes.py). Queue: `gh issue list --label
 lane:town`.
 
 ## Now
-- **#158 hedges on main as da718b9 (D158.2), UNVERIFIED** in Unreal: camera file `158-hedges.json` (4 cameras, all
-  placed as given by main's hedge-aware `cameras.py`, be18542). Every region has `hedges.glb` (`files.hedges`).
-- Main is PASS up to 2b2437b (-Full): #156 step 2 (0aaa571), #143 and #145 are in it.
+- **#157 drives on main as 8fa15a1 (D157.2), UNVERIFIED** in Unreal: camera file `157-drives.json` (3 cameras, as
+  given on the build). `M_drive` is new in nursery-lane's roads.glb (only the first slice has cars).
+- **#158 hedges (da718b9, D158.2): QUICK-VERIFIED on f9847c4** (1deee90). Unreal asks (#158, 7690390161): merge
+  hedges.glb's 820 meshes (one a hedge) into a few a region (e.g. one per 150 m cell): they took ~14 of the -Quick's
+  27 import minutes. A look question too: from 30 m up the shrub polygons are flat-topped, straight-sided blocks.
 
-## Done this session (26, 2026-12-14)
-- **#158 hedges, da718b9 (D158.2):** `hedges.py` (new), the input `veg_tops_2020.tif` (step 1, point_classes.py) in
-  all 11 regions' shared cache and the CI seed (republished, 165.3 MB), `files.hedges` in build.py, M_hedge's
-  stand-in in textures.py (agreed with textures). World: 1.91 M triangles (+24 %), ~87 MB, 821 meshes; nursery-lane
-  776 pieces, 1.08 ha, 97k. Seams: owner-read rasters, each region cuts its neighbours' pieces (`beyond`), all 20
-  pairs meet (built test over every pair). Gate: 11 of 11 built in 13.3 min, 2389 passed in 17 min, then unreal's
-  2f324e3 landed in the turn: rebased, its 3 test files + hedges + pipeline re-run (298 passed). Review: FAIL (B1: the
-  seam test told walls by their normal), then PASS-WITH-NOTES (notes fixed: walls' tiles tested, 4/4 mutants killed).
-  Comment 7688624639 (numbers, unreal's camera notes, 3 drive cars partly in hedges). Preview pairs:
-  `scratchpad\town-s26\render\after2\pairs\{front-hedges,garden-hedges-above,seam-hedge,seam-hedge-south}.jpg`.
-- **#170 filed:** hedges on 25 front steps, in front of ~317 doors, gates closed (gaps under ~1 m).
-- Asked on #158: sawmill-901 (`59-sawmill-close.json`) has its eye in a hedge and is moved by `cameras.py`, so its
-  pair is not like for like: unreal's or buildings' call.
+## Done this session (27, 2026-12-14)
+- **#157 drives, 8fa15a1 (D157.2):** `streets.drive_mesh`/`drive_lift` (on the ground's triangles, the edge at the
+  pavement's drawn top read 2 cm inside it, 0.03 m a metre in, skirt, world-phase UVs), `textures.SPECS["drive"]`
+  (town's stand-in, the footway's procedural asphalt; textures to pick), `hedges.build`'s third value (the cover,
+  pieces as found + COVER_M), `cars.place(hedges=)` (buildings' file: one argument, one line), build.py (place,
+  draw, place again on the drawn drive; `counts.drives_m2` only where drawn). nursery-lane: cars in a hedge 3 -> 0,
+  drives 9 -> 8, drive cars 12 -> 8, kerb 3 -> 6, unplaced 2 -> 3; mouths flush (572/572 within 1.3 mm). Chose
+  drives yield to hedges (measured both ways; seam-robust), not hedges to drives. Review rv157 PASS-WITH-NOTES, all
+  fixed (an 8.4 cm lip at one mouth; car height; two mutants; drives_m2 in every manifest). 25/25 mutants killed.
+  Gate: 11 of 11 in 18.1 min (--jobs 2, beside the -Quick's Unreal step), 2435 passed in 16 min. Took D157.2 (landed
+  first; buildings' stance becomes D157.3, posted). Previews: `scratchpad\town-s27\render\c_after\pairs\*.jpg` (car
+  boxes), `f_after\pairs\*.jpg`, `e2c\drive-from-the-lane.png`.
+- The hedges' seam test skips a stale pair (unreal's ask on #158, answered).
 
 ## Next
-1. **#157 drives** (before the context field: 3 of Nursery Lane's 12 drive cars stand partly in a hedge, 0.35-2.5
-   m^2, until drives are drawn and kept clear). `cars.drives(...) -> list[Polygon]` (BNG; buildings' function, ask
-   on #157 if not there) passed by build.py to the street meshes: a layer of its own in roads.glb, private ground
-   (not public, not footway: doors and kerbs do not read it as street); trunks and hedges keep off it (`clear`).
-   Textures pick the material. Measure with `scratchpad\town-s26\carhedge.py build` (cars in hedges: 0 wanted).
-2. **#158 the trees' context field** in `trees.json`, on `ground.Ground.cover_at(e, n)` (on main): street (within a
-   few m of a carriageway or pavement edge, from the plan), riverside (near `water.outline`), woods (a dense canopy
-   cluster), garden (cover inside a house's plot); measure the shares per region before choosing distances; textures
-   build the context prototypes on it (their step 2).
-3. From the -Full on 2b2437b: budletts' village hall flags end on a diagonal across the footway at the hall's corner
-   (#147's trade flags: end them square to the kerb); a grass wedge at a side road's corner where the fill meets the
-   footway (`148-trade-shopfronts-e29ad25` view 05). Then #167, #144, #150, #43, #134, #32.
+1. **Hedges' meshes merged** (unreal's ask above): a few a region, by cell; every hedges.glb changes once.
+2. **#158 the trees' context field**, on `ground.Ground.cover_at(e, n)`: street (within a few m of a carriageway or
+   pavement, the plan), riverside (near `water.outline`), woods (cover wood / dense canopy), garden (town lawn);
+   perhaps field (countryside, meadow): measure the shares per region first. **The importer unpacks trees.json's
+   rows by position** (`x, y, z, h, r, _, yaw = row`, `vuckfield_ue/__init__.py` ~685): an 8th field breaks it. Put
+   the context beside the rows (`"contexts": [names]`, `"context": [ints]`) or ask unreal on #158 to read by field.
+3. From the -Full on 2b2437b: budletts' village hall flags end on a diagonal (they end along the post office's
+   reach, SHOP_REACH_M mitred, parallel to its north wall, 9.5 degrees off square to the footway; plot
+   `scratchpad\town-s27\hall_flags.png`, script `hallplot.py`): end the flags square to the kerb. A grass wedge at a
+   side road's corner (`148-trade-shopfronts-e29ad25` view 05, town-centre). Then #167, #144, #150, #43, #134, #32.
 
 ## Blocked / waiting on user
-- Owner asks: #132 (Budletts: A272 shelf, sawmill door, bbox), #115, #42, #116, #117, #120.
-- An Unreal check of `158-hedges.json` (da718b9); the owner's look at the hedges (back gardens fill with shrubs).
-- wip branches: the hedges' three (merged in da718b9) deleted; the 13 older `wip/town-*` wait on #118.
+- Owner asks: #132 (Budletts: A272 shelf, sawmill door, bbox), #115, #42, #116, #117, #120; hedges' look (#158).
+- An Unreal check of `157-drives.json` (8fa15a1).
+- wip branches: `wip/town-157-drives` deleted (merged); the 13 older `wip/town-*` wait on #118.
