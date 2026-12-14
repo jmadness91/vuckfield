@@ -9,6 +9,68 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-14 10:45-11:26, -Full on 5a70592 (the pause's -Full again, with unreal's #175 fix 5a70592; carries everything below on 7fada0e): AUTOMATION PASS
+- 39.9 min, by phase:
+  - pipeline 0.5: nothing rebuilt (7fada0e's run built all 11 and nothing changed since).
+  - befores: none shot; the 7fada0e run's were kept.
+  - levels + world 12.3, 10:45:54-10:58:11 (9.6 on 2b2437b): 11 region levels at 34-105 s each (town-centre 105),
+    then the world in 21 s. `imports: 183 imported, 182 reused`: 44 more files than 2b2437b's 139 (hedges, crowns).
+  - shots 4.2: 102 region views and 42 world views. Afters 0.5; #128's diagnostic 0.1.
+  - walks 21.9, 11:03:09-11:25:04: the regions' 11.5, the world's 10.3 (2b2437b: 21.9, the same).
+  - selftest, quit, record, reports and the prune 0.8.
+- **The Unreal step: 39.4 min** (2b2437b: 35.6). D108.12's clean baseline: every lane was parked. The +3.8 min is
+  in levels + world (+2.7, more files to import) and shots (+0.2); the walks are unchanged.
+- PC at launch (10:45, `Win32_Process`): no Python job, no other editor, no Blender.
+- **#175 verified:** M_Water was rebuilt over its saved asset and compiled. The 8 regions with flowing water pass
+  "flowing water drawn with M_Water", and every region's map check passes (budletts and forge-rise included).
+  - M_Water logged 4 compile warnings at 10:46:14, during its rebuild: the material is still Single Layer Water
+    while it is empty. Cosmetic: set the shading model to Default Lit before clearing (next session).
+- **#157:** "every parked car drawn on its ground": 36 of 36 (wheels stance), worst 0.1 cm.
+  - Parts: 74 paint, 36 glass, 144 tyres, as wanted.
+  - Every walk passed, including the 8 past kerb car 8.
+- **#168:** `testing tools: PASS (36 checks)`; the level's stamp reads `commit=5a70592`.
+- **#158's merged hedges:** 141 s of import slots over 11 regions, against 747 s for f9847c4's 820 meshes (5.3x).
+- `pruned 93 earlier import folders (2159 files, 1069 MB) in 2.2 s`.
+- Diff `reports\full-5a70592\` against 2b2437b: 132 of 144 views changed by over 1.0 %.
+  - New bytes since 2b2437b, 59 files: hedges.glb, terrain.glb (#159's TEXCOORD_1), the 8 crowns and trees.json in
+    all 11; buildings.glb in 8; water.glb in 8; nursery-lane's roads.glb (drives) and cars.json.
+  - Explained like the quick's: hedges (new in all 11), leaf cards (every region), ripples. Then cars and drives
+    (nursery-lane) and storeys (#153).
+  - The world views match f9847c4's quick (both against 2b2437b) within 0.27 % but one:
+    forge-rise--seam-north-the-smithy, 10.8 -> 30.4 %, a building on the corner whose storeys moved (#153). Its
+    region twin reads 29.6 %.
+  - budletts/pig-and-butcher (26.4 %): the dark smear in the pub's roof valley is in the region level too, so it is
+    not a join artefact. New since 2b2437b, so hedges or leaf cards are the suspects. An experiment (hide the hedges,
+    distance fields off) is next session's.
+- Pairs, judged in each captions.txt, in `c:\source\vuckfield-unreal\unreal\Saved\Vuckfield\pairs\`:
+  - `157-parked-cars-5a70592`: as meant. 04 the kerb row, 01 the car park, 05 a car on a sloping drive.
+    CHECK for town: the car park's bays are grass, so the cars stand on lawn.
+  - `157-drives-5a70592`: as meant. 01 from 15 m up, 02 a drive flush at its mouth.
+  - `153-storeys-over-ground-5a70592`: 02 as meant. CHECKs for buildings:
+    - 08's first-floor row sits under a wide blank band.
+    - 01 shows three rows, not the caption's four.
+    - 03, 05, 06 and 07 show no visible change (0.56-0.96 %): 05 has two rows before and after.
+  - `159-grass-channel-5a70592`: 0.00 % in all three, as meant.
+
+## 2026-12-14 09:46-10:32, -Full on 7fada0e (everything since f9847c4's quick: #157 cars e8f84b3 D157.4, drives 8fa15a1 D157.2, wheel plane af55dac D157.3, junction mouths f8d9069 D157.5; #153 storeys 76cdee3 D153.1; #158 hedges merged d575116 D158.3 and trees' context feffef9 D158.4; #159's grass channel 10a17d5 D159.1): AUTOMATION FAIL (#175)
+- budletts FAIL: `water on M_Water`: `M_Water does not compile: ['The material can contain only one Single Layer
+  Water Material node']`.
+  - UE 5.8's `delete_all_material_expressions` leaves (n - 1) // 2 of n nodes, so the rebuild kept the last
+    build's water output (#175).
+  - forge-rise FAIL, `M_water does not use T_water_N`: its map check ran against budletts' broken M_Water in
+    memory, a knock-on.
+  - Everything else passed: the 9 other levels, the world, 42 of 42 views, every walk, the cars check and the
+    testing tools.
+  - The fix, 5a70592 (`vuckfield_ue/materials.py`): review rv175 PASS-WITH-NOTES, all fixed; mutants 13 of 13.
+    The run above re-ran it.
+- 46.3 min, by phase:
+  - pipeline 13.0: all 11 rebuilt at `-Jobs 4` (town-centre 744 s, the others 23-285 s). 8 regions were
+    pre-imported during it.
+  - befores 0.6: 19 cameras of four files.
+  - levels + world 6.6, 09:58:40-10:05:17. Shots 4.0, afters 0.5, walks 21.9.
+  - hedges' import slots: 218 s over 11 regions (747 s on f9847c4).
+- PC at launch (09:46): only the coordinator's docs pytest (main checkout, ~25 s).
+
 ## 2026-12-14 06:20-06:55, -Quick on f9847c4 (textures' #158 leaf cards 302ce38 D158.1 and #156 T_water_N 31f65af D156.4; town's #158 hedges da718b9 D158.2; unreal's be18542..2f324e3 and D168.2 41d8219..eaaa193): AUTOMATION PASS, QUICK-VERIFIED
 - 34.5 min (17.8 on e29ad25), by phase:
   - befores 0.4: 13 cameras of three files, 06:21:35-06:21:56, the editor up from 06:20:22.

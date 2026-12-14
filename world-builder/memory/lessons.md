@@ -1568,3 +1568,18 @@ one run); "a D number is not yours until it is on main" (D108.1).
   (pushq.py, D108.12).
 - 2026-12-14 (unreal, s26): I wrote heredoc Python edits twice this session, despite the rule. Neither held a
   backslash, so no harm was done.
+- 2026-12-14 (unreal, s27, #175): an engine call's name is not its effect. M_Water's build ran
+  `delete_all_material_expressions` and then built the graph "from nothing". In UE 5.8 that call deletes from the
+  list it walks, so it leaves (n - 1) // 2 of n nodes (MaterialEditingLibrary.cpp, 1 minute to read).
+  - It passed two runs because of the nodes' order. Then TileM (be18542) changed the graph, and the pause's -Full
+    failed with two water outputs. Cost: that -Full (46 min), the fix and its review (~60 min), and the re-run.
+  - Assert the postcondition you rely on (`get_num_material_expressions == 0`) where a library call promises it.
+    M_Foliage had carried unlinked old nodes unnoticed since its first rebuild.
+- 2026-12-14 (unreal, s27, #175): before positing a second cause for a second failure in the same seconds, read the
+  order of its steps.
+  - I blamed forge-rise's missing T_water_N on the shaders still compiling, from the clock. The reviewer read
+    forge-rise's report: its map check ran before its own `build()`, against budletts' broken M_Water. It was a
+    knock-on. The wait I added stays only as a guard.
+  - A fake that models an engine bug must model it exactly. My `nodes[1::2]` made M_Car look as if it kept orphans;
+    the engine empties its 2 nodes in one call. That made a claim false, and a mutant survived under the exact model.
+  - Bound every loop a fake drives (a delete counter), not only the stuck path: two of the reviewer's mutants hung.
