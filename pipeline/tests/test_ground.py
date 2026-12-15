@@ -1000,12 +1000,13 @@ def test_wear_colours_a_footway_in_patches_of_its_own():
     assert abs(np.corrcoef(c[:, 0].astype(float), road)[0, 1]) < 0.3  # its own patches
 
 
-@pytest.mark.parametrize("name", ["tarmac", "footway", "paving", "path"])
+@pytest.mark.parametrize("name", ["tarmac", "footway", "paving", "path", "drive"])
 def test_the_tarmac_is_its_photograph_at_the_photographs_own_scale_flattened(name, tmp_path, monkeypatch):
     """The tarmac drawn from its set (as photos.KINDS has it, on a synthetic photograph): stripes 0.25 m apart across
     and 0.4 m apart up the photograph are as far apart on the road (the tile, its UVs and the set's size agree), a
     blotch wider than the flattening is gone and the stripes are not, and the mean is TARMAC_MEAN. And so are the
-    paved surfaces (#127 step 2), each at its own mean; the kerb is drawn in the flags' company."""
+    paved surfaces (#127 step 2) and the drive's pavers (#172, rv172), each at its own mean; the kerb is drawn in the
+    flags' company."""
     import dataclasses
     import hashlib
 
@@ -1061,7 +1062,7 @@ def test_the_tarmac_is_its_photograph_at_the_photographs_own_scale_flattened(nam
     assert wide.std() / luma.mean() < 0.03  # the blotch (0.5 deep) is gone
     assert np.allclose(_lin(a.reshape(-1, 3) * 255).mean(axis=0), _lin(kind.colour), rtol=0.02)
     assert kind.colour == {"tarmac": photos.TARMAC_MEAN, "footway": photos.FOOTWAY_MEAN, "paving": photos.PAVING_MEAN,
-                           "path": photos.PATH_MEAN}[name]
+                           "path": photos.PATH_MEAN, "drive": photos.DRIVE_MEAN}[name]
 
 
 def test_the_procedural_tarmac_has_the_photographs_mean(monkeypatch):

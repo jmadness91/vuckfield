@@ -753,6 +753,81 @@ def test_each_paved_piece_has_a_material_drawn_at_its_photographs_scale(monkeypa
     assert face[dark].mean() < 0.45 * face[~dark].mean()
 
 
+DRIVE_SET = "ambientcg-PavingStones118"
+
+
+def test_the_drive_wears_red_clay_pavers_at_their_photographs_scale():
+    """#172 (D172.1), named here: a house's drive is red clay pavers in a herringbone, ambientCG PavingStones118 at its
+    own 1.75 m (175 x 58 mm a paver), its mean a redder, darker clay than photographed (about the footway's lightness),
+    flattened as the flags are, with their share of the occlusion; the drive's UVs are scaled by that tile."""
+    k = photos.KINDS["drive"]
+    assert (k.set_id, k.courses, k.course_m, k.size_m, k.colour, k.roughness, k.joints, k.ao, k.paint, k.flatten_m) == (
+        DRIVE_SET, None, None, (1.75, 1.75), (126, 80, 64), 0.85, False, 0.6, 0.0, 0.15)
+    assert photos.DRIVE_MEAN == (126, 80, 64)
+    lum = np.array([0.2126, 0.7152, 0.0722])
+    assert abs(lum @ photos.DRIVE_MEAN - lum @ photos.FOOTWAY_MEAN) < 5
+    assert meshes._tile("drive") == textures.FLAT["drive"] == textures.DRIVE_TILE_M == 1.75
+    assert textures.SPECS["drive"] == textures.Spec(1.75, 0.85)
+    assert textures._wall_kinds("drive") == ("drive",)
+    s = photos.SETS[DRIVE_SET]
+    assert (s.source, s.asset, s.licence) == ("ambientcg", "PavingStones118", "CC0 1.0")
+    assert {r: p for r, _, p in s.files} == {
+        "color": "1500d9841f174b8171d5af3d8fb5bf2f2162044df17733a66985c9f8f4f11996",
+        "normal": "124c567cf8b0dfd52b9ef836c02425106cb49f902b786dfc4c76f95ce7aeb6f2",
+        "roughness": "43351a10f2ef97c27d37fb1f6e5897b99c055525ea34b97adbae570c7667a1c5",
+        "ao": "6da8fd3373c56a9e1bd6a365ac945051d646bc452f5f1295d1175189fe35a3fd"}
+
+
+def test_without_its_set_the_drive_is_pavers_in_stretcher_bond_at_their_mean(monkeypatch):
+    """Without the set (CI) the drive is procedural: DRIVE_COURSES courses of DRIVE_UNITS pavers a tile (175 x 58 mm),
+    each course half a paver along from the last, a joint round every paver, at the photographed pavers' mean (a build
+    without the set draws the drive's colour)."""
+    monkeypatch.setenv("VUCKFIELD_PHOTOS", "0")
+    textures.clear_caches()
+    try:
+        assert textures.source("drive") == "procedural"
+        img = np.asarray(textures.image("drive"), float)
+    finally:
+        textures.clear_caches()
+    assert (textures.DRIVE_COURSES, textures.DRIVE_UNITS) == (30, 10)
+    assert np.allclose(img.reshape(-1, 3).mean(axis=0), photos.DRIVE_MEAN, atol=0.51)
+    joint = img[..., 0] - img[..., 1] < 17  # the joints' grey (red - green 5-7) against the clay's red (38-54)
+    bed = joint.mean(axis=1) > 0.5
+    starts = np.flatnonzero(bed & ~np.roll(bed, 1))
+    assert len(starts) == 30
+    perpends = []
+    for a, b in zip(starts, np.roll(starts, -1)):
+        row = joint[(a + (b - a) % len(bed) // 2) % len(bed)]  # a row across the middle of the course
+        cols = np.flatnonzero(row & ~np.roll(row, 1))
+        assert len(cols) == 10
+        perpends.append(cols[0] % (img.shape[1] / 10))
+    unit = img.shape[1] / 10
+    steps = np.abs((np.diff(perpends) + unit / 2) % unit - unit / 2)  # how far along each course is from the last
+    assert np.allclose(steps, unit / 2, atol=1.01)
+
+
+def test_the_drive_is_its_photograph_when_the_set_is_there():
+    """With the set in the cache, the drive is drawn from it: its source in the manifest is the set, its colour at
+    DRIVE_MEAN (in linear light, where Kind.colour pulls it), its relief and joints from the set's normal and occlusion
+    maps."""
+    if not photos.available(DRIVE_SET):
+        pytest.skip("the drive's set is not in the cache")
+    textures.clear_caches()
+    try:
+        assert textures.source("drive") == "ambientcg:PavingStones118"
+        assert textures.sources()["drive"] == "ambientcg:PavingStones118"
+        base, nrm, rough, occ, _ = (np.asarray(m, float) for m in textures._photo_arrays("drive"))
+    finally:
+        textures.clear_caches()
+    assert base.shape[:2] == (textures.PHOTO_PX, textures.PHOTO_PX)
+    lin = photos._srgb_to_linear(base / 255).reshape(-1, 3).mean(axis=0)
+    assert np.allclose(lin, photos._srgb_to_linear(np.array(photos.DRIVE_MEAN, np.float32) / 255), rtol=0.005)
+    assert nrm[..., :2].std() > 0.02 and occ.min() < 0.9 < occ.mean() < 1.0
+    ao = float(photos.load(DRIVE_SET, "ao").mean())  # 0.93: kept at 0.6 of its depth, 0.96 (rv172: all of it, 0.93)
+    assert abs((1 - occ.mean()) - 0.6 * (1 - ao)) < 0.01
+    assert abs(rough.mean() - 0.85) < 0.02
+
+
 def _upright_kerb():
     """The kerb's maps upright (row 0 the kerb's top), with each row's metres down and each column's metres along."""
     base, nrm, rough, occ, _ = textures._kerb(*textures.KERB_PX)
