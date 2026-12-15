@@ -823,6 +823,8 @@ def test_the_drive_is_its_photograph_when_the_set_is_there():
     lin = photos._srgb_to_linear(base / 255).reshape(-1, 3).mean(axis=0)
     assert np.allclose(lin, photos._srgb_to_linear(np.array(photos.DRIVE_MEAN, np.float32) / 255), rtol=0.005)
     assert nrm[..., :2].std() > 0.02 and occ.min() < 0.9 < occ.mean() < 1.0
+    ao = float(photos.load(DRIVE_SET, "ao").mean())  # 0.93: kept at 0.6 of its depth, 0.96 (rv172: all of it, 0.93)
+    assert abs((1 - occ.mean()) - 0.6 * (1 - ao)) < 0.01
     assert abs(rough.mean() - 0.85) < 0.02
 
 

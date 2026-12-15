@@ -6,20 +6,20 @@
     {
       "id": "drive-from-the-lane",
       "from": "547612,119600,1.7",
-      "look": "547618.5,119605.5,0.3",
-      "note": "nursery-lane: 174-drive-tops' view from the pavement south of it: a drive off the pavement up to the house, pavers where it was grey asphalt the same as the pavement"
+      "look": "547614.2,119605.6,0.1",
+      "note": "nursery-lane: 174-drive-tops' view from the pavement south of it, aimed at the drive's mouth short of its car (547617.1 119606.3): pavers where it was grey asphalt the same as the pavement"
     },
     {
       "id": "van-drive-low",
       "from": "547611.5,119630.6,1.0",
-      "look": "547607.0,119631.1,0.5",
-      "note": "nursery-lane: low, from Nursery Lane across the pavement onto the van's drive (547605.0 119631.1): the herringbone close up, its pavers' size against the pavement's kerb units"
+      "look": "547608.3,119631.1,0.0",
+      "note": "nursery-lane: low, from Nursery Lane across the pavement onto the van's drive, aimed at the pavers between the pavement and the van (547605.0 119631.1): the herringbone close up, its pavers' size against the pavement's kerb units"
     },
     {
       "id": "drives-up-the-lane",
-      "from": "547612,119585,1.7",
+      "from": "547612,119585,2.7",
       "look": "547606,119640,0.3",
-      "note": "nursery-lane: up Nursery Lane at eye height: the drives along the west side told from the pavement by colour, not by an edge alone"
+      "note": "nursery-lane: up Nursery Lane from 2.7 m, over the cars at the kerb: the drives along the west side told from the pavement by colour, not by an edge alone"
     },
     {
       "id": "drives-from-the-air",
