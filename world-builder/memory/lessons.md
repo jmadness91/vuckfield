@@ -1392,6 +1392,15 @@ one run); "a D number is not yours until it is on main" (D108.1).
   I took the turn at 15:07 for a 15:35 -Quick anyway. The build (the new set made all 11 stale by data) fit; the
   full pytest could not, and two reviewed items waited for session 20. Count the gate back from the check's launch
   before joining; if it does not fit, gate-build in the check's Unreal step instead.
+- 2026-12-15 (textures, s20): another lane's WIP shows your rebase's conflicts before its push lands. While I waited
+  43 min for town's #177 turn, `git diff $(git merge-base origin/main origin/wip/town-177) origin/wip/town-177 --
+  <my files>` (its own changes; a plain diff against main showed 21 files, from its stale base) showed both
+  conflicts to come: the grass's bare set in build.py, and FLAT, SPECS and `_make` in textures.py. At the turn they
+  took ~3 min, decided in advance.
+- 2026-12-15 (textures, s20): a camera clear at review can be blocked by another lane's push. After the rebase onto
+  #177 a parked car stood 45 m along `172-drive-pavers`' drives-up-the-lane line (MOVED, swung 10 deg). Run
+  `cameras.py check` again on the gate's build, not only at review. A script that writes variants of one shot to
+  scratch and checks each (`camtry.py`, six variants in under a minute) found a clear one at once.
 
 ## Unreal
 
