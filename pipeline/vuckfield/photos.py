@@ -237,9 +237,11 @@ TARMAC_MEAN = (84, 84, 83)
 FOOTWAY_MEAN = (92, 92, 90)
 PAVING_MEAN = (150, 146, 138)
 PATH_MEAN = (126, 110, 84)
-# A drive's pavers (sRGB, #172): the photograph's own mean (PavingStones118's colour map, 146.7, 112.5, 93.4), a
-# weathered red clay; the procedural drive is drawn at it, so a build without the set draws its colour.
-DRIVE_MEAN = (147, 113, 93)
+# A drive's pavers (sRGB, #172): a weathered red clay, about as light as the footway beside it. The photograph's own
+# mean (PavingStones118's colour map: 150, 115, 96 in linear light, where Kind.colour pulls it) drew the drives pale
+# salmon in sun, lighter than the pavement and the brick houses behind them (Blender pairs); the procedural drive is
+# drawn at it too, so a build without the set draws its colour.
+DRIVE_MEAN = (126, 80, 64)
 
 KINDS = {
     # Bricks a warm red-orange like Uckfield's stock brick, the photograph's wide lime joints a little darker (its
@@ -291,9 +293,10 @@ KINDS = {
                    paint=0.5, flatten_m=0.15),
     "path": Kind("polyhaven-gravel_ground_01", None, None, (3.0, 3.0), PATH_MEAN, 0.95, False, ao=0.5,
                  flatten_m=0.08),
-    # A house's drive (#172): the herringbone pavers at the set's own 1.75 m, their mean as photographed (DRIVE_MEAN),
-    # flattened as the flags are (each paver keeps its own tone: they are under 0.3 m; the moss's and the stains'
-    # patches go, which would repeat every 1.75 m down a drive), with the flags' share of their occlusion (the joints).
+    # A house's drive (#172): the herringbone pavers at the set's own 1.75 m, their mean DRIVE_MEAN (a redder, darker
+    # clay than photographed, one gain over the tile), flattened as the flags are (each paver keeps its own tone: they
+    # are under 0.3 m; the moss's and the stains' patches go, which would repeat every 1.75 m down a drive), with the
+    # flags' share of their occlusion (the joints).
     "drive": Kind("ambientcg-PavingStones118", None, None, (1.75, 1.75), DRIVE_MEAN, 0.85, False, ao=0.6,
                   flatten_m=0.15),
     # Foliage (#158): the photographed pieces the crown cards' sprays are laid from (textures.py, `cutouts` here);

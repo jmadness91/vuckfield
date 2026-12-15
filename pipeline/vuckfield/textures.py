@@ -403,7 +403,7 @@ def _make(name: str) -> np.ndarray:
     if name == "footway":  # as the tarmac: its photograph's mean, so its wear draws the same without the set
         return _mean_to(_colour(photos.FOOTWAY_MEAN, _fbm(23, octaves=(16, 64, 128), gains=(0.3, 0.4, 0.3)), 0.3),
                         photos.FOOTWAY_MEAN)
-    if name == "drive":  # pavers in stretcher bond, 1 px joints (7 mm), at the photograph's mean
+    if name == "drive":  # pavers in stretcher bond, 1 px joints (7 mm), at the photographed pavers' mean
         return _mean_to(_courses(DRIVE_COURSES, DRIVE_UNITS, 1, photos.DRIVE_MEAN, (96, 90, 80), 181),
                         photos.DRIVE_MEAN)
     if name == "paving":   # 450 mm flags, 6 x 6 per tile
