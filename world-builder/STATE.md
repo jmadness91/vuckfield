@@ -1,6 +1,6 @@
 # Vuckfield state
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 Shared index (D31). Four lanes (D70) build in parallel, one Claude Code session each in its own worktree, run by a
 coordinator session on `c:\source\vuckfield` (main; skill `coordinate`). Each lane's own state (Now / Done / Next /
@@ -42,17 +42,15 @@ Run by the unreal lane only, at the coordinator's call, in tiers (D89): 1 the co
 `-Quick` per batch (world level only; QUICK-VERIFIED); 3 `-Full` daily (and whenever `unreal/` changes). Cameras
 for each visual change: `world-builder\cameras\<issue>-<slug>.json`, committed with it; the next check pairs them.
 Every run, with phase times and pair folders: `world-builder/memory/unreal-checks.md`.
-- Last run: 2026-12-15 12:40-13:23, **-Full on 7f5a5d2**, the opening full. It carried unreal's #176 (virtual
-  shadow maps off, D176.1) and buildings' re-aimed #153 cameras.
-  - **AUTOMATION PASS**, 43.3 min: pipeline 0.5, befores 0.3, levels + world 15.2, shots 4.2, afters 0.4, walks 21.9.
-  - **D108.12's trial under load: kept.** The Unreal step took 42.8 min against 39.4 clean (limit 43.3). The +3.4
-    is all in levels + world, with up to four region builds beside the imports (town at --jobs 2 as the push
-    turn's holder, buildings and textures at --jobs 1); the shots and walks did not move.
-  - #176: 0 of 144 views changed over 1.0 % against 5a70592; nothing drawn changed.
-  - Pairs: `pairs\{176-shadows-sm5,153-storeys-over-ground}-7f5a5d2\`.
-- Before it: 2026-12-14 10:45-11:26, **-Full on 5a70592: PASS**, 39.9 min, D108.12's clean baseline.
-- **Main is verified up to 7f5a5d2** (full). The next full is due by 12:40 on 2026-12-16, or whenever `unreal/`
-  changes.
+- Last run: 2026-12-15 15:35-15:49, **-Quick on 3d87dc9**. It carried town's #174 (drive tops), textures' #171
+  (recreation grounds are lawn, D171.1) and buildings' D157.6 (wheel points at the axles).
+  - **AUTOMATION PASS (quick-verified)**, 14.6 min: befores 0.5, pipeline 12.2 (all 11 rebuilt, pre-imports beside
+    it), shots 1.0, afters 0.4, walk and selftest 0.3. 0 of 42 views changed over 1.0 % against 7f5a5d2.
+  - Pairs: `pairs\{157-wheel-points,171-recreation-grounds,174-drive-tops}-3d87dc9\`, all PASS as meant; 171's 05 a
+    CHECK for textures.
+- Before it: 2026-12-15 12:40-13:23, **-Full on 7f5a5d2: PASS**, 43.3 min (D108.12's trial under load: kept).
+- **Main is verified up to 3d87dc9** (quick; full up to 7f5a5d2). The next full is due by 12:40 on 2026-12-16, or
+  whenever `unreal/` changes.
 
 ## Owner asks
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label

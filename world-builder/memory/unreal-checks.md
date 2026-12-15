@@ -9,6 +9,27 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-15 15:35-15:49, -Quick on 3d87dc9 (town's #174 drive tops, textures' #171 D171.1, buildings' #157 D157.6 3203bdd): AUTOMATION PASS
+- 14.6 min, by phase (the run's own split; the Unreal step started with the pipeline):
+  - befores 0.5, 15:36:07-15:36:38: 15 cameras (157-wheel-points 4, 171-recreation-grounds 8, 174-drive-tops 3) on
+    the world level as verified on 7f5a5d2.
+  - pipeline 12.2 (11.7 building): all 11 rebuilt (code), 4 at a time; town-centre 699 s, ringles-cross 288,
+    west-park 184, new-town 124, budletts 118. The pre-imports ran beside it, 15:39:09-15:43:38 (10 regions).
+  - world level 15:47:36 (`world: PASS - 11 regions in place`); `imports: 15 imported, 241 reused`.
+  - shots 1.0 (42 world views), afters 0.4, #128's diagnostic 0.0, smoke walk and selftest 0.3; done 15:49:37.
+- 0 of 42 views changed by more than 1.0 % against 7f5a5d2. #168: testing tools attached and passed.
+- The load (`sample_jobs.ps1` every 2 min): CPU 3 % at launch (textures' `pushq.py wait`, buildings' roof_report);
+  97-100 % through the pipeline's four builds, 25-62 % after. In the Unreal step: town's full pytest (the push turn's
+  holder, #177) and buildings' `build all --jobs 1`.
+- Pairs (each judged in its captions.txt):
+  - `157-wheel-points-3d87dc9\`: PASS; 02 the van level on its drive behind a flush mouth.
+  - `171-recreation-grounds-3d87dc9\`: PASS; 03 Victoria's path gravel to asphalt, 08 Harlands' pasture to lawn.
+    05 a CHECK for textures (the wood floor in view still litter; the camera MOVED 10 degrees off its target).
+  - `174-drive-tops-3d87dc9\`: PASS; 02 the drive on one line from the pavement, the van level on it.
+- Tyres on this build (unreal's `tyres.py`, the stand-ins at D157.6's wheel points, `cameras.Scene` with the landmark
+  roads as ground): drive within 2.6 cm, kerb 1.4, car park 7.5 (the twisted bay, #177). On Scene alone (landmark
+  roads solid) the kerb reads up to 4.3 cm.
+
 ## 2026-12-15 12:40-13:23, -Full on 7f5a5d2 (the opening -Full: unreal's #176 2048bfb D176.1, buildings' #153 cameras re-aimed a895c23; D108.12's trial under load): AUTOMATION PASS
 - 43.3 min, by phase (5a70592's clean run in brackets):
   - pipeline 0.5: nothing rebuilt (main's pipeline inputs unchanged since 5a70592). `new bytes since 5a70592: none`.
