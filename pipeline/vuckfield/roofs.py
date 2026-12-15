@@ -60,7 +60,9 @@ TRIM_FRACTION = 0.15       # refit without the worst 15% of samples (trees, chim
 LOCAL_SHIFT_M = 1.0        # per-building search radius for sampling (after the region-wide shift)
 REACH_COVER = 0.9          # D183.1: a search leaving the footprint under this share over raised ground, with best
 REACH_M = 3.0              # shifts on its edge, reaches this far (outlines.OFFSET_M) ...
-REACH_GAIN = 0.1           # ... and reads there if that covers this much more
+REACH_GAIN = 0.1           # ... and reads there if that covers this much more; not where the 1 m search covers under
+REACH_FROM = 0.5           # this: the LIDAR does not show the building at its outline (built since 2020 beside an
+                           # older roof: Sawmill Close's 0.29 and 0.32 reached the old sawmill's sheds 3-4 m off)
 LOCAL_BATCH = 200_000      # _local_offset reads the LIDAR for this many samples at once (shifts x points; ~2 MB each)
 HOUSE_SPREAD_M = 2.0       # a house whose roof spans more height than this is not flat
 HOUSE_TYPES = {"house", "detached", "semidetached_house", "terrace", "residential", "bungalow"}
@@ -814,9 +816,9 @@ def _local_offset(way: Way, dtm: Terrain, dsm: Terrain,
                   around: tuple[float, float] = (0.0, 0.0)) -> tuple[float, float]:
     """Small per-building shift that best puts the footprint over raised ground (centre of the
     plateau of equally good shifts, as in align.estimate_offset), within LOCAL_SHIFT_M of `around`.
-    D183.1: where that leaves the footprint under REACH_COVER over raised ground, and some of its best shifts lie on
-    the search's edge (the building stands further off), the search reaches REACH_M, and its plateau is taken if it
-    covers REACH_GAIN more (Maltmead Cottage's outline stands 2 m north of its building: 0.81 within 1 m, 0.98 at
+    D183.1: where that leaves the footprint under REACH_COVER over raised ground (and not under REACH_FROM: then the
+    LIDAR does not show the building there at all), and some of its best shifts lie on the search's edge (the building
+    stands further off), the search reaches REACH_M, and its plateau is taken if it covers REACH_GAIN more (Maltmead Cottage's outline stands 2 m north of its building: 0.81 within 1 m, 0.98 at
     (-1.62, -2.00); its lean-to and flat wing then fit as a gable)."""
     pts = footprint_samples(way, inset=0.5)
     if len(pts) < 6:
@@ -826,7 +828,7 @@ def _local_offset(way: Way, dtm: Terrain, dsm: Terrain,
     plateau = scores >= top - 0.02
     near = float(dxs[plateau].mean()), float(dys[plateau].mean())
     edge = np.maximum(np.abs(dxs - around[0]), np.abs(dys - around[1])) >= LOCAL_SHIFT_M - 1e-9
-    if top >= REACH_COVER or not (plateau & edge).any():
+    if top >= REACH_COVER or top < REACH_FROM or not (plateau & edge).any():
         return near
     dxs, dys, scores = _raised_shares(pts, dtm, dsm, around, REACH_M)
     far = scores.max()

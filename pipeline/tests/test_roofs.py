@@ -507,6 +507,7 @@ def test_a_home_standing_in_a_larger_building_the_point_cloud_saw_takes_the_defa
 
 
 SAWMILL = {1322256901: "", 1322256897: "Sawmill Close"}  # ridgewood: the two of Sawmill Close's nine it sees
+SAWMILL_UNSEEN = (1322256898, 1322256903)  # two it does not, 3-4 m from the sheds (D183.1's REACH_FROM)
 
 
 @regions.needs("ridgewood")
@@ -527,12 +528,19 @@ def test_ridgewoods_homes_standing_in_the_old_sawmills_sheds_take_the_default_ro
             "house", "2", street)
         args = (w, dtm, dsm, wid not in rr.UNSEEN["ridgewood"], rr.SHIFTS["ridgewood"].get(wid, (0.0, 0.0)),
                 rr.TOPS["ridgewood"])
-        alone = roofs.fit_roof(*args)
-        assert alone is not None and any(x.shape == "flat" for x in (alone.wings or (alone,))), wid
+        alone = roofs.fit_roof(*args)  # flat wings over part of the sheds; since D183.1 the sheds' roof read in full
+        assert alone is not None, wid
         shells = {}
         assert roofs.fit_roof(*args, shells, replaced=True) is None and shells == {"replaced": 1}, wid
     # tools/roof_report.py fits them as the build does
     assert not set(rr.region_roofs("ridgewood", [by_id[w] for w in SAWMILL], dtm, dsm, alone=True))
+    # D183.1: two of the seven it does not see stand 3-4 m from the sheds; the reach is not read for them (the 1 m
+    # search covers 0.29 and 0.32: under REACH_FROM), so they keep the default roof
+    for wid in SAWMILL_UNSEEN:
+        w = by_id[wid]
+        assert w.tags.get("addr:street") == "Sawmill Close"
+        assert roofs.fit_roof(w, dtm, dsm, wid not in rr.UNSEEN["ridgewood"],
+                              rr.SHIFTS["ridgewood"].get(wid, (0.0, 0.0)), rr.TOPS["ridgewood"]) is None, wid
     counts, old = _shell_counts("replaced")
     if "ridgewood" in old:
         pytest.skip("ridgewood built before D59.2's roof_shells.replaced: python -m vuckfield build changed")
@@ -676,6 +684,17 @@ def test_a_roof_whose_outline_stands_2_m_off_its_building_is_read_where_it_stand
         _, _, scores = roofs._raised_shares(pts, dtm, dsm, (0.0, 0.0), roofs.LOCAL_SHIFT_M)
         assert scores.max() < roofs.REACH_COVER and max(abs(near[0]), abs(near[1])) > 0.5
         assert roofs.fit_roof(osm_way, dtm, dsm) != roof
+    # a house the LIDAR does not show (built since 2020) beside an older roof 5.3 m off across it: the 1 m search covers
+    # under REACH_FROM, so the reach is not read and the house takes the default roof (as Sawmill Close's)
+    older = Way(8, {"building": "yes"}, list(affinity.translate(osm_way.polygon(), -2.65, 4.59).exterior.coords))
+    dtm, dsm, _ = _site(older, 2.6, shape="gabled", rise=2.4)
+    pts = footprint_samples(osm_way, inset=0.5)
+    _, _, scores = roofs._raised_shares(pts, dtm, dsm, (0.0, 0.0), roofs.LOCAL_SHIFT_M)
+    assert 0.3 < scores.max() < roofs.REACH_FROM
+    assert roofs.fit_roof(osm_way, dtm, dsm) is None
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(roofs, "REACH_FROM", 0.0)
+        assert roofs.fit_roof(osm_way, dtm, dsm) is not None  # the reach would read the older roof
     # 0.6 m off: the fit's own search finds it, and the reach is never read
     close = Way(7, {"building": "house"}, list(affinity.translate(osm_way.polygon(), 0.5, -0.35).exterior.coords))
     dtm, dsm, _ = _site(close, 2.6, shape="gabled", rise=2.4)
@@ -719,6 +738,9 @@ def test_the_reach_is_read_only_past_a_search_on_its_edge_under_its_cover_and_fo
     for gain, read in ((roofs.REACH_GAIN - 1e-6, False), (roofs.REACH_GAIN + 1e-6, True)):
         _scored(monkeypatch, lambda a, b: min(0.7, peak(1.0, 0.7)(a, b)) if abs(a) <= 1 else peak(2.5, 0.7 + gain)(a, b))
         assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0) if read else (1.0, 0.0)), gain
+    for low, read in ((roofs.REACH_FROM, True), (roofs.REACH_FROM - 1e-6, False)):  # the LIDAR shows it at its outline
+        _scored(monkeypatch, lambda a, b: min(low, peak(1.0, low)(a, b)) if abs(a) <= 1 else peak(2.5, 1.0)(a, b))
+        assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0) if read else (1.0, 0.0)), low
     top = 0.5  # covering exactly REACH_GAIN more: read
     _scored(monkeypatch, lambda a, b: min(top, peak(1.0, top)(a, b)) if abs(a) <= 1 else (
         peak(2.5, top + roofs.REACH_GAIN)(a, b)))
