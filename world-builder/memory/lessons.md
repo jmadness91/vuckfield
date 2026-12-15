@@ -989,6 +989,40 @@ one run); "a D number is not yours until it is on main" (D108.1).
   promote).** I ran one real-data test in a #174 scratch worktree with only nursery-lane built. The conftest began
   building the rest: 3 GB and 5 minutes before I stopped it, inside a check's window. Set `VUCKFIELD_TEST_BUILD=0` in
   any copy, every time, and put it in a reviewer's brief.
+- 2026-12-15 (buildings, s27, #183): a rule that widens where a building reads its data also reaches buildings that
+  had no data before. D183.1 lets a roof read the LIDAR up to 3 m from its outline. I measured it only on the roofs
+  that changed: 35 in town-centre, nearly all better. A whole-town `roof_report.py fit` before and after then showed
+  16 roofs fitted that had taken the default roof. They were houses built since 2020 (Sawmill Close, 7 Greenfields)
+  that now read the older roofs 3 m away. Count what newly qualifies as well as what changes, before review; here a
+  floor (REACH_FROM) stopped it. It cost a ~15-min archive build, stopped and redone.
+- 2026-12-15 (buildings, s27): never `rm -rf` an archive copy that holds a junction to the shared `data/cache`. Git
+  Bash removed only the link this time, and the cache was intact (checked file by file). A tool that follows the
+  junction would delete every lane's LIDAR and photo sets. Remove the junction first
+  (`(Get-Item <copy>\data\cache).Delete()` in PowerShell), then the copy.
+- 2026-12-15 (buildings, s27, #183): render a measure's worst case before writing it into a decision. D183.1's
+  measure named budletts 618008919 as its worst fit (rms 0.58 -> 0.98 m). I recorded it as "still a gable". One
+  render showed a steep gable 4 m over its neighbours: the reach had read the conifers behind the barn. The guard
+  (the reach must cover 0.9) took 20 minutes. But it came after the decision, the tests and the archive build, so
+  the build went stale a second time. The outliers of a measure are where its rule is wrong; look at them first.
+- 2026-12-15 (buildings, s27): in `cd copy && a && (b) & (c) & wait`, the `&` takes the whole `&&` list into the
+  background, so `(c)` ran in the shell's own folder, not the copy. There `python -m vuckfield` imported the venv's
+  editable install, and the build wrote into my worktree's `build/`, not the copy's. I caught it from a missing log
+  after 2 minutes. Put chains of builds in a script file that `cd`s and asserts `vuckfield.__file__` first.
+- 2026-12-15 (buildings, s27, #183): a measure taken on the building itself cannot see a rule reading its neighbour.
+  D183.1 moved where a roof reads the LIDAR. I judged it by rms against the LIDAR at the new read (70 better of 88)
+  and the point cloud's building share (none fell). A neighbour's roof is a building and fits well, so both looked
+  good while the review found 39 of 80 reads moved onto a touching neighbour's. Shops lost their shopfronts, a row's
+  roofs and walls stopped matching (#63's invariant), and a landmark changed. It was the lane's first lesson again:
+  a rule that moves one thing changes its neighbours. Measure what the rule moves against what is next to it
+  (overlap with the neighbours' reads), and compare the built glbs per building, every material. Review FAIL;
+  about 3 hours of measures, builds and review, and nothing pushed.
+- 2026-12-15 (buildings, s27, #183): `roof_report.py fit`'s JSON keeps eaves and ridges only for complex roofs'
+  wings, so comparing two runs misses a single roof whose heights change. I reported 80 changed roofs; the built
+  glbs had 119 buildings drawn differently. Count changes per building on the glbs (the reviewer's `glbcmp.py`,
+  `wip/buildings-s27-scripts`), and use roof_report only to say why.
+- 2026-12-15 (buildings, s27): a baseline copied from another build must keep every file. I copied only
+  buildings.glb, the manifest and a few more; the reviewer lost ~10 minutes to landmark buildings showing as
+  changed because the base had no landmark glbs. Copy the whole `build/regions/<id>/`.
 
 ## Textures
 
