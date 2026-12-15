@@ -5679,3 +5679,69 @@ Consequences: unreal's importer can read the wheel points from the manifest in p
 test can hold the tyres tighter. 0.03 m holds on the drives and kerbs on the ground as drawn, but not on Scene's ground
 at Nursery Lane's kerb (the landmark road), nor on the car park's twisted bay, which #177's hard standing may level.
 UNVERIFIED in Unreal until a check has run on it.
+## D177.1: A car park is drawn as hard standing (M_car_park), flush with its aisles, off the banks its outline runs over
+2026-12-15. #177. Town, the dress with textures (on #177). `streets.is_car_park`, `car_parks`, `steep`,
+`car_park_mesh` (and `_standing`, which `drive_mesh` now shares); `build.densified`; `build.py`; `textures.SPECS`,
+`FLAT` and `_make`, `photos.KINDS`, `ground.WORN` for `car_park`.
+- **Which:** every closed `amenity=parking` way not tagged `parking=underground`, `multi-storey` or `rooftop` and not a
+  building (`is_car_park`). In the town all 64 are `parking=surface` or untagged.
+- **Where:** their union, less what is drawn there or keeps it off:
+  - the street plan's carriageways (`roads_near`: the mapped aisles stay tarmac);
+  - its drawn paving (`drawn_near`: a band left undrawn for want of room, #85, is car park);
+  - every building, water and deck, the railway, the drives;
+  - the 2020 survey's hedges (`hedges.build`'s cover, as the bays keep off them, D157.2);
+  - the terrain triangles the survey (the ground before the streets shaped it) shows steeper than
+    `CAR_PARK_SLOPE_MAX` (30 %): there the outline runs up a bank or a wall. They are read on the shared 2 m grid as far
+    as `REACH_M` past the edge, so the bare set (#159) past a seam is what the neighbour draws.
+- **How:**
+  - On the ground's own triangles (`conform`), cut at the region's box. Its top is the ground + 0.03 m
+    (`CAR_PARK_LIFT_M`, the tarmac's), so it is flush with its aisles and under a pavement's own kerb (0.120 m median
+    where they meet).
+  - A skirt runs 0.05 m into the ground on every edge but the region's own, in `M_kerb` (3 cm shows).
+  - UVs are planar in the world's phase.
+- **What it wears** (textures, on #177): its aisles' tarmac, so neither texture nor wear steps where a bay meets an
+  aisle, until the textures lane parts them:
+  - `photos.KINDS["car_park"]` is the tarmac's `Kind` (ambientcg-Asphalt015, 2 m); `textures.FLAT`, `SPECS` and
+    `_make` give it the tarmac's tile and procedural stand-in;
+  - `ground.WORN["M_car_park"]` is the tarmac's wear (a function of place alone).
+  - It brings no new set and no new cache file. T_car_park is a second copy of T_tarmac's maps.
+- **When:** after the doors, steps, trees and the first `cars.place`. It reshapes no ground, so no door, kerb or step
+  moves. It is drawn before `car_ground`, so the cars in its bays stand on it (3 cm up). Its plan joins `bare` (#159).
+- **Seams:** the car parks' outlines are densified before the warp, as the roads' are (`build.densified`). So both
+  regions at a seam warp them alike, and each draws its side up to the line. Five pairs have one across their seam.
+- **Manifest:** `counts.car_parks_m2`, only where a region draws any (hempstead's counts are unchanged); every
+  manifest's `textures` gains `car_park`.
+
+Why: OSM maps a car park as an area and its aisles as service ways. Only the aisles were drawn, so the bays were town
+lawn: Highlands Car Park's 22 cars stood on grass (unreal's -Full on 5a70592, `157-parked-cars` 01).
+
+Measured on all 11 regions built from it (an archive copy) against main's build:
+- Car parks drawn: 5.46 ha of the 7.32 ha inside the boxes (town-centre 2.98, west-park 1.19, budletts 0.48,
+  harlands 0.36, new-town 0.13, nursery-lane 0.12, ringles-cross 0.08, forge-rise 0.07, ridgewood 0.04,
+  new-barn-lane 0.02).
+- Kept off: carriageways 1.45 ha, hedges 0.27, paving 0.08, banks 638 m², buildings 5 m².
+- Of the glbs, only roads.glb (M_car_park; M_kerb +129k triangles of edging) and terrain.glb's grass channel (11.8k
+  vertices now bare, none gaining grass) change. So do the manifests' `textures` and `build/textures/car_park-*` (T_tarmac's
+  maps, byte for byte). Nursery-lane's 22 bay cars rise 3.0 cm (ground_z) and do not move in plan. Rebased on
+  D157.6 (3203bdd), their wheels_z, pitch and roll are its wheel plane on the car park's top, within 2.7 cm and 1.8
+  degrees of the build before the rebase.
+
+Rejected:
+- Drawing car parks in the street plan (as paving): the ground would be shaped for them, moving doors, kerbs, steps and
+  trees near 64 car parks, and every rule that reads `paved` would see them.
+- The car park on the survey where the streets lowered the ground (as #174's drives): beside an aisle levelled across
+  the slope it would stand over the aisle's tarmac.
+- Keeping the steep triangles: the station's south side would be tarmac up a 105 % bank, with a 1.87 m pit where the
+  levelling of its service road cut into it.
+- `M_tarmac` itself: textures could not then dress car parks apart.
+
+Consequences:
+- Where the pavements' grading lowered the ground behind an uphill pavement (#40, `_just_enough`), the car park follows
+  the grading, as the lawn did: ~1,290 m² lie over 0.1 m below the survey, ~180 m² over 0.2 m. Highlands' north-east
+  edge along Eastbourne Road has a trough of 0.3-0.4 m over ~16 m². (#184)
+- Where a bank runs through a car park rather than along its outline, the bank rule leaves lawn holes and a tarmac
+  crest over them: budletts, about 547461 E, 123131 N (holes of 42, 16 and 4 m²). (#184)
+- The survey's low vegetation inside car parks (#181: in west-park's retail park, the parked cars) leaves holes in
+  lawn.
+- 97 m² of parts are thinner than 0.5 m.
+- Bay lines are textures' (markings; an issue once this lands).

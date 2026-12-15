@@ -1,0 +1,37 @@
+{
+  "issue": 177,
+  "lane": "town",
+  "what": "#177 car parks as hard standing (D177.1): each car park's area, less its mapped aisles (tarmac as before), footways, buildings, hedges and the banks its outline runs over, is drawn in roads.glb as M_car_park (for now its aisles' tarmac: the same photograph and wear, textures' choice on #177), the ground + 3 cm, flush with its aisles, under a pavement's kerb, with a 3 cm edging in M_kerb. Before it the bays were town lawn. Highlands Car Park's 22 cars now stand on it, 3 cm higher",
+  "cameras": [
+    {
+      "id": "highlands-above",
+      "from": "547556,120046,10",
+      "look": "547549.3,120072.9,0.8",
+      "note": "nursery-lane: Highlands Car Park (OSM way 416461234) from 10 m up to its south, as 157-parked-cars' car-park-above: its bays hard standing round the aisle loop, the 22 cars on it (they stood on lawn)"
+    },
+    {
+      "id": "highlands-bays",
+      "from": "547543.6,120081.8,1.7",
+      "look": "547557.5,120089.8,0.3",
+      "note": "nursery-lane: Highlands Car Park at eye height from its west aisle across the east row of bays to its north-east edge by Eastbourne Road: flush where bay meets aisle, the pavement's kerb over it at the edge, and the trough the pavements' grading leaves behind that uphill pavement (0.3-0.4 m, D177.1's consequences)"
+    },
+    {
+      "id": "station-bank",
+      "from": "547147.1,120860,14",
+      "look": "547115,120822,0",
+      "note": "town-centre: Uckfield Station Car Park (408043422) from 14 m up to its north, at its south side: hard standing to the foot of the embankment, the bank itself (up to 105 %, with the 1.9 m cut its service road's levelling made in it) left as grass"
+    },
+    {
+      "id": "luxford-field",
+      "from": "547150,121285,1.7",
+      "look": "547190,121305,0.3",
+      "note": "town-centre: Luxford Field Car Park (152223045, 541740194: the town's biggest, 8,300 m^2) at eye height from its west side: one surface of tarmac, aisles and bays alike"
+    },
+    {
+      "id": "alma-seam",
+      "from": "547648,120688,6",
+      "look": "547658,120710,0",
+      "note": "town-centre | new-town seam at N 120700: The Alma Car Park (460210765) across it, each region drawing its side up to the line, one surface"
+    }
+  ]
+}

@@ -287,6 +287,9 @@ KINDS = {
     "beech": Kind("ambientcg-LeafSet024", None, None, (0.4, 0.4), None, 0.8, False),
     "cypress": Kind("ambientcg-LeafSet019", None, None, (0.4, 0.4), None, 0.85, False),
 }
+# Car parks (#177, D177.1): the carriageway's tarmac, the same Kind, so its bays cannot drift from its aisles until
+# they are meant to (textures, on #177)
+KINDS["car_park"] = KINDS["tarmac"]
 # Which way a leaf kind's pieces point in its photograph: from the stalk to the tip, as (row, column) steps (the beech
 # leaves stand tip up; the cypress sprays lie with their stalks at the right).
 TIP = {"beech": (-1, 0), "cypress": (0, -1)}

@@ -185,6 +185,13 @@ def shift_field(region: Region, alignment: align.Alignment) -> tuple[align.Shift
     return field, {rid: {"dx_east_m": a.dx, "dy_north_m": a.dy} for rid, (_, a) in nearby.items()}
 
 
+def densified(way) -> bool:
+    """Whether a way is densified before the warp (align.warp_ways), so both regions at a seam warp it alike (D22): the
+    lines that may cross one (roads, railways, platforms) and the car parks' outlines (#177: each region draws a car
+    park to its edge)."""
+    return "highway" in way.tags or rail.is_line(way) or rail.is_platform(way) or streets.is_car_park(way)
+
+
 def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) -> dict:
     started, read = time.time(), inputs.snapshot(region_id)  # what this build reads, for `build changed` (D108.2)
     region = Region.load(region_id)
@@ -199,8 +206,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     owned = {w.id for w in osm.buildings(ways, region)}  # ownership in the shared raw-OSM frame, not shifted
     alignment = region_alignment(region, refresh, data=(ways, terrain, dsm))
     field, nearby = shift_field(region, alignment)
-    # Lines that may cross a seam are densified so both sides warp them alike (D22): roads, railways, platforms.
-    ways = align.warp_ways(ways, field, densify_if=lambda w: "highway" in w.tags or rail.is_line(w) or rail.is_platform(w))
+    ways = align.warp_ways(ways, field, densify_if=densified)
     # A road OSM draws beside the floor of the sunken lane it runs in goes onto it (#19 step (a)), on the lines this
     # region and its neighbours keep, so both sides of a seam move it alike.
     floor_lines = floors.stretches(region, world.nearby_regions(region, floors.NEARBY_M))
@@ -398,15 +404,25 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
                hedges=hedge_cover)
     # flush with the paving at its mouth, then a line of its own over ground the streets lowered (#174)
     road_parts.extend(streets.drive_mesh(drives, region, surface, street_plan.paved_near, drawn_ground, survey))
+    # The car parks' hard standing (#177): each car park less what else is drawn there or keeps it off, and the banks
+    # its outline runs over; flush with its aisles, worn as their tarmac. Here, as the drives: the doors, steps and
+    # trees have read the streets (it reshapes no ground), and the cars in its bays stand on it (car_ground).
+    parks = streets.car_parks(ways, [street_plan.roads_near, street_plan.drawn_near, house_area, water_and_decks,
+                                     rail_ground, *hedge_cover, *drives], region,
+                              meshes.TerrainSurface(region, terrain, margin_m=streets.REACH_M), streets.REACH_M)
+    parks_m2 = float(parks.intersection(shapely.box(*bbox)).area)
+    park_parts = streets.car_park_mesh(parks, region, surface)
+    ground.wear(park_parts, region)
+    road_parts.extend(park_parts)
     files["roads"] = _export(road_parts, out / "roads.glb", "Roads")
     car_ground = steps.DrawnGround(beyond, road_parts + [p for parts in landmark_road_parts.values() for p in parts],
                                    (region.origin_e, region.origin_n))
     car_list, car_stats = cars.place(*car_args, car_ground, *car_more, hedges=hedge_cover)
     # No grass grows under what is drawn over the ground (#159): streets, buildings and their front steps, water,
-    # decks, the railway, the drives and the parked cars on them
+    # decks, the railway, the drives and car parks and the parked cars on them
     flights = [f for _, f in doors.values() if f is not None]
     bare = shapely.union_all([g for g in (street_plan.roads_near, street_plan.paved_near, house_area, water_and_decks,
-                                          rail_ground) if g is not None]
+                                          rail_ground, parks) if g is not None]
                              + flights + list(drives) + [c.footprint() for c in car_list])
     files["terrain"] = {**_export([meshes.terrain_mesh(region, surface, (beyond.grid, apron), ground_cover, bare)],
                                   out / "terrain.glb", "Terrain"),
@@ -476,6 +492,9 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
             # any, so a region with no parked cars keeps the manifest it had (an Unreal check re-imports on a change)
             **({"drives_m2": round(float(sum(d.intersection(shapely.box(*bbox)).area for d in drives)), 1)}
                if drives else {}),
+            # #177: the car parks' hard standing roads.glb draws, inside the region's box; only where there is any (a
+            # region with no car park keeps its counts; every manifest's textures gains car_park)
+            **({"car_parks_m2": round(parks_m2, 1)} if parks_m2 > 0 else {}),
             "wall_materials": dict(sorted(Counter(wall_choices[w.id] for w in buildings
                                                   if w.id not in claimed).items())),  # D76
             # every touching pair of pitched-roof houses, and those with two walls (whether wall_groups joined them)

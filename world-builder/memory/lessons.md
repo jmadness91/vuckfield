@@ -591,6 +591,21 @@ one run); "a D number is not yours until it is on main" (D108.1).
   The bytes were restored, but the mtime was not, and the reviewer flagged the file as touched after the build. Test
   a built test against main's output in a copy of the build folder (or through an env path), never by swapping a
   file in the gate's own `build/`.
+- 2026-12-15 (town, #177): I showed my new built tests fail on main's build, but not that they pass on the change's.
+  On main the grass test stopped at its first assert (the count). That hid a crash below it (`np.cross` of 2-vectors,
+  numpy 2) and a wrong premise: OSM outlines moved by one shift, though the shift blends 2.2 m across a seam, and the
+  rule's own exclusions counted as grass. The full pytest in the copy (20 min) and the review FAIL found it, about
+  50 min in all. Run each new built test to its end on the change's build first. On main, make it fail at the assert
+  that names the defect: put checks that main fails for another reason (a new manifest key) after the loop.
+  (`town-s30\nostale_run.py` runs tests on a stale build with the skips patched off.)
+- 2026-12-15 (town, #177): an archive copy made of `pipeline regions world.json world-builder` cannot run the full
+  pytest. Six test files import `unreal/` scripts at collection, so the run errored, and an extracted `unreal/` cost
+  a 20-min rerun (and the reviewer 5 min). Archive `unreal` too whenever the copy will run pytest. Its git and
+  framework tests still fail in a non-git copy (10 of 2,728): ignore those.
+- 2026-12-15 (town, #177): a built test that checks "nothing here is grass" must leave out exactly what the rule
+  leaves out, read the way the build reads it: outlines warped by the shift field (`build.shift_field`, densified),
+  the survey's slopes (`streets.steep`), the hedges' cover. Otherwise it contradicts the rule: 7 of 10 regions failed.
+  Write the exclusions from the decision's "Where" list, not from the first region looked at.
 
 ## Buildings
 

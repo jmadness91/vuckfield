@@ -336,11 +336,13 @@ def _worn(e, n, vary: float, seed: int) -> np.ndarray:
                             np.full(len(c), 255, np.uint8)])
 
 
-WORN = {"M_tarmac": tarmac_colours, "M_footway": footway_colours}  # material -> its wear (`wear`)
+WORN = {"M_tarmac": tarmac_colours, "M_footway": footway_colours,
+        "M_car_park": tarmac_colours}  # material -> its wear (`wear`); a car park's is its aisles' (#177)
 
 
 def wear(parts: list, region) -> None:
-    """Give every tarmac and footway mesh of `parts` (glTF y-up, local to `region`) its wear's vertex colours (WORN)."""
+    """Give every tarmac, car park and footway mesh of `parts` (glTF y-up, local to `region`) its wear's vertex colours
+    (WORN)."""
     for m in parts:
         worn = WORN.get(getattr(getattr(m.visual, "material", None), "name", ""))
         if worn is not None and len(m.vertices):

@@ -1702,33 +1702,118 @@ def drive_tops(xy: np.ndarray, geom, ground: np.ndarray, paved, surface=None, dr
     return out
 
 
-def drive_mesh(drives, region: Region, surface, paved, drawn=None, survey=None) -> list[trimesh.Trimesh]:
-    """The drives' hard standing (#157, D157.2; cars.place(drives=), BNG Polygons): private ground, which no door, kerb
-    or piece of the pavements reads (it is not in the plan). Drawn as the paving is, on the ground's own triangles
-    (conform) and cut at the region's edge, its top drive_tops (paved: Streets.paved_near; drawn: the street surfaces as
-    drawn, steps.DrawnGround; survey: the ground before the streets shaped it), in DRIVE_MATERIAL, its UVs planar in
-    the world's phase (a drive across a seam would meet its texture); and a skirt into the ground on every edge but the
-    region's own, in DRIVE_EDGE_MATERIAL (#174: an edging course, up to ~0.4 m high beside ground the streets lowered).
-    Its meshes ([] if there is nothing to draw)."""
-    geom = shapely.union_all([d for d in drives if not d.is_empty]) if drives else shapely.Polygon()
-    if geom.is_empty:
+def _standing(geom, region: Region, surface, tops, material: str, edge: str) -> list[trimesh.Trimesh]:
+    """Hard standing drawn as the paving is, on the ground's own triangles (conform) and cut at the region's edge: its
+    top at tops(vertices (k, 2) BNG, the ground there) AOD, in `material`, its UVs planar in the world's phase (a piece
+    across a seam meets its texture); and a skirt into the ground on every edge but the region's own, in `edge`. Its
+    meshes ([] if there is nothing to draw)."""
+    if geom is None or geom.is_empty:
         return []
     verts, faces = conform(geom, region, cdt=True)
     if not len(faces):
         return []
-    near = paved.intersection(geom.buffer(DRIVE_RAMP_M + 1.0)) if paved is not None else None
     ground = np.asarray(surface.sample(verts[:, 0], verts[:, 1]), dtype=float)
     x, y = region.to_local(verts[:, 0], verts[:, 1])
-    top, _ = _merged(trimesh.Trimesh(np.column_stack([x, y, drive_tops(verts, geom, ground, near, surface, drawn,
-                                                                       survey)]), faces, process=False))
+    top, _ = _merged(trimesh.Trimesh(np.column_stack([x, y, tops(verts, ground)]), faces, process=False))
     tf = _welded(top, region)
     top = trimesh.Trimesh(top.vertices, tf[_whole(tf)], process=False)
     tv, tf = np.asarray(top.vertices), np.asarray(top.faces)
-    out = [_drawn([(tv, tf, _planar_uv(tv[:, :2], region, DRIVE_MATERIAL))], DRIVE_MATERIAL)]
+    out = [_drawn([(tv, tf, _planar_uv(tv[:, :2], region, material))], material)]
     rim, _ = _rim(top, region)
     if len(rim):
-        out.append(_drawn([_skirt(tv, rim, region, surface)], DRIVE_EDGE_MATERIAL))
+        out.append(_drawn([_skirt(tv, rim, region, surface)], edge))
     return [m for m in out if m is not None]
+
+
+def drive_mesh(drives, region: Region, surface, paved, drawn=None, survey=None) -> list[trimesh.Trimesh]:
+    """The drives' hard standing (#157, D157.2; cars.place(drives=), BNG Polygons): private ground, which no door, kerb
+    or piece of the pavements reads (it is not in the plan). Drawn by _standing, its top drive_tops (paved:
+    Streets.paved_near; drawn: the street surfaces as drawn, steps.DrawnGround; survey: the ground before the streets
+    shaped it), in DRIVE_MATERIAL; its skirt in DRIVE_EDGE_MATERIAL (#174: an edging course, up to ~0.4 m high beside
+    ground the streets lowered)."""
+    geom = shapely.union_all([d for d in drives if not d.is_empty]) if drives else shapely.Polygon()
+    if geom.is_empty:
+        return []
+    near = paved.intersection(geom.buffer(DRIVE_RAMP_M + 1.0)) if paved is not None else None
+    return _standing(geom, region, surface,
+                     lambda xy, ground: drive_tops(xy, geom, ground, near, surface, drawn, survey),
+                     DRIVE_MATERIAL, DRIVE_EDGE_MATERIAL)
+
+
+CAR_PARK_MATERIAL = "car_park"        # textures.SPECS'; its look the textures lane's (#177: a tarmac stand-in)
+CAR_PARK_EDGE_MATERIAL = "kerb"       # its skirt, an edging course as the drive's (3 cm: it lies on the ground)
+CAR_PARK_LIFT_M = LIFT_CARRIAGEWAY_M  # its top this far over the ground, as its aisles' tarmac: flush with them
+OFF_THE_GROUND = {"underground", "multi-storey", "rooftop"}  # `parking=` of a car park not drawn on the ground
+
+
+def is_car_park(way: Way) -> bool:
+    """A car park on the ground: a closed `amenity=parking` way, not a building's, under ground, in a multi-storey or
+    on a roof (#177; in the town all 64 are `parking=surface` or untagged)."""
+    t = way.tags
+    return (t.get("amenity") == "parking" and way.closed and "building" not in t
+            and t.get("parking") not in OFF_THE_GROUND)
+
+
+CAR_PARK_SLOPE_MAX = 0.3  # no car park is laid steeper (rise over run): its outline over such ground runs up a bank
+
+
+def steep(region: Region, surface, area, limit: float, reach: float = 0.0) -> object:
+    """The terrain triangles of the region's grid (meshes.terrain_mesh's: SW-NE split cells), carried on `reach` past
+    its edge (whole cells), over `area`'s bounds whose plane, on `surface`'s heights, rises faster than `limit`, as one
+    BNG geometry (empty if none)."""
+    if area is None or area.is_empty:
+        return shapely.Polygon()
+    s = region.mesh_spacing_m
+    pad = int(np.ceil(reach / s - 1e-9))
+    cols, rows = int(round((region.max_e - region.min_e) / s)), int(round((region.max_n - region.min_n) / s))
+    minx, miny, maxx, maxy = area.bounds
+    j0 = max(int(np.floor((minx - region.min_e) / s)), -pad)
+    j1 = min(int(np.ceil((maxx - region.min_e) / s)), cols + pad)
+    i0 = max(int(np.floor((miny - region.min_n) / s)), -pad)
+    i1 = min(int(np.ceil((maxy - region.min_n) / s)), rows + pad)
+    if j0 >= j1 or i0 >= i1:
+        return shapely.Polygon()
+    tri = _cell_triangles(region, j0, j1, i0, i1)
+    z = np.asarray(surface.sample(tri[..., 0], tri[..., 1]), float)
+    u, v = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    du, dv = z[:, 1] - z[:, 0], z[:, 2] - z[:, 0]
+    det = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+    rise = np.hypot((du * v[:, 1] - dv * u[:, 1]) / det, (dv * u[:, 0] - du * v[:, 0]) / det)
+    up = tri[rise > limit]
+    if not len(up):
+        return shapely.Polygon()
+    return shapely.union_all(shapely.polygons(np.concatenate([up, up[:, :1]], axis=1)))
+
+
+def car_parks(ways: list[Way], keep_off=(), region: Region | None = None, survey=None, reach: float = 0.0) -> object:
+    """The car parks' hard standing (#177, BNG): every car park's area (is_car_park; warped ways, densified as the
+    roads are, so both regions at a seam warp it alike) less `keep_off`, what else is drawn there or keeps it off: the
+    street plan's drawn surfaces (its aisles and footways stay as they are), buildings, water, decks, the railway, the
+    drives and the 2020 survey's hedges (planted beds); and with `survey` (the ground before the streets shaped it, as
+    far as `reach` past the region's edge), less the terrain triangles it shows steeper than CAR_PARK_SLOPE_MAX
+    (`steep`): a bank or a wall the outline runs over (Uckfield Station's south side, up to 105 %), where the streets'
+    grading of the ground beside it (up to 1.9 m there) is no car park's either. Past the edge it is what the neighbour
+    draws (no grass grows there either, #159). Empty if there is none."""
+    parks = [shapely.make_valid(w.polygon()) for w in ways if is_car_park(w)]
+    if not parks:
+        return shapely.Polygon()
+    area = shapely.union_all(parks)
+    off = [g for g in keep_off if g is not None and not g.is_empty]
+    if survey is not None and region is not None:
+        off.append(steep(region, survey, area, CAR_PARK_SLOPE_MAX, reach))
+    off = [g for g in off if not g.is_empty]
+    if off:
+        area = area.difference(shapely.union_all(off))
+    return shapely.MultiPolygon(_polygons(area)) if not area.is_empty else shapely.Polygon()
+
+
+def car_park_mesh(geom, region: Region, surface) -> list[trimesh.Trimesh]:
+    """The car parks' hard standing (car_parks) drawn by _standing: its top CAR_PARK_LIFT_M over the ground, flush with
+    its aisles' tarmac (a pavement's own kerb stands over it), in CAR_PARK_MATERIAL; its skirt in
+    CAR_PARK_EDGE_MATERIAL. Drawn after the doors, steps and trees read the streets: it reshapes no ground and moves
+    nothing on it (#177)."""
+    return _standing(geom, region, surface, lambda xy, ground: ground + CAR_PARK_LIFT_M, CAR_PARK_MATERIAL,
+                     CAR_PARK_EDGE_MATERIAL)
 
 
 def paved_meshes(streets: Streets, region: Region, surface, kerb_ground=None, materials: dict | None = None,
