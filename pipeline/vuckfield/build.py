@@ -176,6 +176,13 @@ def region_alignment(region: Region, refresh: bool = False, data=None) -> align.
     return a
 
 
+def _grass_bare(street_plan: streets.Streets, drawn: list):
+    """Where no grass grows (#159, D159.1): what is drawn over the ground. The streets as drawn, the carriageways
+    (roads_near) and the paving (drawn_near, D159.2: not paved_near, whose pavement bands with no room or on kept
+    strips, #85 and #97, the ground is shaped for but nothing covers), and each of `drawn` (union_all skips None)."""
+    return shapely.union_all([street_plan.roads_near, street_plan.drawn_near, *drawn])
+
+
 def shift_field(region: Region, alignment: align.Alignment) -> tuple[align.ShiftField, dict]:
     """The world's shift field around this region (its own shift, blended to the mean on each seam), and
     the neighbours' shifts for the manifest."""
@@ -421,9 +428,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     # No grass grows under what is drawn over the ground (#159): streets, buildings and their front steps, water,
     # decks, the railway, the drives and car parks and the parked cars on them
     flights = [f for _, f in doors.values() if f is not None]
-    bare = shapely.union_all([g for g in (street_plan.roads_near, street_plan.paved_near, house_area, water_and_decks,
-                                          rail_ground, parks) if g is not None]
-                             + flights + list(drives) + [c.footprint() for c in car_list])
+    bare = _grass_bare(street_plan, [house_area, water_and_decks, rail_ground, parks, *flights, *drives,
+                                     *(c.footprint() for c in car_list)])
     files["terrain"] = {**_export([meshes.terrain_mesh(region, surface, (beyond.grid, apron), ground_cover, bare)],
                                   out / "terrain.glb", "Terrain"),
                         # TEXCOORD_1 (ground.Ground.grass): u the grass's density, v its length, 0 .. 1 each
