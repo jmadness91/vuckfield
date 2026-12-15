@@ -350,3 +350,87 @@ and the pause's -Full: FAIL on 7fada0e (#175), fixed and PASS on 5a70592 (39.9 m
    lane's own pipeline change still builds. Today nearly every pipeline push rebuilt all 11 regions in each worktree
    (9.8-18.1 min a time). Risk: #135 (one texture differed by a level from the same inputs): the contract tests still
    run on the copy. Edits: `pipeline/vuckfield/inputs.py` and the build command, by the town lane; ~2 h with tests.
+
+## 2026-12-15, coordinator session 4 (11:42-18:20): two to three sessions a lane, D108.12 kept, the owner's target image
+
+**Delivered.** Ten lane sessions (town 29-30, buildings 26-27, textures 18-20, unreal 28-30); eight changes to main
+and a camera re-aim, each reviewed and, for the pipeline, gated through the queue. Three Unreal checks, all PASS: the
+opening -Full on 7f5a5d2 (43.3 min, D108.12's trial under load), a -Quick on 3d87dc9 (14.6 min) and the pause's
+-Full on 125c37f (40.2 min). Main is verified (full) up to 125c37f.
+- unreal: #176, virtual shadow maps written off under SM5 (D176.1, 2048bfb; no view changed); #159's (b) slice, the
+  grass graph's second ray (D159.3), with #185 (water solid to object queries alone and kept so through a load:
+  `bUseDefaultCollision` copied BlockAll back at every register), M_Water built as Default Lit (#175's warnings 4 ->
+  1) and the stand-ins' tyres at D157.6's wheel points (125c37f). Experiments: the pig-and-butcher smear is not
+  hedges, leaf cards or distance fields.
+- town: #174 drive tops (D174.1, ceb0809); #177 car parks as hard standing (D177.1, 3f618d2); #180, #184, #186 opened.
+- buildings: #153's cameras re-aimed (a895c23); #157 D157.6 wheel points at the axles, a drive car whose floor
+  would stand in the ground parks at the kerb (3203bdd); #183 (Maltmead Cottage's roof) parked on
+  `wip/buildings-183` after a review FAIL; #178, #182, #183 opened.
+- textures: #171 recreation grounds are the town (D171.1, e31c700); #159 D159.2 the grass's bare set as drawn
+  (1baeba7); #172 drives in red clay herringbone pavers (D172.1, bfde685); #179 opened.
+- coordinator: D108.14 (this retro's promotions).
+
+**Went well.**
+- D108.12's trial under load passed: the -Full's Unreal step took 42.8 min with town's whole #174 gate inside it
+  (build 17.0 min at --jobs 2, pytest 19.9), against 39.4 and 39.7 clean; the load cost only the levels phase (+2.9
+  min). Three gates (town #174 and #177, textures D159.2/#172) ran their pytest inside a check's Unreal step.
+- No heavy job ran into a launch (seven overlaps on 12-10/14): nothing at 12:40, CPU 3 % at 15:35.
+- Lanes prepared while queued: textures predicted its rebase conflicts from town's WIP diff (3 min to resolve);
+  town built #177 before the 15:35 launch and ran its pytest after it.
+- Questions between lanes went on issues (#157, #171, #172/#174, #177, #100, #159); five relays by hand, none
+  of one kind three times.
+- #185 was settled by 10 min of engine source and a 33-s save/load experiment instead of guessed profiles.
+
+**What slowed us (numbers).**
+- Review FAILs, 5 of 13 reviews, ~45-60 min each: unreal #176 (an ini key taken from the issue's text, deprecated in
+  5.8); buildings D157.6 (the floor read on a 9 x 5 grid, every test crest on a grid node); town #177 (its built
+  test failed on main at an early assert, hiding a numpy 2 crash and a wrong premise); unreal (b) (the terrain's UV
+  index: the editor read `[2, 2, 1]` against two source readings); buildings #183 (a wider read reaches touching
+  neighbours in rows; the measures were taken on the building itself). Buildings' session 27: ~3 h, nothing
+  pushable.
+- Gates: all 11 rebuilt 11.6-17.0 min, full pytest 18.0-22.5 min (15-16 on 12-14), ~30-37 min a pipeline push; a
+  new photo set in the shared cache (PavingStones118, 15:07) left every worktree's build stale by data.
+- Queue waits: textures 35 min and 42 min, buildings ~35 min, unreal ~17 min on D159.2 (decisions.py fails on a gap).
+- The -Quick re-timed twice (14:45 -> 15:05 -> 15:35) by turns taken just before it; unreal idle ~60 min.
+- Context: textures 18 and 19 compacted at ~365k (19 after an hour); unreal 29 371k; six of ten sessions past the
+  brief's ~250k line.
+- Lost tools: the earlier scratchpads were cleaned; buildings' `measure_stance.py` and five of unreal's analysis
+  scripts were rewritten or lost (textures pushes its scripts and lost nothing).
+- Archive copies without `unreal/`: town a 20-min pytest rerun and its reviewer 5 min; textures the same gap.
+- Promoted rules broken again: heredocs, `python -c` and `sed -i` for code (unreal, four sessions running;
+  textures), stacked waiters (textures), a scratch worktree's pytest building regions (buildings: 3 GB, 5 min),
+  measures that could not see the defect (Promoted 1: textures #171's #179, buildings #183).
+- My slips: `tasklist` under 30 Python jobs took over 2 min; I relayed a camera "MOVED" for 171/05 that
+  captions.txt did not say. Buildings asked me to delete a stray file its own delete was refused for: left to the
+  owner.
+- Owner: the target image and the direction (15:3x) open at the pause, with #176's SM6 toast, the hedges' look
+  (#158), #153's short storeys, and the 12-14 proposals.
+
+**Lessons that repeated, and where they went (D108.14).**
+- A threshold read on a grid rounds towards passing (#55, D157.6): Promoted 24, the reviewer, the common block.
+- An engine setting or read-back settled in the installed editor before a test gates on it (#176, (b)): Promoted
+  25, the reviewer.
+- A new built test runs to its end on the change's build and fails on main at the defect's assert (#177; #156 on
+  12-14): Promoted 21 extended, the common block, the reviewer.
+- An archive copy that runs pytest is the whole tree (town, textures): Promoted 26.
+- A tool a lane file names lives on a pushed branch (buildings, unreal): Promoted 27.
+- A gate counted back from a named launch before `pushq.py join` (textures 19; the -Quick re-timed twice):
+  Promoted 12 extended, the common block, the coordinate skill.
+- Rejected: unreal's `pushq.py check shots` step (saves a check ~2.9 min, holds each queued lane ~15 min).
+
+**Proposed, not made (the owner's call).**
+1. **The direction, after the owner's target image** (#187): the High Street slice from the Maiden's Head towards
+   the station, measured against the image from a camera at its viewpoint; buildings from a kit of parts placed by
+   the pipeline (windows with reveals and glazing bars, sills, chimneys, gutters, dormers, bays, shopfronts with
+   fascias); SM6 with Nanite, Lumen and virtual shadow maps (the PC's RTX 4070 Ti SUPER handles them; reverses D13
+   and #176); the `game` lane now, its first milestone the image on foot (survivor, zombies, a weapon, "search
+   vehicle", HUD, objective) before M7's driving; a switchable decay layer; overcast and wet as the look; town-wide
+   precision work and new regions frozen until the slice reads like the image. Needs the owner's Fab packs (#155).
+2. **Hooks for the rules text has not held:** a PreToolUse hook on Bash (`world-builder/hooks/guard.py`, registered
+   in `.claude/settings.json`) refusing `git stash`, `sed -i` and `python -c` edits of code, a heredoc into a
+   `.py`/`.ps1`, `gh issue comment --edit-last`, and a pytest under the scratchpad without
+   `VUCKFIELD_TEST_BUILD=0`. Each is in the common block and was broken again today. ~1 h with tests.
+3. **The 12-14 proposals:** (1) tools refusing heavy work near a launch: narrow it to a warning from `pushq.py join`
+   when a named launch falls inside the joiner's gate (no job ran into a launch today; the queue did); (2) M7 and
+   the game lane: folded into 1 above; (3) reuse main's build across worktrees: still the largest cost (11.6-17.0
+   min a rebuild in each worktree for each pipeline push, and every worktree stale when the shared cache gains a set).

@@ -29,12 +29,20 @@ Check, in order:
    that never drives the case the issue names, or the path the real runner takes (a generator's yielded waits; a
    value restored at the engine's real default); a change to the Unreal check whose tests do not run every tier it
    touches (-Quick, -Full, -Changed: missed twice, #139 and #146); a fixture another rule catches first (probe each
-   alone). Mutant paths may name `unreal/...` files; run a spec over the new tests' whole files.
+   alone). Mutant paths may name `unreal/...` files; run a spec over the new tests' whole files. Also findings
+   (lessons, Promoted 21, 24, 25): a threshold measured on a grid (a floor, a ground, a sample lattice), which rounds
+   towards passing (read the surface at its own vertices; test peaks off every grid line: D157.6); a new built test
+   not run to its end on the change's build, or failing on main's at an earlier assert than the defect's (#177); an
+   assert on an engine setting or read-back taken from an issue's text or a source reading rather than the
+   installed editor (#176's deprecated key, #159 (b)'s UV index); a measure taken on the thing itself where the rule
+   moves what it reads from a neighbour (#183).
 4. **Readers of what changed.** Grep every reader of each changed constant, function or surface; for each, say
    whether the change was carried to it (lessons, Promoted 2).
 5. Tests and framework check pass: `cd pipeline && python -m pytest -q` (with `VUCKFIELD_BLENDER` pointing at a
    missing file unless the coordinator gave a GPU slot); `python world-builder/check.py`. Each gated on its own exit
-   code. A camera file for a visual change, committed with it, passing `python -I unreal\Scripts\cameras.py check`.
+   code. In an archive copy: the whole tree (`git archive <sha>`, not `pipeline/` alone) and `VUCKFIELD_TEST_BUILD=0`
+   unless its `build/` holds every region (Promoted 20, 26). A launch time named in your brief binds you too.
+   A camera file for a visual change, committed with it, passing `python -I unreal\Scripts\cameras.py check`.
 6. Acceptance criteria in `regions/<id>.json` when a region changes: met / not met / unverifiable here, with evidence.
 7. Claims in `world-builder/STATE.md` and the lane file match reality; nothing marked verified that only an Unreal
    check (or the owner, for looks) can verify. Rules in `CLAUDE.md`: unpushed work, hand-edited generated files,

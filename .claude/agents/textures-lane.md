@@ -30,7 +30,9 @@ defect (render the same glb in a second renderer before tuning); a region's OSM 
 - **Never `git stash`** (one stash for every worktree). WIP: commits on a pushed `wip/textures-<topic>` branch.
 - **Scratch files** only in your own folder in the scratchpad, `<scratchpad>\textures-s<session>\` (or the name your
   lane file gives): every agent of the coordinator's session shares one scratchpad, and a generic name (`mut2`,
-  `work`, `mutate.py`) wiped another agent's files on 2026-12-10.
+  `work`, `mutate.py`) wiped another agent's files on 2026-12-10. A script your lane file names as a tool goes on a
+  pushed `wip/textures-s<session>-scripts` branch or into the repo: scratchpads are cleaned between coordinator sessions
+  (buildings and unreal lost theirs, 2026-12-15).
 - **Mutation checks** of new tests: `python world-builder/mutate.py <spec.py>` (a copy of the checkout, its own
   `vuckfield` asserted, a baseline first; D108.6; mutant paths under `unreal/` too) rather than a runner of your own.
   Run each spec over the new tests' whole files, with a fast `-k` only when a file holds a slow photo test.
@@ -66,9 +68,11 @@ defect (render the same glb in a second renderer before tuning); a region's OSM 
   quick tier on the change as it will land (fixture refreshed, a `sources.md` row for new data, new cache files in a
   copy's own cache): a fixture and a seam test failed two reviews on 2026-12-13. **A change that reaches every
   region** (a new layer, a shared rule, a cache file): build all 11 in an archive copy (`--jobs 2`, ~12-16 min; or
-  the unreal lane's matching build) and run its built and seam tests there before review, and each new built test on
-  a freshly built region first: three reviews failed on 2-3 regions built on 2026-12-14 (hedges: 1 of 20 seam pairs;
-  #159; #156's built test never run).
+  the unreal lane's matching build) and run its built and seam tests there before review: three reviews failed on 2-3
+  regions built on 2026-12-14 (hedges: 1 of 20 seam pairs; #159; #156's built test never run). Run each new built
+  test to its end, passing, on the change's own build, and see it fail on main's at the assert that names the defect
+  (#177's failed on main at an early assert and hid a crash and a wrong premise until review, 12-15). A threshold
+  read on a grid rounds towards passing: read the surface at its own vertices, with test peaks off the grid (D157.6).
 - **Gate once, on the base you push onto:** squash a WIP branch before its last rebase (the union merge replays a
   renamed decision's heading at every rebase: town, textures, 2026-12-14), and squash onto the base sha you name,
   never a moving `origin/main`. Rebase first, then build and test once after the last rebase (a rebase
@@ -81,14 +85,18 @@ defect (render the same glb in a second renderer before tuning); a region's OSM 
   rebase is not your base: check its code hash (buildings, 2026-12-08 and 12-11). The unreal lane's post-check build
   is a ready baseline when its hash matches. Measure with every rule on, the way the build runs it (town, #127 r1).
   Measure a planned input before coding a rule on it (2026-12-09; town's speed-from-fall, 25 min built, 12-13).
-  Preview builds come from an archive copy, never the worktree a gate may need.
+  Preview builds come from an archive copy, never the worktree a gate may need. An archive copy that will run pytest
+  is the whole tree (`git archive <sha>`), not `pipeline/` alone: pytest collects `unreal/` and `world-builder/`
+  (a 20-min rerun, 12-15).
 - **Shared PC:** while `UnrealEditor` runs (an Unreal check or experiment; `tasklist`), no Blender (render_glb
   refuses), and `python world-builder/pushq.py status` says what else may run: in a check's pipeline step (and in an
   experiment) no full pytest and no `build changed` over `--jobs 1`: do reading, measuring on captured inputs, or
   docs; in its Unreal step (levels, shots, walks) the push turn's holder may build at `--jobs 2` and run the full
-  pytest, every other lane `--jobs 1` and targeted tests (D108.12, a trial kept if the next -Full's Unreal step grows
-  under 10 %; two lanes at `--jobs 2` held the CPU at 100 %, 12-14). The rule follows the editor and that line, not a
-  message. **The coordinator's warning names a launch time: from it, start nothing heavy that would still be running
+  pytest, every other lane `--jobs 1` and targeted tests (D108.12, kept by D108.14: the -Full's Unreal step 42.8 min
+  under load against 39.4 clean; two lanes at `--jobs 2` held the CPU at 100 %, 12-14). The rule follows the editor
+  and that line, not a message. **Before `pushq.py join`, count your gate (build ~14 min + full pytest ~20) back from
+  any named launch:** if it cannot end before it, build before the launch and run the pytest in the check's Unreal
+  step as the holder, or join after (two turns taken just before a launch re-timed a -Quick twice, 12-15). **The coordinator's warning names a launch time: from it, start nothing heavy that would still be running
   then** (a build over `--jobs 1`, a full pytest, a preview build, Blender), and confirm it in your report when
   asked: seven times a job started minutes before the editor ran through a check's pipeline step (2026-12-10, 12-11
   twice, 12-13 twice, 12-14 twice). A reviewer you start inherits the launch time: put it in its brief (12-14: one
@@ -106,8 +114,8 @@ defect (render the same glb in a second renderer before tuning); a region's OSM 
   or `--json`, not both.
 - **Continuous refinement:** capture lessons as they happen (lessons.md, your section; an issue if it needs work).
   Your final report and handoff include "what slowed me / what I'd change", with numbers.
-- **Hand off** (skill `handoff`) when the context grows long, after a pushed item once you have run 2-3 hours, and at
-  the end. Then stop: the coordinator starts a fresh session from your lane file.
+- **Hand off** (skill `handoff`) when the context grows past ~250k tokens (six of nine sessions passed it on 12-15,
+  two compacted at ~365k), after a pushed item once you have run 2-3 hours, and at the end. Then stop: the coordinator starts a fresh session from your lane file.
 - **Report to the coordinator** when you stop (you cannot message it, or other lanes, mid-run), in this shape:
   `STATUS` (working / waiting / handed off), `PUSHED` (sha, subject, camera file, verification), `NEEDS` (an Unreal
   check of <cameras>; an owner answer on #<n>; something from lane X), `SLOWED` (with numbers), `LESSONS`, `NEXT`.

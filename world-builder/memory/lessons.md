@@ -42,7 +42,10 @@ seen twice into CLAUDE.md, a skill or an agent (listed below), and prunes the st
     7.7). Now: the coordinator names a launch time; lanes start nothing heavy that would run past it (the lane
     agents' common block, the coordinate skill; D108.9). Seven times by 2026-12-14 (a reviewer's full pytest; two
     builds a lane started at 06:17-06:18 for a 06:20 launch): warn 15 min ahead, a reviewer inherits the launch
-    time; beside the Unreal step only the push turn's holder builds at `--jobs 2` (D108.12, D108.13).
+    time; beside the Unreal step only the push turn's holder builds at `--jobs 2` (D108.12, D108.13). None on
+    2026-12-15 (CPU 3 % at the 15:35 launch); the collision moved to the queue: two turns taken just before a named
+    launch re-timed a -Quick twice (14:45, 15:05, 15:35). Now: count a gate (build ~14 min + full pytest ~20) back
+    from a named launch before `pushq.py join` (the common block, the coordinate skill; D108.14).
 13. **check.py first: after every rebase and before any pytest.** decisions.md's union merge doubled an edited
     decision (D32.1, D59.2); a lane file over its limit failed a 6.8-min pytest that check.py fails in 1 s. Now: the
     common block (D108.9).
@@ -68,12 +71,30 @@ seen twice into CLAUDE.md, a skill or an agent (listed below), and prunes the st
     stray region (2026-12-14). Now: the common block's Tests line (D108.13).
 21. **A change that reaches every region is tested on all 11 built before review.** Three reviews failed on 2-3
     regions on 2026-12-14 (hedges' seam pairs, #159, #156's built test never run). Now: the common block's "Before
-    asking for review" (D108.13).
+    asking for review" (D108.13). And a new built test runs to its end, passing, on the change's own build, and
+    fails on main's at the assert that names the defect: town's #177 test failed on main at an early assert, which
+    hid a numpy 2 crash and a wrong premise until review (~50 min and a FAIL, 2026-12-15). Now: the same line and
+    the reviewer agent (D108.14).
 22. **Squash a WIP branch before its last rebase, onto a named base sha.** The union merge replayed a renamed
     decision's heading at each rebase (town, textures, 2026-12-14). Now: the common block's "Gate once" (D108.13).
 23. **`decisions.py next` reads main only: claim a shared issue's ID on the issue and grep its WIP branches.**
     D158.1 and D157.2 were each taken twice on 2026-12-14 (~10 min renaming; a 30-min wait on a numbering gap). Now:
     the common block's Decisions line (D108.13).
+24. **A threshold read on a grid rounds towards passing.** Read a piecewise-linear surface at its faces' corners
+    (or exactly), and put a test's peaks off every grid line. #55 (2026-12-08); D157.6 (a 9 x 5 floor grid kept
+    floors 1.3 and 3.1 cm inside the drive tops, every test crest on a grid node: a review FAIL, ~60 min,
+    2026-12-15). Now: the reviewer agent (D108.14).
+25. **Settle an engine setting or read-back in the installed editor before a test gates on it.** #176's test pinned
+    `TargetedRHIs` (deprecated in UE 5.8) from the issue's own text; #159 (b)'s UV assert followed two source
+    readings the editor contradicted (`[2, 2, 1]`): a review FAIL, and the slice landed a session late (unreal s28,
+    s29, 2026-12-15). Now: the reviewer agent; a short experiment's read-back first (D108.14).
+26. **An archive copy that runs pytest is the whole tree** (`git archive <sha>`), not `pipeline/` alone: pytest
+    collects `unreal/` and `world-builder/` tests (town: a 20-min rerun, its reviewer 5 min; textures; 2026-12-15).
+    Now: the common block's baseline line, the reviewer agent (D108.14).
+27. **A tool your lane file names lives on a pushed branch or in the repo.** Session scratchpads are cleaned between
+    coordinator sessions: buildings' `measure_stance.py` and five of unreal's check-analysis scripts were gone on
+    2026-12-15; textures, which pushes `wip/textures-s<n>-scripts`, lost nothing. Now: the common block's scratch
+    line (D108.14).
 
 Pruned 2026-12-10 (superseded): "keep the last run's screenshots before a new run" (D89 shoots befores and afters in
 one run); "a D number is not yours until it is on main" (D108.1).

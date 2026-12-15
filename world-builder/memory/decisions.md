@@ -3998,6 +3998,40 @@ read WIP branches (they are many and stale; a claim on the issue is cheaper); to
 launch (proposed to the owner in the retro instead: it changes the build tool and conftest).
 Consequences: lane agent files regenerated at this pause; lanes see the rules from their next session.
 
+## D108.14: D108.12's builds beside a check kept; lessons seen twice on 2026-12-15 promoted
+2026-12-15. #108. The coordinator's pause retro (coordinator session 4; `world-builder/memory/retros.md`), under
+D108.4's rule that a lesson seen twice is promoted.
+- **D108.12 kept.** The opening -Full on 7f5a5d2 ran with town's whole #174 gate inside its Unreal step (build at
+  `--jobs 2` 17.0 min, full pytest 19.9) and buildings and textures at `--jobs 1`: the Unreal step took 42.8 min
+  against 39.4 and 39.7 clean (5a70592, 125c37f), under the 43.3-min line. The load cost only levels + world (15.2
+  against 12.3-13.0 min); shots and walks did not move. Recorded on #108.
+- **Before `pushq.py join`, a lane counts its gate** (build ~14 min + full pytest ~20) back from any named launch;
+  if it cannot end before it, the holder builds before the launch and runs its pytest in the check's Unreal step,
+  or joins after. The coordinator re-times a check only when it must carry that push. With the other lanes paused,
+  the unreal lane launches when its own push lands.
+- **The common block:** a tool a lane file names on a pushed `wip/<lane>-s<n>-scripts` branch or in the repo; a new
+  built test run to its end on the change's build and failing on main's at the defect's assert; a threshold read at
+  a surface's own vertices, not on a grid; an archive copy that runs pytest is the whole tree; hand off past ~250k
+  tokens; D108.12 marked kept.
+- **The reviewer agent:** findings for a grid-read threshold, an unrun or early-failing built test, an engine
+  setting or read-back not settled in the installed editor, a measure on the thing itself where a rule reads a
+  neighbour; the whole tree and `VUCKFIELD_TEST_BUILD=0` in an archive copy; a named launch binds the reviewer.
+- **The coordinate skill:** the queue-near-a-launch rule above; check a relayed claim against its file; under load
+  read `pushq.py status`, not `tasklist`; the brief's tools and ~250k lines.
+- **lessons.md Promoted:** 12 and 21 extended; 24-27 added.
+Why: each cost time twice or more: grid-read thresholds (#55 on 2026-12-08, D157.6's review FAIL, ~60 min); engine
+settings taken from text or source (#176's deprecated key, #159 (b)'s UV index: two FAILs, a slice landed a session
+late); built tests that failed on main before reaching the defect (#177: ~50 min and a FAIL; #156 on 12-14); archive
+copies without `unreal/` (town, textures: a 20-min rerun); tools lost with cleaned scratchpads (buildings, unreal);
+two turns taken just before a named launch re-timed a -Quick twice (unreal idle ~60 min); six of nine sessions past
+~250k tokens, two compacted.
+Rejected: a `pushq.py check shots` step so lanes build only once the world is imported (the unreal lane's
+suggestion): it would save a check ~2.9 min and hold each queued lane ~15 min of the Unreal step; an archive-copy
+tool (one rule, `git archive <sha>` of the whole tree, is enough); text for rules that text has not held (heredocs
+and `sed -i` for code in four sessions running, stacked waiters, a scratch pytest without `VUCKFIELD_TEST_BUILD=0`):
+proposed to the owner as harness hooks instead.
+Consequences: lane agent files regenerated at this pause; lanes see the rules from their next session.
+
 ## D147.1: Flags by a shop's trade tagged on its building way, and over a short sealed stretch between two shops' flags
 2026-12-13. #147, the town lane. Amends D127.2 rule 2. Review rv147: PASS-WITH-NOTES, notes fixed.
 

@@ -18,7 +18,7 @@ Blocked) is in `world-builder/lanes/<lane>.md`, printed at session start with th
   Next region: to choose (#32). Direction (D22.1):
   a zombie survival game in the real Uckfield; the realistic town first, M6 the lived-in look (#156-#159),
   M7 drive (#160), the game designed with the owner (#162). Claude builds all Unreal-side work.
-- Framework (#108, D108.1-D108.13, 2026-12-10/14): decision IDs `D<issue>.<n>`; pipeline-changing pushes take turns
+- Framework (#108, D108.1-D108.14, 2026-12-10/15): decision IDs `D<issue>.<n>`; pipeline-changing pushes take turns
   in `world-builder/pushq.py` (`status` also says what may run beside a check, D108.12); `build changed` rebuilds only
   regions whose recorded inputs changed; `mutate.py` for mutation checks; lane agents from `lane_agents.py`; retros in
   `memory/retros.md`. Testing tools (#168) in any Play of the editor: F6, F7, Tab, `py vf.py help`.
@@ -51,13 +51,13 @@ Every run, with phase times and pair folders: `world-builder/memory/unreal-check
   - 10 of 144 views changed over 1.0 % against 7f5a5d2: car parks and drives, as meant; a CHECK for town (#177):
     hedges stand inside car parks.
   - Pairs: `pairs\{172-drive-pavers,177-car-parks}-125c37f\`, both PASS as meant.
-- Before it: 2026-12-15 15:35-15:49, **-Quick on 3d87dc9: PASS**, 14.6 min (#174, #171, D157.6).
-- **Main is verified up to 125c37f** (full). The next full is due by 17:17 on 2026-12-16, or whenever `unreal/`
-  changes.
+- **Main is verified up to 125c37f** (full). The next full is due by 17:17 on 2026-12-16, or when `unreal/` changes.
 
 ## Owner asks
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label
 owner-ask`. Answer in a comment there, or tell the coordinator. Open on 2026-12-11 (none answered since 12-10):
+- **The direction (2026-12-15, #187):** the owner's target image; a High Street slice measured against it, SM6
+  (Nanite, Lumen, VSMs), the `game` lane now, shop names. Also open: #176's SM6 toast, the Fab packs (#155).
 - The town: #109 walk it; #119 the buildings pairs; #120 the town pairs; #13 Street View (M1's exit test).
 - Buildings: #141 two blocks of flats' height; #110 capped flights; #111 doors facing gardens; #131; #99 outbuildings.
 - Textures: #114 the woods' floor (sunlit litter reads orange: three options); #112 slate ridges; #113 tile-hanging.

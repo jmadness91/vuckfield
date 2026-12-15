@@ -30,7 +30,8 @@ Rules you must keep (also in your agent file): never git stash (WIP on pushed wi
 the Write tool and python -I with the lane's venv; tests with VUCKFIELD_BLENDER=C:\nonexistent\blender.exe;
 docs-only pushes: check.py + the two quick test files (D108.10); decisions D<issue>.<n> (decisions.py next), append-only; a
 pipeline-changing push through pushq.py; the reviewer agent before every visual or pipeline push; the camera file in
-the same commit; handoff at the end, when the context grows long, or after a pushed item past 2-3 h.
+the same commit; tools your lane file names on a pushed wip/<lane>-s<n>-scripts branch; handoff at the end, past
+~250k tokens of context, or after a pushed item past 2-3 h.
 Capture lessons as they happen; your final report and handoff include "what slowed me / what I'd change", with
 numbers.
 Stop and report (STATUS / PUSHED / NEEDS / SLOWED / LESSONS / NEXT) when you push a visual change, when you need an
@@ -54,6 +55,8 @@ Unreal check, an owner answer or another lane, and when you hand off.
   lane's scratch folder and relay it at once, with its path. While the lane still runs ("waiting on its own background
   work"), the harness only notifies you: the lane has the verdict (both times on 2026-12-14), so send nothing.
 - The third time you relay the same kind of message by hand, write the lesson and propose a mechanism.
+- Check a relayed claim against its file when one exists (`captions.txt`, a log, the issue): on 2026-12-15 I relayed
+  a camera "MOVED" that captions.txt did not say.
 
 ## Schedule the PC
 - **Unreal (one run at a time, the unreal lane only).** `-Quick` per batch: once one or more visual pushes with
@@ -75,14 +78,18 @@ Unreal check, an owner answer or another lane, and when you hand off.
   the launch, and a lane spawned with the warning started two builds at 06:17-06:18 anyway. Fold a short
   experiment into the check's slot (2026-12-11: #128's and #136's ran straight after quicks, 5 and 3.5 min).
 - **A queue turn taken just before a -Full is held for its length** (town, 2026-12-11: 60 min, build at --jobs 1 29.5
-  min, pytest waiting for the editor): let a lane join after the full, or hold the full until the push lands.
+  min, pytest waiting for the editor): let a lane join after the full, or hold the full until the push lands. Since
+  D108.12 the holder builds before the launch and runs its pytest in the check's Unreal step (three gates did so on
+  2026-12-15), so a turn near a launch no longer needs the check moved: re-time only when the check must carry that
+  push, and name the time once (the 12-15 -Quick moved twice, 14:45 -> 15:05 -> 15:35; unreal idled ~60 min).
+  With every other lane paused, no named time is needed: the unreal lane launches when its own push lands.
 - **Blender:** free whenever no Unreal run is on; render_glb refuses during one. Two lanes rendering at once is fine.
 - **CPU:** during a check's pipeline step (~14 min for 11 regions) lanes keep to light work; in its Unreal step the
   push turn's holder may build at --jobs 2 and run the full pytest, the others --jobs 1 (D108.12, `pushq.py status`
-  says which step: build_headless.ps1 records it; two lanes at --jobs 2 held the CPU at 100 % on 2026-12-14). A trial:
-  compare a -Full's Unreal step (levels + world, shots, walks), run while lanes build, with 2b2437b's 35.6 min and
-  record the verdict on #108; drop it if the step grows 10 % or more. A full at a pause, lanes parked, measures no
-  load: run the trial's at the next session's start, as the lanes begin. A -Full costs the lanes most:
+  says which step: build_headless.ps1 records it; two lanes at --jobs 2 held the CPU at 100 % on 2026-12-14). Kept
+  (D108.14): the 12-15 -Full's Unreal step took 42.8 min with town's whole gate inside it, against 39.4 and 39.7
+  clean; the load cost only the levels phase (+2.9 min). Under that load `tasklist` itself took over 2 min (30
+  Python jobs): read `pushq.py status` instead. A -Full costs the lanes most:
   on 2026-12-10 buildings lost ~75 min and town ~25 to gate builds held at --jobs 1. Call fulls when lanes are
   between items, or at a pause.
 - **Push queue:** `python world-builder/pushq.py status` shows who holds the turn; a turn not renewed (`pushq.py turn`) for 45 min is

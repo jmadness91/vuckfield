@@ -129,6 +129,7 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D108.11** 2026-12-13: Look first, quick tier before review, report through SubagentHandback (the 2026-12-13 retro's promotions)
 - **D108.12** 2026-12-14: A shorter docs gate, builds beside a check's Unreal step, a game lane at M7, render_glb's camera frame
 - **D108.13** 2026-12-14: Lessons seen twice on 2026-12-13/14 promoted; only the push turn's holder builds at --jobs 2 beside a check
+- **D108.14** 2026-12-15: D108.12's builds beside a check kept; lessons seen twice on 2026-12-15 promoted
 - **D147.1** 2026-12-13: Flags by a shop's trade tagged on its building way, and over a short sealed stretch between two shops' flags
 - **D97.1** 2026-12-13: No pavement band is drawn on a kept stretch where a bank stands on it; the shaping keeps its inputs
 - **D127.4** 2026-12-13: The flags are laid along their street: the drawn triangles cut where the nearest kerb changes, u along a chain of ways, v out from the kerb, whole flags at the 25 m grid
