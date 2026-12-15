@@ -1,0 +1,57 @@
+"""Reviewer's mutants of D183.1 (roofs._local_offset's reach, roof_samples' shift) against tests/test_roofs.py and
+tests/test_wings.py (their real-data tests skip in the copy; those are run directly, run_one_rv.py)."""
+TESTS = ["tests/test_roofs.py", "tests/test_wings.py"]
+R = "vuckfield/roofs.py"
+GATE = "    if far < REACH_COVER or far < top + REACH_GAIN:"
+FIRST = "    if top >= REACH_COVER or top < REACH_FROM or not (plateau & edge).any():"
+MUTANTS = [
+    # the author's 21, re-run
+    ("A01 never reach", R, FIRST + "\n        return near", "    if True:\n        return near"),
+    ("A02 cover > not >=", R, "if top >= REACH_COVER or", "if top > REACH_COVER or"),
+    ("A03 no edge condition", R, FIRST, "    if top >= REACH_COVER or top < REACH_FROM:"),
+    ("A04 edge in dx only", R, "edge = np.maximum(np.abs(dxs - around[0]), np.abs(dys - around[1])) >= LOCAL_SHIFT_M - 1e-9",
+     "edge = np.abs(dxs - around[0]) >= LOCAL_SHIFT_M - 1e-9"),
+    ("A05 edge of the best shift only", R, "not (plateau & edge).any()", "not edge[np.argmax(scores)]"),
+    ("A06 edge measured from 0", R, "edge = np.maximum(np.abs(dxs - around[0]), np.abs(dys - around[1]))",
+     "edge = np.maximum(np.abs(dxs), np.abs(dys))"),
+    ("A07 gain <= not <", R, GATE, "    if far < REACH_COVER or far <= top + REACH_GAIN:"),
+    ("A08 no gain needed", R, GATE, "    if far < REACH_COVER or far < top:"),
+    ("A09 reach round 0", R, "_raised_shares(pts, dtm, dsm, around, REACH_M)",
+     "_raised_shares(pts, dtm, dsm, (0.0, 0.0), REACH_M)"),
+    ("A10 reach's best not plateau centre", R,
+     "    plateau = scores >= far - 0.02\n    return float(dxs[plateau].mean()), float(dys[plateau].mean())",
+     "    k = int(np.argmax(scores))\n    return float(dxs[k]), float(dys[k])"),
+    ("A11 REACH_M 2", R, "REACH_M = 3.0 ", "REACH_M = 2.0 "),
+    ("A12 REACH_COVER 0.95", R, "REACH_COVER = 0.9 ", "REACH_COVER = 0.95 "),
+    ("A13 reach at 1 m", R, "_raised_shares(pts, dtm, dsm, around, REACH_M)",
+     "_raised_shares(pts, dtm, dsm, around, LOCAL_SHIFT_M)"),
+    ("A14 always reach", R, FIRST + "\n        return near", "    if False:\n        return near"),
+    ("A15 no REACH_FROM", R, "if top >= REACH_COVER or top < REACH_FROM or", "if top >= REACH_COVER or"),
+    ("A16 REACH_FROM <=", R, "top < REACH_FROM or", "top <= REACH_FROM or"),
+    ("A17 REACH_FROM 0.3", R, "REACH_FROM = 0.5 ", "REACH_FROM = 0.3 "),
+    ("A18 reach need not be whole", R, GATE, "    if far < top + REACH_GAIN:"),
+    ("A19 whole > not >=", R, GATE, "    if far <= REACH_COVER or far < top + REACH_GAIN:"),
+    ("A20 whole at 0.8", R, GATE, "    if far < 0.8 or far < top + REACH_GAIN:"),
+    ("A21 whole at 0.95", R, GATE, "    if far < 0.95 or far < top + REACH_GAIN:"),
+    # the reviewer's
+    ("B01 fit_roof drops the recorded shift", R, "    dx, dy = _local_offset(way, dtm, dsm, shift)\n    pts = footprint_samples(way, inset=FIT_INSET_M)",
+     "    dx, dy = _local_offset(way, dtm, dsm)\n    pts = footprint_samples(way, inset=FIT_INSET_M)"),
+    ("B02 reach plateau 0.1 wide", R, "    plateau = scores >= far - 0.02", "    plateau = scores >= far - 0.1"),
+    ("B03 reach plateau from top", R, "    plateau = scores >= far - 0.02", "    plateau = scores >= top - 0.02"),
+    ("B04 edge one ring in", R, ">= LOCAL_SHIFT_M - 1e-9", ">= LOCAL_SHIFT_M - 0.25 - 1e-9"),
+    ("B05 REACH_GAIN 0.15", R, "REACH_GAIN = 0.1 ", "REACH_GAIN = 0.15 "),
+    ("B06 REACH_GAIN 0.05", R, "REACH_GAIN = 0.1 ", "REACH_GAIN = 0.05 "),
+    ("B07 reach round near", R, "_raised_shares(pts, dtm, dsm, around, REACH_M)",
+     "_raised_shares(pts, dtm, dsm, near, REACH_M)"),
+    ("B08 refused reach falls back to around", R, GATE + "\n        return near",
+     GATE + "\n        return float(around[0]), float(around[1])"),
+    ("B09 raised over 1.5 m", R, "dtm.sample(e, n)) > 2.0).mean(1)", "dtm.sample(e, n)) > 1.5).mean(1)"),
+    ("B10 REACH_M 4", R, "REACH_M = 3.0 ", "REACH_M = 4.0 "),
+    ("B11 REACH_M 3.5", R, "REACH_M = 3.0 ", "REACH_M = 3.5 "),
+    ("B12 first gate at 0.95", R, "if top >= REACH_COVER or", "if top >= 0.95 or"),
+    ("B13 near plateau 0.05 wide", R, "    plateau = scores >= top - 0.02", "    plateau = scores >= top - 0.05"),
+    ("B14 reach grid 0.5 m", R, "    steps = np.arange(-half, half + 1e-9, 0.25)",
+     "    steps = np.arange(-half, half + 1e-9, 0.25 if half <= 1.0 else 0.5)"),
+    ("B15 REACH_FROM 0.6", R, "REACH_FROM = 0.5 ", "REACH_FROM = 0.6 "),
+    ("B16 REACH_COVER 0.85", R, "REACH_COVER = 0.9 ", "REACH_COVER = 0.85 "),
+]
