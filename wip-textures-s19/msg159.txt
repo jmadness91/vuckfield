@@ -1,0 +1,11 @@
+#159 (D159.2): the grass's bare set takes the paving as drawn (Streets.drawn_near), not the bands the ground is only shaped for
+
+`build._grass_bare` reads town's `Streets.drawn_near` (feffef9) in place of `paved_near`: the pavement bands
+not drawn for want of room (#85) and on kept strips (#97) grow grass again. Measured on all 11 regions built
+from the change against main's build: 1,007 terrain vertices (4,028 m²) regain grass in six regions (budletts
+368, west-park 312, harlands 206, hempstead 85, ridgewood 35, town-centre 1), none loses any, and only
+terrain.glb's TEXCOORD_1 changes. The scatter's ray still reads 0 on everything drawn; the seams agree as
+before. The test sees the box cut (`drawn_near` and `roads_near` past it). Reviewed: rv159c, rv159d
+(PASS-WITH-NOTES, notes in D159.2's text). No camera: nothing drawn reads TEXCOORD_1 until unreal's scatter.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

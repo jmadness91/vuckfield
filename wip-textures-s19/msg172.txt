@@ -1,0 +1,13 @@
+#172 (D172.1): a house's drive is red clay pavers in a herringbone (ambientCG PavingStones118), pulled to a weathered red
+
+`M_drive` (town's drive_mesh, #157/#174) wears a pinned CC0 photo set in place of the footway's procedural
+asphalt: clay pavers in a herringbone at the set's own 1.75 m (175 x 58 mm a paver), the mean pulled in linear
+light to (126, 80, 64), about the footway's lightness (the photograph's own mean drew pale salmon in sun),
+flattened 0.15 m, 0.6 of its occlusion. Without the set: the same colour in stretcher bond. UVs stay planar in
+the world's phase, now in 1.75 m tiles. Only nursery-lane draws drives (160 m²): its roads.glb's M_drive is the
+one change in any region's glbs; every manifest's `textures` gains `drive`. The set is fetched into the shared
+cache with this push (sources.md row). Camera file 172-drive-pavers.json (4 views). Reviewed: rv172 from
+textures' and town's view (PASS-WITH-NOTES, notes in: the drive in the synthetic photo test, its occlusion share,
+cameras off the cars).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
