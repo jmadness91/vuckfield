@@ -5745,3 +5745,34 @@ Consequences:
   lawn.
 - 97 m² of parts are thinner than 0.5 m.
 - Bay lines are textures' (markings; an issue once this lands).
+
+## D159.2: The grass's bare set takes the paving as drawn (Streets.drawn_near), not the bands the ground is shaped for
+2026-12-15. #159, textures (town's `Streets.drawn_near`, feffef9, D158.4). `build._grass_bare` holds D159.1's bare set:
+the carriageways (`roads_near`), the paving as drawn (`drawn_near`, in place of `paved_near`) and the rest as before
+(buildings, water and decks, the railway, front steps, drives, parked cars).
+Why: `paved_near` keeps the pavement bands not drawn for want of room (#85) and on kept strips (#97), which the ground
+is shaped for but nothing covers; D159.1 left them bare as a known leftover and asked town for the paving as drawn.
+`drawn_near` is `plan`'s `drawn` after those cuts, not clipped to the box, so it reaches as far as `paved_near` and
+both sides of a seam read the same. Measured on all 11 regions built from the change (an archive copy of 9774a26, on
+main's eaeb7c1) against main's build (rv159d measured the same):
+- 1,007 terrain vertices (4,028 m²) regain grass in six regions: budletts 368, west-park 312, harlands 206,
+  hempstead 85, ridgewood 35, town-centre 1. They lie 1.5-4.8 m from the nearest drawn piece, always a carriageway's
+  band, and none of their six triangles touches anything any region draws. None loses grass; no other value of
+  TEXCOORD_1 changes.
+- Only terrain.glb changes, in those six regions; every other glb and json the build writes is main's (inputs.json
+  aside: its code hash).
+- Seams: 20 seams, 6,070 shared vertices; the only 2 that differ are D159.1's new-town|town-centre front step. 8
+  regained vertices lie on the harlands|ridgewood seam, and both sides regain them alike. The built and seam tests of
+  the grass pass on all 11 (27 tests).
+Rejected: keeping `paved_near` (grass missing on a verge for no reason); cutting the bands out in textures' code
+(the paving's drawing is town's: a second copy of its cuts would drift).
+Consequences: the scatter's ray still reads 0 on everything drawn (the built test over all 11 regions). Bare vertices
+whose six triangles touch nothing drawn: 1,154 on main, 147 now.
+- 132 lie on the world's outer edge (105 places; budletts' apron repeats some), where the drawn set ends at the last
+  region. They are what is left of D159.1's 317 on west-park (now 5) and 426 on budletts (now 58).
+- 15 lie inside the boxes, bare on main too: things in the bare set that nothing draws. Railway ground wider than
+  rail.glb draws (hempstead 5, town-centre 1, 2.0-2.3 m from it), a landmark (ringles-cross 1), and an OSM
+  `building=service` buildings.glb does not draw (west-park 8, way 1475116448).
+No camera: TEXCOORD_1 is read by nothing drawn until unreal's scatter lands (`159-grass-channel.json` covers west-park
+then; its grass-school-wood view has 32 regained vertices within 30 m). The vertex rule (D159.1's way back) still waits
+for unreal's option (b), D159.3.
