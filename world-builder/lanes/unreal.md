@@ -1,32 +1,34 @@
 # Lane: unreal
 
-Last updated: 2026-12-14 11:45 (session 27: the pause's -Full; 7fada0e FAIL (#175), fixed in 5a70592, -Full PASS)
+Last updated: 2026-12-15 13:30 (session 28, mid-session: #176 on main, the opening -Full on 7f5a5d2 PASS)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
 Runs the Unreal check for every lane: the only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- **Main is verified up to 5a70592** (full, 10:45-11:26, 39.9 min; the Unreal step 39.4, D108.12's clean baseline).
-  Next: **D108.12's under-load trial**, the next session's opening -Full with the lanes running (kept if the Unreal
-  step stays under 43.3 min; compare by phase, the walks 21.9 are the clean signal). The owner walks `L_uckfield`
-  (and adds Fab packs, D155.2) in this worktree's project between checks: `tasklist` before any launch.
+- **Main is verified up to 7f5a5d2** (full, 2026-12-15 12:40-13:23, 43.3 min; the Unreal step 42.8 under load:
+  D108.12's trial kept, posted on #108). #176 (D176.1, VSMs off) on main as 2048bfb, no view changed; #176 stays
+  open until the owner opens the editor with no SM6 toast. The owner walks `L_uckfield` (and adds Fab packs, D155.2)
+  in this worktree's project between checks: `tasklist` before any launch.
 - Check tiers (D89). Run as a background PowerShell command with a 7,200,000 ms timeout: `Push-Location <worktree>;
   & <worktree>\unreal\Scripts\build_headless.ps1 -Quick *>&1 | Tee-Object -FilePath <worktree>\unreal\Saved\Vuckfield\
   run-<sha>.log; Pop-Location`. Keep alive in the foreground with `unreal\Scripts\waitfor.py LOG ^AUTOMATION 160`
   (165 s chunks at most); a Monitor on the run log sees nothing until the end (it is written at the end).
-  Phases: `unreal\Scripts\phases.py` on a copy of `Saved\Logs\Vuckfield.log`; the levels per step:
-  `scratchpad\unreal-s19\levels_split.py`. List the PC's Python jobs (`Win32_Process` command lines) at launch.
+  Phases: `unreal\Scripts\phases.py` on a copy of `Saved\Logs\Vuckfield.log` (each level's BUILD line gives its
+  seconds). List the PC's Python jobs (`Win32_Process` command lines) at launch; to sample them through a run,
+  `sample_jobs.ps1` on `origin/wip/unreal-s28-scripts` (every 2 min, run in the background, stop it after).
   - Tier 2 `-Quick`: world level only, viewpoints near the change, 150 m smoke walk. 17.8 min on e29ad25 (pipeline
     14.2 of it, all 11 rebuilt; town-centre 815 s).
-  - Tier 3 `-Full`: 39.9 min on 5a70592 (nothing rebuilt): pipeline 0.5, levels + world 12.3 (183 imports), shots
-    4.2, walks 21.9. 46.3 on 7fada0e (all 11 rebuilt, pipeline 13.0). A run prunes old import folders at its end.
-  - Import minutes per glb: `scratchpad\unreal-s27\glb_slots.py LOG [name]`; world views of two diff reports
-    against one baseline: `scratchpad\unreal-s27\cmp_reports.py A\report.txt B\report.txt`.
+  - Tier 3 `-Full`: 39.9 min on 5a70592 (nothing rebuilt, lanes parked): pipeline 0.5, levels + world 12.3 (183
+    imports), shots 4.2, walks 21.9. 43.3 on 7f5a5d2 under load (levels + world 15.2, the rest alike). 46.3 on
+    7fada0e (all 11 rebuilt, pipeline 13.0). A run prunes old import folders at its end.
+  - Lost with the old scratchpads (rewrite when needed): s27's `glb_slots.py` (import minutes per glb) and
+    `cmp_reports.py` (world views of two diff reports), s19's `sharpness.py`, s18's `twins.py`.
   - New bytes: the run log's `new bytes since <sha>: ...` (#146). `imports: N imported, M reused` says nothing on a full.
   - The diff compares at quarter size (a view changed past 1.0 % of pixels). Since D128.1 every check pins the
-    viewport at manual 100 %: its shots match the sharp sessions (`scratchpad\unreal-s19\sharpness.py DIR_A DIR_B`).
-  - A flagged region view: read it against its world twin (`scratchpad\unreal-s18\twins.py` on report.txt).
+    viewport at manual 100 %: its shots match the sharp sessions.
+  - A flagged region view: read it against its world twin (its line in report.txt).
   - The landmark roads' red (High Street, Nursery Lane) is #27's highlight, not a fault.
 - Camera files: `world-builder\cameras\<issue>-<slug>.json` (`cameras.py check <file>`); done: `cameras_done.json`.
 - If the script's parent dies before go.json the editor calls the run off; after it, the editor runs on: wait for it to
