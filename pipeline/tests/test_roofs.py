@@ -667,7 +667,8 @@ def test_a_roof_whose_outline_stands_2_m_off_its_building_is_read_where_it_stand
     """D183.1: Maltmead Cottage's outline stands 2 m north of its building, and the outline check passes it (under its
     evidence of open ground). Read within 1 m, the footprint was 0.81 over raised ground with its best shifts on the
     search's edge, and the roof fitted as a lean-to and a flat wing. The search then reaches REACH_M: a gable. Here a
-    house at ridgewood's estate, turned 30 degrees, its outline 2.6 m off across it; and one 0.6 m off, read as before."""
+    house at ridgewood's estate, turned 30 degrees, its outline 2.6 m off across it; houses the LIDAR does not show,
+    beside an older roof (not read); and one 0.6 m off, read as before."""
     from vuckfield.align import footprint_samples
     osm_way = _estate_way(deg=30.0)
     true = Way(7, {"building": "house"}, list(affinity.translate(osm_way.polygon(), 1.3, -2.25).exterior.coords))
@@ -685,16 +686,35 @@ def test_a_roof_whose_outline_stands_2_m_off_its_building_is_read_where_it_stand
         assert scores.max() < roofs.REACH_COVER and max(abs(near[0]), abs(near[1])) > 0.5
         assert roofs.fit_roof(osm_way, dtm, dsm) != roof
     # a house the LIDAR does not show (built since 2020) beside an older roof 5.3 m off across it: the 1 m search covers
-    # under REACH_FROM, so the reach is not read and the house takes the default roof (as Sawmill Close's)
+    # under REACH_FROM, and the reach does not find the older roof whole (under REACH_COVER), so neither is read and the
+    # house takes the default roof (as Sawmill Close's: 0.29 and 0.32 within 1 m, 0.54 and 0.69 within 3 m)
     older = Way(8, {"building": "yes"}, list(affinity.translate(osm_way.polygon(), -2.65, 4.59).exterior.coords))
     dtm, dsm, _ = _site(older, 2.6, shape="gabled", rise=2.4)
     pts = footprint_samples(osm_way, inset=0.5)
     _, _, scores = roofs._raised_shares(pts, dtm, dsm, (0.0, 0.0), roofs.LOCAL_SHIFT_M)
-    assert 0.3 < scores.max() < roofs.REACH_FROM
+    _, _, reach = roofs._raised_shares(pts, dtm, dsm, (0.0, 0.0), roofs.REACH_M)
+    assert 0.3 < scores.max() < roofs.REACH_FROM and scores.max() + roofs.REACH_GAIN < reach.max() < roofs.REACH_COVER
     assert roofs.fit_roof(osm_way, dtm, dsm) is None
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(roofs, "REACH_FROM", 0.0)
-        assert roofs.fit_roof(osm_way, dtm, dsm) is not None  # the reach would read the older roof
+        assert roofs.fit_roof(osm_way, dtm, dsm) is None
+        mp.setattr(roofs, "REACH_COVER", reach.max() - 0.01)
+        assert roofs.fit_roof(osm_way, dtm, dsm) is not None  # the reach would read part of the older roof
+    # a shed the LIDAR does not show, 3 m from an older one of its size: the reach would find that whole, and only
+    # REACH_FROM refuses it (as two small buildings in town-centre: 0.36 and 0.05 within 1 m, 0.99 and 0.95 within 3 m)
+    shed = Way(9, {"building": "yes"}, [(547175, 119425), (547181, 119425), (547181, 119428.5), (547175, 119428.5),
+                                        (547175, 119425)])
+    old = Way(10, {"building": "yes"}, list(affinity.translate(shed.polygon(), 0.0, 3.0).exterior.coords))
+    dtm, dsm, _ = _site(old, 2.4, shape="gabled", rise=1.5)
+    pts = footprint_samples(shed, inset=0.5)
+    _, _, scores = roofs._raised_shares(pts, dtm, dsm, (0.0, 0.0), roofs.LOCAL_SHIFT_M)
+    _, _, reach = roofs._raised_shares(pts, dtm, dsm, (0.0, 0.0), roofs.REACH_M)
+    assert 0.3 < scores.max() < roofs.REACH_FROM and reach.max() >= roofs.REACH_COVER
+    assert roofs.fit_roof(shed, dtm, dsm) is None
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(roofs, "REACH_FROM", 0.0)
+        assert roofs._local_offset(shed, dtm, dsm) == pytest.approx((0.0, 3.0), abs=0.3)  # its eaves: a plateau
+        assert roofs.fit_roof(shed, dtm, dsm) is not None
     # 0.6 m off: the fit's own search finds it, and the reach is never read
     close = Way(7, {"building": "house"}, list(affinity.translate(osm_way.polygon(), 0.5, -0.35).exterior.coords))
     dtm, dsm, _ = _site(close, 2.6, shape="gabled", rise=2.4)
@@ -716,9 +736,10 @@ def _scored(monkeypatch, f):
 
 
 def test_the_reach_is_read_only_past_a_search_on_its_edge_under_its_cover_and_for_its_gain(monkeypatch):
-    """D183.1's three conditions, each on both sides, on shares set by hand: the fit's own search (1 m) leaves the
-    footprint under REACH_COVER over raised ground, some of its best shifts on its edge, and the reach (3 m) covers
-    REACH_GAIN more. Shifts are around the recorded one (`around`). Plateaus: within 0.02 of the best, their centre."""
+    """D183.1's conditions, each on both sides, on shares set by hand: the fit's own search (1 m) leaves the footprint
+    under REACH_COVER over raised ground and not under REACH_FROM, some of its best shifts on its edge, and the reach
+    (3 m) covers REACH_COVER and REACH_GAIN more. Shifts are around the recorded one (`around`). Plateaus: within 0.02
+    of the best, their centre."""
     way = house_way()
     dtm = dsm = None  # _raised_shares is replaced: nothing reads them
     peak = lambda at, top: lambda a, b: top - 0.1 * abs(a - at) - 0.1 * abs(b)  # noqa: E731
@@ -736,17 +757,22 @@ def test_the_reach_is_read_only_past_a_search_on_its_edge_under_its_cover_and_fo
         _scored(monkeypatch, lambda a, b: min(cover, peak(1.0, cover)(a, b)) if abs(a) <= 1 else peak(2.5, 1.0)(a, b))
         assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0) if read else (1.0, 0.0)), cover
     for gain, read in ((roofs.REACH_GAIN - 1e-6, False), (roofs.REACH_GAIN + 1e-6, True)):
-        _scored(monkeypatch, lambda a, b: min(0.7, peak(1.0, 0.7)(a, b)) if abs(a) <= 1 else peak(2.5, 0.7 + gain)(a, b))
+        _scored(monkeypatch, lambda a, b: min(0.85, peak(1.0, 0.85)(a, b)) if abs(a) <= 1 else (
+            peak(2.5, 0.85 + gain)(a, b)))
         assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0) if read else (1.0, 0.0)), gain
     for low, read in ((roofs.REACH_FROM, True), (roofs.REACH_FROM - 1e-6, False)):  # the LIDAR shows it at its outline
         _scored(monkeypatch, lambda a, b: min(low, peak(1.0, low)(a, b)) if abs(a) <= 1 else peak(2.5, 1.0)(a, b))
         assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0) if read else (1.0, 0.0)), low
-    top = 0.5  # covering exactly REACH_GAIN more: read
+    for far, read in ((roofs.REACH_COVER, True), (roofs.REACH_COVER - 1e-6, False)):  # the reach finds it whole
+        _scored(monkeypatch, lambda a, b: min(0.6, peak(1.0, 0.6)(a, b)) if abs(a) <= 1 else peak(2.5, far)(a, b))
+        assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0) if read else (1.0, 0.0)), far
+    top = 0.85  # covering exactly REACH_GAIN more: read
     _scored(monkeypatch, lambda a, b: min(top, peak(1.0, top)(a, b)) if abs(a) <= 1 else (
         peak(2.5, top + roofs.REACH_GAIN)(a, b)))
     assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0))
     # a plateau from inside to the edge (its best, the first, inside): read
-    _scored(monkeypatch, lambda a, b: (0.8 - 0.1 * abs(b) if a >= 0.5 else 0.5) if abs(a) <= 1 else peak(2.5, 1.0)(a, b))
+    _scored(monkeypatch, lambda a, b: (0.8 - 0.1 * abs(b) if a >= 0.5 else 0.5) if abs(a) <= 1 else (
+        peak(2.5, 1.0)(a, b)))
     assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0))
     # the edge is the search's, round the recorded shift: 1.05 m east of the outline is inside it
     _scored(monkeypatch, lambda a, b: peak(0.75, 0.8)(a, b) if abs(a) <= 1 else peak(2.5, 1.0)(a, b))

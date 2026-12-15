@@ -5692,24 +5692,29 @@ Decision: the search reaches REACH_M (3.0 m, outlines.OFFSET_M) round the same c
 - the 1 m search leaves the footprint under REACH_COVER (0.9) over raised ground;
 - it covers REACH_FROM (0.5) or more there, so the LIDAR shows the building at its outline;
 - some of its best shifts (its plateau, within 0.02 of the best) lie on its edge.
-The reach's plateau centre is taken if it covers REACH_GAIN (0.1) more. `fit_roof`, `meshes.shared_roofs` and
-`tools/roof_report.py` all read through `_local_offset`, so they read the same place. The mesh stays on the outline,
-as for #52's shifts. Maltmead Cottage is read at (-1.62, -2.00), 0.98 over raised ground, and fits as a plain gable
-(eave 2.57 m, rise 2.03 m).
+The reach's plateau centre is taken if the reach finds the building whole there: its best covers REACH_COVER (0.9)
+or more, and REACH_GAIN (0.1) more than the 1 m search. `fit_roof`, `meshes.shared_roofs` and `tools/roof_report.py`
+all read through `_local_offset`, so they read the same place. The mesh stays on the outline, as for #52's shifts.
+Maltmead Cottage is read at (-1.62, -2.00), 0.98 over raised ground, and fits as a plain gable (eave 2.57 m, rise
+2.03 m).
 Measured with `roof_report.py fit` on all 11 regions, main (4250feb) against this:
-- 87 roofs change shape or heights, in 9 regions: town-centre 33, ringles-cross 21, hempstead 21, west-park 6,
-  harlands 2, and one each in budletts, new-barn-lane, new-town and nursery-lane. None is newly fitted or lost.
+- 80 roofs change shape or heights, in 9 regions: town-centre 29, hempstead 21, ringles-cross 19, west-park 6, and
+  one each in budletts, harlands, new-barn-lane, new-town and nursery-lane. None is newly fitted or lost.
 - Complex roofs: town-centre 559 -> 549, hempstead 105 -> 100, ringles-cross 138 -> 135, west-park 101 -> 99,
   harlands 171 -> 170. Most of the change is a flat wing at 2-3 m round a higher wing that becomes one plain gable or
   hip (436450041: rms 0.49 -> 0.18 m; 460995817: 0.54 -> 0.18; 461011512: 0.65 -> 0.29).
-- Each roof against the LIDAR it reads, over the 96 roofs the two fits differ on: rms better by over 0.05 m for 72,
-  worse for 10, within 0.05 for 14. The worst: budletts 618008919, 0.58 -> 0.98 m (still a gable). Next is harlands
-  1385598109, 0.58 -> 0.80, which the point cloud scarcely sees as a building (0.08 of it at its outline). Most of the
-  others are complex roofs that stay complex.
-REACH_FROM came from the first whole-town fit. Without it, 16 roofs that had taken the default roof read an older roof
-3 m off: houses built since 2020 (Sawmill Close's two the point cloud does not see, which read the old sawmill's
-sheds; 7 Greenfields). The 1 m search covered 0.05-0.36 of each. With it, every roof the rule moves covered 0.51 or
-more within 1 m.
+- Each roof against the LIDAR it reads, over the 88 roofs the two fits differ on: rms better by over 0.05 m for 70,
+  worse for 5, within 0.05 for 13. The worst is harlands 1385598109, 0.58 -> 0.80, which the point cloud scarcely
+  sees as a building (0.08 of it at its outline); the other four are complex roofs that stay complex.
+The two guards came from whole-town fits:
+- REACH_FROM: without it, 16 roofs that had taken the default roof read an older roof 3 m off. They are houses built
+  since 2020 (Sawmill Close's two the point cloud does not see, which read the old sawmill's sheds; 7 Greenfields).
+  The 1 m search covered 0.05-0.36 of each. With it, every roof the rule moves covered 0.51 or more within 1 m. The
+  reach's own cover refuses 14 of the 16 as well; two small buildings in town-centre (548750611, 874824081: 0.99
+  and 0.95 within 3 m) only REACH_FROM refuses.
+- The reach's cover: without it, 8 more roofs were read where the reach covered 0.70-0.89. Four fit worse, among them
+  a barn at Budletts (618008919, 0.58 -> 0.98 m) read 3 m into its conifers, a steep gable 4 m over its neighbours.
+  Three fit within 0.05, and one better (436146305, 0.54 -> 0.41).
 Rejected:
 - Reading every outline where the point cloud's building class stands best within 3 m (`probe_shift.py`): 684 of
   town-centre's 1,956 roofs would move, in every direction (not one estate's shift), some onto a neighbour or an
