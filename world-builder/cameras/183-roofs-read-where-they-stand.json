@@ -1,0 +1,67 @@
+{
+ "issue": 183,
+ "lane": "buildings",
+ "what": "#183 (D183.1): a roof whose 1 m search finds its building only in part, on that search's edge, is read up to 3 m off its outline where it finds it whole; 80 roofs change in 9 regions, nearly all a flat wing or a lean-to round a higher wing becoming one plain gable or hip (Maltmead Cottage, #153's view 08); one shop loses its shopfronts (frenchs-fancy-dress)",
+ "cameras": [
+  {
+   "id": "maltmead-cottage-east",
+   "from": "547375.9,121115.8,1.7",
+   "look": "547363.9,121116.2,2.5",
+   "note": "town-centre 676049742, Maltmead Cottage, its east end (#153's view 08): on main a lean-to over the whole cottage and a flat wing at 4.19 m over its south half, a flat-topped wall with the neighbour's cream gable over it; now a plain gable (eave 2.57 m, ridge 4.6 m), read 2.6 m south-west of its outline"
+  },
+  {
+   "id": "hunters-way-24-27",
+   "from": "546965.5,121729.4,1.7",
+   "look": "546954.9,121740.0,4.2",
+   "note": "town-centre 460995817 and 460995820, 27 and 24 Hunters Way: on main 27 (middle) a gable with flat wings round it and 24 (left) a steep lean-to; now plain gables (rms against the LIDAR 0.54 -> 0.18 m and 0.55 -> 0.30)"
+  },
+  {
+   "id": "hadley-house",
+   "from": "547485.8,121694.6,1.7",
+   "look": "547471.4,121698.7,4.2",
+   "note": "town-centre 580932568, Hadley House, 139 High Street, from the east: on main a hipped tower over a low flat wing; now one hipped roof at full height"
+  },
+  {
+   "id": "frenchs-fancy-dress",
+   "from": "547293.1,121354.2,1.7",
+   "look": "547300.2,121367.4,4.2",
+   "note": "town-centre 432450005, French's Fancy Dress (retail), one of the 5 roofs D183.1 fits worse (rms 0.34 -> 0.53 m): read 2.7 m south with its row, its roof becomes four wings with low eaves, and its front's two shopfronts become a door (a front too low for a shopfront). Watch it"
+  },
+  {
+   "id": "cambridge-way-26",
+   "from": "547450.4,122216.2,1.7",
+   "look": "547444.2,122229.9,4.2",
+   "note": "ringles-cross 461011513, 26 Cambridge Way, its gable end from the street: on main a gable with a lean-to wing on its right; now one wide gable over three windows (rms 0.51 -> 0.31 m)"
+  },
+  {
+   "id": "streele-view-5",
+   "from": "548016.3,121812.3,1.7",
+   "look": "548006.0,121814.5,4.2",
+   "note": "hempstead 435859242, 5 Streele View, its gable end: on main the ridge stood off-centre, one slope longer; now a symmetric gable (rms 0.56 -> 0.16 m)"
+  },
+  {
+   "id": "birch-close-13",
+   "from": "548038.2,121742.0,1.7",
+   "look": "548050.7,121750.4,4.2",
+   "note": "hempstead 438332802, 13 Birch Close, the end of the row: on main a front gable stood across its roof; now its roof runs on with the row's (rms 0.75 -> 0.21 m)"
+  },
+  {
+   "id": "rocks-park-road-77",
+   "from": "546838.3,121188.1,1.7",
+   "look": "546846.1,121176.2,4.2",
+   "note": "west-park 431574992, 77 Rocks Park Road: on main a shallow lean-to and wings; now a plain gable (rms 0.39 -> 0.18 m)"
+  },
+  {
+   "id": "hunters-way-15",
+   "from": "546884.6,121629.5,1.7",
+   "look": "546869.8,121634.9,4.2",
+   "note": "west-park 460995830, 15 Hunters Way (pink): on main a hipped pyramid over a low block; now a two-storey block under one hipped roof"
+  },
+  {
+   "id": "budletts-barn",
+   "from": "547990.0,123380.0,15",
+   "look": "548007.6,123396.3,6.8",
+   "note": "budletts 618008919 (a barn, building=yes), from 15 m over the yard: unchanged (before = after). Without the reach's cover guard it read 3 m into the conifers behind it, a steep gable 4 m over its neighbours"
+  }
+ ]
+}

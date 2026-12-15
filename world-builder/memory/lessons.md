@@ -984,6 +984,15 @@ one run); "a D number is not yours until it is on main" (D108.1).
   Bash removed only the link this time, and the cache was intact (checked file by file). A tool that follows the
   junction would delete every lane's LIDAR and photo sets. Remove the junction first
   (`(Get-Item <copy>\data\cache).Delete()` in PowerShell), then the copy.
+- 2026-12-15 (buildings, s27, #183): render a measure's worst case before writing it into a decision. D183.1's
+  measure named budletts 618008919 as its worst fit (rms 0.58 -> 0.98 m). I recorded it as "still a gable". One
+  render showed a steep gable 4 m over its neighbours: the reach had read the conifers behind the barn. The guard
+  (the reach must cover 0.9) took 20 minutes. But it came after the decision, the tests and the archive build, so
+  the build went stale a second time. The outliers of a measure are where its rule is wrong; look at them first.
+- 2026-12-15 (buildings, s27): in `cd copy && a && (b) & (c) & wait`, the `&` takes the whole `&&` list into the
+  background, so `(c)` ran in the shell's own folder, not the copy. There `python -m vuckfield` imported the venv's
+  editable install, and the build wrote into my worktree's `build/`, not the copy's. I caught it from a missing log
+  after 2 minutes. Put chains of builds in a script file that `cd`s and asserts `vuckfield.__file__` first.
 
 ## Textures
 
