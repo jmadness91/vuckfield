@@ -5776,3 +5776,43 @@ whose six triangles touch nothing drawn: 1,154 on main, 147 now.
 No camera: TEXCOORD_1 is read by nothing drawn until unreal's scatter lands (`159-grass-channel.json` covers west-park
 then; its grass-school-wood view has 32 regained vertices within 30 m). The vertex rule (D159.1's way back) still waits
 for unreal's option (b), D159.3.
+
+## D172.1: A house's drive is red clay pavers in a herringbone, one photographed set pulled to a weathered red
+2026-12-15. #172, textures (the drive's shape is town's, #157/#174; reviewed from town's view by rv172). `M_drive`
+(`streets.drive_mesh`, in roads.glb) wears ambientCG PavingStones118, pinned in `photos.SETS`: clay pavers in a
+90-degree herringbone, photographed with moss in the joints, at the set's own 1.75 m (`textures.DRIVE_TILE_M`,
+`FLAT["drive"]`), so each paver lies 175 x 58 mm a pitch. It was the footway's procedural asphalt, town's stand-in.
+- `photos.KINDS["drive"]`: its mean pulled to `DRIVE_MEAN` (126, 80, 64) in linear light, one gain over the tile;
+  flattened at 0.15 m as the flags are (each paver keeps its own tone; the stains' and the moss's patches go, which
+  would repeat every 1.75 m down a drive); 0.6 of its occlusion (the joints), as the flags'; roughness 0.85.
+- Without the set (CI, an archive copy) the drive is procedural: the same pavers' colour at DRIVE_MEAN in stretcher
+  bond, 30 courses of 10 a tile, 7 mm joints (`_make`). Its courses run east-west on every drive, the fault that
+  rejected stretcher bond for the photograph below; a fallback accepts it.
+- UVs are unchanged in kind: planar in the world's phase (D157.2), now in 1.75 m tiles. Measured on nursery-lane's
+  exported roads.glb: every M_drive vertex's UV times the tile is its BNG east and north to 8e-6 m, whole tiles aside.
+Why: an English front drive is most often block paving, and red reads as a drive from the pavement and from the air;
+grey asphalt drew it as more pavement. The photograph's own mean (150, 115, 96 in linear light) drew the drives pale
+salmon in Blender's sun, lighter than the footway (92, 92, 90) and the red brick behind them (render pairs from the
+air, from the lane and low over a drive). At (126, 80, 64) the built map's luminance, taken in linear light, is the
+footway's (91.3 against 91.9, as sRGB levels), so a drive is told from the pavement by its colour and its pattern,
+not by glare.
+Rejected:
+- ambientCG PavingStones110 (grey concrete blocks, 217 x 109 mm at its published 3.5 x 1.75 m, herringbone): the right
+  block, but grey: from the air the drive reads as more pavement, which is what #172 is to end.
+- PavingStones137 (buff blocks, 178 x 89 mm at its published 1.8 m): a good block, a sandy colour few Uckfield drives
+  show.
+- PavingStones092 (brindle clay, stretcher bond): stretcher bond's courses run east-west on every drive, since the
+  UVs are planar in the world; herringbone looks the same whichever way a drive runs.
+- A mix by drive (block, tarmac, gravel; the issue's `_pick`): each look is its own material, so a choice per drive is
+  streets.py's (town's); one look first, a mix can follow on its own issue.
+- Painting the pavers red with `paint` (the target's hue, the photograph's light and shade): the photograph's own
+  variation, red to grey-brown pavers, is what makes it read as clay; one gain keeps it.
+- An edging of its own (`M_drive_edge`, town's offer on #174): the drive's skirt stays `M_kerb`'s grey concrete, up to
+  0.4 m beside the lowered lawn; a concrete edging course round block paving is what such drives have.
+Consequences: only Nursery Lane draws drives so far (160 m², nursery-lane's manifest `drives_m2`); every other glb of
+every region is unchanged, and every manifest's `textures` gains `drive: ambientcg:PavingStones118` (rv172 compared
+all 11). The edging (M_kerb, #174) and the cars on the drives are as they were. The set goes into the shared cache
+with the push (`tools/fetch_textures.py`): every lane's builds turn stale by "data" once, as for any new set. At
+1.75 m a paver is about 13 % shorter than the common 200 mm UK block (3:1, not 2:1): the owner's look to judge.
+Camera file `172-drive-pavers.json` (4 views); how it looks in Unreal is UNVERIFIED until a check. Car parks (#177)
+keep the tarmac.

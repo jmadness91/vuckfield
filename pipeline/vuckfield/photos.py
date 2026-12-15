@@ -138,6 +138,12 @@ SETS: dict[str, PhotoSet] = {s.id: s for s in (
                              "normal": "571eb16b158eb8581ab5348579a26f42c3c711536941f347074795e79afe6329",
                              "roughness": "18d0214f0b5b916d2439a24eef32ac82574f3fc34d1bef02fc92abfbf3d69fce",
                              "ao": "3b105ca28c6d8bc7821bd61eb1535dac1b98f1deb18e119370b83bee7f871c37"}),
+    # Drives (#172). Red clay pavers in a 90-degree herringbone, weathered, moss in the joints (ambientCG: 1.75 x 1.75 m,
+    # so its pavers lie 175 x 58 mm a pitch).
+    _acg("PavingStones118", {"color": "1500d9841f174b8171d5af3d8fb5bf2f2162044df17733a66985c9f8f4f11996",
+                             "normal": "124c567cf8b0dfd52b9ef836c02425106cb49f902b786dfc4c76f95ce7aeb6f2",
+                             "roughness": "43351a10f2ef97c27d37fb1f6e5897b99c055525ea34b97adbae570c7667a1c5",
+                             "ao": "6da8fd3373c56a9e1bd6a365ac945051d646bc452f5f1295d1175189fe35a3fd"}),
     # Foliage (#158): leaves photographed flat on white, each cut out by its opacity map. Nine beech leaves on a
     # 40 cm atlas (the broadleaf cards' sprays are laid from them, textures.py) and three cypress sprays, Leyland or
     # Lawson's, the evergreen of the gardens (the conifer cards').
@@ -231,6 +237,11 @@ TARMAC_MEAN = (84, 84, 83)
 FOOTWAY_MEAN = (92, 92, 90)
 PAVING_MEAN = (150, 146, 138)
 PATH_MEAN = (126, 110, 84)
+# A drive's pavers (sRGB, #172): a weathered red clay, about as light as the footway beside it. The photograph's own
+# mean (PavingStones118's colour map: 150, 115, 96 in linear light, where Kind.colour pulls it) drew the drives pale
+# salmon in sun, lighter than the pavement and the brick houses behind them (Blender pairs); the procedural drive is
+# drawn at it too, so a build without the set draws its colour.
+DRIVE_MEAN = (126, 80, 64)
 
 KINDS = {
     # Bricks a warm red-orange like Uckfield's stock brick, the photograph's wide lime joints a little darker (its
@@ -282,6 +293,12 @@ KINDS = {
                    paint=0.5, flatten_m=0.15),
     "path": Kind("polyhaven-gravel_ground_01", None, None, (3.0, 3.0), PATH_MEAN, 0.95, False, ao=0.5,
                  flatten_m=0.08),
+    # A house's drive (#172): the herringbone pavers at the set's own 1.75 m, their mean DRIVE_MEAN (a redder, darker
+    # clay than photographed, one gain over the tile), flattened as the flags are (each paver keeps its own tone: they
+    # are under 0.3 m; the moss's and the stains' patches go, which would repeat every 1.75 m down a drive), with the
+    # flags' share of their occlusion (the joints).
+    "drive": Kind("ambientcg-PavingStones118", None, None, (1.75, 1.75), DRIVE_MEAN, 0.85, False, ao=0.6,
+                  flatten_m=0.15),
     # Foliage (#158): the photographed pieces the crown cards' sprays are laid from (textures.py, `cutouts` here);
     # only set_id and roughness are read (a leaf set is never a wall tile).
     "beech": Kind("ambientcg-LeafSet024", None, None, (0.4, 0.4), None, 0.8, False),

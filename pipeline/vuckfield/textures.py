@@ -82,10 +82,16 @@ TARMAC_VARY = 0.2
 FOOTWAY_TILE_M, PAVING_TILE_M, PATH_TILE_M = 1.0, 2.7, 3.0
 FOOTWAY_VARY = 0.12
 PAVED = ("footway", "paving", "path")
+# A house's drive (#172; its shape streets.drive_mesh's, #157/#174, its UVs planar in the world's phase): red clay
+# pavers in a herringbone, DRIVE_TILE_M a repeat (its set's own); without the set, the same pavers' colour in
+# stretcher bond, DRIVE_COURSES rows of DRIVE_UNITS a tile (175 x 58 mm, as photographed).
+DRIVE_TILE_M = 1.75
+DRIVE_COURSES, DRIVE_UNITS = 30, 10
 # Surfaces drawn as one photograph a tile, at the scale photos.KINDS gives it (flattened where its Kind says): metres a
 # repeat.
 FLAT = {"grass": GRASS_TILE_M, "tarmac": TARMAC_TILE_M, "footway": FOOTWAY_TILE_M, "paving": PAVING_TILE_M,
-        "path": PATH_TILE_M, "car_park": TARMAC_TILE_M}  # a car park: the tarmac's photograph (photos.KINDS, #177)
+        "path": PATH_TILE_M, "drive": DRIVE_TILE_M,
+        "car_park": TARMAC_TILE_M}  # a car park: the tarmac's photograph (photos.KINDS, #177)
 # The kerb (#127 step 2): the skirt round the outside of a footway's or flags' top, drawn as precast concrete kerb
 # units KERB_UNIT_M long (KERB_UNITS a tile, each its own tone), their joints, the rounded arris along the top and a
 # darker foot where grit and water lie (the gutter D127.1 left to the kerb), KERB_FACE_M down. UVs: u metres along
@@ -178,9 +184,8 @@ SPECS = {
     # Hedges and shrubs (#158, hedges.py): opaque (their volumes' walls and tops), u along a wall and v up it, the top
     # planar. Town's stand-in (_hedge) until a photographed set.
     "hedge": Spec(1.0, 0.9),
-    # A house's drive (#157, D157.2: streets.drive_mesh, planar UVs in the world's phase). Town's stand-in until the
-    # textures lane picks its own (block paving, gravel, tarmac): the footway's procedural asphalt.
-    "drive": Spec(FOOTWAY_TILE_M, 0.9),
+    # A house's drive (#157, D157.2: streets.drive_mesh, planar UVs in the world's phase): clay pavers (#172).
+    "drive": Spec(DRIVE_TILE_M, 0.85),
     # A car park's hard standing (#177, D177.1: streets.car_park_mesh, planar UVs in the world's phase): the
     # carriageway's tarmac, as its aisles (the same photograph, photos.KINDS, and wear, ground.WORN; textures on #177),
     # until the textures lane parts them.
@@ -400,9 +405,12 @@ def _make(name: str) -> np.ndarray:
         return a * (np.array(photos.GRASS_MEAN, float) / a.reshape(-1, 3).mean(axis=0))
     if name in ("tarmac", "car_park"):  # its photograph's mean, so its wear (vertex colours) draws the same without it
         return _colour(photos.TARMAC_MEAN, _fbm(21, octaves=(8, 64, 128), gains=(0.3, 0.4, 0.3)), 0.35)
-    if name in ("footway", "drive"):  # as the tarmac: its photograph's mean, so its wear draws the same without the set
+    if name == "footway":  # as the tarmac: its photograph's mean, so its wear draws the same without the set
         return _mean_to(_colour(photos.FOOTWAY_MEAN, _fbm(23, octaves=(16, 64, 128), gains=(0.3, 0.4, 0.3)), 0.3),
                         photos.FOOTWAY_MEAN)
+    if name == "drive":  # pavers in stretcher bond, 1 px joints (7 mm), at the photographed pavers' mean
+        return _mean_to(_courses(DRIVE_COURSES, DRIVE_UNITS, 1, photos.DRIVE_MEAN, (96, 90, 80), 181),
+                        photos.DRIVE_MEAN)
     if name == "paving":   # 450 mm flags, 6 x 6 per tile
         return _courses(6, 6, 2, photos.PAVING_MEAN, (110, 106, 100), 31, stagger=False)
     if name == "path":
