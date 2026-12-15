@@ -181,8 +181,9 @@ def test_cars_json_gives_the_importer_every_field_it_reads_by_name(region_id):
     rows = parked.rows(doc)  # raises on a missing column or a stance in part
     assert len(rows) == cars["count"]
     assert all(set(parked.STANCE) <= set(r) for r in rows), "buildings' stance (D157.3) missing"
-    for b in cars["bodies"]:
-        assert {"name", "length_m", "width_m", "height_m"} <= set(b)
+    for b in cars["bodies"]:  # the wheel points too (D157.6): the importer draws the tyres there, PROFILES only before
+        assert {"name", "length_m", "width_m", "height_m", "half_wheelbase_m", "half_track_m"} <= set(b)
+        assert 0 < b["half_wheelbase_m"] < b["length_m"] / 2 and 0 < b["half_track_m"] < b["width_m"] / 2, b
     assert all(len(p["srgb"]) == 3 for p in cars["palette"])
     for r in rows:
         assert 0 <= int(r["body"]) < len(cars["bodies"]) and 0 <= int(r["colour"]) < len(cars["palette"]), r

@@ -447,7 +447,9 @@ class Comp:
 
     def __init__(self, path):
         self.static_mesh = types.SimpleNamespace(get_path_name=lambda: path)
-        self.enabled, self.responses, self.owner, self.stuck = "none", {}, None, False
+        # no collision, as water was built before D159.3; the engine's defaults: WorldStatic, blocking every channel
+        self.enabled, self.object_type, self.responses = "none", "world_static", {"*": "block"}
+        self.owner, self.stuck = None, False
 
     def get_owner(self):
         return self.owner
@@ -458,6 +460,15 @@ class Comp:
     def set_collision_response_to_channel(self, channel, r):
         self.responses[channel] = r
 
+    def get_collision_response_to_channel(self, channel):
+        return self.responses.get(channel, self.responses["*"])
+
+    def set_collision_object_type(self, channel):
+        self.object_type = channel
+
+    def get_collision_object_type(self):
+        return self.object_type
+
     def set_collision_enabled(self, how):
         if not self.stuck:  # stuck: the engine refused (a fault the selftest must catch)
             self.enabled = how
@@ -466,7 +477,11 @@ class Comp:
         return self.enabled
 
     def blocks_visibility(self):
-        return self.enabled == "query" and self.responses.get("visibility", self.responses.get("*")) == "block"
+        return self.enabled == "query" and self.get_collision_response_to_channel("visibility") == "block"
+
+    def stops(self, channel):
+        """Whether a trace on `channel` (the walker's "pawn", "visibility") meets it."""
+        return self.enabled in ("query", "query_and_physics") and self.get_collision_response_to_channel(channel) == "block"
 
 
 R = "/Game/Vuckfield/Regions/a"
@@ -642,8 +657,10 @@ def dt(tmp_path, monkeypatch):
     u.Rotator = lambda roll=0.0, pitch=0.0, yaw=0.0: types.SimpleNamespace(roll=roll, pitch=pitch, yaw=yaw)
     u.TraceTypeQuery = types.SimpleNamespace(ECC_VISIBILITY="visibility")
     u.CollisionResponseType = types.SimpleNamespace(ECR_IGNORE="ignore", ECR_BLOCK="block")
-    u.CollisionChannel = types.SimpleNamespace(ECC_VISIBILITY="visibility")
-    u.CollisionEnabled = types.SimpleNamespace(QUERY_ONLY="query", NO_COLLISION="none")
+    u.CollisionChannel = types.SimpleNamespace(ECC_VISIBILITY="visibility", ECC_PAWN="pawn",
+                                               ECC_WORLD_STATIC="world_static")
+    u.CollisionEnabled = types.SimpleNamespace(QUERY_ONLY="query", NO_COLLISION="none",
+                                               QUERY_AND_PHYSICS="query_and_physics")
     u.StaticMeshActor = type("StaticMeshActor", (), {})
     # the importer's stamp in the level (vuckfield_ue._stamp_build): an actor's tags, as Unreal gives Names back
     u.stamps = [["vuckfield_build", "commit=abc1234", "built=2026-12-13T22:23:01"]]
@@ -1024,8 +1041,28 @@ def drive(steps, pc, frames=3, limit=100):
             raise AssertionError("a wait never ended")
 
 
-def test_the_checks_selftest_passes_on_a_level_that_matches_its_manifests(dt, tmp_path):
+AS_BUILT = {  # the water's collision as the importer leaves it: (enabled, object type, responses)
+    "none": ("none", "world_static", {"*": "block"}),  # before D159.3
+    "queries": ("query", "world_static", {"*": "ignore"}),  # D159.3: the grass's rays stop at it, nothing else does
+}
+
+
+def _built_water(scene, state):
+    w = scene.actors["water"].static_mesh_component
+    w.enabled, w.object_type, w.responses = AS_BUILT[state][0], AS_BUILT[state][1], dict(AS_BUILT[state][2])
+    return w
+
+
+def _as_built(w, state):
+    enabled, object_type, responses = AS_BUILT[state]
+    return (w.enabled, w.object_type) == (enabled, object_type) and all(
+        w.get_collision_response_to_channel(ch) == responses["*"] for ch in ("visibility", "pawn", "camera"))
+
+
+@pytest.mark.parametrize("state", list(AS_BUILT))
+def test_the_checks_selftest_passes_on_a_level_that_matches_its_manifests(dt, tmp_path, state):
     devtools, u, scene, pc = dt
+    water = _built_water(scene, state)
     devtools.suppress("automation")  # as a check runs it
     out = {}
     drive(devtools.selftest(u.world, out, str(tmp_path / "shots")), pc)
@@ -1039,7 +1076,8 @@ def test_the_checks_selftest_passes_on_a_level_that_matches_its_manifests(dt, tm
     assert "travel: E (b/lane)" in names and "landmark: landed off it (a/landmark St Saviour)" in names
     assert "river: landed off the water" in names
     assert not RIVER_Y[0] <= pc.pawn.loc.y <= RIVER_Y[1]  # the last jump: beside the river
-    assert scene.actors["water"].static_mesh_component.enabled == "none"
+    assert _as_built(water, state)  # solid to the visibility channel only while the tools traced it
+    assert "river: the water's collision as the build left it, the walker wading it" in names
     assert u.ticks == {} and devtools._state["suppressed"] == "automation"  # its look gone, the check's switch back
     assert [Path(s["file"]).name for s in res["shots"]] == ["overlay-b.png", "travel-list.png"]
     assert all(Path(s["file"]).exists() for s in res["shots"])
@@ -1383,21 +1421,51 @@ def test_the_standalone_game_finds_the_world_with_a_player(dt):
     assert devtools._game_world() is None
 
 
-def test_the_water_goes_back_to_no_collision_when_a_trace_fails(dt):
+@pytest.mark.parametrize("state", list(AS_BUILT))
+def test_the_water_goes_back_as_built_when_a_trace_fails(dt, state):
     devtools, u, scene, pc = dt
     t = attached(devtools, u, pc)
+    water = _built_water(scene, state)
 
     def broken(*a):
         raise RuntimeError("trace")
 
     t._trace = broken
-    water = scene.actors["water"].static_mesh_component
     with pytest.raises(RuntimeError):
         t._in_water(0.0, -19600.0, 0.0)
-    assert water.enabled == "none"
+    assert _as_built(water, state)
     with pytest.raises(RuntimeError):
         t.find_water()
-    assert water.enabled == "none"
+    assert _as_built(water, state)
+
+
+@pytest.mark.parametrize("state", list(AS_BUILT))
+def test_the_tools_find_the_water_whatever_its_build_and_leave_it_so(dt, state):
+    devtools, u, scene, pc = dt
+    t = attached(devtools, u, pc)
+    water = _built_water(scene, state)
+    assert not water.stops("visibility") and not water.stops("pawn")  # either way the walker wades it
+    x, y = t.find_water()
+    assert RIVER_Y[0] <= y <= RIVER_Y[1] and _as_built(water, state)
+    assert t._probe(x, y)[0] == "water" and _as_built(water, state)
+
+
+@pytest.mark.parametrize("fault", ["not put back", "blocks the walker", "blocks the walker alone"])
+def test_the_selftest_fails_when_the_water_is_not_as_built_or_stops_the_walker(dt, tmp_path, monkeypatch, fault):
+    devtools, u, scene, pc = dt
+    water = _built_water(scene, "queries")
+    if fault == "not put back":
+        monkeypatch.setattr(devtools, "set_query_state", lambda comp, state: None)  # left solid to visibility
+    elif fault == "blocks the walker":
+        water.enabled, water.responses = "query_and_physics", {"*": "block"}  # as Unreal spawns it: BlockAll
+    else:  # the pawn's channel alone: every visibility trace still passes it
+        water.responses = {"*": "ignore", "pawn": "block"}
+        assert water.stops("pawn") and not water.stops("visibility")
+    out = {}
+    drive(devtools.selftest(u.world, out, str(tmp_path / "shots")), pc)
+    failed = [c["check"] for c in out["devtools"]["checks"] if not c["ok"]]
+    assert "river: the water's collision as the build left it, the walker wading it" in failed
+    assert out["devtools"]["ok"] is False
 
 
 def test_the_water_search_finds_open_water_not_under_a_bridge(dt):

@@ -1,11 +1,12 @@
 """Parked cars' stand-ins (#157): each row of a region's cars.json drawn as a car of boxes, until a car pack (#160).
 
-The shape, from the manifest's `bodies` (length, width without mirrors, height) and PROFILES (per body name):
+The shape, from the manifest's `bodies` (length, width without mirrors, height; since D157.6 the wheel points, half
+the wheelbase and half the track) and PROFILES (per body name):
 - a painted body from CLEARANCE_M up to the belt line, as long and wide as the car;
 - a cabin of dark glass on it, shorter, set back and a little narrower (a van's is a cab at the front, with a painted
   load box behind it);
 - a painted roof slab on the cabin, its top at the car's height;
-- four tyres standing on the wheel plane, their outer faces just proud of the body's sides.
+- four tyres standing on the wheel plane at the body's wheel points, their outer faces just proud of its sides.
 
 Where: cars.json's rows, read by field name, in trees.json's frame: x_cm east and y_cm south of the region's origin,
 heights in AOD cm. A car stands at (x_cm, y_cm, wheels_z_cm), turned by FRotator(pitch_deg, yaw_deg, roll_deg) about
@@ -41,8 +42,8 @@ TYRE_PROUD_M = 0.01  # a tyre's outer face stands this far out of the body's sid
 # Per body name (cars.py's BODIES): belt line (the side windows' foot) as a share of the height, about 0.65 on a car
 # (a Golf's ~0.97 m of 1.46 m); the cabin's length and its middle (+ forward) as shares of the length; each side of
 # the cabin in from the body's by `inset` of the width (the glass leans in: ~1.45 m across on a 1.8 m car); the wheel
-# radius (m); each axle this share of the length from the middle. A van's cabin is its cab; its load box (cargo) is
-# painted.
+# radius (m); each axle this share of the length from the middle, for a manifest without the wheel points (before
+# D157.6). A van's cabin is its cab; its load box (cargo) is painted.
 PROFILES = {
     "city_car": {"belt": 0.64, "cabin": 0.56, "cabin_at": -0.04, "inset": 0.09, "wheel_r": 0.28, "axle": 0.32},
     "supermini": {"belt": 0.65, "cabin": 0.52, "cabin_at": -0.06, "inset": 0.09, "wheel_r": 0.30, "axle": 0.31},
@@ -73,8 +74,11 @@ def parts(body: dict) -> list[tuple[str, tuple, tuple]]:
     if p.get("cargo"):  # a van's load box: from the cab's back to the tail, belt to roof, the body's width
         back, tail = cab_x - cab_l / 2, -L / 2
         out.append(("paint", ((back + tail) / 2, 0.0, (belt + H) / 2), (back - tail, W, H - belt)))
-    r, ax = p["wheel_r"], p["axle"] * L
-    y = W / 2 + TYRE_PROUD_M - TYRE_W_M / 2
+    # the tyres' middles: the manifest's wheel points (D157.6: where buildings read the wheel plane), else (a build
+    # before it) the axle share and the track that puts the tyres' outer faces TYRE_PROUD_M out of the sides
+    r = p["wheel_r"]
+    ax = body.get("half_wheelbase_m", p["axle"] * L)
+    y = body.get("half_track_m", W / 2 + TYRE_PROUD_M - TYRE_W_M / 2)
     out += [("tyre", (sx * ax, sy * y, r), (2 * r, TYRE_W_M, 2 * r)) for sx in (1, -1) for sy in (1, -1)]
     return out
 

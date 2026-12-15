@@ -1708,3 +1708,20 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-15 (unreal, s29): heredocs and `sed -i` for code edits and a commit message again, despite the rule (the
   third session running). No harm this time (no backslashes), but the rule holds because the harm is silent: use the
   Write and Edit tools and `git commit -F <file>`.
+- **2026-12-15 (unreal, s30, #185): a state the importer sets on a placed actor holds only in the build's session
+  until it is read back after a save and a load.** The water's NO_COLLISION read right in every check, because the
+  selftest runs in the session that built the level. Every saved level loaded it BlockAll:
+  - `AStaticMeshActor` sets `bUseDefaultCollision`, and each register (a load included) copies the mesh's profile
+    back over the component's (`UpdateCollisionFromStaticMesh`).
+  - Found in about 10 minutes of the engine source (grep the component's flags for "Default"), then settled by a
+    33 s experiment (`experiment.ps1 -Reload`): set, save, load the quiet level, load again, read in the editor and in
+    Play. A control set the old way came back BlockAll, so the reload was shown to do what a reload does.
+  - Ask this of any new property the importer sets on a spawned actor's component.
+- 2026-12-15 (unreal, s30, D159.3 review): a decision's list of what a query reaches must be checked against each mesh
+  kind's object type. D159.3's draft said the graph's second ray covers cars. It is an object query for WorldStatic,
+  and cars and trunks are instanced components whose profile is BlockAllDynamic (WorldDynamic), so the ray passes
+  through them. The foot count used the same query, and west-park has no cars, so no measurement could show it.
+  The reviewer read it in the constructors (~10 min).
+- 2026-12-15 (unreal, s30): `python -c` with a multi-line edit and `sed -i` on a scratch script, the fourth session
+  running. Neither held a backslash that mattered, but the `sed` wrote `\r\n` escapes into Python source, which only
+  worked because the replacement was itself code. The Write tool for every script and every edit to one.

@@ -13,7 +13,8 @@
   see unreal/Content/Python/vuckfield_ue/experiment.py. A variant whose op fails is not shot (its error is printed). Shoot `base` first and last: the two differ only by noise,
   and a variant no further from base than that may simply have done nothing (r.Lumen.DiffuseIndirect.Allow=0 took,
   yet changed nothing measurable on 2026-12-07): say so rather than count it as evidence.
-  Uses the levels the last build_headless.ps1 run built and saves nothing; never run it while that runs.
+  Uses the levels the last build_headless.ps1 run built and saves nothing (but -Reload, which saves the region level
+  it tests); never run it while that runs.
   Outputs unreal\Saved\Vuckfield\experiments\<Name>\<view>--<i>-<variant>.png and summary.json.
   -CamerasFrom <spec.json>[, <spec.json> ...] shoots earlier experiments' viewpoints and cameras again, first, in their
   order (the "after" of a "before" shot on the old level); a camera named in two specs is refused. Committed camera
@@ -43,14 +44,18 @@ param(
   [switch]$Play,                                 # #168: Play the world level and test the testing tools (their shots);
                                                  # live: it presses F6/Tab/F7 in the editor's window, takes the mouse
                                                  # into Play and uses the clipboard (its text put back after)
+  [string]$Reload = "",                          # #185: the water's collision as loaded, set as the importer sets it,
+                                                 # then after the level's SAVE and load and in Play; a control mesh
+                                                 # (path text, e.g. /buildings/) set the old way. Saves a region level
   [string]$Engine = "",
   [int]$TimeoutMinutes = 20
 )
 $ErrorActionPreference = "Stop"
-if (@(@($Variants.Count, $Sweep.Count, $Passes.Count, [int][bool]$Play) | Where-Object { $_ }).Count -ne 1) {
-  throw "give one of -Variants, -Sweep (a settle sweep), -Passes (every view once a pass) or -Play (#168's tools)"
+if (@(@($Variants.Count, $Sweep.Count, $Passes.Count, [int][bool]$Play, [int][bool]$Reload) | Where-Object { $_ }).Count -ne 1) {
+  throw "give one of -Variants, -Sweep (a settle sweep), -Passes (every view once a pass), -Play (#168's tools) or -Reload (#185)"
 }
 if ($Play -and $Level -ne "world") { throw "-Play tests the testing tools in the world level: -Level world" }
+if ($Reload -and $Level -eq "world") { throw "-Reload saves the level it tests: a region level, not the world" }
 function ConvertTo-Pair([string]$text) {
   $v = [double[]]($text -split "[:,]")
   if ($v.Count -ne 2 -or $v[0] -lt 0 -or $v[1] -lt 0) { throw "'$text': want move:load seconds, e.g. 2:4" }
@@ -59,7 +64,7 @@ function ConvertTo-Pair([string]$text) {
 $pairs = @(foreach ($s in $Sweep) { , (ConvertTo-Pair $s) })
 $passPairs = @(foreach ($s in $Passes) { , (ConvertTo-Pair $s) })
 $ref = ConvertTo-Pair $Reference
-if ($Sweep.Count -or $Passes.Count) { $Variants = @("base") }
+if ($Sweep.Count -or $Passes.Count -or $Reload) { $Variants = @("base") }
 if (Get-Process UnrealEditor -ErrorAction SilentlyContinue) { throw "an Unreal editor is already running; one run at a time" }
 $project = (Resolve-Path (Join-Path $PSScriptRoot "..\Vuckfield.uproject")).Path
 $script = Join-Path $PSScriptRoot "experiment.py"
@@ -103,6 +108,7 @@ $spec = [ordered]@{ name = $Name; level = $Level; viewpoints = @($Viewpoints); c
 if ($Sweep.Count) { $spec.sweep = $pairs; $spec.reference = $ref; $spec.pre_s = $PreSeconds }
 if ($Passes.Count) { $spec.passes = $passPairs }
 if ($Play) { $spec.play = $true }
+if ($Reload) { $spec.reload = $Reload }
 $specPath = Join-Path $out "spec.json"
 $spec | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 $specPath
 

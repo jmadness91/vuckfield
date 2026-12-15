@@ -467,7 +467,7 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
     its BNG delta from the world origin in the joined world). Returns what the verifier needs."""
     location = unreal.Vector(*offset)
     spawned, imported, materials, triangles, distance_fields = {}, {}, {}, {}, {}
-    uvs, colours, waters = {}, {}, {}
+    uvs, colours, waters, queries_alone, uv_sets = {}, {}, {}, {}, {}
     wide = verify.wide_files(manifest)
     for key, info in manifest["files"].items():
         if task:
@@ -488,8 +488,10 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
         placed = report.step(f"{prefix}place {key}", lambda: [
             _spawn(actors, m, f"{prefix}{key}_{i}", folder, location=location) for i, m in enumerate(meshes)])
         if placed and not info.get("collision", True):  # e.g. water: walk on the river bed, not the surface
-            report.step(f"{prefix}{key} no collision", lambda: [
-                a.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION) for a in placed])
+            queries_alone[key] = report.step(f"{prefix}{key} solid to queries alone",
+                                             lambda: _solid_to_queries_all(placed))
+        if info.get("grass"):  # D159.1's channel: the lightmap UVs Interchange makes must come after it (D159.3)
+            uv_sets[key] = report.step(f"{prefix}{key} UV channels", lambda: _uv_channels(meshes))
         if placed and key in wide:  # a region-wide mesh's distance field is too coarse to light with (#29, verify.py)
             distance_fields[key] = report.step(f"{prefix}{key} out of distance-field lighting",
                                                lambda: _no_distance_field_lighting(placed))
@@ -503,7 +505,61 @@ def _place_region(manifest, src, content, actors, report, offset=(0.0, 0.0, 0.0)
         cars = report.step(f"{prefix}cars", lambda: _place_cars(manifest["cars"], src, actors, offset, prefix))
     return {"spawned": spawned, "imported": imported, "materials": materials, "triangles": triangles, "trees": trees,
             "cars": cars, "distance_fields": distance_fields, "half_uvs": uvs, "colours_lost": colours,
-            "water": waters}
+            "water": waters, "queries_alone": queries_alone, "uv_sets": uv_sets}
+
+
+def solid_to_queries(comp):
+    """A mesh the walker passes through (water: the walker wades the river bed) that object queries still meet (D159.3):
+    the grass graph's rays, which ask for WorldStatic objects, stop at it, so no grass grows under it; every trace
+    channel (the pawn's moves, the camera, visibility traces) passes through, as with no collision. An object query
+    reads a shape's object type alone, never its responses (Chaos CollisionFilterData.cpp, ObjectTypeNarrowFilter).
+    First the mesh's own profile is let go of (#185): a StaticMeshActor's component uses its mesh's (BlockAll) while
+    use_default_collision is set, as AStaticMeshActor sets it, and takes it back at every register, a level's load
+    included (UStaticMeshComponent::UpdateCollisionFromStaticMesh), so a saved level's river blocked the walker."""
+    comp.set_editor_property("use_default_collision", False)
+    comp.set_collision_object_type(unreal.CollisionChannel.ECC_WORLD_STATIC)
+    comp.set_collision_response_to_all_channels(unreal.CollisionResponseType.ECR_IGNORE)
+    comp.set_collision_enabled(unreal.CollisionEnabled.QUERY_ONLY)
+
+
+def query_state(comp):
+    """(collision enabled, object type, response to visibility, response to the pawn): what solid_to_queries sets and
+    the tools' traces change and put back."""
+    ch = unreal.CollisionChannel
+    return (comp.get_collision_enabled(), comp.get_collision_object_type(),
+            comp.get_collision_response_to_channel(ch.ECC_VISIBILITY), comp.get_collision_response_to_channel(ch.ECC_PAWN))
+
+
+def set_query_state(comp, state):
+    enabled, object_type, visibility, pawn = state
+    ch = unreal.CollisionChannel
+    comp.set_collision_response_to_channel(ch.ECC_VISIBILITY, visibility)
+    comp.set_collision_response_to_channel(ch.ECC_PAWN, pawn)
+    comp.set_collision_object_type(object_type)
+    comp.set_collision_enabled(enabled)
+
+
+def _solid_to_queries_all(placed):
+    """solid_to_queries on each actor's mesh; returns how many are not so read back (0 expected)."""
+    for a in placed:
+        solid_to_queries(a.static_mesh_component)
+    return sum(1 for a in placed if not solid_to_queries_alone(a.static_mesh_component))
+
+
+def solid_to_queries_alone(comp):
+    """Whether the component is as solid_to_queries leaves it (read back), its mesh's profile let go of (#185)."""
+    return (comp.get_editor_property("use_default_collision") is False
+            and query_state(comp) == (unreal.CollisionEnabled.QUERY_ONLY, unreal.CollisionChannel.ECC_WORLD_STATIC,
+                                      unreal.CollisionResponseType.ECR_IGNORE, unreal.CollisionResponseType.ECR_IGNORE))
+
+
+def _uv_channels(meshes):
+    """[[UV channels, the channel lightmap UVs are built into, lightmap coordinate index]] of each mesh's LOD0, read
+    back (D159.3). The first counts the source mesh's own UV sets (UStaticMesh::GetNumUVChannels reads the mesh
+    description; the lightmap UVs are made only in the build's copy of it)."""
+    sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    return [[sms.get_num_uv_channels(m, 0), sms.get_lod_build_settings(m, 0).get_editor_property("dst_lightmap_index"),
+             m.get_editor_property("light_map_coordinate_index")] for m in meshes]
 
 
 def _no_distance_field_lighting(placed):
@@ -531,11 +587,13 @@ def _verify_region(manifest, placed, ground, offset, data):
     data["distance_fields"] = placed["distance_fields"]
     data["half_uvs"], data["colours_lost"] = placed["half_uvs"], placed["colours_lost"]
     data["water"] = placed["water"]
+    data["queries_alone"], data["uv_sets"] = placed["queries_alone"], placed["uv_sets"]
     return verify.evaluate(manifest, measured, {k: m for k, m in placed["materials"].items() if m is not None}, ground,
                            {k: n for k, n in placed["triangles"].items() if n is not None}, placed["trees"],
                            {k: n for k, n in placed["distance_fields"].items() if n is not None},
                            half_uvs=placed["half_uvs"], colours_lost=placed["colours_lost"], water=placed["water"],
-                           cars=placed["cars"] or {})
+                           cars=placed["cars"] or {}, queries_alone=placed["queries_alone"],
+                           uv_sets=placed["uv_sets"])
 
 
 def _world_manifest():
