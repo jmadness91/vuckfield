@@ -1,0 +1,5 @@
+WIP #159 (D159.2): rv159c's notes: the test sees the box cut (drawn_near past E 50, roads_near), the car off the road; union_all skips None itself
+
+Still to do: build all 11 in a copy against main's build (e31c700) for D159.2's numbers, seam facts and leftovers; re-review; queue and push. No camera (D159.2 says why).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
