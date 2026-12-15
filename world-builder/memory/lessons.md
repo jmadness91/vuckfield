@@ -966,6 +966,14 @@ one run); "a D number is not yours until it is on main" (D108.1).
   floor's end 2.5 / sqrt(1 + s^2) ahead of the car's middle. The floor's middle stands FLOOR_M out along the tilted
   normal, so on the plan it sits 4.6 cm behind the car's. The peak then stood past both the true floor and the
   mutant's, and the mutant survived. My own mutate.py run (1.4 min) caught it before review.
+- 2026-12-15 (buildings, s26): start the gate build after the review passes, not alongside it. The queue was empty, so
+  I started `build changed --jobs 1` with the first review. The review failed, the code changed, and I stopped the
+  build with 5 of 10 regions built: about 16 minutes of CPU during a check, wasted. The second gate (11 regions,
+  `--jobs 3`) took 11.6 min.
+- **2026-12-15 (buildings, s26): pytest in a scratch worktree builds every unbuilt region (seen twice: textures 12-14;
+  promote).** I ran one real-data test in a #174 scratch worktree with only nursery-lane built. The conftest began
+  building the rest: 3 GB and 5 minutes before I stopped it, inside a check's window. Set `VUCKFIELD_TEST_BUILD=0` in
+  any copy, every time, and put it in a reviewer's brief.
 
 ## Textures
 

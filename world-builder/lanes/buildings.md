@@ -1,51 +1,50 @@
 # Lane: buildings
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 Folder `c:\source\vuckfield-buildings`, branch `lane/buildings`. Owns building geometry: `pipeline/vuckfield/`
 roofs, wings, outlines, facades, doors (placement; textures are the textures lane's, D70) and front steps (`steps.py`,
 D80, D83), and the building parts of meshes (shared with care: build.py, meshes.py); parked cars' placement (#157,
 `cars.py`, from the coordinator, 2026-12-13). Queue: `gh issue list --label lane:buildings`.
 
 ## Now
-- **#157 D157.5 on main (f8d9069):** kerbs closed 10 m past a junction's mouth as the carriageway is drawn
-  (`Streets.roads_near`), the fillet's model retired. No car moves in nursery-lane, so no camera file. #153 (D153.1,
-  76cdee3) and #157's stance (D157.3, af55dac) are still UNVERIFIED (landed after f9847c4's -Quick): the pause's
-  -Full, after this push, shoots `153-storeys-over-ground.json` and `157-parked-cars.json`.
-- **Parked:** the wheel points (D157.6) on `wip/buildings-wheels`: BODIES carry half wheelbase and half track, the
-  manifest publishes them, `stance` samples there. Ready but for floors: the van's front overhang 0.108 m in the
-  ground against unreal's 0.10 m test (#157, 08:04 comment); town found the cause and fixes it in #174.
-- Owner looks call (on #153's cameras): 16 houses fall to storeys of about 2.0 m; five pairs of semis' rows split.
+- **#157 D157.6 on main (3203bdd):** a car's wheel plane at its axles (BODIES' half wheelbase and half track, in the
+  manifest's bodies); a drive car whose floor (FLOOR_M over the plane) would stand in the drawn ground parks at the
+  kerb, read exactly at the drive faces' corners (`DrawnGround.corners`). On #174's tops none is refused in
+  nursery-lane. Camera file `157-wheel-points.json`: **UNVERIFIED** (the -Quick at 15:35 carries it, with #174, #171
+  and #177). Unreal asked on #157 (7738766877) to read the points from the manifest; TYRE_GROUND_M not yet 0.03.
+- **#178 (opened this session):** the blank band under the eaves is #80's one storey a building (1,215 of 3,966
+  buildings in 4 regions with a band of 0.75 m or more); options on the issue.
+- #153: the re-aimed views (a895c23) were shot in the -Full on 7f5a5d2; unreal's CHECK on Maltmead Cottage's top
+  ("reads oddly") is on #153: look first next session.
 
-## Done this session (twenty-fifth buildings session, 2026-12-14)
-- **#157 (D157.5):** `_departures` reads where drawn tarmac runs on past each kerb (0.02 m out, every 0.05 m);
-  `_mouths` keeps the stretches whose tarmac, less the street's own surface and the continuing way's, joins another
-  carriageway within JOIN_M (2 FILLET_M); closed JUNCTION_M past, a narrow street's far kerb opposite only. Sweep
-  (every residential junction node, driveways drawn): short over 0.3 m 51 -> 9 (3 kink slivers, 6 far kerbs drawn on
-  past the stretch opposite), over 3 m 15 -> 1, open 4 -> 0, split carriageways open 3 -> 0. Review (town's view,
-  rv157j) FAIL (an unrecorded far-kerb extension, JOIN_M unpinned, a kink joined through the continuing way), fixed;
-  delta PASS-WITH-NOTES (the decision's numbers, fixed). Mutation `buildings-s25\mutjd.py` 157/169 (the old drive
-  mutants X1 G5 G7 V1 V2 V5 survive on main's code too, `mutdrv.log`; X1 G5 G7 argued in s23's `mut157d.py`),
-  `mutjd2.py` 41/47 (six argued, accepted), the reviewer's `rv157j\mut_tv2.py` 1/4 (three low).
-- #157 answered: unreal's wheel points agreed, then parked on measurement (lesson); the smoke walks: town to move the
-  walk lines rather than cars avoid them. #169: the coupling gone (comment), JOIN_M follows the closing's reach.
-- Gate: all 11 built (9.5 min, on 7290a16), full pytest 2650 passed, 17 skipped (15.2 min); pushed as f8d9069
-  after a docs-only rebase (town's handoff). Comments: #157 7694221164 (landed; wheel points wait on #174), #169
-  7694220719 (the coupling gone; JOIN_M must stay the closing's widest gap).
-- Lessons (Buildings): eight, from measuring a proposal before agreeing to it to handing back STATUS waiting.
+## Done this session (twenty-sixth buildings session, 2026-12-15)
+- **#153's CHECKs** (a895c23): rows per facade wall before and after D153.1 on captured `building_meshes` inputs; 5
+  of 6 views had framed walls that kept their rows. 10 views re-aimed ("as given"); answered on #153 (7734449950);
+  08's band is #80's compromise, not D153.1: #178.
+- **#157 D157.6** (3203bdd, from `wip/buildings-wheels`, deleted). Stopgap first: refuse a drive car whose floor
+  would be in the ground, read on a 9 x 5 grid. Review FAIL: the grid kept floors 1.3 and 3.1 cm in; test crests sat
+  on grid nodes; nothing tied the wheel points to the importer's tyres. Now the floor is read exactly at the faces'
+  corners. A spare spot for a refused car was rejected (the van astride a 6.6-degree twist). #174 landed meanwhile;
+  on its tops none is refused, drive tyres -9.1..+2.4 -> -2.6..+2.6 cm. Re-review PASS-WITH-NOTES (exact 3D check
+  within 0.7 mm); the gate, ±2 mm threshold, the grid's bound and the van view fixed. Mutation: mine 11/11 and 4/4,
+  the reviewer's 35/41 (2 equivalent, 4 fixed).
+- Gate: 11 built in 11.6 min (`--jobs 3`), full pytest 2697 passed, 17 skipped (22.5 min) on eaeb7c1.
+- Comments: #157 7738766877 (for unreal: the manifest's wheel points, the tyre test's limits, `test_ue_parked.py:474`);
+  #100 7738767415 (for textures: (b), the caps read their own crease length, `shared_roofs` keeps main's).
+- #182 opened (mutate.py naming the killing tests). Lessons (Buildings): five, two of them seen twice (promote).
 
 ## Next
-1. The wheel points (D157.6) from `wip/buildings-wheels` once town's #174 lands (the pavements' grading drops the
-   drawn ground 0.35-0.52 m for a cell behind the pavement, then climbs 22-38 %: the drives' kinks; #157 7692928936);
-   re-measure with `measure_stance.py` on a fresh capture. Stopgap if #174 waits: refuse drive spots whose floor
-   points are in the ground (option 3).
-2. The rest of D157.1's town-wide step: one-way streets, chaining ways (also carries a mouth on the continuing way
-   within 10 m back onto the street: Mallard Drive 30318157, Hempstead Lane), seams, `building=yes` houses, mapped
-   driveways.
-3. #30, then #152 (p3), #154.
+1. #153: Maltmead Cottage's top (unreal's CHECK); then #178 (the band: a rule, or the owner's call).
+2. When #100 lands: whether a 2 cm sliver should count to `SHARED_CREASE_M` (town-centre 460624253 / 482736646
+   would share a gable), swept over every pair it moves.
+3. D157.1's town-wide step: one-way streets, chaining ways (a mouth on the continuing way within 10 m back onto the
+   street: Mallard Drive 30318157, Hempstead Lane), seams, `building=yes` houses, mapped driveways (town's stress set:
+   99 of 938 vans' floors still in the ground on steep plots, which D157.6 refuses). Then #30, #152 (p3), #154.
 
 Lane venv: `pipeline\.venv\Scripts\python -I`. Docs-only gate: check.py, then `VUCKFIELD_TEST_BUILD=0 python -m
 pytest -q tests/test_pipeline.py tests/test_inputs.py --deselect tests/test_pipeline.py::test_textures_tile_seamlessly`
-(~25-40 s). Blender befores: `--build <dir>` with `<dir>\regions\<id>\`. `wip/buildings-wheels` holds D157.6.
+(~25-40 s). Blender befores: `--build <dir>` with `<dir>\regions\<id>\`. s26's scratch tools (captures, car placement,
+exact floors, stance, camera aiming, mutation specs): `wip/buildings-s26-scripts`, under `wip-scripts/buildings/`.
 
 ## Blocked / waiting on user
 - #141: the two blocks of flats' height (53 taking 55's render).
@@ -54,3 +53,4 @@ pytest -q tests/test_pipeline.py tests/test_inputs.py --deselect tests/test_pipe
 - #111: doors facing gardens.
 - #119: the buildings pairs.
 - #99: outbuildings from the LIDAR.
+- Owner looks call (on #153's cameras): 16 houses fall to storeys of about 2.0 m; five pairs of semis' rows split.
