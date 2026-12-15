@@ -1273,6 +1273,21 @@ one run); "a D number is not yours until it is on main" (D108.1).
   fixes done. Four survived the re-review (a 2.6 m prefilter, `overlaps` for `intersects`, the apron exempt, the
   drawn set cut at the region's box); each needed a test of its own (a post 2.69 m from a vertex, a yard wholly
   over one, a ray raster on the apron, a stone over the seam). mut159b: 33 of 33 killed in 1.7 min.
+- **2026-12-15 (textures, #171 rv171): list every reader of a share before measuring a change to it.** Adding one
+  tag to the town moved the lawn's share, and I measured its colour, its grass and the paths `in_town` seals. The
+  reviewer found a fourth reader: `dense = dense * (1 - S[..., 0])`, the copse that is woodland floor only outside
+  the town, so Boothland Wood's north end (inside Victoria Pleasure Ground's outline) lost its leaf litter at 201
+  vertices and its path was sealed under the trees (#179). A grep of `S[..., 0]` and `raw_shares(...)[:, 0]` would
+  have listed it in a minute. The lane's lesson of 12-08 ("a value shared by every part...") again, for a share.
+- 2026-12-15 (textures, #171 rv171): a material measured by area seen from above misses what stands up. My roads.glb
+  measure (top triangles' plan area by material) said "nothing else changed"; the newly sealed paths' skirts had
+  turned `M_path` -> `M_kerb`, 307 m² of vertical faces. Count faces by material in every orientation, then split.
+- 2026-12-15 (textures, s18): `git merge-tree --write-tree origin/main <wip>` then `git commit-tree -p origin/main`
+  moves a WIP onto main without touching the worktree. My opening `build changed` (16.9 min) was running in it; the
+  preview copy of #171 started from the new commit 4 min in, and both finished by 12:02.
+- 2026-12-15 (textures, s18): I started a waiter on a job that already notifies twice more (an `until` on the
+  preview build's log, then on the copy's). A job started with `run_in_background` needs nothing else; a Monitor
+  only for its lines. Also one `python -c` with a relative path to the tests (a print). Same slips as s11-s17.
 
 ## Unreal
 

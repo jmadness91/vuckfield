@@ -1,0 +1,55 @@
+{
+  "issue": 171,
+  "lane": "textures",
+  "what": "#171 (D171.1): landuse=recreation_ground is the town, as leisure=recreation_ground already was. The playing fields' ground turns from the countryside's pasture-and-meadow patches to the town's even mown-lawn tint (and their grass, for unreal's scatter, from long to mown). Before: yellow-green patches; after: one even lawn green, like the parks'. Untagged paths across them turn sealed, as the town's are: Victoria Pleasure Ground's gravel-look paths become asphalt with kerbs (about 1,000 m2), and short stretches at Hempstead Fields and beside Harlands Farm's ground. The north end of Boothland Wood, inside Victoria's outline, loses its leaf litter to shaded lawn (as a park's trees already do)",
+  "cameras": [
+    {
+      "id": "rec-west-park",
+      "from": "546560,121103,1.7",
+      "look": "546504,121163,0.3",
+      "note": "West Park Recreation Ground from its south-east corner, at eye level"
+    },
+    {
+      "id": "rec-west-park-high",
+      "from": "546590,121060,30",
+      "look": "546504,121163,0",
+      "note": "West Park Recreation Ground from 30 m: the whole field's tint against the gardens round it"
+    },
+    {
+      "id": "rec-victoria",
+      "from": "547120,120300,1.7",
+      "look": "547174,120352,0.3",
+      "note": "Victoria Pleasure Ground (forge-rise), at eye level, along its main path (way 468507863): unsealed before, asphalt after"
+    },
+    {
+      "id": "rec-victoria-high",
+      "from": "547060,120200,45",
+      "look": "547174,120352,0",
+      "note": "Victoria Pleasure Ground from 45 m: its field's tint and its paths, now sealed"
+    },
+    {
+      "id": "rec-victoria-wood",
+      "from": "547160,120255,1.7",
+      "look": "547128,120214,0.3",
+      "note": "The north end of Boothland Wood, inside Victoria Pleasure Ground's outline: its floor turns from leaf litter to shaded lawn and its path (604706590) from unsealed to asphalt (rv171 finding 1)"
+    },
+    {
+      "id": "rec-ridgewood",
+      "from": "547816,119359,1.7",
+      "look": "547773,119390,0.3",
+      "note": "Ridgewood Recreation Ground, at eye level"
+    },
+    {
+      "id": "rec-hempstead",
+      "from": "547964,121262,1.7",
+      "look": "547927,121323,0.3",
+      "note": "Hempstead Fields, at eye level"
+    },
+    {
+      "id": "rec-harlands",
+      "from": "547980,120358,1.7",
+      "look": "547927,120382,0.3",
+      "note": "Harlands Farm Recreation Ground, at eye level: pasture yellow before, the lawn's green after"
+    }
+  ]
+}

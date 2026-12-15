@@ -5571,3 +5571,60 @@ Before the town-wide step: a drive spot there wants refusing (buildings' option 
 (the paving its outline meets, not any near it). The guard "off the paving's edge" (d > MIN_EDGE_M) changes nothing
 measured: no vertex near a mouth sets the grade (the pavement stands DRIVE_LIFT_M or more over its ground). A drive
 across a region's edge takes its line from its own vertices inside the box (drives are one region's, D157.2).
+
+## D171.1: landuse=recreation_ground is the town, as leisure=recreation_ground is: the playing fields are lawn
+2026-12-15. #171, textures (town reviewed the paths). `ground.TOWN_TAGS["landuse"]` gains `recreation_ground`. OSM
+tags a playing field either way; the `leisure` form was the town's already, and the `landuse` form fell to the
+countryside wherever no other tag, and no building within `BUILT_M` (30 m), reached it.
+- So 9 such areas (22.2 ha) drew the countryside's pasture-and-meadow patches, grew its long grass (D159.1) and drew
+  an untagged path across them unsealed (#127, `streets.paved_by` by `Ground.in_town`). The town covered West Park
+  Recreation Ground's 3 %, Ridgewood's 7 %, Hempstead Fields' 7 %, Harlands Farm's 0 %, Victoria Pleasure Ground's
+  27 % and Uckfield Rugby Club's 0 %. Town-centre's three were the town already.
+- Now each is the town's lawn: its even mown tint (`textures.COVERS["lawn"]`, with the town's noise and dry
+  patches), its grass (1, 0.15), its untagged paths sealed (`M_footway`, with `M_kerb` sides) as a park's are, and
+  its trees' context (D158.4) a garden's.
+Why: the tag's form should not decide how one kind of place is drawn. Each of the six new grounds holds pitches, a
+playground or a hall, or is named a recreation ground (rv171). Measured on the built glbs of all 11 regions, an
+archive copy of the change (e0522ff) against main's build (e96432d); terrain vertices 5 m inside each ground:
+- Albedo (sRGB, the grass texture's mean times COLOR_0): West Park (89, 111, 55) -> (83, 111, 54); Harlands Farm
+  (93, 113, 56) -> (83, 113, 55); Ridgewood (84, 110, 54) -> (80, 110, 53); Hempstead Fields (83, 110, 53) ->
+  (80, 110, 53); Victoria (87, 110, 54) -> (82, 110, 54); the Rugby Club's part in hempstead (92, 113, 57) ->
+  (88, 113, 56), held nearer the countryside by the world edge's fade. The lawn is (80, 112, 54). The red's spread
+  falls with it (West Park's sd 10.4 -> 8.6 of 255).
+- Grass length v: West Park 0.60 -> 0.15, Harlands Farm 0.82 -> 0.15, Ridgewood 0.48 -> 0.16, Hempstead Fields 0.33
+  -> 0.15, Victoria 0.47 -> 0.15, Rugby Club 0.48 -> 0.14; no vertex's grass grows longer.
+- Changed terrain vertices lie within 14.1 m of a ground (rv171). nursery-lane and budletts are byte-identical;
+  ridgewood, ringles-cross (1 vertex) and town-centre change terrain.glb only; terrain positions, normals, UVs and
+  indices are identical everywhere, only COLOR_0 and TEXCOORD_1 change. Seams agree in all 20 pairs.
+- Paths sealed (roads.glb tops, `M_path` -> `M_footway`), 1,249 m² in all: forge-rise 998.6 m² (Victoria Pleasure
+  Ground: 468507863, a footway 356 m long, 507 m²; 604706590, 830738434, 604706589 and four stubs), new-town 110.4
+  and new-barn-lane 53.9 (604706589's other parts), hempstead 52.0 (704373228's end in Hempstead Fields, extending a
+  sealed stretch it had; 9 m² of FP 33 beside a ground), harlands 34.2 (about 17-20 m of FP 12 beside Harlands
+  Farm's). Their sides turn `M_path` -> `M_kerb` (`streets.SKIRT_MATERIALS`): 307 m² of skirt, 0.20 m tall at the
+  median, up to 0.59 m. Two rural paths gain a short new sealed stretch where they touch the park's paths (604703045
+  18.5 m, 801338131 8 m), and two new 2 m unsealed patches open inside newly sealed paths at a ground's edge under
+  trees (`paved_by` judges `in_town` in `RURAL_STEP_M` pieces, as on main). Tarmac, paving, markings and drives are
+  identical.
+- The north end of Boothland Wood lies inside Victoria's outline and is unmapped as a wood. Its floor turns from leaf
+  litter to shaded lawn at 201 vertices (forge-rise 139, about 556 m²; ridgewood 21; new-barn-lane 6; density u
+  there up by as much as 0.41), and its path 604706590 is sealed for 181 m, 125 m of it under canopy share > 0.5.
+  The cause is older: a copse is a wood's floor only outside the town (`ground.py`, #107), as a park's already is;
+  #179 gives open ground its woods' floor back.
+- Trees' context: 55 trees from field (or a wood's edge) to garden (forge-rise 50, west-park 3, new-town 2), all
+  within 0.4 m of a ground; nothing reads the context yet.
+Rejected:
+- Leaving it to the countryside: mappers tag playing fields either way, and only the `landuse` form fell to it.
+- Holding #171 for #179 (town, #171): 181 m of one path is small against 22 ha of playing fields made lawn, and
+  #179 takes the path out of `in_town` again with no rule of town's changed. So the known regression until #179 is
+  path 604706590, sealed through Boothland Wood's north end, and that floor drawn as lawn.
+- One surface for a whole way (town): a long rural path that grazes a park would turn sealed, or the park's own
+  stretch unsealed. Town's rule instead, on its own issue: a run shorter than about 10 m (one `RURAL_STEP_M` piece)
+  between two runs of the other surface takes theirs; it clears the 2 m patches.
+- `landuse=farmyard` (3.8 ha), `leisure=nature_reserve` (3.5 ha, Hempstead Meadow) and `amenity=social_facility`
+  (0.4 ha) stay as they are: farmyards and a nature reserve are the countryside's.
+Consequences: town reviewed the paths (#171): Victoria's sealed paths are #127's rule (a survey that says otherwise
+gives a way a `surface` tag), the kerbs are any sealed park path's, the trees' garden context is right. The test
+holds both taggings, `wanted` (the build's filter) and `in_town` 2 m inside and 3 m outside a
+field's edge (mut171: 6 of 6 killed). The surround is unaffected (it samples the world's outline, where the edge fade
+is the countryside's). Camera file `171-recreation-grounds.json` (8 views; Blender pairs from the air and at eye
+level); how it looks is UNVERIFIED until an Unreal check.

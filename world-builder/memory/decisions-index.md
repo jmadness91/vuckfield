@@ -162,3 +162,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D157.5** 2026-12-14: A kerb is closed 10 m past a junction's mouth as the carriageway is drawn, read off the drawing, not a model of its fillet
 - **D176.1** 2026-12-15: Virtual shadow maps are written off while the project compiles for SM5
 - **D174.1** 2026-12-15: A drive's top climbs a line of its own from its mouth over ground the streets lowered, never above the survey
+- **D171.1** 2026-12-15: landuse=recreation_ground is the town, as leisure=recreation_ground is: the playing fields are lawn
