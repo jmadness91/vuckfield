@@ -7,6 +7,7 @@ geography (east, north, up in metres) actually landed in Unreal, instead of assu
 """
 import itertools
 import math
+import re
 
 CM_PER_M = 100.0
 SCALE_TOLERANCE = 0.02  # +-2% of 100 cm/m
@@ -108,8 +109,16 @@ def _centre_m(bounds):
     return {k: (v[0] + v[1]) / 2.0 for k, v in bounds.items()}
 
 
+def grass_channel(info):
+    """The UV channel a file's manifest entry carries the grass in (D159.1: files.terrain.grass, "TEXCOORD_<k>"), or
+    None."""
+    attribute = (info.get("grass") or {}).get("attribute", "")
+    m = re.fullmatch(r"TEXCOORD_(\d+)", attribute)
+    return int(m.group(1)) if m else None
+
+
 def evaluate(manifest, measured, materials=None, ground=None, triangles=None, trees=None, distance_fields=None,
-             half_uvs=None, colours_lost=None, water=None, cars=None):
+             half_uvs=None, colours_lost=None, water=None, cars=None, queries_alone=None, uv_sets=None):
     """manifest: parsed manifest.json (v2). measured: {file_key: {"centre": xyz_cm, "extent": xyz_cm}}.
     materials (optional): {file_key: {"slots": n, "textured": n, "default": n[, "mismatched": n, "unmapped": n,
     "untiled": n, "problems": [...]]}} from the imported meshes.
@@ -125,6 +134,11 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
       cars (count > 0): every car of cars.json drawn with all its parts, and the editor's own trace finding the
       ground under each car's middle where the pipeline put it (within CAR_GROUND_CM: not in a hedge, not floating);
       {} (unreported) fails.
+    queries_alone (optional, D159.3): {file_key: placed meshes not solid to object queries alone} for each file the
+      manifest gives no collision (water): 0 expected; such a file unreported fails.
+    uv_sets (optional, D159.3): {file_key: [[UV channels, lightmap coordinate index]] a mesh} for each file the
+      manifest gives a grass channel k (TEXCOORD_k): every mesh k + 2 channels, its lightmap UVs in channel k + 1
+      (Interchange's first open one on a fresh import), never over the grass; such a file unreported fails.
     Returns {"verdict": "PASS"|"FAIL", "checks": [...], "fit": {...}}."""
     checks = []
 
@@ -240,6 +254,23 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
                if not (isinstance(water.get(k), dict) and water[k]["on_water"] == water[k]["slots"] > 0)}
         check("flowing water drawn with M_Water (COLOR_0 flow)", not bad,
               f"not on it: {bad}" if bad else f"{len(flowing)} files")
+
+    if queries_alone is not None:
+        wade = [k for k, info in files.items() if not info.get("collision", True) and k in measured]
+        bad = {k: queries_alone.get(k, "unreported") for k in wade if queries_alone.get(k) != 0}
+        check("water stops the grass's rays, not the walker (solid to object queries alone, D159.3)", not bad,
+              f"not so: {bad}" if bad else f"{len(wade)} files")
+
+    if uv_sets is not None:
+        grassy = {k: grass_channel(info) for k, info in files.items() if info.get("grass") and k in measured}
+        bad = {}
+        for k, ch in grassy.items():
+            got = uv_sets.get(k)
+            if ch is None or not got or any(list(m) != [ch + 2, ch + 1] for m in got):
+                bad[k] = got if got else "unreported"
+        check("the grass's UV channel kept: lightmap UVs after it (D159.1, D159.3)", not bad,
+              f"[channels, lightmap index] a mesh: {bad}" if bad else
+              f"{len(grassy)} files: " + ", ".join(f"{k} {ch + 2} channels, lightmap {ch + 1}" for k, ch in grassy.items()))
 
     if ground is not None:
         bad = [g for g in ground if not g["hit"] or abs(g["distance_m"] - g["eye_m"]) > MAX_GROUND_ERROR_M]

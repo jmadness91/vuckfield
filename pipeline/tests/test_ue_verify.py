@@ -234,3 +234,70 @@ def test_crown_lighting_unreported_is_not_a_pass():
     trees = {"expected": 10, "trunk": 10, "crown_0": 4, "crown_1": 6, "foliage": 2}
     r = verify.evaluate(MANIFEST, simulate(FAITHFUL["east=+X, north=-Y"]), trees=trees)
     assert _check(r, "tree crowns let light through") is False
+
+
+# --- D159.3: water solid to the grass's rays alone; the terrain's grass channel kept past the lightmap UVs ---------------
+
+def _with(**files):
+    """MANIFEST with these files' entries changed (a copy)."""
+    m = json.loads(json.dumps(MANIFEST))
+    for key, info in files.items():
+        m["files"][key] = {**m["files"].get(key, m["files"]["terrain"]), **info}
+    return m
+
+
+def _evaluate(manifest, **kw):
+    measured = simulate(FAITHFUL["east=+X, north=-Y"])
+    for key in manifest["files"]:  # a file added by _with lies where its entry (the terrain's bounds) says
+        measured.setdefault(key, measured["terrain"])
+    return verify.evaluate(manifest, measured, **kw)
+
+
+WATER = {"file": "water.glb", "collision": False, "untextured": True}
+
+
+@pytest.mark.parametrize("report, ok", [({"water": 0}, True), ({"water": 2}, False), ({}, False),
+                                        ({"water": None}, False)])
+def test_water_must_stop_the_grass_rays_and_not_the_walker(report, ok):
+    m = _with(water=WATER)
+    m["files"]["water"].pop("grass", None)
+    r = _evaluate(m, queries_alone=report)
+    assert _check(r, "water stops the grass's rays, not the walker") is ok
+    assert (r["verdict"] == "PASS") is ok
+
+
+def test_a_file_that_collides_is_not_asked_to_be_solid_to_queries_alone():
+    r = _evaluate(MANIFEST, queries_alone={})  # nursery-lane: every file collides
+    assert _check(r, "water stops the grass's rays") and r["verdict"] == "PASS"
+
+
+@pytest.mark.parametrize("attribute, meshes, ok", [
+    ("TEXCOORD_1", [[3, 2]], True),            # TEXCOORD_0, the grass, the lightmap UVs Interchange makes in channel 2
+    ("TEXCOORD_1", [[3, 2], [3, 2]], True),
+    ("TEXCOORD_1", [[3, 1]], False),           # a reimport keeps the old lightmap index: lit from the grass
+    ("TEXCOORD_1", [[2, 1]], False),           # the grass channel dropped, the lightmap UVs in its place
+    ("TEXCOORD_1", [[3, 2], [3, 1]], False),   # one mesh of several
+    ("TEXCOORD_1", [[4, 3]], False),           # a channel the glb does not have
+    ("TEXCOORD_2", [[4, 3]], True),
+    ("TEXCOORD_2", [[3, 2]], False),
+    ("COLOR_0", [[3, 2]], False),              # not a UV set: no channel to keep
+    ("TEXCOORD_1", [], False),
+])
+def test_the_terrain_keeps_its_grass_channel_past_the_lightmap_uvs(attribute, meshes, ok):
+    m = _with(terrain={"grass": {"attribute": attribute, "density": "u", "length": "v"}})
+    r = _evaluate(m, uv_sets={"terrain": meshes})
+    assert _check(r, "the grass's UV channel kept") is ok
+    assert (r["verdict"] == "PASS") is ok
+
+
+def test_a_grass_channel_unreported_is_not_a_pass():
+    assert MANIFEST["files"]["terrain"]["grass"]["attribute"] == "TEXCOORD_1"  # the fixture carries D159.1's channel
+    assert _check(_evaluate(MANIFEST, uv_sets={}), "the grass's UV channel kept") is False
+    assert _check(_evaluate(MANIFEST, uv_sets={"roads": [[3, 2]]}), "the grass's UV channel kept") is False
+
+
+def test_files_without_grass_need_no_uv_report():
+    m = _with(terrain={})
+    m["files"]["terrain"].pop("grass")
+    r = _evaluate(m, uv_sets={})
+    assert _check(r, "the grass's UV channel kept") and r["verdict"] == "PASS"

@@ -2,6 +2,7 @@
 import importlib
 import json
 import sys
+import types
 from types import SimpleNamespace
 from unittest import mock
 
@@ -146,6 +147,249 @@ def test_generation_that_never_starts_or_never_settles_times_out(experiment):
             now[0] += 0.5
             assert now[0] < 50, "never timed out"
         assert rec["pcg_timed_out"] and now[0] == 5.0
+
+
+# --- #159's graph (D159.3): a recording fake of the PCG API, and an evaluator of the graph the code wires ----------------
+
+class Props:
+    """A settings object or struct: editor properties as set. A struct property (the ray's query, a body instance)
+    comes out as a copy, to be set back; an object property (the spawner's mesh selector) as itself."""
+    STRUCTS = ("query", "body")
+
+    def __init__(self, kind, **props):
+        self.kind, self.props = kind, dict(props)
+
+    def set_editor_property(self, name, value):
+        self.props[name] = value
+
+    def get_editor_property(self, name):
+        v = self.props[name]
+        return Props(v.kind, **v.props) if isinstance(v, Props) and v.kind in self.STRUCTS else v
+
+
+class Selector:
+    """PCGAttributePropertyInputSelector: '@Last' until an attribute is named."""
+
+    def __init__(self):
+        self.name = "@Last"
+
+    def set_attribute_name(self, name, reset_extra_names=True):
+        self.name = str(name)
+        return True
+
+
+class Graph:
+    def __init__(self):
+        self.nodes, self.edges, self.props = {}, [], {}
+
+    def set_editor_property(self, name, value):
+        self.props[name] = value
+
+    def get_editor_property(self, name):
+        return self.props[name]
+
+    def add_node_of_type(self, cls):
+        settings = cls()
+        node = f"n{len(self.nodes)}"
+        self.nodes[node] = settings
+        return node, settings
+
+    def add_edge(self, a, out_pin, b, in_pin):
+        self.edges.append((a, out_pin, b, in_pin))
+        return b
+
+    def get_all_edges(self):
+        return list(self.edges)
+
+    def force_notification_for_editor(self):
+        pass
+
+    def get_path_name(self):
+        return "/Game/VuckfieldExperiment/PCG_x"
+
+
+def fake_pcg(u):
+    """The PCG classes and enums _pcg_graph uses, on the fake unreal; returns the list of graphs it makes."""
+    graphs = []
+
+    def settings(kind, **props):
+        return type(kind, (Props,), {"__init__": lambda self: Props.__init__(self, kind, **props)})
+
+    u.PCGWorldRayHitSettings = settings("ray", query_params=Props(
+        "query", override_default_params=False, ray_origin=None, ray_direction=None, ray_length=None,
+        ignore_pcg_hits=False, get_reference_to_actor_hit=False, actor_tag_filter="NONE", actor_tags_list=""))
+    u.PCGSurfaceSamplerSettings = settings("sampler")
+    u.PCGAttributeFilteringSettings = settings("filter", operator="GREATER", target_attribute=Selector(),
+                                               threshold_attribute=Selector(), use_constant_threshold=False,
+                                               use_spatial_query=True)
+    u.PCGTransformPointsSettings = settings("transform")
+    u.PCGStaticMeshSpawnerSettings = settings("spawner", mesh_selector_parameters=Props("selector"))
+    u.PCGSoftISMComponentDescriptor = lambda: Props("descriptor", use_default_collision=True, body_instance=Props(
+        "body", collision_profile_name="BlockAll", collision_enabled="QUERY_AND_PHYSICS"))
+    u.PCGMeshSelectorWeightedEntry = lambda weight=1: Props("entry", weight=weight)
+    u.PCGAttributePropertyInputSelector = Selector
+    u.PCGWorldQueryFilter = types.SimpleNamespace(NONE="NONE", REQUIRE="REQUIRE", EXCLUDE="EXCLUDE")
+    u.PCGAttributeFilterOperator = types.SimpleNamespace(**{k: k for k in (
+        "GREATER", "GREATER_OR_EQUAL", "LESSER", "LESSER_OR_EQUAL", "EQUAL", "NOT_EQUAL", "SUBSTRING", "MATCHES")})
+    u.PCGHiGenGrid = types.SimpleNamespace(GRID32="GRID32")
+    u.PCGGraph, u.PCGGraphFactory = Graph, lambda: None
+    u.CollisionEnabled = types.SimpleNamespace(NO_COLLISION="NO_COLLISION", QUERY_ONLY="QUERY_ONLY",
+                                               QUERY_AND_PHYSICS="QUERY_AND_PHYSICS")
+    u.Vector = lambda *a: tuple(a)
+    u.Rotator = lambda **kw: kw
+    u.load_asset = lambda path: path
+    u.EditorAssetLibrary = types.SimpleNamespace(does_asset_exist=lambda p: False)
+
+    def create_asset(name, folder, cls, factory):
+        graphs.append(cls())
+        return graphs[-1]
+    u.AssetToolsHelpers = types.SimpleNamespace(get_asset_tools=lambda: types.SimpleNamespace(create_asset=create_asset))
+    return graphs
+
+
+GROUND = "VuckfieldGround"
+# What a ray straight down meets at each spot, top first: (actor, its tags). Only what collides: a tree's crown has no
+# collision (the trunk has), so the ground under a crown is the first hit there; water is solid to object queries.
+SPOTS = {
+    "lawn": [("terrain_0", {GROUND})],
+    "under a crown": [("terrain_0", {GROUND})],
+    "path": [("roads_0", set()), ("terrain_0", {GROUND})],
+    "front step": [("buildings_0", set()), ("terrain_0", {GROUND})],
+    "parked car": [("car_3", set()), ("terrain_0", {GROUND})],
+    "river": [("water_0", set()), ("terrain_0", {GROUND})],
+    "hedge": [("hedges_0", set()), ("terrain_0", {GROUND})],
+}
+
+
+def _ray_hit(q, spot):
+    """The hit a PCG World Ray Hit query keeps at a spot (PCGWorldQueryHelpers.FilterRayHitResults: the first hit that
+    passes its filters), as a point's attributes; None for no hit."""
+    assert q["override_default_params"] and q["ray_direction"] == (0.0, 0.0, -1.0)
+    for actor, tags in SPOTS[spot]:
+        if q["actor_tag_filter"] == "REQUIRE" and q["actor_tags_list"] not in tags:
+            continue
+        if q["actor_tag_filter"] == "EXCLUDE" and q["actor_tags_list"] in tags:
+            continue
+        return {"spot": spot, **({"ActorReference": actor} if q["get_reference_to_actor_hit"] else {})}
+    return None
+
+
+def evaluate_graph(g, spots=tuple(SPOTS)):
+    """The spots the graph's spawner puts a card on. Each node computes what its settings say (the few node kinds
+    _pcg_graph uses), fed by the edges into it; a pin name the node has not is an error, as PCG's add_edge leaves it
+    unconnected."""
+    into = {}
+    for a, out_pin, b, in_pin in g.edges:
+        into.setdefault(b, {})[in_pin] = (a, out_pin)
+    out_pins = {"ray": {"Out"}, "sampler": {"Out"}, "filter": {"InsideFilter", "OutsideFilter"}, "transform": {"Out"}}
+
+    def run(node, pin):
+        s = g.nodes[node]
+        assert pin in out_pins[s.kind], f"{s.kind} has no output pin {pin!r}"
+        src = into.get(node, {})
+        if s.kind == "ray":
+            return ("surface", s.props["query_params"].props)
+        if s.kind == "sampler":
+            kind, q = run(*src["Surface"])
+            assert kind == "surface"
+            return [p for p in (_ray_hit(q, spot) for spot in spots) if p is not None]
+        if s.kind == "filter":
+            points = run(*src["In"])
+            kind, q = run(*src["Filter"])  # spatial data: sampled at each point (use_spatial_query)
+            assert kind == "surface" and not s.props["use_constant_threshold"]
+            target, threshold = s.props["target_attribute"].name, s.props["threshold_attribute"].name
+            op = {"EQUAL": lambda a, b: a == b, "NOT_EQUAL": lambda a, b: a != b}[s.props["operator"]]
+            inside = []
+            for p in points:
+                t = _ray_hit(q, p["spot"])
+                if t is None:  # a failed sample skips the test: the point is kept (PCGAttributeFilter.cpp)
+                    inside.append(p)
+                    continue
+                assert target in p and threshold in t, f"no attribute {target!r} / {threshold!r}: the node fails"
+                if op(p[target], t[threshold]):
+                    inside.append(p)
+            return inside if pin == "InsideFilter" else [p for p in points if p not in inside]
+        if s.kind == "transform":
+            return run(*src["In"])
+        raise AssertionError(s.kind)
+
+    spawner = [n for n, s in g.nodes.items() if s.kind == "spawner"]
+    assert len(spawner) == 1
+    return sorted(p["spot"] for p in run(*into[spawner[0]]["In"]))
+
+
+@pytest.fixture
+def pcg(experiment, monkeypatch):
+    graphs = fake_pcg(experiment.unreal)
+    monkeypatch.setattr(experiment, "_BUILT", {"grass_card": "M_grass_card"})
+    return experiment, graphs
+
+
+def test_the_second_ray_drops_every_point_whose_first_hit_is_not_the_ground(pcg):
+    experiment, graphs = pcg
+    experiment._pcg_graph("grass")
+    assert evaluate_graph(graphs[-1]) == ["lawn", "under a crown"]
+
+
+def test_without_the_second_ray_every_point_on_the_ground_grows_a_card(pcg):
+    experiment, graphs = pcg
+    experiment._pcg_graph("grass_any")
+    assert evaluate_graph(graphs[-1]) == sorted(SPOTS)  # paths, steps, cars, the river bed and hedges too
+    assert not any(s.kind == "filter" for s in graphs[-1].nodes.values())
+
+
+@pytest.mark.parametrize("preset", ["grass", "grass_dense", "grass_any"])
+def test_both_rays_start_over_the_town_and_ignore_the_cards(pcg, preset):
+    experiment, graphs = pcg
+    _, info = experiment._pcg_graph(preset)
+    rays = [s.props["query_params"].props for s in graphs[-1].nodes.values() if s.kind == "ray"]
+    assert len(rays) == (2 if experiment.PCG_PRESETS[preset]["drop_drawn"] else 1)
+    assert sorted(q["actor_tag_filter"] for q in rays) == (["NONE", "REQUIRE"] if len(rays) == 2 else ["REQUIRE"])
+    for q in rays:
+        assert q["override_default_params"] and q["ignore_pcg_hits"] and q["get_reference_to_actor_hit"]
+        top, length = q["ray_origin"][2], q["ray_length"]
+        assert q["ray_origin"][:2] == (0.0, 0.0) and q["ray_direction"] == (0.0, 0.0, -1.0)
+        assert top >= 30000.0  # 300 m OD: over the town's highest ground (~100 m) and its tallest spire
+        assert top - length <= 0.0  # down past Ordnance Datum: under its lowest ground (~20 m)
+        if q["actor_tag_filter"] == "REQUIRE":
+            assert q["actor_tags_list"] == GROUND == experiment.GROUND_TAG
+    assert info["edges"] == len(experiment.graph_edges(experiment.PCG_PRESETS[preset]["drop_drawn"]))
+
+
+def test_nothing_collides_with_a_card(pcg):
+    experiment, graphs = pcg
+    experiment._pcg_graph("grass")
+    (spawner,) = [s for s in graphs[-1].nodes.values() if s.kind == "spawner"]
+    entry = spawner.props["mesh_selector_parameters"].props["mesh_entries"][0]
+    d = entry.props["descriptor"].props
+    assert d["use_default_collision"] is False  # else the card mesh's own collision (BlockAll) comes back
+    body = d["body_instance"].props
+    assert body["collision_enabled"] == "NO_COLLISION" and body["collision_profile_name"] == "NoCollision"
+    assert d["cast_shadow"] is False and d["instance_end_cull_distance"] == 6000
+
+
+def test_a_graph_with_an_unconnected_edge_is_refused(pcg, monkeypatch):
+    experiment, graphs = pcg
+    monkeypatch.setattr(Graph, "get_all_edges", lambda self: self.edges[:-1])  # add_edge only logs a wrong pin
+    with pytest.raises(RuntimeError, match="4 of 5 edges connected"):
+        experiment._pcg_graph("grass")
+
+
+@pytest.mark.parametrize("hit, foot, want", [
+    ((True, 1000.0, "terrain"), 1000.0, "ground"), ((True, 1004.0, "terrain"), 1000.0, "ground"),
+    ((True, 1006.0, "terrain"), 1000.0, "ground-off"), ((True, 990.0, "terrain"), 1000.0, "ground-off"),
+    ((False, 1000.0, "roads"), 1000.0, "roads"), ((False, 1300.0, "cars"), 1000.0, "cars"), (None, 1000.0, "nothing")])
+def test_a_card_stands_on_the_ground_or_on_what_its_first_hit_names(experiment, hit, foot, want):
+    assert experiment.foot_on(hit, foot) == want
+
+
+@pytest.mark.parametrize("path, key", [
+    ("/Game/Vuckfield/Regions/west_park/roads/ab12/StaticMeshes/Roads_0.Roads_0", "roads"),
+    ("/Game/Vuckfield/Regions/west_park/hedges/ab12/StaticMeshes/hedges.hedges", "hedges"),
+    ("/Game/Vuckfield/World/surround/0123/StaticMeshes/surround_3.surround_3", "surround"),
+    ("/Game/Vuckfield/Cars/SM_car_body.SM_car_body", "SM_car_body"), (None, "?")])
+def test_a_hit_is_named_by_its_region_file(experiment, path, key):
+    assert experiment.file_key(path) == key
 
 
 def test_m_water_is_murky_and_its_coefficients_sum_to_its_extinction(experiment):

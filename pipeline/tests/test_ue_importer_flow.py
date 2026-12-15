@@ -56,6 +56,8 @@ class FakeComponent:
 
     def __init__(self):
         self.props = {"affect_distance_field_lighting": True, "cast_shadow": True}
+        # a placed mesh's collision as Unreal spawns it (BlockAll): WorldStatic, blocking every channel
+        self.collision, self.object_type, self.responses = "query_and_physics", "world_static", {"*": "block"}
 
     def set_editor_property(self, name, value):
         if name not in self.ignore:
@@ -65,7 +67,29 @@ class FakeComponent:
         return self.props[name]
 
     def set_collision_enabled(self, value):
-        self.props["collision"] = value
+        if "collision" not in self.ignore:
+            self.collision = value
+
+    def get_collision_enabled(self):
+        return self.collision
+
+    def set_collision_object_type(self, channel):
+        if "object_type" not in self.ignore:
+            self.object_type = channel
+
+    def get_collision_object_type(self):
+        return self.object_type
+
+    def set_collision_response_to_all_channels(self, response):
+        if "responses" not in self.ignore:
+            self.responses = {"*": response}
+
+    def set_collision_response_to_channel(self, channel, response):
+        if "responses" not in self.ignore:
+            self.responses[channel] = response
+
+    def get_collision_response_to_channel(self, channel):
+        return self.responses.get(channel, self.responses["*"])
 
 
 class FakeName:
@@ -176,7 +200,16 @@ def fake_unreal(saved_dir, fail_import=None):
         def has_vertex_colors(self, mesh):
             return mesh.colours
 
+        def get_num_uv_channels(self, mesh, lod):
+            assert lod == 0
+            return mesh.uv_channels
+
     u.mesh_editor = MeshEditor()
+    u.CollisionEnabled = types.SimpleNamespace(NO_COLLISION="none", QUERY_ONLY="query",
+                                               QUERY_AND_PHYSICS="query_and_physics")
+    u.CollisionChannel = types.SimpleNamespace(ECC_WORLD_STATIC="world_static", ECC_VISIBILITY="visibility",
+                                               ECC_PAWN="pawn")
+    u.CollisionResponseType = types.SimpleNamespace(ECR_IGNORE="ignore", ECR_BLOCK="block", ECR_OVERLAP="overlap")
 
     class Task:
         objects = ()
@@ -212,6 +245,10 @@ def fake_unreal(saved_dir, fail_import=None):
             # as Interchange imports: float16 UVs, a distance field at the project's scale; vertex colours if any
             mesh.build = FakeSettings(use_full_precision_u_vs=False, distance_field_resolution_scale=1.0)
             mesh.colours = True
+            # as Interchange imports a glb: its UV sets (the terrain's grass in TEXCOORD_1, D159.1), then the lightmap
+            # UVs it makes in the first open channel
+            sets = 2 if MANIFEST["files"].get(key, {}).get("grass") else 1
+            mesh.uv_channels, mesh.light_map_coordinate_index = sets + 1, sets
             mesh.get_name = lambda key=key: key  # a one-mesh glb is imported under its file's name
             mesh.get_num_triangles = lambda lod, key=key: MANIFEST["files"].get(key, {}).get("triangles", 0)
             imported[t.destination_path] = meshes_at[path] = mesh
@@ -2049,3 +2086,85 @@ def test_the_stream_diagnostic_does_nothing_where_its_view_is_not_shot(tmp_path)
         finally:
             sys.path.remove(str(UE_PY))
     assert summary == {}
+
+
+# --- D159.3: water solid to the grass's rays alone; the terrain's lightmap UVs past its grass channel ---------------------
+
+def _wading_water(manifest):
+    """The fixture with a water file as the pipeline exports one (no collision for the walker), lying where the
+    terrain lies (the fake measures a file by its key's bounds, the terrain's for one the fixture has not)."""
+    m = json.loads(json.dumps(manifest))
+    water = {**m["files"]["terrain"], "file": "water.glb", "collision": False, "untextured": True,
+             "triangles": 0}  # the fake imports a file by the module fixture's count: none for water
+    water.pop("grass", None)
+    m["files"]["water"] = water
+    return m
+
+
+def _placing(ue, manifest, fault=None):
+    """setup for run_world: the regions' manifest, and every placed actor kept by label; fault(label, actor) may
+    break one as it is placed."""
+    ue._load_manifest = lambda region_id: manifest
+    placed, spawn = {}, ue._spawn
+
+    def spawned(actors, cls_or_mesh, label, folder, location=None, rotation=None):
+        a = spawn(actors, cls_or_mesh, label, folder, location, rotation)
+        placed[label] = a
+        if fault:
+            fault(label, a)
+        return a
+    ue._spawn = spawned
+    return placed
+
+
+def test_water_stops_the_grass_rays_and_not_the_walker_or_any_trace(tmp_path):
+    got = {}
+    verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0], [155000.0, -40000.0, 0.0]],
+                                   setup=lambda ue: got.setdefault("placed", _placing(ue, _wading_water(MANIFEST))))
+    assert verdict == "PASS", report.get("summary")
+    placed = got["placed"]
+    for rid in ("r0", "r1"):
+        assert report["regions"][rid]["queries_alone"] == {"water": 0}
+        water = placed[f"{rid}/water_0"].static_mesh_component
+        # an object query for WorldStatic meets it (the graph's rays); no trace channel does, the walker's included
+        assert (water.collision, water.object_type) == ("query", "world_static")
+        assert water.responses == {"*": "ignore"}
+        terrain = placed[f"{rid}/terrain_0"].static_mesh_component
+        assert (terrain.collision, terrain.responses) == ("query_and_physics", {"*": "block"})  # untouched
+
+
+@pytest.mark.parametrize("broken", ["collision", "object_type", "responses"])
+def test_water_left_blocking_or_unqueried_fails_the_build(tmp_path, broken):
+    def fault(label, actor):
+        if "/water_" in label:
+            actor.static_mesh_component.ignore = (broken,)  # the engine refused that write
+            if broken == "object_type":
+                actor.static_mesh_component.object_type = "world_dynamic"  # a type the graph's rays do not ask for
+            if broken == "collision":
+                actor.static_mesh_component.collision = "none"  # as built before D159.3: the rays pass through
+    verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]],
+                                   setup=lambda ue: _placing(ue, _wading_water(MANIFEST), fault))
+    assert verdict == "FAIL"
+    assert report["regions"]["r0"]["queries_alone"] == {"water": 1}
+
+
+def test_the_terrain_reports_its_uv_channels_and_keeps_the_grass_past_the_lightmap(tmp_path):
+    verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]])
+    assert verdict == "PASS", report.get("summary")
+    assert report["regions"]["r0"]["uv_sets"] == {"terrain": [[3, 2]]}  # only the file with a grass channel
+
+
+def test_a_terrain_lit_from_its_grass_channel_fails_the_build(tmp_path):
+    def setup(ue):
+        imp = ue._import_glb
+
+        def reimported(path, dest):  # a reimport keeps the old lightmap index (InterchangeStaticMeshFactory.cpp)
+            meshes = imp(path, dest)
+            if dest.endswith("/terrain"):
+                for mesh in meshes:
+                    mesh.light_map_coordinate_index = 1
+            return meshes
+        ue._import_glb = reimported
+    verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]], setup=setup)
+    assert verdict == "FAIL"
+    assert report["regions"]["r0"]["uv_sets"] == {"terrain": [[3, 1]]}
