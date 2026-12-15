@@ -643,9 +643,110 @@ def test_an_offset_outline_is_sampled_at_its_recorded_shift():
     roof = roofs.fit_roof(osm_way, dtm, dsm, shift=(2.4, -1.6))
     assert roof.shape == "gabled"
     assert roof.eave == pytest.approx(5.0, abs=0.2) and roof.rise == pytest.approx(3.0, abs=0.3)
-    near = roofs.fit_roof(osm_way, dtm, dsm)  # without it: within 1 m, half over the garden, the ridge read off-centre
+    # without it, D183.1's reach finds it as well (2.9 m off: within REACH_M); without that too, read within 1 m, half
+    # over the garden, the ridge was read off-centre
+    reached = roofs.fit_roof(osm_way, dtm, dsm)
+    assert reached.shape == "gabled" and not reached.wings
+    assert reached.eave == pytest.approx(roof.eave, abs=0.05) and reached.rise == pytest.approx(roof.rise, abs=0.05)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(roofs, "REACH_GAIN", math.inf)
+        near = roofs.fit_roof(osm_way, dtm, dsm)
     eaves = [near.eave, *(w.eave for w in near.wings)]
     assert max(eaves) - min(eaves) > 1.0
+
+
+def test_a_roof_whose_outline_stands_2_m_off_its_building_is_read_where_it_stands():
+    """D183.1: Maltmead Cottage's outline stands 2 m north of its building, and the outline check passes it (under its
+    evidence of open ground). Read within 1 m, the footprint was 0.81 over raised ground with its best shifts on the
+    search's edge, and the roof fitted as a lean-to and a flat wing. The search then reaches REACH_M: a gable. Here a
+    house at ridgewood's estate, turned 30 degrees, its outline 2.6 m off across it; and one 0.6 m off, read as before."""
+    from vuckfield.align import footprint_samples
+    osm_way = _estate_way(deg=30.0)
+    true = Way(7, {"building": "house"}, list(affinity.translate(osm_way.polygon(), 1.3, -2.25).exterior.coords))
+    dtm, dsm, _ = _site(true, 2.6, shape="gabled", rise=2.4)
+    got = roofs._local_offset(osm_way, dtm, dsm)
+    assert got == pytest.approx((1.3, -2.25), abs=0.15)
+    roof = roofs.fit_roof(osm_way, dtm, dsm)
+    assert roof.shape == "gabled" and not roof.wings
+    assert roof.eave == pytest.approx(2.6, abs=0.2) and roof.rise == pytest.approx(2.4, abs=0.3)
+    with pytest.MonkeyPatch.context() as mp:  # within 1 m alone: on the search's edge, under REACH_COVER
+        mp.setattr(roofs, "REACH_GAIN", math.inf)
+        near = roofs._local_offset(osm_way, dtm, dsm)
+        pts = footprint_samples(osm_way, inset=0.5)
+        _, _, scores = roofs._raised_shares(pts, dtm, dsm, (0.0, 0.0), roofs.LOCAL_SHIFT_M)
+        assert scores.max() < roofs.REACH_COVER and max(abs(near[0]), abs(near[1])) > 0.5
+        assert roofs.fit_roof(osm_way, dtm, dsm) != roof
+    # 0.6 m off: the fit's own search finds it, and the reach is never read
+    close = Way(7, {"building": "house"}, list(affinity.translate(osm_way.polygon(), 0.5, -0.35).exterior.coords))
+    dtm, dsm, _ = _site(close, 2.6, shape="gabled", rise=2.4)
+    with pytest.MonkeyPatch.context() as mp:
+        calls = []
+        real = roofs._raised_shares
+        mp.setattr(roofs, "_raised_shares", lambda *a: calls.append(a[-1]) or real(*a))
+        assert roofs._local_offset(osm_way, dtm, dsm) == pytest.approx((0.5, -0.35), abs=0.15)
+        assert calls == [roofs.LOCAL_SHIFT_M]
+
+
+def _scored(monkeypatch, f):
+    """roofs._raised_shares giving each shift the share f(dx, dy) (relative to the search's centre)."""
+    def shares(pts, dtm, dsm, around, half):
+        steps = np.arange(-half, half + 1e-9, 0.25)
+        dx, dy = (g.ravel() for g in np.meshgrid(steps, steps, indexing="ij"))
+        return dx + around[0], dy + around[1], np.array([f(a, b) for a, b in zip(dx, dy)], dtype=float)
+    monkeypatch.setattr(roofs, "_raised_shares", shares)
+
+
+def test_the_reach_is_read_only_past_a_search_on_its_edge_under_its_cover_and_for_its_gain(monkeypatch):
+    """D183.1's three conditions, each on both sides, on shares set by hand: the fit's own search (1 m) leaves the
+    footprint under REACH_COVER over raised ground, some of its best shifts on its edge, and the reach (3 m) covers
+    REACH_GAIN more. Shifts are around the recorded one (`around`). Plateaus: within 0.02 of the best, their centre."""
+    way = house_way()
+    dtm = dsm = None  # _raised_shares is replaced: nothing reads them
+    peak = lambda at, top: lambda a, b: top - 0.1 * abs(a - at) - 0.1 * abs(b)  # noqa: E731
+    # best at 1 m (on the edge), 0.8: the reach's best, 1.0 at 2.5 m, is read
+    _scored(monkeypatch, lambda a, b: min(0.8, peak(1.0, 0.8)(a, b)) if abs(a) <= 1 else peak(2.5, 1.0)(a, b))
+    assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0))
+    assert roofs._local_offset(way, dtm, dsm, (0.3, -0.7)) == pytest.approx((2.8, -0.7))  # around a recorded shift
+    # best inside the 1 m search (0.25 m), 0.8; 1.0 at 2.5 m is not read
+    _scored(monkeypatch, lambda a, b: peak(0.25, 0.8)(a, b) if abs(a) <= 1 else peak(2.5, 1.0)(a, b))
+    assert roofs._local_offset(way, dtm, dsm) == pytest.approx((0.25, 0.0))
+    # on the edge in dy alone (dx inside): read
+    _scored(monkeypatch, lambda a, b: min(0.8, peak(1.0, 0.8)(b, a)) if abs(b) <= 1 else peak(2.5, 1.0)(b, a))
+    assert roofs._local_offset(way, dtm, dsm) == pytest.approx((0.0, 2.5))
+    for cover, read in ((roofs.REACH_COVER, False), (roofs.REACH_COVER - 1e-6, True)):
+        _scored(monkeypatch, lambda a, b: min(cover, peak(1.0, cover)(a, b)) if abs(a) <= 1 else peak(2.5, 1.0)(a, b))
+        assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0) if read else (1.0, 0.0)), cover
+    for gain, read in ((roofs.REACH_GAIN - 1e-6, False), (roofs.REACH_GAIN + 1e-6, True)):
+        _scored(monkeypatch, lambda a, b: min(0.7, peak(1.0, 0.7)(a, b)) if abs(a) <= 1 else peak(2.5, 0.7 + gain)(a, b))
+        assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0) if read else (1.0, 0.0)), gain
+    # the reach's plateau, its centre: 1.0 from 2.0 to 3.0 m
+    _scored(monkeypatch, lambda a, b: min(0.8, peak(1.0, 0.8)(a, b)) if abs(a) <= 1 else (
+        1.0 - 0.1 * abs(b) if a >= 2.0 else 0.5))
+    assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0))
+
+
+MALTMEAD = 676049742  # town-centre: Maltmead Cottage, Olives Yard (a bungalow), its outline 2 m north of its building
+
+
+@regions.needs("town-centre")
+def test_maltmead_cottage_is_read_where_it_stands_a_gable():
+    """D183.1 on the real outline (#153's view 08): read within 1 m of its outline the roof fitted as a lean-to over
+    the whole cottage and a flat wing at 4.19 m over its south half; read where it stands, a plain gable."""
+    rr = _roof_report()
+    _, dtm, dsm, ways = rr.region_buildings("town-centre")
+    way = next(w for w in ways if w.id == MALTMEAD)
+    assert way.tags.get("addr:housename") == "Maltmead Cottage"
+    shift = rr.SHIFTS["town-centre"].get(MALTMEAD, (0.0, 0.0))
+    assert shift == (0.0, 0.0)  # the outline check passes it: no recorded shift
+    assert roofs._local_offset(way, dtm, dsm) == pytest.approx((-1.6, -2.0), abs=0.25)
+    roof = roofs.fit_roof(way, dtm, dsm, MALTMEAD not in rr.UNSEEN["town-centre"], shift, rr.TOPS["town-centre"])
+    assert roof.shape == "gabled" and all(w.shape != "flat" for w in roof.wings)
+    assert roof.eave == pytest.approx(2.57, abs=0.15) and roof.ridge == pytest.approx(4.6, abs=0.2)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(roofs, "REACH_GAIN", math.inf)
+        near = roofs.fit_roof(way, dtm, dsm, MALTMEAD not in rr.UNSEEN["town-centre"], shift, rr.TOPS["town-centre"])
+    assert near.shape == "complex" and any(w.shape == "flat" for w in near.wings)
+    assert rr.region_roofs("town-centre", [way], dtm, dsm)[MALTMEAD] == roof  # tools/roof_report.py fits it so too
 
 
 REGION_CACHE = Path(__file__).resolve().parents[2] / "data" / "cache" / "nursery-lane"

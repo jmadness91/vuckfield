@@ -58,6 +58,9 @@ RIDGE_MIN_SIDE = 0.1             # and each slope stands on at least this share 
 FIT_INSET_M = 1.0          # ignore 1 m round the edge: 1 m pixels there blend roof, gutter and ground
 TRIM_FRACTION = 0.15       # refit without the worst 15% of samples (trees, chimneys, dormers)
 LOCAL_SHIFT_M = 1.0        # per-building search radius for sampling (after the region-wide shift)
+REACH_COVER = 0.9          # D183.1: a search leaving the footprint under this share over raised ground, with best
+REACH_M = 3.0              # shifts on its edge, reaches this far (outlines.OFFSET_M) ...
+REACH_GAIN = 0.1           # ... and reads there if that covers this much more
 LOCAL_BATCH = 200_000      # _local_offset reads the LIDAR for this many samples at once (shifts x points; ~2 MB each)
 HOUSE_SPREAD_M = 2.0       # a house whose roof spans more height than this is not flat
 HOUSE_TYPES = {"house", "detached", "semidetached_house", "terrace", "residential", "bungalow"}
@@ -360,7 +363,8 @@ def fit_roof(way: Way, dtm: Terrain, dsm: Terrain, seen: bool = True,
     (D59.2).
     `shells`, if given, counts them by kind ("not_seen", "scaffolded", "replaced"). `shift` (BNG
     east, north): where the outline check found the building, offset with its street (verdict "offset", D49/D50):
-    the LIDAR is sampled within LOCAL_SHIFT_M of it, not of the outline (#52); the mesh stays on the outline."""
+    the LIDAR is sampled within LOCAL_SHIFT_M of it (or REACH_M, D183.1: _local_offset), not of the outline (#52); the
+    mesh stays on the outline."""
     got = roof_samples(way, dtm, dsm, shift)
     if got is None:
         return None
@@ -790,17 +794,12 @@ def _scaffolded(way: Way, roof: Roof, pts: np.ndarray, h: np.ndarray, dtm: Terra
     return float(rail.sum()) * tops.res ** 2 / poly.length >= SCAFFOLD_M2_PER_M
 
 
-def _local_offset(way: Way, dtm: Terrain, dsm: Terrain,
-                  around: tuple[float, float] = (0.0, 0.0)) -> tuple[float, float]:
-    """Small per-building shift that best puts the footprint over raised ground (centre of the
-    plateau of equally good shifts, as in align.estimate_offset), within LOCAL_SHIFT_M of `around`."""
-    pts = footprint_samples(way, inset=0.5)
-    if len(pts) < 6:
-        return float(around[0]), float(around[1])
-    steps = np.arange(-LOCAL_SHIFT_M, LOCAL_SHIFT_M + 1e-9, 0.25)
-    # every shift (dx outer, dy inner), a row each, read in chunks of about LOCAL_BATCH samples: one LIDAR read a
-    # chunk, not two a shift (#124: 459,000 reads a town-centre build). Shares of booleans sum exactly, so the same
-    # scores and plateau as a shift at a time.
+def _raised_shares(pts: np.ndarray, dtm: Terrain, dsm: Terrain, around: tuple[float, float], half: float):
+    """Every shift within `half` of `around` on a 0.25 m grid (dx outer, dy inner) and the share of `pts` over raised
+    ground (DSM over DTM by more than 2 m) moved by it. Read in chunks of about LOCAL_BATCH samples: one LIDAR read a
+    chunk, not two a shift (#124: 459,000 reads a town-centre build). Shares of booleans sum exactly, so the same
+    scores as a shift at a time."""
+    steps = np.arange(-half, half + 1e-9, 0.25)
     dxs, dys = (g.ravel() for g in np.meshgrid(steps + around[0], steps + around[1], indexing="ij"))
     scores = np.empty(len(dxs))
     rows = max(1, LOCAL_BATCH // len(pts))
@@ -808,8 +807,32 @@ def _local_offset(way: Way, dtm: Terrain, dsm: Terrain,
         e = pts[None, :, 0] + dxs[i:i + rows, None]
         n = pts[None, :, 1] + dys[i:i + rows, None]
         scores[i:i + rows] = ((dsm.sample(e, n) - dtm.sample(e, n)) > 2.0).mean(1)
+    return dxs, dys, scores
+
+
+def _local_offset(way: Way, dtm: Terrain, dsm: Terrain,
+                  around: tuple[float, float] = (0.0, 0.0)) -> tuple[float, float]:
+    """Small per-building shift that best puts the footprint over raised ground (centre of the
+    plateau of equally good shifts, as in align.estimate_offset), within LOCAL_SHIFT_M of `around`.
+    D183.1: where that leaves the footprint under REACH_COVER over raised ground, and some of its best shifts lie on
+    the search's edge (the building stands further off), the search reaches REACH_M, and its plateau is taken if it
+    covers REACH_GAIN more (Maltmead Cottage's outline stands 2 m north of its building: 0.81 within 1 m, 0.98 at
+    (-1.62, -2.00); its lean-to and flat wing then fit as a gable)."""
+    pts = footprint_samples(way, inset=0.5)
+    if len(pts) < 6:
+        return float(around[0]), float(around[1])
+    dxs, dys, scores = _raised_shares(pts, dtm, dsm, around, LOCAL_SHIFT_M)
     top = scores.max()
     plateau = scores >= top - 0.02
+    near = float(dxs[plateau].mean()), float(dys[plateau].mean())
+    edge = np.maximum(np.abs(dxs - around[0]), np.abs(dys - around[1])) >= LOCAL_SHIFT_M - 1e-9
+    if top >= REACH_COVER or not (plateau & edge).any():
+        return near
+    dxs, dys, scores = _raised_shares(pts, dtm, dsm, around, REACH_M)
+    far = scores.max()
+    if far < top + REACH_GAIN:
+        return near
+    plateau = scores >= far - 0.02
     return float(dxs[plateau].mean()), float(dys[plateau].mean())
 
 
