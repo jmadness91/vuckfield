@@ -5705,7 +5705,12 @@ Measured with `roof_report.py fit` on all 11 regions, main (4250feb) against thi
   hip (436450041: rms 0.49 -> 0.18 m; 460995817: 0.54 -> 0.18; 461011512: 0.65 -> 0.29).
 - Each roof against the LIDAR it reads, over the 88 roofs the two fits differ on: rms better by over 0.05 m for 70,
   worse for 5, within 0.05 for 13. The worst is harlands 1385598109, 0.58 -> 0.80, which the point cloud scarcely
-  sees as a building (0.08 of it at its outline); the other four are complex roofs that stay complex.
+  sees as a building (0.08 of it at its outline); the other four are complex roofs that stay complex. One of them
+  shows: French's Fancy Dress (town-centre 432450005, 0.34 -> 0.53) is read 2.7 m south with its row, its roof
+  becomes four wings with low eaves, and its front's two shopfronts become a door (camera `frenchs-fancy-dress`).
+  A guard on the fit itself (keep a reach only where its roof fits its LIDAR no worse than the 1 m read's) would
+  refuse these five, but `meshes.shared_roofs` reads the samples through `_local_offset` apart from `fit_roof`:
+  left for later, on #183.
 The two guards came from whole-town fits:
 - REACH_FROM: without it, 16 roofs that had taken the default roof read an older roof 3 m off. They are houses built
   since 2020 (Sawmill Close's two the point cloud does not see, which read the old sawmill's sheds; 7 Greenfields).
