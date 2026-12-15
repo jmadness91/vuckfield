@@ -9,6 +9,40 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-15 17:17-17:58, -Full on 125c37f (the pause's full: unreal's #159 D159.3 with #185 and the tyres at D157.6's wheel points; town's #177 car parks; textures' #172 drive pavers and D159.2; everything since 7f5a5d2): AUTOMATION PASS
+- 40.2 min, by phase (5a70592's clean run in brackets; the lanes were paused, nothing else ran on the PC):
+  - pipeline 0.5: nothing rebuilt (the gate's `build changed` at 16:45-16:57 had built all 11 on 125c37f).
+  - befores 0.2, 17:17:41-17:17:52: 9 cameras (172-drive-pavers 4, 177-car-parks 5) on the world level as verified
+    on 7f5a5d2.
+  - levels + world 13.0, 17:17:52-17:30:50 (12.3): budletts 63 s (59), forge-rise 38 (34), harlands 83 (75),
+    hempstead 81 (77), new-barn-lane 39 (36), new-town 73 (74), nursery-lane 50 (54), ridgewood 62 (53),
+    ringles-cross 72 (62), town-centre 111 (105), west-park 85 (87), world 21 (21).
+  - shots 4.1 (4.2): 102 region views, 42 world views. Afters and #128's diagnostic 0.4.
+  - walks 21.9, 17:35:19-17:57:13 (21.9): the regions' 11.6, the world's 10.3; all at 5x, none retried.
+  - selftest, quit, record and the diff 0.2; `AUTOMATION: PASS (full)`.
+- **The Unreal step: 39.7 min** (39.4 clean): a second clean measure; the +0.3 is all levels + world (#177's car
+  parks and #172's drives in roads.glb in every region, the new reads below).
+- **#159 D159.3 verified:** every region's report reads `queries_alone {'water': 0}` (each water solid to object
+  queries alone, `use_default_collision` off: #185) and `uv_sets {'terrain': [[2, 2, 1]]}` (the grass channel 1 among
+  2, the lightmap UVs built into 2). #157: "every parked car drawn on its ground" 36 of 36, the worst 0.1 cm, the
+  tyres at the cars' own wheel points. #168: `DEVTOOLS selftest: PASS (36 checks)` on the world level.
+- M_Water's cosmetic warning once (17:18:20, `No inputs to Single Layer Water Material` while budletts' water saves),
+  down from 4: Default Lit before `materials.clear` (#175) took three of them.
+- 10 of 144 views changed by over 1.0 % against 7f5a5d2: world/harlands--seam-north-hospital 15.6 % and the region's
+  12.8 %, world/new-barn-lane--seam-north-shepherds-way 8.8 % and the region's 8.8 % (car parks as hard standing,
+  #177), ridgewood/ridgewood-village-hall 2.5 % (its car park), town-centre/aerial-high-street 1.5 %,
+  world/west-park--seam-east-bell-lane 1.5 %, town-centre/overview 1.5 %, hempstead/manor-primary-school 1.2 %,
+  nursery-lane/nursery-lane 1.0 % (#172's drives). **CHECK for town (#177):** hedges stand on the new asphalt inside
+  the car parks' outlines (hospital, Shepherds Way, The Alma).
+- Pairs (each judged in its captions.txt):
+  - `172-drive-pavers-125c37f\`: PASS; 02 the herringbone close up behind the van, 04 five drives red from the air.
+    01's auto caption "no visible change" (0.68 %) is wrong: the drive's mouth reads red. 03 does not show the drives.
+  - `177-car-parks-125c37f\`: PASS; 01 Highlands' bays asphalt with the 22 cars on it, 04 Luxford Field one surface,
+    05 The Alma one surface across the seam (hedges in it: the CHECK above).
+- `imports: 183 imported, 182 reused`; pruned 36 earlier import folders (743 MB). New bytes since 7f5a5d2: roads.glb
+  and terrain.glb in every region, trees.json in forge-rise, new-town and west-park, cars.json in nursery-lane. Diff
+  `reports\full-125c37f\`; baseline now 125c37f.
+
 ## 2026-12-15 15:35-15:49, -Quick on 3d87dc9 (town's #174 drive tops, textures' #171 D171.1, buildings' #157 D157.6 3203bdd): AUTOMATION PASS
 - 14.6 min, by phase (the run's own split; the Unreal step started with the pipeline):
   - befores 0.5, 15:36:07-15:36:38: 15 cameras (157-wheel-points 4, 171-recreation-grounds 8, 174-drive-tops 3) on

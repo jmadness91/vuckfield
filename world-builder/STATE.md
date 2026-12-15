@@ -42,15 +42,18 @@ Run by the unreal lane only, at the coordinator's call, in tiers (D89): 1 the co
 `-Quick` per batch (world level only; QUICK-VERIFIED); 3 `-Full` daily (and whenever `unreal/` changes). Cameras
 for each visual change: `world-builder\cameras\<issue>-<slug>.json`, committed with it; the next check pairs them.
 Every run, with phase times and pair folders: `world-builder/memory/unreal-checks.md`.
-- Last run: 2026-12-15 15:35-15:49, **-Quick on 3d87dc9**. It carried town's #174 (drive tops), textures' #171
-  (recreation grounds are lawn, D171.1) and buildings' D157.6 (wheel points at the axles).
-  - **AUTOMATION PASS (quick-verified)**, 14.6 min: befores 0.5, pipeline 12.2 (all 11 rebuilt, pre-imports beside
-    it), shots 1.0, afters 0.4, walk and selftest 0.3. 0 of 42 views changed over 1.0 % against 7f5a5d2.
-  - Pairs: `pairs\{157-wheel-points,171-recreation-grounds,174-drive-tops}-3d87dc9\`, all PASS as meant; 171's 05 a
-    CHECK for textures.
-- Before it: 2026-12-15 12:40-13:23, **-Full on 7f5a5d2: PASS**, 43.3 min (D108.12's trial under load: kept).
-- **Main is verified up to 3d87dc9** (quick; full up to 7f5a5d2). The next full is due by 12:40 on 2026-12-16, or
-  whenever `unreal/` changes.
+- Last run: 2026-12-15 17:17-17:58, **-Full on 125c37f**, the pause's full. It carried unreal's #159 D159.3 (the
+  grass graph's second ray; water solid to object queries alone and kept so through a load, #185; the terrain's
+  grass channel asserted; tyres at D157.6's wheel points), town's #177 (car parks), textures' #172 (drive pavers)
+  and D159.2.
+  - **AUTOMATION PASS (full)**, 40.2 min: pipeline 0.5, befores 0.2, levels + world 13.0, shots 4.1, afters 0.4,
+    walks 21.9. The Unreal step 39.7 min (39.4 clean), lanes paused.
+  - 10 of 144 views changed over 1.0 % against 7f5a5d2: car parks and drives, as meant; a CHECK for town (#177):
+    hedges stand inside car parks.
+  - Pairs: `pairs\{172-drive-pavers,177-car-parks}-125c37f\`, both PASS as meant.
+- Before it: 2026-12-15 15:35-15:49, **-Quick on 3d87dc9: PASS**, 14.6 min (#174, #171, D157.6).
+- **Main is verified up to 125c37f** (full). The next full is due by 17:17 on 2026-12-16, or whenever `unreal/`
+  changes.
 
 ## Owner asks
 Each is an issue labelled `owner-ask`, with where to look and what each answer does: `gh issue list --label
