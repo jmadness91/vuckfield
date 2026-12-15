@@ -1583,3 +1583,14 @@ one run); "a D number is not yours until it is on main" (D108.1).
   - A fake that models an engine bug must model it exactly. My `nodes[1::2]` made M_Car look as if it kept orphans;
     the engine empties its 2 nodes in one call. That made a claim false, and a mutant survived under the exact model.
   - Bound every loop a fake drives (a delete counter), not only the stuck path: two of the reviewer's mutants hung.
+- 2026-12-15 (unreal, s28, #176): check an engine setting's name in the installed engine before a test pins it
+  (`C:\Program Files\Epic Games\UE_5.8\Engine\Source`, `Engine\Config\BaseEngine.ini`). The issue named
+  `TargetedRHIs`; in 5.8 that is `TargetedRHIs_DEPRECATED`, and Project Settings writes `D3D12TargetedShaderFormats`.
+  My first test pinned the dead key and passed with SM6 targeted the real way (review rv176 FAIL, mutant R1 survived):
+  about 15 minutes of review and rework that a 2-minute grep of the engine would have saved.
+- 2026-12-15 (unreal, s28): the Edit tool turns `\uXXXX` in its text into the character itself. A BOM fixture went in
+  as an invisible U+FEFF on a line the reader skipped, so the BOM test tested nothing (rv176). Write such bytes as
+  named constants (`codecs.BOM_UTF8`).
+- 2026-12-15 (unreal, s28): the full pytest ran 27 min under the lanes' load (11:48-12:15; town's three capdrive.py,
+  textures' two builds and a pytest, buildings' probe), against 7-15 clean. With a push deadline, start the gate
+  first and add nothing heavy beside it (my mutation runs and contract re-runs added to the load).
