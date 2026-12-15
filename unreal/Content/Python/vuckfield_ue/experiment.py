@@ -748,7 +748,7 @@ def _pcg_feet(lift_cm):
                 out["checked"] += 1
                 if what == "ground":
                     under = _first_hit_down(world, loc.x, loc.y, foot - UNDER_CM, holders + [hit[3]], z_from=foot)
-                    if under is not None:
+                    if under is not None and not under[0]:  # another ground (a neighbour's terrain) is not drawn
                         out["over"][under[2]] = out["over"].get(under[2], 0) + 1
     finally:
         restore()
@@ -758,7 +758,9 @@ def _pcg_feet(lift_cm):
 
 def _solid_water():
     """The level's water solid to object queries alone, as the importer leaves it since D159.3 (a level built before
-    has it without collision); returns the undo."""
+    has it without collision); returns the undo, which puts back what query_state reads (collision, object type, the
+    visibility and pawn responses). Other channels stay ignored: harmless on a level built before (no collision), and
+    exactly as found on one built since."""
     old = [(c, query_state(c)) for c in _water_components()]
     for c, _ in old:
         solid_to_queries(c)
@@ -789,6 +791,7 @@ def _pcg(arg):
         for wa, old in undo_flag:
             wa.set_editor_property("treat_editor_viewport_as_generation_source", old)
         unwater()
+        unreal.log(f"VUCKFIELD EXPERIMENT pcg undone, water: {[str(query_state(c)) for c in _water_components()][:3]}")
     try:
         for actor in owners.values():
             old = list(actor.get_editor_property("tags"))

@@ -279,8 +279,11 @@ def test_a_file_that_collides_is_not_asked_to_be_solid_to_queries_alone():
     ("TEXCOORD_1", [[2, 1, 2]], False),            # lightmap UVs built over the grass
     ("TEXCOORD_1", [[1, 1, 1]], False),            # the grass channel dropped, the lightmap UVs in its place
     ("TEXCOORD_1", [[2, 2, 2], [2, 2, 1]], False),  # one mesh of several
-    ("TEXCOORD_1", [[3, 2, 2]], False),            # a channel the glb does not have
-    ("TEXCOORD_1", [[3, 3, 3]], False),
+    ("TEXCOORD_1", [[3, 2, 2]], False),            # lightmap UVs over a third UV set
+    ("TEXCOORD_1", [[3, 3, 3]], True),             # a third UV set, the lightmap UVs past it: the grass kept
+    ("TEXCOORD_1", [[3, 3, 2]], False),
+    ("TEXCOORD_1", [[2, 3, 3]], True),             # a channel to spare between
+    ("TEXCOORD_1", [[2, 2]], False),               # a report of another shape
     ("TEXCOORD_2", [[3, 3, 3]], True),
     ("TEXCOORD_2", [[2, 2, 2]], False),
     ("COLOR_0", [[2, 2, 2]], False),               # not a UV set: no channel to keep

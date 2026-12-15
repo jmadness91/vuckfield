@@ -625,14 +625,18 @@ def feet(experiment, monkeypatch):
     Comp = scene_component(u)
     terrain, car, roads, holder = (SceneActor("terrain", ground=True), SceneActor("car"), SceneActor("roads"),
                                    SceneActor("cards"))
-    water = Comp(f"{REG}/water/h/StaticMeshes/water", collision="none", responses={"*": "ignore"})  # as before D159.3
+    water = Comp(f"{REG}/water/h/StaticMeshes/water", collision="none")  # as built before D159.3: BlockAll, unqueried
+    neighbour = SceneActor("new-town terrain", ground=True)
     columns = {
         (0, 0): [(102.0, holder, Comp("/Engine/BasicShapes/Plane")), (100.0, terrain, Comp(f"{REG}/terrain/h/t"))],
         (1, 0): [(100.0, terrain, Comp(f"{REG}/terrain/h/t")), (95.0, roads, Comp(f"{REG}/roads/h/r"))],  # through
         (2, 0): [(150.0, car, Comp(f"{REG}/cars/h/c")), (100.0, terrain, Comp(f"{REG}/terrain/h/t"))],
         (3, 0): [(50.0, SceneActor("water"), water), (0.0, terrain, Comp(f"{REG}/terrain/h/t"))],  # the river's bed
-        (4, 0): [(100.0, terrain, Comp(f"{REG}/terrain/h/t"))],  # a card 30 cm over the ground
+        # a card 10 cm under the ground, over paving 10 cm under it: off the ground, so not counted over the paving
+        (4, 0): [(140.0, terrain, Comp(f"{REG}/terrain/h/t")), (120.0, roads, Comp(f"{REG}/roads/h/r"))],
         (5, 0): [(100.0, terrain, Comp(f"{REG}/terrain/h/t")), (60.0, roads, Comp(f"{REG}/roads/h/r"))],  # deep
+        (6, 0): [(100.0, terrain, Comp(f"{REG}/terrain/h/t")),  # a neighbour's ground under, at a seam: not drawn
+                 (90.0, neighbour, Comp("/Game/Vuckfield/Regions/New_Town/terrain/h/t"))],
     }
     traces = []
 
@@ -649,7 +653,7 @@ def feet(experiment, monkeypatch):
     monkeypatch.setattr(experiment, "_world", lambda: "world")
     monkeypatch.setattr(experiment, "_components",
                         lambda text: [c for col in columns.values() for _, _, c in col if text in c.mesh.path])
-    spots = [(0, 0, 100.0), (1, 0, 100.0), (2, 0, 100.0), (3, 0, 0.0), (4, 0, 130.0), (5, 0, 100.0)]
+    spots = [(0, 0, 100.0), (1, 0, 100.0), (2, 0, 100.0), (3, 0, 0.0), (4, 0, 130.0), (5, 0, 100.0), (6, 0, 100.0)]
     monkeypatch.setattr(experiment, "_card_components", lambda: [(holder, Cards(spots, LIFT))])
     return experiment, water, traces
 
@@ -658,16 +662,17 @@ def test_each_card_is_named_by_what_its_first_hit_from_above_is(feet):
     experiment, water, _ = feet
     out = experiment._pcg_feet(LIFT)
     # the lawn (its own holder ignored), the ground through the paving, under a car, the river's bed (the water solid
-    # to the count as the importer leaves it), a card off the ground, the ground over deep paving
-    assert out["on"] == {"ground": 3, "cars": 1, "water": 1, "ground-off": 1}
-    assert (out["cards"], out["checked"], out["stride"]) == (6, 6, 1)
+    # to the count as the importer leaves it), a card off the ground, the ground over deep paving, over a neighbour's
+    assert out["on"] == {"ground": 4, "cars": 1, "water": 1, "ground-off": 1}
+    assert (out["cards"], out["checked"], out["stride"]) == (7, 7, 1)
     assert out["card_collision"] == ["none"]
 
 
 def test_a_card_on_the_ground_over_paving_within_reach_is_counted_as_over_it(feet):
     experiment, _, traces = feet
     out = experiment._pcg_feet(LIFT)
-    assert out["over"] == {"roads": 1}  # 5 cm under the foot; 40 cm is past UNDER_CM
+    assert out["over"] == {"roads": 1}  # 5 cm under the foot; 40 cm is past UNDER_CM; nor a card off the ground or
+    # a neighbour's ground
     assert (100.0, 100.0 - experiment.UNDER_CM) in traces  # from the foot down
 
 
@@ -682,7 +687,7 @@ def test_a_stride_checks_every_nth_card_once_there_are_more_than_feet_max(feet, 
     experiment, _, _ = feet
     monkeypatch.setattr(experiment, "FEET_MAX", 4)
     out = experiment._pcg_feet(LIFT)
-    assert (out["cards"], out["stride"], out["checked"]) == (6, 2, 3)
+    assert (out["cards"], out["stride"], out["checked"]) == (7, 2, 3)
 
 
 def test_the_solid_water_undo_puts_each_water_back(feet):
