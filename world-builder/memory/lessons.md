@@ -1288,6 +1288,16 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-15 (textures, s18): I started a waiter on a job that already notifies twice more (an `until` on the
   preview build's log, then on the copy's). A job started with `run_in_background` needs nothing else; a Monitor
   only for its lines. Also one `python -c` with a relative path to the tests (a print). Same slips as s11-s17.
+- 2026-12-15 (textures, s18): `git checkout lane/textures -- world-builder/memory/lessons.md` on a branch made from
+  main replaces the whole file. It dropped the lessons unreal had pushed since my lane branch's base (s28). I caught
+  it in `git diff --stat origin/main` before the push. To carry your own lines of a union-merged file (lessons,
+  decisions, the index) onto another base, apply your diff: `git diff <base>..<lane> -- <file> | git apply --3way`.
+  Then check the diff against main shows only your additions.
+- 2026-12-15 (textures, s18): I held #171's push turn 18 min without renewing while a reviewer ran. `HOLD_MAX_MIN`
+  is 45, so the turn was safe, but a review that runs long would have dropped it. Renew at every step of the turn,
+  waits included. The gate for a change that reaches every region costs ~35 min of turn: `build changed` on all 11
+  regions (11.9 min) and the full pytest (20.3 min, 2671 tests). Have everything else ready before `pushq.py wait`
+  returns.
 
 ## Unreal
 
