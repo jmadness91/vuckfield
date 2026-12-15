@@ -141,6 +141,21 @@ def test_a_point_is_in_the_town_on_its_lawn_not_in_a_wood_a_meadow_or_the_countr
     assert pickle.loads(pickle.dumps(g.in_town))(e, n).tolist() == g.in_town(e, n).tolist()  # captures pickle it
 
 
+@pytest.mark.parametrize("tags", [{"landuse": "recreation_ground"}, {"leisure": "recreation_ground"},
+                                  {"leisure": "pitch"}, {"leisure": "park"}, {"landuse": "grass"}])
+def test_a_playing_field_is_the_towns_mown_lawn_in_either_tagging(tags):
+    """#171: West Park's, Harlands Farm's, Ridgewood's recreation grounds, Hempstead Fields and the rugby club are
+    `landuse=recreation_ground` (12 ha), which read as the countryside: pasture-to-meadow colours, long grass (#159)
+    and unsealed paths (#127). Either tagging is the town's lawn: its colour, its mown grass, its sealed paths."""
+    field = _area(tags, (1200, 1000), (1300, 1000), (1300, 1100), (1200, 1100), wid=6)
+    assert ground.cover_of(tags) == "town"
+    g = ground.Ground([field], (1100, 900, 1400, 1200))
+    e, n = np.array([1250.0]), np.array([1050.0])
+    assert g.in_town(e, n).tolist() == [True]
+    assert np.allclose(g.grass(e, n), (1.0, 0.15), atol=0.02)  # mown
+    assert g.cover_at(e, n)[0].tolist() == ["lawn"]
+
+
 def test_cover_at_names_each_points_largest_cover_and_gives_the_canopy_over_it():
     """#158: town's tree context reads this. The wood (1000-1100, the canopy's west half), the meadow, the town and its
     garden round a house in the country, the country; a lone crown in the town; and either side of the wood's edge,

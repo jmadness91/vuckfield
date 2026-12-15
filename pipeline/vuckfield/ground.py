@@ -52,7 +52,8 @@ PRIORITY = ("wood", "scrub", "meadow")
 COVER_NAMES = ("lawn", *PRIORITY, "countryside")  # Ground.raw_shares' covers, in its order (Ground.cover_at)
 # The town: its open ground is lawn (gardens, verges, parks, playing fields, churchyards, building sites since built).
 TOWN_TAGS = {"landuse": {"residential", "commercial", "retail", "industrial", "construction", "cemetery", "allotments",
-                         "grass", "village_green", "religious", "education", "garages", "railway", "brownfield"},
+                         "grass", "village_green", "religious", "education", "garages", "railway", "brownfield",
+                         "recreation_ground"},  # #171: playing fields, as leisure's are
              "leisure": {"park", "recreation_ground", "pitch", "playground", "garden", "golf_course", "sports_centre",
                          "common", "track", "bowling_green"},
              "amenity": {"school", "college", "hospital", "grave_yard", "place_of_worship", "parking",
