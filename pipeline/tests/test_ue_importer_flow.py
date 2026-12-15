@@ -2236,3 +2236,17 @@ def test_an_instanced_mesh_the_editor_will_not_add_is_an_error(tmp_path):
     ue, _ = _instancing(tmp_path, fail="no such class")
     with pytest.raises(RuntimeError, match="no such class"):
         ue._instanced("holder", "mesh", True)
+
+
+@pytest.mark.parametrize("state", [
+    ("query", "world_static", "block", "ignore"),   # as devtools' traces leave the water: visibility only
+    ("none", "world_dynamic", "ignore", "block"),
+    ("query_and_physics", "world_static", "overlap", "ignore"),
+])
+def test_a_collision_state_put_back_reads_back_the_same(tmp_path, state):
+    """query_state and set_query_state: what the tools save and put back (devtools, the experiment's water), each part
+    to its own channel, visibility and the walker's pawn apart."""
+    ue = _import_ue(fake_unreal(tmp_path))
+    comp = FakeComponent()
+    ue.set_query_state(comp, state)
+    assert ue.query_state(comp) == state
