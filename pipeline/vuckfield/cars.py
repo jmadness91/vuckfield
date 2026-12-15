@@ -17,10 +17,14 @@ street's side turns away from the house). Of those within DRIVE_REACH_M along th
 the door's path is the drive; a spot beside it (away from the path) takes a second car, one behind it a third. Its
 hard standing (`place(drives=)`, for town) is those spots as one slab, down to the street's surfaces. The
 2009 photo would tell a paved spot from a lawn, but it covers none of the first slice: room decides (D157.1). A mapped
-driveway is drawn as a carriageway, so no spot lies on one yet (the town-wide step).
+driveway is drawn as a carriageway, so no spot lies on one yet (the town-wide step). A car is not parked on a spot
+where its floor would stand in the ground as drawn (D157.6: FLOOR_M over its wheel plane, read at every corner of the
+drive's faces under it, `floor_clear`): a crest between its wheels, the drive's own top meeting the pavement's grading
+(#174); it parks at the kerb as the cars its drive cannot hold, its drive drawn all the same.
 
-Kerbs. A household's cars its drive cannot hold park at a kerb, parallel, KERB_GAP_M off it, the nose with the traffic
-on its side (rule 248), where the Highway Code's rule 243 allows (D157.1, with town on #157):
+Kerbs. A household's cars its drive cannot hold, or will not take (their floors), park at a kerb, parallel, KERB_GAP_M
+off it, the nose with the traffic on its side (rule 248), where the Highway Code's rule 243 allows (D157.1, with town
+on #157):
 - on residential and unclassified roads only (KERB_CLASSES);
 - not within JUNCTION_M of a junction's mouth as drawn (D157.5): a stretch of the kerb past which the drawn carriageway
   (Streets.roads_near) runs on and joins another carriageway, off the street's own surface: a side road's mouth with
@@ -44,8 +48,9 @@ building, street surface (the aisles are drawn as service roads) and trunk; occu
 cars.json: rows read by name (`fields`), in trees.json's frame: x_cm east and y_cm = -(north) from the region's
 origin, ground_z_cm the ground as drawn under the car's middle (steps.DrawnGround, AOD); yaw_deg as Unreal turns (0
 nose east, 90 south: the compass bearing - 90); body, colour and where index the manifest entry's lists. A car stands
-on its wheels (`stance`, D157.3): on the plane through the ground as drawn at its four wheel points (WHEELS of its
-length and width about its middle), wheels_z_cm that plane's height under its middle (AOD), pitch_deg (nose up +) and
+on its wheels (`stance`, D157.3): on the plane through the ground as drawn at its four wheel points (its body's half
+wheelbase and half track about its middle, D157.6: the tyres Unreal draws stand there; the manifest's `bodies`
+publish both), wheels_z_cm that plane's height under its middle (AOD), pitch_deg (nose up +) and
 roll_deg (left side up +) as Unreal's FRotator turns a body's up axis onto the plane's normal: a drive slopes with the
 streets' grading down to the pavement (12-31 % under nursery-lane's drive cars), and a level car would bury or float
 its ends by up to 0.67 m.
@@ -74,15 +79,18 @@ HOUSEHOLD_CARS = ((0, 13.0), (1, 39.5), (2, 34.2), (3, 13.3))  # Census 2021 TS0
 # name, length, width (no mirrors), height (m), share (%): the UK fleet's eight shapes (D160.1; sources.md; research
 # report world-builder/memory/research/2026-12-13-foliage-water-cars.md, section 4: DfT VEH0120's top ten are
 # superminis and hatches; VEH0105: Wealden's vans 14.5 % of its cars and vans, fewer at homes). Shares are judgement.
+# Then half the wheelbase and half the track (m), where its tyres stand about its middle (D157.6, with unreal on #157:
+# its stand-ins' axles, 0.30-0.32 of the length out, and the tyres' middles, (width - 0.2) / 2; a Fiesta's wheelbase
+# is about 2.49 m, a Golf's 2.63, a 3 Series' 2.85, a Transit Custom's 2.93).
 BODIES = (
-    ("city_car", 3.60, 1.65, 1.50, 8.0),
-    ("supermini", 4.05, 1.75, 1.47, 27.0),
-    ("family_hatch", 4.35, 1.80, 1.46, 21.0),
-    ("compact_suv", 4.40, 1.84, 1.62, 16.0),
-    ("executive_saloon", 4.70, 1.83, 1.44, 6.0),
-    ("estate", 4.70, 1.83, 1.48, 6.0),
-    ("mpv", 4.50, 1.82, 1.68, 6.0),
-    ("van", 5.00, 2.00, 1.95, 10.0),
+    ("city_car", 3.60, 1.65, 1.50, 8.0, 1.15, 0.725),
+    ("supermini", 4.05, 1.75, 1.47, 27.0, 1.26, 0.775),
+    ("family_hatch", 4.35, 1.80, 1.46, 21.0, 1.35, 0.80),
+    ("compact_suv", 4.40, 1.84, 1.62, 16.0, 1.36, 0.82),
+    ("executive_saloon", 4.70, 1.83, 1.44, 6.0, 1.41, 0.815),
+    ("estate", 4.70, 1.83, 1.48, 6.0, 1.41, 0.815),
+    ("mpv", 4.50, 1.82, 1.68, 6.0, 1.40, 0.81),
+    ("van", 5.00, 2.00, 1.95, 10.0, 1.50, 0.90),
 )
 # name, sRGB 0-1, share (%): DVLA figures as the RAC reported them (2020; sources.md); "other" (5.8 %) as green and
 # bronze
@@ -98,7 +106,10 @@ PALETTE = (
 )
 WHERE = ("drive", "kerb", "park")
 FIELDS = ("x_cm", "y_cm", "ground_z_cm", "yaw_deg", "body", "colour", "where", "wheels_z_cm", "pitch_deg", "roll_deg")
-WHEELS = 0.8  # a car's wheels stand this share of its length apart, and of its width (D157.3)
+FLOOR_M = 0.16       # a body's floor over its wheel plane: the importer's stand-ins' (vuckfield_ue/parked.CLEARANCE_M)
+FLOOR_STEP_M = 0.1   # a drive car's floor is read this far apart or less over its footprint, as well as at the street faces'
+# corners under it (floor_clear): no point of it is more than this / sqrt(2) from a reading, so a crest of the terrain
+# hides at most that times its turn of slope (0.5 mm on nursery-lane's drives, 2.3 mm in its car park)
 # The first slice (#157): these streets' houses and kerbs, and these car parks; the rest of the town follows
 FIRST_SLICE = {"nursery-lane": {"streets": ("Nursery Lane",), "parks": (416461234,)}}
 
@@ -158,7 +169,7 @@ class Car:
     roll: float                # degrees, left side up +
 
     def footprint(self) -> Polygon:
-        _, length, width, _, _ = BODIES[self.body]
+        _, length, width, *_ = BODIES[self.body]
         return rectangle((self.e, self.n), self.nose, length, width)
 
     @property
@@ -318,7 +329,7 @@ class Kerb:
 
     def place(self, s: float, body: int):
         """The car's middle and nose at s along the street."""
-        _, length, width, _, _ = BODIES[body]
+        _, length, width, *_ = BODIES[body]
         p, t = self.street.at(s)
         n = _left(t)[0] * self.side
         off = self.street.half - KERB_GAP_M - width / 2
@@ -760,8 +771,8 @@ def place(region: Region, plan, surfaces, houses: list[Way], every_building: lis
     and bays keep off, as they keep off trunks (hedges.build's third value: the hedges as the 2020 survey saw them,
     over its window past the region, so a drive near a seam keeps off the neighbour's too; #157, D157.2)."""
     stats = {"households": 0, "household_cars": {str(k): 0 for k, _ in HOUSEHOLD_CARS}, "wanted": 0,
-             "drives": 0, "drive_spots": 0, "placed": {w: 0 for w in WHERE}, "kerb_none": 0, "kerb_unplaced": 0,
-             "bays": 0}
+             "drives": 0, "drive_spots": 0, "drive_refused": 0, "placed": {w: 0 for w in WHERE}, "kerb_none": 0,
+             "kerb_unplaced": 0, "bays": 0}
     if not slice_:
         return [], stats
     shapely.prepare(surfaces)
@@ -773,6 +784,7 @@ def place(region: Region, plan, surfaces, houses: list[Way], every_building: lis
     if drives is not None:  # Polygons: a slab something it keeps clear of cuts is handed over in parts
         drives.extend(part for h in hs if h.spots for part in shapely.get_parts(h.drive))
     cars: list[Car] = []
+    refused: dict[int, list[int]] = {}  # a household's drive cars whose floor would stand in the ground (D157.6)
     for h in hs:
         stats["households"] += 1
         stats["household_cars"][str(h.cars)] += 1
@@ -782,6 +794,11 @@ def place(region: Region, plan, surfaces, houses: list[Way], every_building: lis
             stats["drive_spots"] += len(h.spots)
         for k, (c, n) in enumerate(h.spots[:h.cars]):
             nose = n if _unit("nose", h.way.id, k) < NOSE_HOME else -n
+            nose = np.asarray(nose, float) / max(float(np.hypot(*nose)), 1e-12)
+            if floor_clear(drawn, c, nose, _body(h.way.id, k)) < 0.0:  # to the kerb, as a car the drive cannot hold
+                refused.setdefault(h.way.id, []).append(k)
+                stats["drive_refused"] += 1
+                continue
             cars.append(_car(c, nose, drawn, _body(h.way.id, k), _colour(h.way.id, k), 0, h.way.id))
     # kerbs: both sides, less the drives' mouths; a narrow street's cars on the side with more room
     named = [i for i, st in enumerate(streets) if st.way.tags.get("name") in want]
@@ -790,8 +807,8 @@ def place(region: Region, plan, surfaces, houses: list[Way], every_building: lis
         if h.mouth is not None and (h.street, h.side) in kb:
             kb[(h.street, h.side)].forbid(h.mouth[0] - MOUTH_M, h.mouth[1] + MOUTH_M)
     kb = one_side(kb)
-    options = {h.way.id: _kerbs_near(kb, h) for h in hs if h.cars > len(h.spots)}
-    for k, h in kerb_order(hs):
+    options = {h.way.id: _kerbs_near(kb, h) for h in hs if h.cars > len(h.spots) or h.way.id in refused}
+    for k, h in kerb_order(hs, refused):
         if not options[h.way.id]:
             stats["kerb_none"] += 1
             continue
@@ -829,10 +846,12 @@ def place(region: Region, plan, surfaces, houses: list[Way], every_building: lis
     return cars, stats
 
 
-def kerb_order(hs: list[Home]) -> list[tuple[int, Home]]:
-    """(k, household) of each car its drive does not hold, in the order they take the kerb: every household's first car
+def kerb_order(hs: list[Home], refused: dict | None = None) -> list[tuple[int, Home]]:
+    """(k, household) of each car its drive does not hold, or would not take (`refused`: way id -> the drive cars' k
+    whose floor would stand in the ground, D157.6), in the order they take the kerb: every household's first car
     before any household's second (its drive's cars counted), then along each street."""
-    return sorted(((k, h) for h in hs for k in range(len(h.spots), h.cars)),
+    refused = refused or {}
+    return sorted(((k, h) for h in hs for k in [*refused.get(h.way.id, ()), *range(len(h.spots), h.cars)]),
                   key=lambda kh: (kh[0], kh[1].street, kh[1].s, kh[1].way.id))
 
 
@@ -879,7 +898,7 @@ def _kerb_spot(options, h: Home, body: int, carriageway, paved, region: Region):
     """The free place nearest the house's door at the first of its kerbs (`_kerbs_near`) with one within KERB_REACH_M
     along it and of the door, taken; or None. It lies wholly on the carriageway drawn (FIT_M) and off any paving, its
     middle in the region's half-open box."""
-    _, length, width, _, _ = BODIES[body]
+    _, length, width, *_ = BODIES[body]
     reach = np.arange(0.0, KERB_REACH_M + 1e-9, KERB_STEP_M)
     mid = h.foot.mean(axis=0)
     for kerb, s0 in options:
@@ -915,22 +934,55 @@ def _car(c, nose, drawn, body: int, colour: int, where: int, owner: int) -> Car:
 
 def stance(drawn, c, nose, body: int) -> tuple[float, float, float]:
     """(wheels, pitch_deg, roll_deg) of a body standing at c (BNG) with its nose along `nose` (a unit vector): the plane
-    through the ground as drawn at its four wheel points (WHEELS of its length and width about its middle; the least
-    squares plane, each wheel off it by the ground's twist alone): its height under the middle (the four's mean), and
-    the turns Unreal's FRotator(pitch, yaw, roll) needs to bring the body's up axis onto the plane's normal: pitch
-    nose up +, atan(rise towards the nose); roll left side up +, atan2(rise towards the left, hypot(1, that)), as
-    FRotationMatrix rolls about the axis it has already pitched (D157.3)."""
-    _, length, width, _, _ = BODIES[body]
-    f = np.asarray(nose, float)
-    left = np.array([-f[1], f[0]])
-    a, b = WHEELS * length / 2, WHEELS * width / 2
-    pts = np.array([np.asarray(c, float) + sa * a * f + sb * b * left for sa in (1, -1) for sb in (1, -1)])
-    fl, fr, rl, rr = np.asarray(drawn.sample(pts[:, 0], pts[:, 1]), float)
-    up_nose = ((fl + fr) - (rl + rr)) / (4 * a)  # metres per metre
-    up_left = ((fl + rl) - (fr + rr)) / (4 * b)
+    through the ground as drawn at its four wheel points (its body's half wheelbase and half track about its middle,
+    D157.6; the least squares plane, each wheel off it by the ground's twist alone): its height under the middle (the
+    four's mean), and the turns Unreal's FRotator(pitch, yaw, roll) needs to bring the body's up axis onto the plane's
+    normal: pitch nose up +, atan(rise towards the nose); roll left side up +, atan2(rise towards the left, hypot(1,
+    that)), as FRotationMatrix rolls about the axis it has already pitched (D157.3)."""
+    z, up_nose, up_left = _plane(drawn, c, nose, body)
     pitch = math.degrees(math.atan(up_nose))
     roll = math.degrees(math.atan2(up_left, math.hypot(1.0, up_nose)))
-    return float((fl + fr + rl + rr) / 4), pitch, roll
+    return z, pitch, roll
+
+
+def _plane(drawn, c, nose, body: int) -> tuple[float, float, float]:
+    """The wheel plane `stance` turns a car onto: its height under the car's middle, and its rise towards the nose and
+    towards the left (metres per metre)."""
+    a, b = BODIES[body][5:7]  # half the wheelbase, half the track
+    f = np.asarray(nose, float)
+    left = np.array([-f[1], f[0]])
+    pts = np.array([np.asarray(c, float) + sa * a * f + sb * b * left for sa in (1, -1) for sb in (1, -1)])
+    fl, fr, rl, rr = np.asarray(drawn.sample(pts[:, 0], pts[:, 1]), float)
+    return float((fl + fr + rl + rr) / 4), float(((fl + fr) - (rl + rr)) / (4 * a)), float(((fl + rl) - (fr + rr)) / (4 * b))
+
+
+def floor_clear(drawn, c, nose, body: int) -> float:
+    """How far a body standing at c (BNG), nose along `nose` (a unit vector), on its wheel plane (`stance`) keeps its
+    floor over the ground as drawn: its floor FLOOR_M over the plane, as long and wide as the body and turned with it
+    (along the plane towards the nose, across it to the left, out along its normal); the least height of that floor
+    over the ground drawn under it. Read at every corner of the pieces its footprint cuts the street faces into
+    (`drawn.corners`, where the ground has them: on a piece the gap is linear, so its least is at a corner, exactly; a
+    drive is one), and every FLOOR_STEP_M or less over the footprint, edges and corners included (the terrain).
+    Negative: some of its floor is in the ground (D157.6)."""
+    _, length, width, *_ = BODIES[body]
+    z, up_nose, up_left = _plane(drawn, c, nose, body)
+    f = np.asarray(nose, float)
+    left = np.array([-f[1], f[0]])
+    ahead = np.array([f[0], f[1], up_nose])  # in the plane, towards the nose
+    ahead /= np.linalg.norm(ahead)
+    up = np.array([*(-up_nose * f - up_left * left), 1.0])
+    up /= np.linalg.norm(up)
+    side = np.cross(up, ahead)  # in the plane, to the left
+    mid = np.array([c[0], c[1], z]) + FLOOR_M * up  # the floor's middle
+    x, y = np.meshgrid(np.linspace(-length / 2, length / 2, math.ceil(length / FLOOR_STEP_M - 1e-9) + 1),
+                       np.linspace(-width / 2, width / 2, math.ceil(width / FLOOR_STEP_M - 1e-9) + 1))
+    xy = (mid + x.reshape(-1, 1) * ahead + y.reshape(-1, 1) * side)[:, :2]
+    if hasattr(drawn, "corners"):
+        ends = np.array([[1, 1], [1, -1], [-1, -1], [-1, 1]]) * [length / 2, width / 2]
+        foot = shapely.Polygon((mid + ends @ np.array([ahead, side]))[:, :2])
+        xy = np.vstack([xy, np.asarray(drawn.corners(foot), float).reshape(-1, 2)])
+    floor = mid[2] - (xy - mid[:2]) @ up[:2] / up[2]  # the floor's plane over each point
+    return float(np.min(floor - np.asarray(drawn.sample(xy[:, 0], xy[:, 1]), float)))
 
 
 def export(cars: list[Car], stats: dict, region: Region, out_dir: Path) -> dict:
@@ -943,7 +995,8 @@ def export(cars: list[Car], stats: dict, region: Region, out_dir: Path) -> dict:
     path.write_text(json.dumps({"fields": list(FIELDS), "cars": rows}, separators=(",", ":")))
     return {
         "file": path.name, "bytes": path.stat().st_size, "count": len(cars),
-        "bodies": [{"name": b[0], "length_m": b[1], "width_m": b[2], "height_m": b[3]} for b in BODIES],
+        "bodies": [{"name": b[0], "length_m": b[1], "width_m": b[2], "height_m": b[3], "half_wheelbase_m": b[5],
+                    "half_track_m": b[6]} for b in BODIES],
         "palette": [{"name": p[0], "srgb": list(p[1])} for p in PALETTE],
         "where": list(WHERE),
         "stats": stats,

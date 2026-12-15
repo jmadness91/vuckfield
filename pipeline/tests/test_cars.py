@@ -391,7 +391,7 @@ def test_a_kerb_car_stands_wholly_on_the_carriageway_drawn_off_its_paving_in_its
     h = cars.Home(house, np.array([[49.5, -8.0], [50.5, -8.0]]), 0, 50.0, -1.0, 1, [])
     kerb = cars.Kerb(st, -1.0)
     c, nose = cars._kerb_spot([(kerb, 50.0)], h, 2, carriageway, paved, region)
-    _, length, width, _, _ = cars.BODIES[2]
+    _, length, width, *_ = cars.BODIES[2]
     if case == "boxed":
         assert c[0] == pytest.approx(50.0 + cars.KERB_STEP_M)
     else:
@@ -419,6 +419,15 @@ def test_a_crossing_or_stop_by_the_street_closes_15_m_of_both_kerbs():
             assert not kerb.free(at - 15.0 + 0.1, 0.1) and not kerb.free(at + 15.0 - 0.1, 0.1)
             assert kerb.free(at - 15.0 - 0.1, 0.1) and kerb.free(at + 15.0 + 0.1, 0.1)
         assert kerb.free(220.0, 30.0)
+
+
+def test_each_bodys_wheels_stand_inside_it_where_a_cars_do():
+    """D157.6: every body's half wheelbase is 0.29-0.33 of its length (a car's axles, not its bumpers: a Fiesta's
+    2.49 m wheelbase on 4.07 m, a Transit Custom's 2.93 on 4.97) and its half track (width - 0.2) / 2, the tyres'
+    middles Unreal draws; the manifest publishes both."""
+    for name, length, width, _, _, half_wb, half_track in cars.BODIES:
+        assert 0.29 * length <= half_wb <= 0.33 * length, name
+        assert half_track == pytest.approx((width - 0.2) / 2, abs=1e-9), name
 
 
 def test_the_rules_numbers_are_d157_1s():
@@ -521,7 +530,7 @@ def test_kerb_cars_keep_rule_243_on_the_side_with_room(deg):
     for c in kerb:
         x, y = _local(along, c)
         fp = c.footprint()
-        _, length, width, _, _ = cars.BODIES[c.body]
+        _, length, width, *_ = cars.BODIES[c.body]
         assert abs(y + 2.75 - cars.KERB_GAP_M - width / 2) < 1e-6, (x, y)   # the south kerb, 0.25 m off it
         assert float(np.dot(c.nose, along)) < -1 + 1e-9                   # with the traffic
         assert (x + length / 2 <= lo - cars.JUNCTION_M + 1e-6
@@ -560,7 +569,7 @@ def test_a_wide_street_takes_cars_on_both_sides_clear_of_the_drives(deg):
     assert {c.owner for c in north} == set(NORTH_DEEP) and {c.owner for c in south} == set(SOUTH_TERRACE)
     for c in north:
         assert float(np.dot(c.nose, along)) > 1 - 1e-9
-        _, length, width, _, _ = cars.BODIES[c.body]
+        _, length, width, *_ = cars.BODIES[c.body]
         x, y = _local(along, c)
         assert abs(y - (4.0 - cars.KERB_GAP_M - width / 2)) < 1e-6
         for d in _where(out, "drive"):  # every drive's spot, a metre either side of its width along the street
@@ -978,7 +987,7 @@ def test_no_kerb_car_on_a_bend(two_ways):
     ends = []
     for c in kerb:  # the corner is at s = 80.2: every BEND_M holding it turns 90 degrees, so all within BEND_M of it
         s = line.project(Point(c.e, c.n))
-        _, length, _, _, _ = cars.BODIES[c.body]
+        _, length, *_ = cars.BODIES[c.body]
         ends.append(abs(s - 80.2) - length / 2)
         assert ends[-1] >= cars.BEND_M - 1e-6, s
     # and no further: the readings are a metre apart, and each refuses a metre more
@@ -1136,6 +1145,22 @@ class _Plane:
         return 40.0 + self.east * (np.asarray(e, float) - E0) + self.north * (np.asarray(n, float) - N0)
 
 
+def _peak(ground, apex, rise, r):
+    """`ground` and a street surface drawn over it, as roads.glb's faces (steps.DrawnGround): a four-sided pyramid
+    `rise` over the ground at `apex` (BNG), its base the ground's own within r of it."""
+    from vuckfield import steps
+    a = np.asarray(apex, float)
+    pts = [a + r * np.array(d) for d in ((1, 0), (0, 1), (-1, 0), (0, -1))] + [a]
+    h = [float(np.asarray(ground.sample(np.array([p[0]]), np.array([p[1]])), float)[0]) for p in pts]
+    h[4] += rise
+    v = np.array([[p[0] - E0, z, N0 - p[1]] for p, z in zip(pts, h)])  # glTF: +x east, +y up, +z south
+    faces = []
+    for i in range(4):
+        f = [i, (i + 1) % 4, 4]
+        faces.append(f if np.cross(v[f[1]] - v[f[0]], v[f[2]] - v[f[0]])[1] > 0 else [f[0], f[2], f[1]])
+    return steps.DrawnGround(ground, [trimesh.Trimesh(v, faces, process=False)], (E0, N0))
+
+
 @pytest.mark.parametrize("deg", [0.0, 37.0, 151.0, 263.0])
 @pytest.mark.parametrize("east, north", [(0.3, 0.0), (0.0, -0.12), (0.21, 0.17), (-0.05, 0.31)])
 def test_a_car_stands_on_a_slope_as_unreals_rotator_turns_it(deg, east, north):
@@ -1173,9 +1198,9 @@ def test_a_nose_uphill_pitches_up_and_a_left_side_uphill_rolls_up(deg):
 
 
 def test_a_car_stands_on_its_wheels_not_its_middle():
-    """D157.3: the plane is read at the four wheel points, WHEELS (0.8) of the body's length and width about its
-    middle, so a car over a hollow (the drive's grading meeting the pavement's) or astride a crown stands on its wheels:
-    wheels_z_cm is their mean, not the ground under its middle."""
+    """D157.3: the plane is read at the four wheel points, D157.6: its body's half wheelbase and half track about its
+    middle (where Unreal's stand-ins stand their tyres), so a car over a hollow (the drive's grading meeting the
+    pavement's) or astride a crown stands on its wheels: wheels_z_cm is their mean, not the ground under its middle."""
     f = np.array([math.cos(0.4), math.sin(0.4)])
     left = np.array([-f[1], f[0]])
     c = np.array([E0 - 17.3, N0 + 8.9])
@@ -1184,33 +1209,180 @@ def test_a_car_stands_on_its_wheels_not_its_middle():
         def sample(self, e, n):
             d = np.stack([np.asarray(e, float) - c[0], np.asarray(n, float) - c[1]], axis=-1)
             return 40.0 + 0.1 * (d @ f) ** 2 + 0.3 * (d @ left) ** 2 + 0.05 * (d @ f) * (d @ left)
-    assert cars.WHEELS == 0.8
-    for body in (0, 7):
-        _, length, width, _, _ = cars.BODIES[body]
+    for body, (a, b) in ((0, (1.15, 0.725)), (7, (1.50, 0.90))):  # the city car's and the van's
+        assert cars.BODIES[body][5:7] == (a, b)
         z, pitch, roll = cars.stance(_Hollow(), c, f, body)
-        assert z == pytest.approx(40.0 + 0.1 * (0.4 * length) ** 2 + 0.3 * (0.4 * width) ** 2, rel=0, abs=1e-9)
+        assert z == pytest.approx(40.0 + 0.1 * a ** 2 + 0.3 * b ** 2, rel=0, abs=1e-9)
         assert abs(pitch) < 1e-6 and abs(roll) < 1e-6
+
+
+@pytest.mark.parametrize("deg", [0.0, 37.0, 211.0])
+def test_a_floor_stands_floor_m_over_a_plane_along_its_normal(deg):
+    """D157.6: on ground with no crest, a plane rising both along the car and across it, the floor is FLOOR_M out
+    along the plane's normal at every point read, FLOOR_M * sqrt(1 + rise^2) over the ground under it; turned with the
+    car, not lifted straight up (that would read FLOOR_M)."""
+    f = np.array([math.cos(math.radians(deg)), math.sin(math.radians(deg))])
+    ground = _Plane(0.12, -0.2)
+    clear = cars.floor_clear(ground, (E0 + 31.7, N0 - 12.2), f, 7)
+    assert clear == pytest.approx(cars.FLOOR_M * math.sqrt(1 + 0.12 ** 2 + 0.2 ** 2), rel=0, abs=1e-9)
+
+
+@pytest.mark.parametrize("deg", [0.0, 37.0, 211.0])
+@pytest.mark.parametrize("rise,cuts", [(cars.FLOOR_M + 0.01, True), (cars.FLOOR_M - 0.01, False)])
+def test_a_floor_over_a_crest_or_a_bank_past_its_wheels_is_read_where_it_is_in_the_ground(deg, rise, cuts):
+    """D157.6: the floor is read every FLOOR_STEP_M or less over the body's whole footprint, edges included, so ground
+    rising between the wheels (a crest under its middle, out of the wheels' reach) or past them (a bank under the
+    nose's overhang, or a corner's) puts it in the ground when it rises past FLOOR_M, and not short of it; the wheels
+    stand on the flat either way."""
+    f = np.array([math.cos(math.radians(deg)), math.sin(math.radians(deg))])
+    left = np.array([-f[1], f[0]])
+    c = np.array([E0 - 8.4, N0 + 15.1])
+    body = 7  # the van: 5.0 m long, its wheels 1.5 m out, a metre of overhang
+    length, width = cars.BODIES[body][1:3]
+
+    class _Crest:  # `rise` high within 0.1 m of `top` (some reading falls there), down to the flat 0.3 m out
+        def __init__(self, top):
+            self.top = top
+
+        def sample(self, e, n):
+            r = np.hypot(np.asarray(e, float) - self.top[0], np.asarray(n, float) - self.top[1])
+            return 40.0 + rise * np.clip((0.3 - r) / 0.2, 0.0, 1.0)
+    # the middle, the nose, a back corner, between the wheels off the middle line, and a bank past the nose whose
+    # top reaches 2 cm under it (read at the floor's very edge)
+    for top in (c, c + length / 2 * f, c - length / 2 * f + width / 2 * left, c + 1.1 * f + 0.53 * left,
+                c + (length / 2 + 0.08) * f):
+        clear = cars.floor_clear(_Crest(top), c, f, body)
+        assert cars.stance(_Crest(top), c, f, body) == (40.0, 0.0, 0.0)
+        assert clear == pytest.approx(cars.FLOOR_M - rise, rel=0, abs=1e-9)
+        assert (clear < 0) == cuts
+
+
+@pytest.mark.parametrize("deg", [0.0, 37.0, 211.0])
+@pytest.mark.parametrize("cut", [0.003, -0.003])
+def test_a_floor_is_read_exactly_at_the_corners_of_the_drive_faces_under_it(deg, cut):
+    """D157.6: on a street surface drawn (a drive: steps.DrawnGround) the floor is read at every corner of the pieces
+    its footprint cuts the faces into, exactly: a peak under the nose's overhang of a car on a slope, off any grid's
+    readings, cuts in by just what it rises past the floor (FLOOR_M out along the plane's normal), 3 mm, and not when
+    it stops 3 mm short; the wheels stand on the plane either way."""
+    f = np.array([math.cos(math.radians(deg)), math.sin(math.radians(deg))])
+    left = np.array([-f[1], f[0]])
+    plane, c, body = _Plane(0.12, -0.2), np.array([E0 + 31.7, N0 - 12.2]), 7  # the van: wheels 1.5 and 0.9 m out
+    lift = cars.FLOOR_M * math.sqrt(1 + 0.12 ** 2 + 0.2 ** 2)  # the floor over the plane
+    drawn = _peak(plane, c + 2.03 * f + 0.537 * left, lift + cut, 0.25)
+    assert cars.stance(drawn, c, f, body) == pytest.approx(cars.stance(plane, c, f, body), rel=0, abs=1e-9)
+    assert cars.floor_clear(drawn, c, f, body) == pytest.approx(-cut, rel=0, abs=1e-9)
+
+
+@pytest.mark.parametrize("past,aside,clear", [(0.12, 0.0, 0.0), (-0.12, 0.0, -0.2), (0.03, 0.037, -0.14)])
+def test_a_peak_past_the_nose_of_a_car_on_a_slope_is_not_under_its_floor(past, aside, clear):
+    """D157.6: the floor is the body's length along the slope, so on the plan it is shorter: on a 0.5 rise a van's
+    floor reaches 2.5 / sqrt(1.25) = 2.236 m ahead of its own middle, which stands FLOOR_M out along the plane's normal,
+    0.072 m behind the car's on the plan. A peak 0.2 m high 0.12 m past that stands in front of its bumper, not under
+    its floor (were the floor 2.5 m on the plan, it would be); 0.12 m short of it, it cuts in. One 3 cm past, off the
+    middle line, reaches under the floor's edge with its flank alone: read where the flank's ridge crosses the edge, 0.7
+    of its height."""
+    f, plane, c = np.array([1.0, 0.0]), _Plane(0.5, 0.0), np.array([E0 + 5.3, N0 + 2.9])
+    lift = cars.FLOOR_M * math.sqrt(1 + 0.5 ** 2)
+    reach = (2.5 - cars.FLOOR_M * 0.5) / math.sqrt(1 + 0.5 ** 2)
+    drawn = _peak(plane, c + (reach + past) * f + aside * np.array([-f[1], f[0]]), 0.2, 0.1)
+    assert len(drawn.top) == 4  # every face drawn, none so steep it reads as a skirt
+    assert cars.floor_clear(drawn, c, f, 7) == pytest.approx(lift + clear, rel=0, abs=1e-9)
+
+
+def _parked():
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[2] / "unreal" / "Content" / "Python" / "vuckfield_ue" / "parked.py"
+    spec = importlib.util.spec_from_file_location("parked_floor", path)
+    parked = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(parked)
+    return parked
+
+
+def test_the_floor_is_the_importers_stand_ins():
+    """D157.6: FLOOR_M is the height Unreal's stand-ins draw their bodies from over the wheel plane: a car refused for
+    its floor is one the stand-in's floor would bury."""
+    assert cars.FLOOR_M == _parked().CLEARANCE_M
+
+
+def test_the_floors_numbers_are_d157_6s():
+    """D157.6: the floor 0.16 m over the wheel plane, read every 0.1 m or less on the terrain."""
+    assert (cars.FLOOR_M, cars.FLOOR_STEP_M) == (0.16, 0.1)
+
+
+def test_the_wheel_points_are_where_the_importer_draws_the_tyres():
+    """D157.6: each body's wheel points (half its wheelbase, half its track) are where Unreal's stand-ins draw their
+    tyres' middles: across, exactly; along, within 6 mm (the importer's axle as a share of the length, rounded)."""
+    parked = _parked()
+    for name, length, width, height, _, half_wb, half_track in cars.BODIES:
+        tyres = [centre for kind, centre, _ in parked.parts({"name": name, "length_m": length, "width_m": width,
+                                                             "height_m": height}) if kind == "tyre"]
+        assert len(tyres) == 4, name
+        assert sorted((round(x, 6), round(y, 6)) for x, y, _ in tyres) == sorted(
+            (round(sa * abs(tyres[0][0]), 6), round(sb * half_track, 6)) for sa in (1, -1) for sb in (1, -1)), name
+        assert abs(tyres[0][0]) == pytest.approx(half_wb, rel=0, abs=0.006), name
+
+
+@pytest.mark.parametrize("rise,refused", [(cars.FLOOR_M + 0.002, True), (cars.FLOOR_M - 0.002, False)])
+def test_a_drive_car_whose_floor_would_stand_in_the_ground_parks_at_the_kerb(rise, refused):
+    """D157.6 through `place`: a crest under a drive car's nose higher than its floor sends that car to the kerb, as
+    a car its drive cannot hold (its body and colour its own, the first round of `kerb_order`); its drive is drawn all
+    the same, and counted (`drive_refused`). A crest under the floor leaves it where it was. The car is read as its own
+    body: the crest stands 0.1 m inside a supermini's nose, where a city car's shorter floor would clear it."""
+    wanted = {wid: 2 for wid in HOUSES}
+    flat, stats0, *_ = _scene(37.0, wanted)
+    target = next(c for c in flat if c.owner == 102 and cars.WHERE[c.where] == "drive")
+    assert cars.BODIES[target.body][0] == "supermini"
+    top = np.array([target.e, target.n]) + (cars.BODIES[target.body][1] / 2 - 0.1) * np.asarray(target.nose)
+
+    class _Crest:  # flat `rise` high within 0.1 m of its top, down to the ground 0.2 m out
+        def sample(self, e, n):
+            r = np.hypot(np.asarray(e, float) - top[0], np.asarray(n, float) - top[1])
+            return 40.0 + rise * np.clip((0.2 - r) / 0.1, 0.0, 1.0)
+    drives = []
+    out, stats, *_ = _scene(37.0, wanted, drives=drives, ground=_Crest())
+    assert len(drives) == len(NORTH_DEEP) == stats["drives"]
+    on = [(c.e, c.n) for c in out if c.owner == 102 and cars.WHERE[c.where] == "drive"]
+    if not refused:
+        assert stats["drive_refused"] == stats0["drive_refused"] == 0
+        assert [(c.e, c.n, c.body, c.where) for c in out] == [(c.e, c.n, c.body, c.where) for c in flat]
+        return
+    assert stats["drive_refused"] == 1 and (target.e, target.n) not in on and len(on) == 1
+    kerb = [c for c in out if c.owner == 102 and cars.WHERE[c.where] == "kerb"]
+    assert len(kerb) == 1 and (kerb[0].body, kerb[0].colour) == (target.body, target.colour)
+    assert stats["placed"]["drive"] == stats0["placed"]["drive"] - 1
+    assert stats["placed"]["kerb"] + stats["kerb_unplaced"] == stats0["placed"]["kerb"] + stats0["kerb_unplaced"] + 1
+
+
+def test_a_refused_drive_car_takes_the_kerb_in_its_own_round():
+    """D157.6: a drive car refused for its floor (`refused`: way id -> its k) takes the kerb with the households' cars
+    of the same round: a first car before any household's second."""
+    def home(wid, s, spots, n):
+        return cars.Home(Way(wid, {}, []), np.zeros((2, 2)), 0, s, -1.0, n, [None] * spots)
+    a, b, c = home(1, 10.0, 2, 3), home(2, 50.0, 0, 2), home(3, 30.0, 0, 1)
+    assert [(k, h.way.id) for k, h in cars.kerb_order([a, b, c], {1: [0]})] == [(0, 1), (0, 3), (0, 2), (1, 2),
+                                                                                 (2, 1)]
 
 
 def test_every_placed_car_stands_on_its_wheels():
     """D157.3 through `place`: every car, on its drive, at the kerb or in a car park's bay, carries the stance of the
-    ground under it (here
-    a plane rising across Main Street and along it, and a hump under each car's middle): its wheels' height, pitch and
-    roll, and the ground under its middle as ground_z_cm, as before."""
+    ground under it (here a plane rising across Main Street and along it, and a hump under each car's middle, lower
+    than its floor: D157.6 refuses a drive spot whose floor it would reach): its wheels' height, pitch and roll, and
+    the ground under its middle as ground_z_cm, as before."""
     plane = _Plane(0.06, -0.09)
     out = _scene(17.0, {wid: 3 for wid in HOUSES}, ground=plane)[0]
     middles = np.array([(c.e, c.n) for c in out])
 
-    class _Humped:  # the plane, and 0.2 m higher within 0.3 m of each car's middle
+    class _Humped:  # the plane, and 0.12 m higher within 0.3 m of each car's middle
         def sample(self, e, n):
             e, n = np.asarray(e, float), np.asarray(n, float)
             d = np.min(np.hypot(e[..., None] - middles[:, 0], n[..., None] - middles[:, 1]), axis=-1)
-            return plane.sample(e, n) + np.where(d < 0.3, 0.2, 0.0)
+            return plane.sample(e, n) + np.where(d < 0.3, 0.12, 0.0)
     out = _scene(17.0, {wid: 3 for wid in HOUSES}, ground=_Humped())[0]
     assert {cars.WHERE[c.where] for c in out} == {"drive", "kerb"} and len(out) == len(middles)
     for c in out:
         assert (c.wheels, c.pitch, c.roll) == cars.stance(plane, (c.e, c.n), np.array(c.nose), c.body)
-        assert c.ground == pytest.approx(float(plane.sample(c.e, c.n)) + 0.2, rel=0, abs=1e-9)
+        assert c.ground == pytest.approx(float(plane.sample(c.e, c.n)) + 0.12, rel=0, abs=1e-9)
     assert min(abs(c.pitch) for c in out) > 1.0 and min(abs(c.roll) for c in out) > 1.0
     # and in a car park's bays, along an aisle
     to_bng, _ = _frame(23.0)
@@ -1228,7 +1400,7 @@ def test_every_placed_car_stands_on_its_wheels():
     assert {cars.WHERE[c.where] for c in out} == {"park"} and len(out) == len(middles) > 10
     for c in out:
         assert (c.wheels, c.pitch, c.roll) == cars.stance(plane, (c.e, c.n), np.array(c.nose), c.body)
-        assert c.ground == pytest.approx(float(plane.sample(c.e, c.n)) + 0.2, rel=0, abs=1e-9)
+        assert c.ground == pytest.approx(float(plane.sample(c.e, c.n)) + 0.12, rel=0, abs=1e-9)
     assert min(abs(c.pitch) for c in out) > 1.0 and min(abs(c.roll) for c in out) > 1.0
 
 
@@ -1245,7 +1417,8 @@ def test_cars_json_is_rows_read_by_name(tmp_path):
                                                           "yaw_deg": 270.0, "body": 3, "colour": 2, "where": 1,
                                                           "wheels_z_cm": 4107.1, "pitch_deg": -3.46, "roll_deg": -1.23}
     assert entry["file"] == "cars.json" and entry["count"] == 1 and entry["where"] == ["drive", "kerb", "park"]
-    assert entry["bodies"][3] == {"name": "compact_suv", "length_m": 4.4, "width_m": 1.84, "height_m": 1.62}
+    assert entry["bodies"][3] == {"name": "compact_suv", "length_m": 4.4, "width_m": 1.84, "height_m": 1.62,
+                                  "half_wheelbase_m": 1.36, "half_track_m": 0.82}
     assert entry["palette"][0]["name"] == "black" and all(0 <= v <= 1 for p in entry["palette"] for v in p["srgb"])
 
 
@@ -1298,6 +1471,13 @@ class _Drawn:
                 out = max(out, t[0] + l1 * (t[1] - t[0]) + l2 * (t[2] - t[0]))
         return out
 
+    def sample(self, e, n):  # height over many points, as cars.stance and cars.floor_clear read their ground
+        return np.array([self.height(a, b) for a, b in zip(np.ravel(e), np.ravel(n))])
+
+    def corners(self, poly):  # the corners of the pieces poly cuts the faces into, as cars.floor_clear reads them
+        near = self.tree.query(poly, predicate="intersects")
+        return shapely.get_coordinates(shapely.intersection(self.polys[near], poly)) if len(near) else np.empty((0, 2))
+
 
 @regions.needs("nursery-lane")
 def test_the_first_slice_as_built():
@@ -1318,12 +1498,18 @@ def test_the_first_slice_as_built():
     if "wheels_z_cm" not in data["fields"]:
         assert inputs.stale("nursery-lane"), "nursery-lane built by the current code without its cars' pitch"
         pytest.skip("nursery-lane built before D157.3: python -m vuckfield build changed")
+    if "half_wheelbase_m" not in entry["bodies"][0]:
+        assert inputs.stale("nursery-lane"), "nursery-lane built by the current code without its bodies' wheel points"
+        pytest.skip("nursery-lane built before D157.6: python -m vuckfield build changed")
     rows = [dict(zip(data["fields"], r)) for r in data["cars"]]
     assert len(rows) == entry["count"] and entry["where"] == list(cars.WHERE)
     origin = (m["coordinates"]["origin_bng"]["e"], m["coordinates"]["origin_bng"]["n"])
     kinds = [entry["where"][r["where"]] for r in rows]
     placed = Counter(kinds)
-    assert placed == entry["stats"]["placed"] and placed["drive"] >= 5 and placed["kerb"] >= 1 and placed["park"] >= 10
+    assert placed == entry["stats"]["placed"] and placed["kerb"] >= 1 and placed["park"] >= 10
+    # D157.6: a drive car whose floor would stand in the ground parks at the kerb; on #174's drive tops none does (as
+    # built on 2026-12-15: 8 on their drives, none refused; 6 refused on the tops before #174)
+    assert placed["drive"] >= 5 and entry["stats"]["drive_refused"] == 0
     fps, mids, noses = [], [], []
     for r in rows:
         e, n = origin[0] + r["x_cm"] / 100, origin[1] - r["y_cm"] / 100
@@ -1356,10 +1542,11 @@ def test_the_first_slice_as_built():
     for r, fp, kind, (e, n, z), nose in zip(rows, fps, kinds, mids, noses):
         assert built.covered(fp) < 1e-3, (kind, e, n)
         assert paving.covered(fp) < 1e-3, (kind, e, n)
-        # D157.3: on its wheels (0.8 of its length and width about its middle), on the ground drawn under them
+        # D157.3: on its wheels (D157.6: its half wheelbase and half track about its middle, as the manifest
+        # publishes them), on the ground drawn under them
         b = entry["bodies"][r["body"]]
         f = np.array(nose)
-        wa, wb = 0.4 * b["length_m"], 0.4 * b["width_m"]
+        wa, wb = b["half_wheelbase_m"], b["half_track_m"]
         fl, fr, rl, rr = [ground.height(*(np.array([e, n]) + sa * wa * f + sb * wb * np.array([-f[1], f[0]])))
                           for sa in (1, -1) for sb in (1, -1)]
         up_nose = ((fl + fr) - (rl + rr)) / (4 * wa)
@@ -1372,6 +1559,9 @@ def test_the_first_slice_as_built():
                    ) < 0.05, (kind, e, n, r["roll_deg"])
         if kind != "kerb":  # a drive or a bay: off every carriageway and aisle drawn
             assert tarmac.covered(fp) < 1e-3, (kind, e, n)
+        if kind == "drive":  # D157.6: its floor, FLOOR_M over its wheel plane, clear of the ground drawn
+            assert cars.BODIES[r["body"]][1:3] == (b["length_m"], b["width_m"]), r["body"]
+            assert cars.floor_clear(ground, (e, n), nose, r["body"]) >= -0.002, (e, n)
         if kind == "kerb":
             assert tarmac.covered(fp) >= fp.area - 0.01, (e, n)
             line = min(lane, key=lambda g: g.distance(Point(e, n)))

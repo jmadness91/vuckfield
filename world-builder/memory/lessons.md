@@ -952,6 +952,20 @@ one run); "a D number is not yours until it is on main" (D108.1).
   ended a turn with "waiting on the build" while my gate build ran and I held the push turn; the coordinator saw a
   session ended with no report and had to resume me to finish the push (the brief says it: report STATUS waiting,
   naming what runs). Cost: one coordinator relay at the pause.
+- **2026-12-15 (buildings, #157 D157.6 r1): a threshold read on a grid rounded towards passing, again (seen twice:
+  #55 on 2026-12-08; promote).** `floor_clear` read a car's floor on a 9 x 5 grid. Two cars it kept had floors 1.3 and
+  3.1 cm into their drive tops between its points. Every test crest stood on a grid node, so grids of 3 x 3 and 5 x 9
+  passed them too. The reviewer read every 2.5 cm and failed it (about 40 min: review, rework, re-measure). When the
+  ground is piecewise linear, read it exactly at its faces' corners (`DrawnGround.corners`), and put test peaks off
+  every grid line: one under the footprint's edge, one past it.
+- 2026-12-15 (buildings, #157): measure a rule's alternative on everything it moves. Review proposed letting a
+  refused car take a spare spot on its own drive, since the spot kept the van's floor clear (+0.030 m). The spare spot
+  stood the van astride a twist: roll 6.6 degrees, tyres ±7 cm off the ground, worse than the kerb. It was one run of
+  `place_cars2.py` (4 s) before I reverted it.
+- 2026-12-15 (buildings, s26): a test's expected value needs the geometry it tests. My first past-the-nose test put the
+  floor's end 2.5 / sqrt(1 + s^2) ahead of the car's middle. The floor's middle stands FLOOR_M out along the tilted
+  normal, so on the plan it sits 4.6 cm behind the car's. The peak then stood past both the true floor and the
+  mutant's, and the mutant survived. My own mutate.py run (1.4 min) caught it before review.
 
 ## Textures
 

@@ -1,0 +1,15 @@
+{
+  "issue": 157,
+  "lane": "buildings",
+  "what": "#157 (D157.6): a parked car's wheel plane is read where Unreal's stand-ins stand their tyres (each body's half wheelbase and half track, published in the manifest's bodies), not at its bumpers; on #174's drive tops Nursery Lane's drive cars stand their tyres on the drive (main: up to 9 cm into it), every car where it was, turned up to 1.8 degrees; a drive car whose floor would stand in the ground parks at the kerb (none in nursery-lane on #174's tops)",
+  "cameras": [
+    {"id": "hatch-drive-south", "from": "547603.0,119578.0,1.7", "look": "547613.0,119583.1,0.8",
+     "note": "nursery-lane 452763434's family hatch on its drive, pitched 13.3 degrees nose down: its tyres on the drive's top (on main 9 cm into it at the back)"},
+    {"id": "van-drive", "from": "547618.8,119633.5,1.7", "look": "547605.0,119631.1,0.8",
+     "note": "nursery-lane 452763447's van on its drive, from across Nursery Lane: its tyres within 3 cm of the drive's top (on main 4 cm into it)"},
+    {"id": "hatch-drive-north", "from": "547625.5,119663.1,1.7", "look": "547613.3,119658.7,0.8",
+     "note": "nursery-lane 452763452's family hatch on its drive: its tyres within 2 cm of the drive's top (on main 7 cm into it), rolled 4.1 degrees"},
+    {"id": "city-car-drive-north", "from": "547633.8,119677.3,1.7", "look": "547620.6,119672.5,0.8",
+     "note": "nursery-lane 452763455's city car on its drive: its tyres within 2.3 cm of the drive's top (on main 5 cm into it)"}
+  ]
+}

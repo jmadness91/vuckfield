@@ -5628,3 +5628,54 @@ holds both taggings, `wanted` (the build's filter) and `in_town` 2 m inside and 
 field's edge (mut171: 6 of 6 killed). The surround is unaffected (it samples the world's outline, where the edge fade
 is the countryside's). Camera file `171-recreation-grounds.json` (8 views; Blender pairs from the air and at eye
 level); how it looks is UNVERIFIED until an Unreal check.
+## D157.6: A parked car's wheel plane is read at its axles, and a drive car whose floor would stand in the ground parks at the kerb
+2026-12-15. #157, with unreal (its 2026-12-14 07:56 proposal) and town (#174). `cars.BODIES` carry each body's half
+wheelbase and half track (m): city car 1.15 and 0.725, supermini 1.26 and 0.775, family hatch 1.35 and 0.80, compact
+SUV 1.36 and 0.82, executive saloon and estate 1.41 and 0.815, MPV 1.40 and 0.81, van 1.50 and 0.90. These are a car's
+axles (0.29-0.33 of its length out) and its tyres' middles ((width - 0.2) / 2), where Unreal's stand-ins draw their
+tyres (a test holds them there: across exactly, along within 6 mm of the importer's axle shares). The manifest's
+`cars.bodies` publishes both (`half_wheelbase_m`, `half_track_m`). `stance` reads the wheel plane there, in place of
+D157.3's 0.8 of the length and width (`WHEELS`, retired). A car on a drive is not parked where its floor would stand
+in the ground as drawn (`floor_clear` < 0). The floor is FLOOR_M (0.16 m, the stand-ins' own, `parked.CLEARANCE_M`; a
+test holds them equal) over the wheel plane, along its normal, as long and wide as the body. It is read exactly on
+the street surfaces drawn, a drive among them: at every corner of the pieces its footprint cuts their faces into
+(`DrawnGround.corners`; on a piece the gap is linear, so its least is at a corner). The terrain is read every
+FLOOR_STEP_M (0.1 m) or less over the footprint, edges included; no point is more than that / sqrt(2) from a reading,
+so a crest of it hides at most that times its turn of slope (on nursery-lane 0.5 mm under the drive cars, 2.3 mm in
+the car park; the terrain, a 2 m grid's triangles, could be read at its corners too). A refused car parks at the kerb
+as the cars its drive cannot hold (`kerb_order`'s `refused`: in its own round, its body and colour its own). Its drive
+is drawn all the same. The manifest counts them (`drive_refused`). Kerb and car park cars are not refused.
+Why: the plane was read at the bumpers and the tyres drawn at the axles. In nursery-lane, unreal's review measured
+the tyres' feet -9.1 to +13.9 cm off the drawn ground. Read at the axles, the floors of 6 of the 8 drive cars stood
+in their drives' tops, the van's 0.106 m: the pavements' grading lowered the ground behind them and the drive climbed
+again. Town redrew the drive tops in #174 (D174.1), which landed first; on them no floor cuts in. The rule stays for
+the town's other drives (the town-wide step), wherever a crest or a bank stands under a car past its wheels.
+Measured on a capture of nursery-lane's `cars.place` inputs with #174's drive tops (the second call, the drives
+drawn), against the ground as drawn (DrawnGround: terrain, roads.glb, the landmark roads), as unreal's importer stands
+each car (`buildings-s26\place_cars2.py`, `measure_floor.py`; floors also read every 2 cm as a check):
+
+| | Main (with #174) | D157.6 |
+|---|---|---|
+| Drive cars | 8 | 8, none refused |
+| Drive tyres off the ground | -9.1 to +2.4 cm, 11 of 32 over 3 cm | -2.6 to +2.6 cm, none over 3 cm |
+| Drive floors over the ground (exact) | not read | +0.021 m at the least |
+| Kerb cars, tyres | 6 (3 with no room); -2.5 to +0.6 cm | the same 6; -1.4 to +1.3 cm |
+| Car park tyres | -8.8 to +7.6 cm, 5 of 88 over 3 cm | -7.5 to +7.4 cm, 4 of 88: one compact SUV astride a twist in the grass (#177) |
+| Floors, kerb and car park | not read | +0.123 m and +0.017 m at the least |
+
+Every car stays where it was; they stand up to 1.8 degrees of pitch, 0.8 of roll and 2.7 cm of wheel height
+differently. On the drive tops before #174, the rule refused 6 of the 8 (floors -0.013 to -0.106 m); the 2 it kept
+stood +0.021 and +0.037 m clear. On the built glbs, as unreal's test reads them (`buildings-s26\measure_stance.py`),
+Nursery Lane's kerb tyres read 1.6-4.3 cm over the ground: `cameras.Scene` takes the landmark glbs as solid, not
+ground, so it reads the terrain under Nursery Lane's own carriageway (landmark_nursery-lane, 3 cm over it); on the
+ground as drawn they are within 1.4 cm.
+Rejected: matching unreal's tyres to the 0.8 (the wheels at the bumpers, the stand-ins' overhangs gone). Refusing a
+car whose floor cuts in by more than a margin (unreal's 0.10 m: the floor is drawn, any cut shows). Reading the floor
+on a grid over the footprint (the first version: 9 by 5): between its points it kept two floors 1.3 and 3.1 cm into
+their drives, before #174 (review). A refused car taking a spare spot on its own drive: the one spare spot that kept a
+floor clear (452763447's van, +0.030 m) stood it astride a twist, rolled 6.6 degrees, its tyres 7 cm into the ground
+and 7 cm over it. Waiting for #174 to decide (the wheel points had waited a day).
+Consequences: unreal's importer can read the wheel points from the manifest in place of its PROFILES' axles, and its
+test can hold the tyres tighter. 0.03 m holds on the drives and kerbs on the ground as drawn, but not on Scene's ground
+at Nursery Lane's kerb (the landmark road), nor on the car park's twisted bay, which #177's hard standing may level.
+UNVERIFIED in Unreal until a check has run on it.

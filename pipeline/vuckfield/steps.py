@@ -116,7 +116,22 @@ class DrawnGround:
         # BNG plan (glTF +x east, +z south) and the height
         self.plan = np.stack([tri[:, :, 0] + origin[0], origin[1] - tri[:, :, 2]], axis=2)
         self.top = tri[:, :, 1]
-        self._tree = None
+        self._tree = self._polys = None
+
+    def _faces(self) -> shapely.STRtree:
+        if self._tree is None:
+            self._polys = shapely.polygons(np.concatenate([self.plan, self.plan[:, :1]], axis=1))
+            self._tree = shapely.STRtree(self._polys)
+        return self._tree
+
+    def corners(self, poly) -> np.ndarray:
+        """(n, 2) BNG: the corners of the pieces `poly` cuts the street faces into. On each piece the street surface is
+        one plane, so a plane's least height over the streets drawn under `poly` is at one of these (cars.floor_clear,
+        D157.6)."""
+        if not len(self.top):
+            return np.empty((0, 2))
+        near = self._faces().query(poly, predicate="intersects")
+        return shapely.get_coordinates(shapely.intersection(self._polys[near], poly)) if len(near) else np.empty((0, 2))
 
     def streets(self, e, n) -> np.ndarray:
         """The highest street surface drawn over each point, -inf where none."""
@@ -124,10 +139,8 @@ class DrawnGround:
         out = np.full(e.shape, -np.inf)
         if not len(self.top):
             return out
-        if self._tree is None:
-            self._tree = shapely.STRtree(shapely.polygons(np.concatenate([self.plan, self.plan[:, :1]], axis=1)))
         xy = np.column_stack([e.ravel(), n.ravel()])
-        pi, ti = self._tree.query(shapely.points(xy), predicate="intersects")
+        pi, ti = self._faces().query(shapely.points(xy), predicate="intersects")
         if len(pi):
             a, b, c = self.plan[ti, 0], self.plan[ti, 1], self.plan[ti, 2]
             u, v, w = b - a, c - a, xy[pi] - a
