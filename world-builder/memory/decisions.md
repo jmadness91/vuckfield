@@ -5679,3 +5679,46 @@ Consequences: unreal's importer can read the wheel points from the manifest in p
 test can hold the tyres tighter. 0.03 m holds on the drives and kerbs on the ground as drawn, but not on Scene's ground
 at Nursery Lane's kerb (the landmark road), nor on the car park's twisted bay, which #177's hard standing may level.
 UNVERIFIED in Unreal until a check has run on it.
+
+## D183.1: A roof's LIDAR is read up to 3 m off its outline where the fit's 1 m search finds its building only in part, on that search's edge
+2026-12-15. #183, from unreal's CHECK on #153's view 08. `roofs._local_offset` reads each roof's LIDAR at the shift
+within LOCAL_SHIFT_M (1 m) of its outline, or of the outline check's recorded shift (#52), that puts most of its
+footprint over raised ground. Maltmead Cottage (town-centre 676049742) stands 2 m south of its outline. The outline
+check passes it, because its open ground more than 1 m inside is under the 10 m² of evidence. Read within 1 m, the
+footprint was 0.81 over raised ground, at the search's corner. The roof fitted as a lean-to over the whole cottage
+(2.25 to 4.44 m) and a flat wing at 4.19 m over its south half. At eye height that is a flat-topped wall with no roof
+over it.
+Decision: the search reaches REACH_M (3.0 m, outlines.OFFSET_M) round the same centre when three things hold:
+- the 1 m search leaves the footprint under REACH_COVER (0.9) over raised ground;
+- it covers REACH_FROM (0.5) or more there, so the LIDAR shows the building at its outline;
+- some of its best shifts (its plateau, within 0.02 of the best) lie on its edge.
+The reach's plateau centre is taken if it covers REACH_GAIN (0.1) more. `fit_roof`, `meshes.shared_roofs` and
+`tools/roof_report.py` all read through `_local_offset`, so they read the same place. The mesh stays on the outline,
+as for #52's shifts. Maltmead Cottage is read at (-1.62, -2.00), 0.98 over raised ground, and fits as a plain gable
+(eave 2.57 m, rise 2.03 m).
+Measured with `roof_report.py fit` on all 11 regions, main (4250feb) against this:
+- 87 roofs change shape or heights, in 9 regions: town-centre 33, ringles-cross 21, hempstead 21, west-park 6,
+  harlands 2, and one each in budletts, new-barn-lane, new-town and nursery-lane. None is newly fitted or lost.
+- Complex roofs: town-centre 559 -> 549, hempstead 105 -> 100, ringles-cross 138 -> 135, west-park 101 -> 99,
+  harlands 171 -> 170. Most of the change is a flat wing at 2-3 m round a higher wing that becomes one plain gable or
+  hip (436450041: rms 0.49 -> 0.18 m; 460995817: 0.54 -> 0.18; 461011512: 0.65 -> 0.29).
+- Each roof against the LIDAR it reads, over the 96 roofs the two fits differ on: rms better by over 0.05 m for 72,
+  worse for 10, within 0.05 for 14. The worst: budletts 618008919, 0.58 -> 0.98 m (still a gable). Next is harlands
+  1385598109, 0.58 -> 0.80, which the point cloud scarcely sees as a building (0.08 of it at its outline). Most of the
+  others are complex roofs that stay complex.
+REACH_FROM came from the first whole-town fit. Without it, 16 roofs that had taken the default roof read an older roof
+3 m off: houses built since 2020 (Sawmill Close's two the point cloud does not see, which read the old sawmill's
+sheds; 7 Greenfields). The 1 m search covered 0.05-0.36 of each. With it, every roof the rule moves covered 0.51 or
+more within 1 m.
+Rejected:
+- Reading every outline where the point cloud's building class stands best within 3 m (`probe_shift.py`): 684 of
+  town-centre's 1,956 roofs would move, in every direction (not one estate's shift), some onto a neighbour or an
+  extension. Moving outlines onto their buildings is the alignment's job (#43, town).
+- Widening LOCAL_SHIFT_M for every roof: a row's plateau slides along it, and a roof that fits well moves for
+  nothing.
+- Refusing a reach whose own plateau touches its 3 m edge: that held 83 of the 96, and 59 of them fit better.
+- A tree guard from the point classes: `fit_roof` does not read them. In the captures of four regions, the
+  building-class share fell for none of the roofs the rule moves.
+Consequences: those roofs' walls, rows of windows and materials follow their new eaves (D80, D60); semis sharing a
+gable (#96) read each half where it is read. Camera file `183-roofs-read-where-they-stand.json`. UNVERIFIED in Unreal
+until a check has run on it.

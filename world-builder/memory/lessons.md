@@ -974,6 +974,16 @@ one run); "a D number is not yours until it is on main" (D108.1).
   promote).** I ran one real-data test in a #174 scratch worktree with only nursery-lane built. The conftest began
   building the rest: 3 GB and 5 minutes before I stopped it, inside a check's window. Set `VUCKFIELD_TEST_BUILD=0` in
   any copy, every time, and put it in a reviewer's brief.
+- 2026-12-15 (buildings, s27, #183): a rule that widens where a building reads its data also reaches buildings that
+  had no data before. D183.1 lets a roof read the LIDAR up to 3 m from its outline. I measured it only on the roofs
+  that changed: 35 in town-centre, nearly all better. A whole-town `roof_report.py fit` before and after then showed
+  16 roofs fitted that had taken the default roof. They were houses built since 2020 (Sawmill Close, 7 Greenfields)
+  that now read the older roofs 3 m away. Count what newly qualifies as well as what changes, before review; here a
+  floor (REACH_FROM) stopped it. It cost a ~15-min archive build, stopped and redone.
+- 2026-12-15 (buildings, s27): never `rm -rf` an archive copy that holds a junction to the shared `data/cache`. Git
+  Bash removed only the link this time, and the cache was intact (checked file by file). A tool that follows the
+  junction would delete every lane's LIDAR and photo sets. Remove the junction first
+  (`(Get-Item <copy>\data\cache).Delete()` in PowerShell), then the copy.
 
 ## Textures
 

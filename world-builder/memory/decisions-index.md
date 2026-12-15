@@ -164,3 +164,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D174.1** 2026-12-15: A drive's top climbs a line of its own from its mouth over ground the streets lowered, never above the survey
 - **D171.1** 2026-12-15: landuse=recreation_ground is the town, as leisure=recreation_ground is: the playing fields are lawn
 - **D157.6** 2026-12-15: A parked car's wheel plane is read at its axles, and a drive car whose floor would stand in the ground parks at the kerb
+- **D183.1** 2026-12-15: A roof's LIDAR is read up to 3 m off its outline where the fit's 1 m search finds its building only in part, on that search's edge
