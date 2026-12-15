@@ -5499,3 +5499,30 @@ it (tests pin a way merged 6 m short, and tarmac 10.25 m off left out). Open, as
 continuing way within 10 m of the node is not carried back onto the street's kerb (Mallard Drive 30318157 at
 547910.4,120286.4; Hempstead Lane): the town-wide step's chaining of ways (D157.1) closes it. A way meeting itself
 (Keld Close's loop, 60267195) is its own way and closes nothing there, as before.
+
+## D176.1: Virtual shadow maps are written off while the project compiles for SM5
+2026-12-15. #176. `unreal/Config/DefaultEngine.ini` sets `r.Shadow.Virtual.Enable=0` (it had `=1` since the
+project's start), and the contract test `test_the_renderer_asks_for_nothing_sm5_cannot_do` holds every ini under
+`unreal/Config` to SM5: no SM6 shader format added (`D3D12TargetedShaderFormats`, the setting Project Settings
+writes in UE 5.8, or its deprecated `TargetedRHIs`), no SM6-only switch on (virtual shadow maps, `r.RayTracing`,
+`r.Lumen.HardwareRayTracing`), in any section or device profile.
+Why: the project adds no shader format, so it compiles for the engine's `+D3D12TargetedShaderFormats=PCD3D_SM5`
+(BaseEngine.ini; every check's log:
+`LogRHI: Using Highest Feature Level of D3D12: SM5`), and SM5 is a standing choice (D13: Nanite off, because SM5
+draws Nanite meshes' coarse fallback; D36: hardware ray tracing rejected for needing SM6). Virtual shadow maps need
+SM6, so they never ran: every shot so far used the fallback shadow maps, and `=1` only made the editor warn "SM6 is
+required to use Virtual Shadow Maps" at every open (the owner, 2026-12-14). Saying what is true removes the warning
+and changes nothing drawn: in UE 5.8's source every renderer and light gate asks `UseVirtualShadowMaps(platform)`,
+which needs Nanite support, and PCD3D_SM5 has none, so requested-but-unsupported and off take one path; the
+notification fires only for VSMs or ray tracing requested without SM6 (review rv176).
+Rejected: moving to SM6 (#176's option 2: VSMs, Nanite and hardware ray tracing become possible, but it reopens D13
+and D36, costs a full shader rebuild on the first open and the first check, and changes every view's shadows; the
+owner left the default, option 1); deleting the line (the engine's own default would then decide, and a template or
+editor upgrade that turns it on would bring the warning back unnoticed).
+Consequences: the -Full that carries it shoots `world-builder/cameras/176-shadows-sm5.json` (shadows into and with
+the sun, near and far): before and after should match within noise, and a view that changes is a finding. Revisit
+with World Partition and M7's driving (#160), where Nanite or HLODs may be needed: a move to SM6 is its own decision
+and changes this test with it (#176's option-2 recipe names `TargetedRHIs`; in 5.8 it is
+`+D3D12TargetedShaderFormats=PCD3D_SM6`). Map Check warns about any Nanite-enabled mesh while the value is 0
+(`UStaticMeshComponent::CheckForErrors`): every imported mesh has Nanite off (D13), but a Fab asset placed with
+Nanite on (D155.1) would be named there.

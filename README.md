@@ -17,7 +17,7 @@ See `world-builder/STATE.md`.
 | Windows 10/11 64-bit (or macOS / Linux supported by UE5) | Instructions below assume Windows |
 | **Unreal Engine 5.4 or later** | Install through the [Epic Games Launcher](https://www.unrealengine.com/download) -> Unreal Engine -> Library -> `+` |
 | ~60 GB free disk for the engine, a few GB for the project | |
-| DirectX 12 GPU with 6 GB+ VRAM (RTX 2070 / RX 6700 class or better) | Lumen lighting and virtual shadow maps are enabled |
+| DirectX 12 GPU with 6 GB+ VRAM (RTX 2070 / RX 6700 class or better) | Lumen lighting; shader model 5 (D13), so no virtual shadow maps (D176.1) |
 | **Git** | [git-scm.com](https://git-scm.com/downloads). Git LFS is not needed |
 
 No Visual Studio or C++ toolchain is needed: the project has no C++ code, so it opens without compiling.

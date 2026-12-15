@@ -404,6 +404,81 @@ def test_staleness_follows_the_newest_input():
     assert newest > 0 and not _stale(newest) and _stale(newest - 60)
 
 
+# --- the renderer asks for nothing its shader model cannot do (D176.1) ----------------------------------------------
+CONFIG = ROOT / "unreal" / "Config"
+RENDERER = "/Script/Engine.RendererSettings"
+# Where a project names the shader formats it compiles for (UE 5.8: D3D12TargetedShaderFormats, the one Project
+# Settings writes; TargetedRHIs is its deprecated predecessor, still read by the editor's SM6 warning). The engine's
+# BaseEngine.ini adds PCD3D_SM5 and the project adds nothing (D13 keeps SM5).
+SHADER_FORMATS = {"targetedrhis", "d3d12targetedshaderformats", "vulkantargetedshaderformats"}
+# Switches that need SM6 on D3D12: virtual shadow maps (on under SM5, the editor warns at every open and they never
+# run, #176), ray tracing and Lumen's hardware ray tracing (D36 rejected it for needing SM6).
+SM6_ONLY = {"r.shadow.virtual.enable", "r.raytracing", "r.lumen.hardwareraytracing"}
+ON = {"1", "true"}
+
+
+def ini_lines(path: Path) -> list[tuple[str, str, str]]:
+    """(section, key as written, with any + - . ! sign, value) for each setting of a UE ini; ';' comments skipped."""
+    out, section = [], ""
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+        elif "=" in line:
+            key, value = line.split("=", 1)
+            out.append((section, key.strip(), value.strip()))
+    return out
+
+
+def setting(key: str, value: str) -> tuple[str, str] | None:
+    """(name, value) a line adds, the name lower case as UE matches it; a device profile's `+CVars=r.X=1` as (r.x,
+    1); None for a line that removes or clears (-key, !key)."""
+    if key[:1] in "-!":
+        return None
+    name = key.lstrip("+.").lower()
+    if name == "cvars" and "=" in value:
+        name, value = (part.strip() for part in value.split("=", 1))
+        name = name.lower()
+    return name, value
+
+
+def test_the_renderer_asks_for_nothing_sm5_cannot_do():
+    """D176.1: no ini under unreal/Config adds an SM6 shader format (D13 keeps SM5) or turns on a switch that needs
+    SM6, and virtual shadow maps are written off where the renderer reads them (r.Shadow.Virtual.Enable=1 warned
+    "SM6 is required to use Virtual Shadow Maps" at every open, 2026-12-14). Moving to SM6 is #176's option 2:
+    its own decision, and this test changes with it."""
+    settings = []
+    for p in sorted(CONFIG.rglob("*.ini")):
+        for section, key, value in ini_lines(p):
+            if (added := setting(key, value)) is not None:
+                settings.append((p.relative_to(CONFIG).as_posix(), section, *added))
+    assert settings, CONFIG
+    targeted = [s for s in settings if s[2] in SHADER_FORMATS and "SM6" in s[3].upper()]
+    assert not targeted, targeted
+    on = [s for s in settings if s[2] in SM6_ONLY and s[3].lower() in ON]
+    assert not on, on
+    vsm = [s[3] for s in settings if s[:3] == ("DefaultEngine.ini", RENDERER, "r.shadow.virtual.enable")]
+    assert vsm == ["0"], vsm
+
+
+def test_an_ini_is_read_as_unreal_reads_it(tmp_path):
+    """The reader above: a byte-order mark, sections, comments, signed array keys, values holding '='; and what a
+    line adds: names in any case, a device profile's CVars, removals and clears adding nothing."""
+    import codecs
+    ini = tmp_path / "x.ini"
+    ini.write_bytes(codecs.BOM_UTF8 + b"[/Script/A]\nr.X=1\n  ; r.Y=1\n[/Script/B.C]\n+TargetedRHIs=PCD3D_SM6\nk=a=b\n")
+    assert ini_lines(ini) == [("/Script/A", "r.X", "1"), ("/Script/B.C", "+TargetedRHIs", "PCD3D_SM6"),
+                              ("/Script/B.C", "k", "a=b")]
+    assert setting("+D3D12TargetedShaderFormats", "PCD3D_SM6") == ("d3d12targetedshaderformats", "PCD3D_SM6")
+    assert setting(".TargetedRHIs", "PCD3D_SM6") == ("targetedrhis", "PCD3D_SM6")
+    assert setting("r.shadow.Virtual.Enable", "1") == ("r.shadow.virtual.enable", "1")
+    assert setting("+CVars", "r.RayTracing=1") == ("r.raytracing", "1")
+    assert setting("-D3D12TargetedShaderFormats", "PCD3D_SM6") is None
+    assert setting("!D3D12TargetedShaderFormats", "ClearArray") is None
+
+
 # --- build_headless.ps1 records its step for the other lanes (D108.12) ------------------------------------------------
 # pushq.py status tells the lanes what may run beside a check from the step the script records: `check pipeline` at
 # its start, `check unreal` where the pipeline step ends, `check end` on every way out. Read from the file by

@@ -1,0 +1,25 @@
+{
+  "issue": 176,
+  "lane": "unreal",
+  "what": "#176 (D176.1): virtual shadow maps written off (r.Shadow.Virtual.Enable=0). The project compiles for SM5 (D13), where they never ran: every shadow so far is the fallback's, so before and after should match within noise (the sun is in the south-east at 35 degrees; shadows fall north-west). Any view that changes is a finding: find out why",
+  "cameras": [
+    {
+      "id": "gardens-into-sun",
+      "from": "547560,119890,30",
+      "look": "547625,119830,0",
+      "note": "nursery-lane: the Highlands estate from 30 m up, looking south-east into the sun: houses' shaded faces, their shadows and the hedges' falling towards the camera"
+    },
+    {
+      "id": "sawmill-shadows-away",
+      "from": "547490.0,119400.0,25",
+      "look": "547450.0,119445.0,4.0",
+      "note": "ridgewood: Sawmill Close from 25 m up, looking north-west with the light: each house's shadow cast away on the ground behind it, near and far (the shadow cascades' reach)"
+    },
+    {
+      "id": "terrace-street",
+      "from": "547921.0,120766.0,1.7",
+      "look": "547900.0,120756.0,1.2",
+      "note": "hempstead: along the Framfield Road terrace (167-181) at eye height: eaves, chimneys and porches shading the fronts, contact shadows where walls meet the pavement"
+    }
+  ]
+}

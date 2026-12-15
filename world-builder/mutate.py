@@ -11,7 +11,7 @@ The spec (any .py file, written with the Write tool) defines:
     ]
 Each mutant replaces `old` (exactly once; CRLF and LF read alike) in a copy of this checkout (pipeline/ without its
 venv, regions/, world.json, what check.py reads (world-builder/, CLAUDE.md, .claude/agents and skills, both .gitignore
-files), and the Unreal side's code the ue tests load by path: unreal/Scripts, unreal/Content/Python; never the
+files), and the Unreal side's code the ue tests load by path: unreal/Scripts, unreal/Content/Python, unreal/Config; never the
 worktree), runs TESTS there with building and Blender off, and must make them fail. A path starting `unreal/` or
 `world-builder/`, or `.gitignore`, is the copy's (the unreal lane staged unreal/ by hand twice, 2026-12-11); any other
 is under pipeline/. The copy is no git checkout: check.py's git rules pass there unread, so test them on a repo of
@@ -49,7 +49,7 @@ def python() -> str:
     return sys.executable
 
 
-UNREAL_CODE = ("unreal/Scripts", "unreal/Content/Python")
+UNREAL_CODE = ("unreal/Scripts", "unreal/Content/Python", "unreal/Config")  # Config: the contract reads its ini (D176.1)
 ROOTED = ("unreal/", "world-builder/", ".gitignore")  # a mutant path starting so is the copy's, not under pipeline/
 
 
