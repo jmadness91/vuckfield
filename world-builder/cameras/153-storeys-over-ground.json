@@ -1,23 +1,27 @@
 {
   "issue": 153,
   "lane": "buildings",
-  "what": "#153 (D153.1): a building's storeys are counted over its door's sill on the ground alone, not over the paving drawn at its door, where its door stays put; 27 buildings change, 9 gaining a top row of windows, 16 falling to storeys of about 2.0 m (a low wing's second row); no door's foot, floor, sill or flight moves, though 15 doors are shorter with their storey",
+  "what": "#153 (D153.1): a building's storeys are counted over its door's sill on the ground alone, not over the paving drawn at its door, where its door stays put; 27 buildings change, 9 gaining a top row of windows, 16 falling to storeys of about 2.0 m (a low wing's second row); no door's foot, floor, sill or flight moves, though 15 doors are shorter with their storey. Re-aimed after the -Full on 5a70592 at the walls whose rows changed (measured per facade wall on main's build): that level already holds D153.1, so a re-aimed view's before is its after",
   "cameras": [
     {"id": "high-street-194", "from": "547326.4,121383.8,1.7", "look": "547333.0,121382.5,4.0",
-     "note": "town-centre 424171391, 194-196 High Street, from the west: four rows of windows over its door (three on main), the door 0.27 m shorter"},
+     "note": "town-centre 424171391, 194-196 High Street, its west front: three rows, as on main, but storeys of 2.39 m (2.82 on main), so the rows sit closer, the door is 0.27 m shorter and 1.2 m of blank wall opens under its 8.15 m eaves; its fourth row is on the south side (high-street-194-south)"},
+    {"id": "high-street-194-south", "from": "547357.1,121359.3,1.7", "look": "547341.4,121378.7,5.0",
+     "note": "town-centre 424171391, 194-196 High Street, its south side from the south-east: four rows on its 9.31 m wings at the frame's middle (three on main)"},
     {"id": "north-row-15", "from": "547385.1,121768.7,1.7", "look": "547391.5,121778.8,3.0",
      "note": "town-centre 580932596, 15 North Row, from the south-west: a first-floor row on its low wing (one row on main), storeys of 2.06 m, the 2.85 m door now 2.1 m; its party-wall neighbour's rows now match"},
     {"id": "mount-pleasant-3", "from": "547355.2,120766.7,1.7", "look": "547367.2,120766.5,3.0",
-     "note": "town-centre 532556917, 3 Mount Pleasant, from the west: two rows (one on main)"},
+     "note": "town-centre 532556917, 3 Mount Pleasant, its west end between two walls: two rows, the window over the dark door at the frame's middle new (one row on main)"},
     {"id": "framfield-89", "from": "547726.2,120698.4,1.7", "look": "547724.0,120710.2,4.0",
-     "note": "town-centre 459236759, 89 Framfield Road, from the street to the south: three rows (two on main); its neighbour keeps two"},
-    {"id": "new-road-32", "from": "547926.9,119529.1,1.7", "look": "547921.0,119539.5,4.0",
-     "note": "harlands 452836119, 32 New Road, from the south-east: three rows (two on main); its neighbour keeps two"},
-    {"id": "lewes-road-15-16", "from": "547526.6,119498.3,1.7", "look": "547538.6,119498.3,3.0",
-     "note": "ridgewood 462396012 and 462396013, 15 and 16 Lewes Road (tile-hung semis), from the west: 15 has two rows of 2.02 m storeys and a 1.97 m door (one row, 3.4 m storeys, a 2.85 m door on main); 16 is as on main, so the pair no longer match"},
-    {"id": "maltmead-cottage", "from": "547360.6,121131.7,1.7", "look": "547359.7,121118.7,2.5",
-     "note": "town-centre 676049742, Maltmead Cottage (weatherboarded bungalow), from the north: a second row on its 3.99 m wing (one on main); its party-wall neighbour 441743636 keeps one"},
+     "note": "town-centre 459236759, 89 Framfield Road, its gabled front from the street: two rows, as on main, the upper window lower and smaller (storeys of 2.31 m, 2.71 on main); its third row is on its side walls over its neighbours' roofs, not seen from the street"},
+    {"id": "new-road-32-rear", "from": "547904.8,119557.1,1.7", "look": "547914.5,119550.0,4.5",
+     "note": "harlands 452836119, 32 New Road, its tall rear wing (6.65 m eaves) from the north-west: three rows (two on main); its neighbours' rear wings keep two"},
+    {"id": "lewes-road-15-rear", "from": "547557.4,119505.7,2.6", "look": "547549.2,119500.0,3.0",
+     "note": "ridgewood 462396012, 15 Lewes Road (tile-hung), its back from the garden, over the hedges: two rows of 2.02 m storeys (one row of 3.4 m on main); 16 to its right keeps one row of 3.4 m, so the pair no longer match"},
+    {"id": "maltmead-cottage-east", "from": "547375.9,121115.8,1.7", "look": "547363.9,121116.2,2.5",
+     "note": "town-centre 676049742, Maltmead Cottage (weatherboarded), its east end: a second row in its gable over the brick ground floor (one row on main)"},
     {"id": "the-dene-44-46", "from": "547976.0,122107.5,1.7", "look": "547984.2,122099.0,3.5",
-     "note": "ringles-cross 483077947-49, 44-46 The Dene, from the north-west: their storeys fall to about 2.0 m (a low wing's second row), so the main wings' windows and courses are drawn about 26 % shorter than on main"}
+     "note": "ringles-cross 483077947-49, 44-46 The Dene, their front from the north-west: two rows, as on main, at storeys of 2.0 m (2.3 on main), so the windows are 13 % shorter and 0.8 m of blank wall stands under the 4.6 m eaves (0.25 m on main); the row gained is at the back (the-dene-44-46-rear)"},
+    {"id": "the-dene-44-46-rear", "from": "547999.5,122082.6,1.7", "look": "547991.3,122091.4,3.0",
+     "note": "ringles-cross 483077947-49, 44-46 The Dene, their back from the south-east: two rows under the 3.95 m eaves (one on main, under 1.9 m of blank wall)"}
   ]
 }

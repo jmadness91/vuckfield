@@ -43,15 +43,9 @@ D80, D83), and the building parts of meshes (shared with care: build.py, meshes.
    driveways.
 3. #30, then #152 (p3), #154.
 
-Scratch `buildings-s25\` (may be gone): `sweep2.py` (every residential junction node, driveways drawn; `sweep_cmp.py`
-compares two JSONs), `dbg_kerb.py <module> <e> <n> <wayid> <png>` (a kerb's closures over the drawing),
-`cap_cars2.py` / `capcars_nl.pkl` (nursery-lane's `cars.place` inputs), `cmp_place.py` (cars alike?),
-`measure_stance.py` (tyres and floors against the drawn ground), `mutjd.py`, `mutjd2.py`, `probe_new.py`.
-
 Lane venv: `pipeline\.venv\Scripts\python -I`. Docs-only gate: check.py, then `VUCKFIELD_TEST_BUILD=0 python -m
 pytest -q tests/test_pipeline.py tests/test_inputs.py --deselect tests/test_pipeline.py::test_textures_tile_seamlessly`
-(~25-40 s). Blender befores: `--build <dir>` with `<dir>\regions\<id>\`. `wip/buildings-junctions` stays (D157.5
-cites its prototype v2); `wip/buildings-wheels` holds D157.6.
+(~25-40 s). Blender befores: `--build <dir>` with `<dir>\regions\<id>\`. `wip/buildings-wheels` holds D157.6.
 
 ## Blocked / waiting on user
 - #141: the two blocks of flats' height (53 taking 55's render).
