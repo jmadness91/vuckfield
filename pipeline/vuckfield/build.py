@@ -258,6 +258,7 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     landscape = heightmap.export(region, terrain, out)
     files: dict[str, dict] = {}
     surface = meshes.TerrainSurface(region, terrain)
+    survey = surface  # the ground before the streets shape it (a drive's top reaches no higher, #174)
     # one roof material for houses sharing a roof (#63): the halves of a semi, a terrace
     roof_choices = meshes.roof_choices(buildings + seam_houses,
                                        lambda w: meshes.building_roof(w, surface, alone),
@@ -395,9 +396,8 @@ def build(region_id: str, refresh: bool = False, out_dir: Path | None = None) ->
     drives: list = []
     cars.place(*car_args, steps.DrawnGround(beyond, [], (region.origin_e, region.origin_n)), *car_more, drives=drives,
                hedges=hedge_cover)
-    drive = streets.drive_mesh(drives, region, surface, street_plan.paved_near, drawn_ground)  # flush with paving
-    if drive is not None:
-        road_parts.append(drive)
+    # flush with the paving at its mouth, then a line of its own over ground the streets lowered (#174)
+    road_parts.extend(streets.drive_mesh(drives, region, surface, street_plan.paved_near, drawn_ground, survey))
     files["roads"] = _export(road_parts, out / "roads.glb", "Roads")
     car_ground = steps.DrawnGround(beyond, road_parts + [p for parts in landmark_road_parts.values() for p in parts],
                                    (region.origin_e, region.origin_n))

@@ -1643,32 +1643,92 @@ def drive_lift(xy: np.ndarray, paved, surface=None, drawn=None) -> np.ndarray:
     return DRIVE_LIFT_M + (edge - DRIVE_LIFT_M) * np.clip(1.0 - d / DRIVE_RAMP_M, 0.0, 1.0)
 
 
-def drive_mesh(drives, region: Region, surface, paved, drawn=None) -> trimesh.Trimesh | None:
+DRIVE_EDGE_MATERIAL = "kerb"  # a drive's skirt: its edging, up to ~0.4 m high where it stands over lowered ground (#174)
+
+
+def drive_tops(xy: np.ndarray, geom, ground: np.ndarray, paved, surface=None, drawn=None, survey=None) -> np.ndarray:
+    """Each drive vertex's top (AOD; xy BNG (k, 2), ground the shaped ground there, geom the drives' union), #174.
+    Without the survey: drive_lift over the ground, as #157 drew them. On a hillside the streets lower the ground behind
+    a pavement on its uphill side, a grid cell deep, then climb back to the survey (_just_enough, #40): 0.35-0.52 m under
+    it on Nursery Lane, then a 22-38 % bank, which a drive on the ground took as a V and a ridge a parked car's floor
+    cut into (buildings' D157.6). So, with `survey` (the ground before the streets shaped it, meshes.TerrainSurface),
+    each drive (each part of geom) has a top of its own: the higher of
+    - drive_lift over the ground (flush with the pavement at its mouth, DRIVE_LIFT_M over the ground a metre in), and
+    - its line: from the pavement's drawn top at the nearest point of `paved` (as drive_lift reads it), rising by the
+      least grade that keeps it DRIVE_LIFT_M over the ground at every vertex of the drive off the paving's edge (on it,
+      0 / 0; a vertex near it never sets the grade: the pavement's top stands DRIVE_LIFT_M or more over the ground
+      there); but never over the survey + DRIVE_LIFT_M, so past the bank's top the drive lies on the ground. Its
+      nearest paving need not be its mouth: a footway along its side reads as one (none on Nursery Lane; D174.1).
+    The ground is linear in each of the drive's triangles (conform) and so is the top: over the ground at each vertex,
+    it is over it everywhere. Where the streets lowered nothing (the survey at or under the ground) the top is
+    drive_lift's, as it was. A drive across a region's edge takes its line from its vertices inside (drives are one
+    region's, D157.2)."""
+    xy = np.asarray(xy, float).reshape(-1, 2)
+    base = ground + drive_lift(xy, paved, surface, drawn)
+    if survey is None or paved is None or paved.is_empty or not len(xy):
+        return base
+    pts = shapely.points(xy)
+    d = shapely.distance(pts, paved)
+    inner = paved.buffer(-DRIVE_READ_M)
+    if inner.is_empty:
+        return base
+    # the line starts on the paving's edge at the nearest point (`foot`), as high over the ground there as the pavement's
+    # drawn top stands over its own ground DRIVE_READ_M inside (drive_lift's `edge`): at the mouth, drive_lift's own top
+    at = shapely.get_coordinates(shapely.get_point(shapely.shortest_line(pts, inner), 1))
+    foot = shapely.get_coordinates(shapely.get_point(shapely.shortest_line(pts, paved), 1))
+    if surface is not None:
+        under = np.asarray(surface.sample(at[:, 0], at[:, 1]), float)
+        foot_ground = np.asarray(surface.sample(foot[:, 0], foot[:, 1]), float)
+    else:
+        under = foot_ground = ground
+    drawn_top = (np.asarray(drawn.streets(at[:, 0], at[:, 1]), float) if drawn is not None and surface is not None
+                 else np.full(len(xy), np.nan))
+    mouth = foot_ground + np.where(np.isfinite(drawn_top), np.clip(drawn_top - under, DRIVE_LIFT_M, LIFT_PAVED_M),
+                                   LIFT_PAVED_M)
+    ceiling = np.asarray(survey.sample(xy[:, 0], xy[:, 1]), float) + DRIVE_LIFT_M
+    parts = shapely.get_parts(geom)
+    which = np.full(len(xy), -1)
+    vi, pi = shapely.STRtree(parts).query(pts, predicate="dwithin", distance=1e-6)
+    which[vi] = pi
+    out = base.copy()
+    for k in range(len(parts)):
+        mine = which == k
+        far = mine & (d > MIN_EDGE_M)
+        if not far.any():
+            continue
+        grade = float(np.max((ground[far] + DRIVE_LIFT_M - mouth[far]) / d[far]))
+        line = mouth[mine] + grade * d[mine]
+        out[mine] = np.maximum(base[mine], np.minimum(line, ceiling[mine]))
+    return out
+
+
+def drive_mesh(drives, region: Region, surface, paved, drawn=None, survey=None) -> list[trimesh.Trimesh]:
     """The drives' hard standing (#157, D157.2; cars.place(drives=), BNG Polygons): private ground, which no door, kerb
     or piece of the pavements reads (it is not in the plan). Drawn as the paving is, on the ground's own triangles
-    (conform) and cut at the region's edge, its top drive_lift over the ground (paved: Streets.paved_near; drawn: the
-    street surfaces as drawn, steps.DrawnGround), with a skirt into the ground on every edge but the region's own;
-    DRIVE_MATERIAL, its UVs planar in the world's phase (a drive across a seam would meet its texture). None if there
-    is nothing to draw."""
+    (conform) and cut at the region's edge, its top drive_tops (paved: Streets.paved_near; drawn: the street surfaces as
+    drawn, steps.DrawnGround; survey: the ground before the streets shaped it), in DRIVE_MATERIAL, its UVs planar in
+    the world's phase (a drive across a seam would meet its texture); and a skirt into the ground on every edge but the
+    region's own, in DRIVE_EDGE_MATERIAL (#174: an edging course, up to ~0.4 m high beside ground the streets lowered).
+    Its meshes ([] if there is nothing to draw)."""
     geom = shapely.union_all([d for d in drives if not d.is_empty]) if drives else shapely.Polygon()
     if geom.is_empty:
-        return None
+        return []
     verts, faces = conform(geom, region, cdt=True)
     if not len(faces):
-        return None
+        return []
     near = paved.intersection(geom.buffer(DRIVE_RAMP_M + 1.0)) if paved is not None else None
     ground = np.asarray(surface.sample(verts[:, 0], verts[:, 1]), dtype=float)
     x, y = region.to_local(verts[:, 0], verts[:, 1])
-    top, _ = _merged(trimesh.Trimesh(np.column_stack([x, y, ground + drive_lift(verts, near, surface, drawn)]), faces,
-                                     process=False))
+    top, _ = _merged(trimesh.Trimesh(np.column_stack([x, y, drive_tops(verts, geom, ground, near, surface, drawn,
+                                                                       survey)]), faces, process=False))
     tf = _welded(top, region)
     top = trimesh.Trimesh(top.vertices, tf[_whole(tf)], process=False)
     tv, tf = np.asarray(top.vertices), np.asarray(top.faces)
-    parts = [(tv, tf, _planar_uv(tv[:, :2], region, DRIVE_MATERIAL))]
+    out = [_drawn([(tv, tf, _planar_uv(tv[:, :2], region, DRIVE_MATERIAL))], DRIVE_MATERIAL)]
     rim, _ = _rim(top, region)
     if len(rim):
-        parts.append(_skirt(tv, rim, region, surface))
-    return _drawn(parts, DRIVE_MATERIAL)
+        out.append(_drawn([_skirt(tv, rim, region, surface)], DRIVE_EDGE_MATERIAL))
+    return [m for m in out if m is not None]
 
 
 def paved_meshes(streets: Streets, region: Region, surface, kerb_ground=None, materials: dict | None = None,

@@ -1,0 +1,25 @@
+{
+  "issue": 174,
+  "lane": "town",
+  "what": "#174 drive tops: each drive's top is flush with the pavement at its mouth, then climbs a steady line of its own over the ground the pavements' grading lowered behind a pavement on Nursery Lane's uphill side (never above the survey + 3 cm), instead of dipping 7-9 cm into that ground and climbing its 22-38 % bank; its skirt is an edging course in M_kerb, up to ~0.4 m beside the lowered lawn. The parked cars on three drives sit level with them (the van -9.6 -> -5.0 degrees)",
+  "cameras": [
+    {
+      "id": "drive-from-the-lane",
+      "from": "547612,119600,1.7",
+      "look": "547618.5,119605.5,0.3",
+      "note": "nursery-lane: 157-drives' view from the pavement south of it: a drive off the pavement, flush at its mouth, rising to the house beside its door; its car on it"
+    },
+    {
+      "id": "van-drive-low",
+      "from": "547611.5,119630.6,1.0",
+      "look": "547607.0,119631.1,0.5",
+      "note": "nursery-lane: low, from Nursery Lane along the van's drive (547605.0 119631.1): the drive rising on one line from the pavement, the van level with it (it sat pitched on the bank behind the pavement, unreal's 04_kerb-row; the target on the van's end, 0.5 m past where the line meets it)"
+    },
+    {
+      "id": "supermini-drive-side",
+      "from": "547607.5,119619.0,1.4",
+      "look": "547603.0,119615.6,0.2",
+      "note": "nursery-lane: from the pavement north-east of the supermini's drive (547602.8 119614.6): its side over the lawn the grading lowered behind the pavement, an edging course where it stands over it"
+    }
+  ]
+}

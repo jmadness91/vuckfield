@@ -5526,3 +5526,48 @@ and changes this test with it (#176's option-2 recipe names `TargetedRHIs`; in 5
 `+D3D12TargetedShaderFormats=PCD3D_SM6`). Map Check warns about any Nanite-enabled mesh while the value is 0
 (`UStaticMeshComponent::CheckForErrors`): every imported mesh has Nanite off (D13), but a Fab asset placed with
 Nanite on (D155.1) would be named there.
+## D174.1: A drive's top climbs a line of its own from its mouth over ground the streets lowered, never above the survey
+2026-12-15. #174. Each drive (each part of the drives' union) is drawn at the higher of drive_lift over the ground
+(D157.2: flush with the pavement at its mouth, 3 cm over the ground a metre in) and its own line: from the paving's
+edge at the nearest point, as high over the ground there as the pavement's drawn top stands over its own (drive_lift's
+reading), rising by the least grade that keeps it 3 cm over the ground at every vertex off the paving's edge, but
+never over the survey (the ground before the streets shaped it) + 3 cm (`streets.drive_tops`). Its skirt is an
+edging course in `M_kerb` (`DRIVE_EDGE_MATERIAL`), up to ~0.4 m high beside the lowered lawn; `drive_mesh` returns
+the top and the skirt as two meshes.
+Why: on a hillside the pavements' grading (#40, `_just_enough`) lowers the ground behind a pavement's uphill side a
+grid cell deep, 0.35-0.52 m under the survey on Nursery Lane, then climbs a 22-38 % bank to it. A drive on that ground
+took a V (7 % down for 1.75 m) and a ridge, and buildings' floor check (D157.6's wheel points, the floor 0.16 m over
+their plane) found floors cutting in. Measured on nursery-lane's build inputs (`town-s29\capdrive.py`, `floor174.py`,
+`town174.py`): its 8 drive cars' floors were 5 in the drive, the van worst at -0.108 m; now none, the lowest +0.022 m
+(a downhill drive this does not change); a van 0.1 m in from each mouth: 7 of 8 in, worst -0.126 m, now 1 at
+-0.001 m. Profiles square to the mouths: dips over 2 cm 17 of 24 -> 0 (main's deepest 0.112 m), the grade's largest
+change over 1 m 54 % -> 29 % (the downhill drive). The van's pitch -9.6 -> -5.0 degrees. Over a stress set of every
+household's drive in 8 regions (`capdrive.py --town`, 938 vans at their mouths), floors in the drive 403 -> 99 and
+dips over 2 cm 1,888 -> 504 of 2,720 profiles.
+Rejected: a grade change of at most ~10 % over 1 m (#174's first done-when): where the survey sits 0.48 m over the
+pavement 3 m in and then turns flat (the city car's drive), no top between the ground and the survey can climb that
+and turn that gently; the line turns 15-18 % there and the cars' floors clear. A curvature-limited top over the ground
+(needs a 1D solve along an axis a 2D drive has not got; it also stands over the survey). Lowering or raising the lawn
+beside a drive (the terrain is shaped before doors, steps, hedges and trees stand on it; raising the vertex row behind
+a pavement buries its back edge, the reason `_just_enough` lowered it). The skirt in `M_drive` (a paving block's face
+up to 0.4 m high reads wrong: textures on #174).
+Consequences: roads.glb's drives in nursery-lane (the first slice) rise on one line over the dip; the bays and kerbs
+do not move; the drive cars' stance (cars.json: wheels_z, pitch, roll) follows the new tops through car_ground.
+Beside the dip a drive stands up to 0.40 m over the lawn (21 of 211 rim vertices over 0.2 m): it reads as a raised
+drive with an edging, the owner to judge (`174-drive-tops.json`); `M_kerb`'s texture is 0.3 m high (`KERB_V_M`), so
+7 of 321 skirt tops show up to 0.10 m of its last row stretched. Nursery-lane's downhill and flat-side drives (the
+pavement over the ground: its 1 m ramp down, `drive_lift`) are drawn as before. Review rv174 (as buildings,
+PASS-WITH-NOTES): the built drive meshes match `drive_mesh` on the captured inputs to 7.5e-6 m; the captured survey
+equals a fresh TerrainSurface exactly; 6 of 36 cars.json rows change, all drive cars; unreal's floor test's worst
+floor -0.042 -> +0.067 m. For buildings' town-wide step (D157.1) the stress set is not all better than main: 10 of 938
+vans' floors lower by over 1 cm (worst ridgewood 547197.6,119498.6, -0.189 -> -0.287 m, a 37 % line over a cutting),
+1 newly in (west-park 546860.2,121202.4), 6 profiles with deeper dips (worst hempstead 548274.0,121899.6, 0.040 ->
+0.110 m) and 14 with larger grade changes (to 89.5 %); 171 of 877 raised drives take their grade from a vertex whose
+nearest paving is not their mouth (a second piece of paving, a footway along a side: hempstead 548099.1,121518.3, a
+grade of 0.366 set 6.8 m in, crests and hollows to ~0.15 m, against main's 0.46 m hole). Left as main: 99 of 938 vans'
+floors in the drive, on fills behind a downhill pavement and on plots steeper than any drive (40 % rises, 1.4 m drops),
+and drives off a carriageway with no pavement; skirts over 0.3 m at 2 % of rim vertices (to 1.09 m on those plots).
+Before the town-wide step: a drive spot there wants refusing (buildings' option 3 on #157), and the line its own mouth
+(the paving its outline meets, not any near it). The guard "off the paving's edge" (d > MIN_EDGE_M) changes nothing
+measured: no vertex near a mouth sets the grade (the pavement stands DRIVE_LIFT_M or more over its ground). A drive
+across a region's edge takes its line from its own vertices inside the box (drives are one region's, D157.2).

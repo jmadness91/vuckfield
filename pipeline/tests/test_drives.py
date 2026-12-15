@@ -44,6 +44,13 @@ def _upright(tri_xy: np.ndarray) -> np.ndarray:
     return d[0] | d[1] | d[2]
 
 
+def _drive(*args, **kw) -> trimesh.Trimesh:
+    """drive_mesh's meshes (its top in M_drive, then its skirt in M_kerb, #174) as one, for their geometry."""
+    ms = streets.drive_mesh(*args, **kw)
+    assert [m.visual.material.name for m in ms] == ["M_drive", "M_kerb"][:len(ms)]
+    return trimesh.util.concatenate(ms)
+
+
 # --- how a drive is drawn -------------------------------------------------------------------------------------------
 
 def test_a_drives_lift_is_the_pavements_on_its_edge_and_the_tarmacs_from_a_metre_off():
@@ -92,7 +99,7 @@ def test_a_drive_is_drawn_flush_with_its_pavement_as_drawn():
     region, ground = _region(), _Slope()
     pavement = shapely.box(E0 - 20, N0 - 1.3, E0 + 20, N0 + 0.7)
     drive = shapely.box(E0 + 0.3, N0 + 0.7, E0 + 2.9, N0 + 6.3)
-    m = streets.drive_mesh([drive], region, ground, pavement, _Drawn(pavement, ground, 0.066))
+    m = _drive([drive], region, ground, pavement, _Drawn(pavement, ground, 0.066))
     v = _bng(m, region)
     mouth = (np.abs(v[:, 1] - (N0 + 0.7)) < 1e-6) & (v[:, 2] - ground.sample(v[:, 0], v[:, 1]) > 0)
     assert mouth.sum() >= 2
@@ -103,15 +110,20 @@ def test_a_drive_is_drawn_flush_with_its_pavement_as_drawn():
 def test_a_drive_is_drawn_on_the_ground_flush_with_its_pavement_with_a_skirt_all_round(deg):
     """A 2.6 x 5.6 m drive off a pavement's back, aslant the terrain's grid: its top covers it exactly (the ground's own
     triangles, nothing past it), each vertex drive_lift over the sloping ground; one skirt down into the ground along
-    its whole outline, the pavement's side too (the pavement's own edge stands there, back to back); in its own
-    material (M_drive: not the pavement's, which parked cars must keep off)."""
+    its whole outline, the pavement's side too (the pavement's own edge stands there, back to back); its top in its own
+    material (M_drive: not the pavement's, which parked cars must keep off), its skirt an edging course in the kerb's
+    (#174: up to ~0.4 m high beside ground the streets lowered, where a paving block's face would read wrong)."""
     c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
     rot = lambda x, y: (E0 + 0.3 + x * c - y * s, N0 + 0.7 + x * s + y * c)  # noqa: E731
     pavement = shapely.Polygon([rot(-20, -2), rot(20, -2), rot(20, 0), rot(-20, 0)])
     drive = shapely.Polygon([rot(0, 0), rot(2.6, 0), rot(2.6, 5.6), rot(0, 5.6)])
     region, ground = _region(), _Slope()
-    m = streets.drive_mesh([drive], region, ground, pavement)
-    assert m.visual.material.name == f"M_{streets.DRIVE_MATERIAL}" == "M_drive"
+    top_mesh, skirt_mesh = streets.drive_mesh([drive], region, ground, pavement)
+    assert top_mesh.visual.material.name == f"M_{streets.DRIVE_MATERIAL}" == "M_drive"
+    assert skirt_mesh.visual.material.name == f"M_{streets.DRIVE_EDGE_MATERIAL}" == "M_kerb"
+    assert not _upright(_bng(top_mesh, region)[np.asarray(top_mesh.faces)][:, :, :2]).any()
+    assert _upright(_bng(skirt_mesh, region)[np.asarray(skirt_mesh.faces)][:, :, :2]).all()
+    m = trimesh.util.concatenate([top_mesh, skirt_mesh])
     v = _bng(m, region)
     tri = v[np.asarray(m.faces)]
     wall = _upright(tri[:, :, :2])
@@ -139,7 +151,7 @@ def test_a_drive_across_the_regions_edge_is_cut_there_with_no_skirt_along_it():
     region = _region(max_e=E0 + 2.0)
     drive = shapely.box(E0 + 0.3, N0 + 0.7, E0 + 2.9, N0 + 6.3)
     other = shapely.box(E0 - 12.3, N0 + 0.7, E0 - 9.7, N0 + 6.3)
-    m = streets.drive_mesh([drive, other], region, _Flat(), shapely.Polygon())
+    m = _drive([drive, other], region, _Flat(), shapely.Polygon())
     v = _bng(m, region)
     tri = v[np.asarray(m.faces)]
     wall = _upright(tri[:, :, :2])
@@ -157,7 +169,7 @@ def test_a_drives_texture_runs_in_the_worlds_phase(monkeypatch):
     from vuckfield import textures
     monkeypatch.setitem(textures.SPECS, streets.DRIVE_MATERIAL, textures.Spec(0.7, 0.9))
     region = _region()
-    m = streets.drive_mesh([shapely.box(E0 + 0.3, N0 + 0.7, E0 + 2.9, N0 + 6.3)], region, _Flat(), shapely.Polygon())
+    m = streets.drive_mesh([shapely.box(E0 + 0.3, N0 + 0.7, E0 + 2.9, N0 + 6.3)], region, _Flat(), shapely.Polygon())[0]
     v = _bng(m, region)
     top = np.unique(np.asarray(m.faces)[~_upright(v[np.asarray(m.faces)][:, :, :2])])
     uv = np.asarray(m.visual.uv)[top] * 0.7
@@ -167,10 +179,125 @@ def test_a_drives_texture_runs_in_the_worlds_phase(monkeypatch):
 
 def test_no_drive_draws_nothing():
     region = _region()
-    assert streets.drive_mesh([], region, _Flat(), shapely.Polygon()) is None
-    assert streets.drive_mesh([shapely.Polygon()], region, _Flat(), shapely.Polygon()) is None
+    assert streets.drive_mesh([], region, _Flat(), shapely.Polygon()) == []
+    assert streets.drive_mesh([shapely.Polygon()], region, _Flat(), shapely.Polygon()) == []
     far = shapely.box(E0 + 300, N0, E0 + 303, N0 + 5)  # wholly past the region's box
-    assert streets.drive_mesh([far], region, _Flat(), shapely.Polygon()) is None
+    assert streets.drive_mesh([far], region, _Flat(), shapely.Polygon()) == []
+
+
+# --- a drive's top over ground the streets lowered (#174) ----------------------------------------------------------
+
+class _Hillside:
+    """A street along x (turned `deg` from east about (E0, N0 + 0.7)), its pavement's back at y = 0, the plot north of it
+    (y > 0). The survey rises `slope` into the plot (10 %); the streets lowered it by `depth(x)` from under the pavement
+    to y = 1.3 and back to the survey by y = 3.3 (a 2 m bank, as _just_enough leaves behind a pavement on Nursery Lane's
+    uphill side: 0.35-0.52 m, then 22-38 %). `lowered=False`: the survey itself."""
+
+    def __init__(self, deg, depth, lowered=True, slope=0.1):
+        self.c, self.s, self.depth, self.lowered = math.cos(math.radians(deg)), math.sin(math.radians(deg)), depth, lowered
+        self.slope = slope
+
+    def bng(self, x, y):
+        return E0 + x * self.c - y * self.s, N0 + 0.7 + x * self.s + y * self.c
+
+    def local(self, e, n):
+        de, dn = np.asarray(e, float) - E0, np.asarray(n, float) - (N0 + 0.7)
+        return de * self.c + dn * self.s, -de * self.s + dn * self.c
+
+    def sample(self, e, n):
+        x, y = self.local(e, n)
+        z = 40.0 + self.slope * y
+        return z - self.depth(x) * np.clip((3.3 - y) / 2.0, 0.0, 1.0) if self.lowered else z
+
+
+PAVEMENT_DRAWN_M = 0.066  # the pavement's drawn top over its ground, its kerb capping it lower than LIFT_PAVED_M
+
+
+def _hillside(deg, slope=0.1, drawn_m=PAVEMENT_DRAWN_M):
+    """(region, the lowered ground, the survey, the pavement, its drawn top (drawn_m over the ground), drive A
+    over a 0.4 m dip, B over 0.2 m)."""
+    depth = lambda x: np.where(np.asarray(x) < 6.0, 0.4, 0.2)  # noqa: E731
+    ground, survey = _Hillside(deg, depth, slope=slope), _Hillside(deg, depth, lowered=False, slope=slope)
+    poly = lambda pts: shapely.Polygon([ground.bng(x, y) for x, y in pts])  # noqa: E731
+    pavement = poly([(-20, -2), (20, -2), (20, 0), (-20, 0)])
+    a, b = (poly([(x0, 0), (x0 + 2.6, 0), (x0 + 2.6, 5.6), (x0, 5.6)]) for x0 in (0.3, 10.3))
+    return _region(), ground, survey, pavement, _Drawn(pavement, ground, drawn_m), a, b
+
+
+def _top_of(m, region):
+    """A drive_mesh top's vertices (BNG, AOD) and faces."""
+    return _bng(m, region), np.asarray(m.faces)
+
+
+@pytest.mark.parametrize("deg, slope, drawn_m", [(0.0, 0.1, PAVEMENT_DRAWN_M), (23.0, 0.1, PAVEMENT_DRAWN_M),
+                                                  (23.0, 0.1, 0.15), (23.0, -0.1, PAVEMENT_DRAWN_M)])
+def test_a_drive_over_ground_the_streets_lowered_rises_on_a_line_of_its_own(deg, slope, drawn_m):
+    """Over the dip and bank the streets leave behind a pavement on a hillside, each drive's top is the higher of
+    drive_lift over the ground (flush at its mouth) and its own line: from the pavement's drawn top at the nearest point
+    (its kerb capping it at 6.6 cm, under LIFT_PAVED_M), by the least grade that keeps it DRIVE_LIFT_M over the ground at
+    its vertices off the paving's edge, never over the survey + DRIVE_LIFT_M. So on a plot rising 10 % it never falls
+    into the dip (main's V: 7 % down for 1.75 m) and climbs no bank (22-38 %); it touches the ground + lift where its line
+    meets it, and past the bank lies on the ground as before. Each drive takes its own line (A over a 0.4 m dip, B over
+    0.2 m beside it); on a plot falling 10 % the least grade is a fall (B's), which the line takes too."""
+    region, ground, survey, pavement, drawn, a, b = _hillside(deg, slope, drawn_m)
+    top, skirt = streets.drive_mesh([a, b], region, ground, pavement, drawn, survey)
+    v, f = _top_of(top, region)
+    old, _ = _top_of(streets.drive_mesh([a, b], region, ground, pavement, drawn)[0], region)
+    g = ground.sample(v[:, 0], v[:, 1])
+    x, y = ground.local(v[:, 0], v[:, 1])
+    lift = v[:, 2] - g
+    # flush at the mouth: the pavement's drawn top (6.6 cm over the lowered ground there)
+    mouth = np.abs(y) < 1e-6
+    assert mouth.sum() >= 4 and np.abs(lift[mouth] - drawn_m).max() < 1e-9
+    # never under the ground + lift (it is linear in each triangle: so all over it)
+    assert lift.min() > streets.DRIVE_LIFT_M - 1e-9
+    if slope > 0:  # never falling into the plot
+        rise = np.cross(v[f][:, 1] - v[f][:, 0], v[f][:, 2] - v[f][:, 0])  # the face's normal: up, against its slope
+        along = np.array([-ground.s, ground.c])  # into the plot
+        assert (rise[:, :2] @ along / rise[:, 2]).max() < 1e-9  # its slope into the plot is never down
+    # never over the survey + lift a metre from the pavement on
+    assert (v[y >= 1.0, 2] - survey.sample(v[y >= 1.0, 0], v[y >= 1.0, 1])).max() < streets.DRIVE_LIFT_M + 1e-9
+    # each drive's own line: the least grade from its mouth that clears its own ground + lift
+    pts = shapely.points(v[:, :2])
+    d = shapely.distance(pts, pavement)
+    foot = shapely.get_coordinates(shapely.get_point(shapely.shortest_line(pts, pavement), 1))  # on its edge
+    start = ground.sample(foot[:, 0], foot[:, 1]) + drawn_m
+    grades = []
+    for part in (a, b):
+        mine = shapely.dwithin(pts, part, 1e-6)
+        far = mine & (d > 1e-3)
+        grade = ((g[far] + streets.DRIVE_LIFT_M - start[far]) / d[far]).max()
+        grades.append(grade)
+        want = np.maximum(old[mine, 2], np.minimum(start[mine] + grade * d[mine],
+                                                   survey.sample(v[mine, 0], v[mine, 1]) + streets.DRIVE_LIFT_M))
+        assert np.abs(v[mine, 2] - want).max() < 1e-6
+        touch = far & (np.abs(lift - streets.DRIVE_LIFT_M) < 1e-9) & (np.abs(v[:, 2] - start - grade * d) < 1e-9)
+        assert touch.any()  # the least grade: its line meets the ground + lift
+        assert (v[mine, 2] - old[mine, 2]).max() > (0.15 if part is a else 0.05)  # the dip bridged
+    assert grades[0] > grades[1] + 0.05  # A's dip is deeper: its line steeper
+    assert (min(grades) < -0.02) == (slope < 0)  # B's least grade on the falling plot: a fall
+    # the skirt: from the top's rim to SKIRT_BELOW_M under the ground; beside the dip, up to the dip's depth
+    sv = _bng(skirt, region)
+    assert (sv[:, 2] - ground.sample(sv[:, 0], sv[:, 1])).max() < 0.4 + 0.15
+
+
+@pytest.mark.parametrize("raised", [0.0, 0.3])
+def test_a_drive_on_ground_the_streets_did_not_lower_is_drawn_as_before(raised):
+    """Where the ground is the survey (raised = 0), or the streets raised it (a pavement's downhill side, raised 0.3 m),
+    the survey + lift is no higher than drive_lift over the ground: the top is drive_lift's, as #157 drew it."""
+    region, _, _, pavement, _, a, b = _hillside(23.0)
+    ground = _Hillside(23.0, None, lowered=False)
+
+    class _Under:
+        def sample(self, e, n):
+            return ground.sample(e, n) - raised
+
+    drawn = _Drawn(pavement, ground, 0.15)
+    new = streets.drive_mesh([a, b], region, ground, pavement, drawn, _Under())
+    old = streets.drive_mesh([a, b], region, ground, pavement, drawn)
+    assert len(new) == len(old) == 2
+    for m, o in zip(new, old):
+        assert np.abs(np.asarray(m.vertices) - np.asarray(o.vertices)).max() < 1e-9
 
 
 # --- what a drive keeps off ----------------------------------------------------------------------------------------
@@ -353,4 +480,59 @@ def test_built_cars_stand_off_the_hedges_and_drive_cars_on_their_drive():
         assert len(steps_) >= 20 * on_drives, (rid, len(steps_))  # every drive meets a pavement (nursery-lane's 8: 572)
         assert not len(steps_) or steps_.max() < 0.01, (rid, round(float(steps_.max()), 3), int((steps_ >= 0.01).sum()))
     if stale:  # the rest were checked; say what was not
+        pytest.skip(f"checked {ids}; not {sorted(stale)}, built from other inputs: python -m vuckfield build changed")
+
+
+def _axes(part, streets_plan):
+    """Lines square to a drive's mouth (its outline on the street's drawn tops) into it: (start (2,), unit vector) for
+    three across it, 0.3 m in from the mouth's ends; [] if it meets no street over 0.5 m."""
+    mouth = part.boundary.intersection(streets_plan.buffer(0.05))
+    if mouth.is_empty or mouth.length < 0.5:
+        return []
+    c = shapely.get_coordinates(mouth)
+    a, b = c[np.argmin(c @ np.array([1, 0.37]))], c[np.argmax(c @ np.array([1, 0.37]))]  # its extent's ends
+    u = (b - a) / np.linalg.norm(b - a)
+    n = np.array([-u[1], u[0]])
+    if (np.asarray(part.centroid.coords)[0] - (a + b) / 2) @ n < 0:
+        n = -n
+    w = np.linalg.norm(b - a)
+    return [(a + u * t, n) for t in np.linspace(0.3, max(w - 0.3, 0.31), 3)]
+
+
+def test_built_drives_have_no_dip_behind_the_pavement():
+    """#174: over every built region with drives, along each drive's axis (three lines square to its mouth, read every
+    0.25 m inside it), the drawn top never dips between two higher points by more than 2 cm (main's V behind Nursery
+    Lane's uphill pavement: 7-9 cm at three of its 8 drives), and its grade over 0.5 m never changes by more than 35 %
+    in 1 m (main: up to 54 %, where it climbed the bank and turned flat)."""
+    ids, stale = _with_cars()
+    if not ids:
+        pytest.skip("no built region with parked cars" + (f" built from the inputs as they are (stale: {sorted(stale)})"
+                                                          if stale else ""))
+    read = 0
+    for rid in ids:
+        drive_top, street_top, drive_plan = _drawn_roads(rid)
+        if drive_plan.is_empty:
+            continue
+        plan = shapely.union_all(shapely.polygons(street_top.plan))
+        for part in shapely.get_parts(drive_plan):
+            inner = part.buffer(-0.05)
+            for p0, n in _axes(part, plan):
+                s = np.arange(0.05, 30.0, 0.25)
+                q = p0 + s[:, None] * n
+                inside = shapely.contains_xy(inner, q[:, 0], q[:, 1])
+                run = np.cumprod(inside).astype(bool)  # from the mouth to where it first leaves the drive
+                if run.sum() < 8:
+                    continue
+                s, z = s[run], drive_top.streets(q[run, 0], q[run, 1])
+                assert np.isfinite(z).all(), (rid, p0)
+                left = np.maximum.accumulate(z)
+                right = np.maximum.accumulate(z[::-1])[::-1]
+                dip = np.minimum(left[:-2], right[2:]) - z[1:-1]
+                assert dip.max() < 0.02, (rid, p0.round(1), round(float(dip.max()), 3))
+                g = (z[2:] - z[:-2]) / 0.5
+                turn = np.abs(g[4:] - g[:-4]).max()
+                assert turn < 0.35, (rid, p0.round(1), round(float(turn), 3))
+                read += 1
+        assert read >= 3 * 8 or rid != "nursery-lane", (rid, read)  # nursery-lane: 8 drives, 3 lines each
+    if stale:
         pytest.skip(f"checked {ids}; not {sorted(stale)}, built from other inputs: python -m vuckfield build changed")
