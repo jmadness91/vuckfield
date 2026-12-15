@@ -136,9 +136,10 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
       {} (unreported) fails.
     queries_alone (optional, D159.3): {file_key: placed meshes not solid to object queries alone} for each file the
       manifest gives no collision (water): 0 expected; such a file unreported fails.
-    uv_sets (optional, D159.3): {file_key: [[UV channels, lightmap coordinate index]] a mesh} for each file the
-      manifest gives a grass channel k (TEXCOORD_k): every mesh k + 2 channels, its lightmap UVs in channel k + 1
-      (Interchange's first open one on a fresh import), never over the grass; such a file unreported fails.
+    uv_sets (optional, D159.3): {file_key: [[UV channels, lightmap UVs built into, lightmap coordinate index]] a
+      mesh} for each file the manifest gives a grass channel k (TEXCOORD_k): every mesh k + 1 channels of its own
+      (TEXCOORD_0..k), its lightmap UVs built into and read from channel k + 1 (Interchange's first open one on a
+      fresh import), never over the grass; such a file unreported fails.
     Returns {"verdict": "PASS"|"FAIL", "checks": [...], "fit": {...}}."""
     checks = []
 
@@ -266,11 +267,12 @@ def evaluate(manifest, measured, materials=None, ground=None, triangles=None, tr
         bad = {}
         for k, ch in grassy.items():
             got = uv_sets.get(k)
-            if ch is None or not got or any(list(m) != [ch + 2, ch + 1] for m in got):
+            if ch is None or not got or any(list(m) != [ch + 1] * 3 for m in got):
                 bad[k] = got if got else "unreported"
         check("the grass's UV channel kept: lightmap UVs after it (D159.1, D159.3)", not bad,
-              f"[channels, lightmap index] a mesh: {bad}" if bad else
-              f"{len(grassy)} files: " + ", ".join(f"{k} {ch + 2} channels, lightmap {ch + 1}" for k, ch in grassy.items()))
+              f"[channels, lightmap UVs built into, lightmap index] a mesh: {bad}" if bad else
+              f"{len(grassy)} files: " + ", ".join(f"{k} {ch + 1} channels, lightmap UVs in {ch + 1}"
+                                                   for k, ch in grassy.items()))
 
     if ground is not None:
         bad = [g for g in ground if not g["hit"] or abs(g["distance_m"] - g["eye_m"]) > MAX_GROUND_ERROR_M]

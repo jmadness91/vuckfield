@@ -372,15 +372,16 @@ PCG_TIMEOUT_S = 90.0  # ...or after this (recorded as timed out)
 
 FEET_MAX = 100000  # cards whose foot a shot checks, spread evenly over all of them (16 a m² spawns ~370,000)
 FOOT_CM = 5.0  # a card stands on the ground when the first hit straight down over it is the ground within this
+UNDER_CM = 30.0  # ...and over what is drawn when that lies within this under its foot (the ground through the paving)
 
 
 def foot_on(hit, foot_z):
-    """What a card stands on. hit: the first thing straight down over its foot, (is the ground, z cm, its file key), or
-    None. "ground" when it is the ground within FOOT_CM of the foot; else the file key (roads, buildings, hedges,
-    water, ...), "ground-off" for the ground at another height, "nothing" for no hit."""
+    """What a card stands on. hit: the first thing straight down over its foot, (is the ground, z cm, its file key,
+    ...), or None. "ground" when it is the ground within FOOT_CM of the foot; else the file key (roads, buildings,
+    hedges, water, ...), "ground-off" for the ground at another height, "nothing" for no hit."""
     if hit is None:
         return "nothing"
-    ground, z, key = hit
+    ground, z, key = hit[:3]
     if ground:
         return "ground" if abs(z - foot_z) <= FOOT_CM else "ground-off"
     return key
@@ -700,11 +701,11 @@ def _water_components():
         return []
 
 
-def _first_hit_down(world, x, y, z_to, ignore):
-    """(is the ground, z cm, file key) of the first thing straight down at (x, y), from RAY_TOP_CM to z_to, by an
-    object query as the graph's rays make (WorldStatic, any actor; the cards' holders ignored), or None."""
+def _first_hit_down(world, x, y, z_to, ignore, z_from=RAY_TOP_CM):
+    """(is the ground, z cm, file key, actor) of the first thing straight down at (x, y), from z_from to z_to, by an
+    object query as the graph's rays make (WorldStatic, any actor; the actors in `ignore` skipped), or None."""
     hit = unreal.SystemLibrary.line_trace_single_for_objects(
-        world, unreal.Vector(x, y, RAY_TOP_CM), unreal.Vector(x, y, z_to), [unreal.ObjectTypeQuery.ECC_WORLD_STATIC],
+        world, unreal.Vector(x, y, z_from), unreal.Vector(x, y, z_to), [unreal.ObjectTypeQuery.ECC_WORLD_STATIC],
         True, ignore, unreal.DrawDebugTrace.NONE, True)
     t = hit.to_tuple() if hit is not None else None
     if not t or not t[0]:
@@ -712,20 +713,21 @@ def _first_hit_down(world, x, y, z_to, ignore):
     actor, comp = t[9], t[10]
     mesh = comp.get_editor_property("static_mesh") if isinstance(comp, unreal.StaticMeshComponent) else None
     ground = actor is not None and GROUND_TAG in [str(tag) for tag in actor.get_editor_property("tags")]
-    return ground, t[5].z, file_key(mesh.get_path_name() if mesh else None)
+    return ground, t[5].z, file_key(mesh.get_path_name() if mesh else None), actor
 
 
 def _pcg_feet(lift_cm):
     """Every card's foot (its instance's location less the cards' lift) against the first thing straight down over it
     (_first_hit_down; the level's water solid to it meanwhile, as the importer leaves it, D159.3): {"cards", "checked"
-    (every stride-th, at most FEET_MAX), "on": {foot_on(): cards}, "card_collision": the cards' components' collision,
-    "seconds"}."""
+    (every stride-th, at most FEET_MAX), "on": {foot_on(): cards}, "over": {file key: cards on the ground with that
+    drawn within UNDER_CM under the foot (the ground through the paving: what the second ray cannot drop)},
+    "card_collision": the cards' components' collision, "seconds"}."""
     world, t0 = _world(), time.time()
     comps = _card_components()
     total = sum(c.get_instance_count() for _, c in comps)
     stride = max(1, -(-total // FEET_MAX))
     holders = list({a.get_path_name(): a for a, _ in comps}.values())
-    out = {"cards": total, "stride": stride, "checked": 0, "on": {},
+    out = {"cards": total, "stride": stride, "checked": 0, "on": {}, "over": {},
            "card_collision": sorted({str(c.get_collision_enabled()) for _, c in comps})}
     restore = _solid_water()
     try:
@@ -740,9 +742,14 @@ def _pcg_feet(lift_cm):
                     continue
                 loc = t.translation
                 foot = loc.z - lift_cm
-                what = foot_on(_first_hit_down(world, loc.x, loc.y, foot - 100.0, holders), foot)
+                hit = _first_hit_down(world, loc.x, loc.y, foot - 100.0, holders)
+                what = foot_on(hit, foot)
                 out["on"][what] = out["on"].get(what, 0) + 1
                 out["checked"] += 1
+                if what == "ground":
+                    under = _first_hit_down(world, loc.x, loc.y, foot - UNDER_CM, holders + [hit[3]], z_from=foot)
+                    if under is not None:
+                        out["over"][under[2]] = out["over"].get(under[2], 0) + 1
     finally:
         restore()
     out["seconds"] = round(time.time() - t0, 1)
@@ -770,6 +777,7 @@ def _pcg(arg):
     lib = unreal.SubobjectDataBlueprintFunctionLibrary
     added, tags = [], []
     undo_flag = []
+    water_found = [str(query_state(c)) for c in _water_components()][:3]  # as the level's build left it
     unwater = _solid_water() if info["drop_drawn"] else (lambda: None)  # the second ray stops at water (D159.3)
 
     def undo():
@@ -811,11 +819,13 @@ def _pcg(arg):
     _PCG_LAST.clear()
     _PCG_LAST.update(info, owners=len(owners), components=len(added),
                      partitioned=sum(bool(c.get_editor_property("is_component_partitioned")) for c in added),
-                     # what the importer asserts since D159.3 (TEXCOORD_0, the grass's TEXCOORD_1, lightmap UVs past it)
+                     # what the importer asserts since D159.3 (TEXCOORD_0, the grass's TEXCOORD_1, lightmap UVs past it):
+                     # (channels, lightmap UVs built into, lightmap coordinate index)
                      ground_uvs=sorted({(sms.get_num_uv_channels(mesh, 0),
+                                         sms.get_lod_build_settings(mesh, 0).get_editor_property("dst_lightmap_index"),
                                          mesh.get_editor_property("light_map_coordinate_index"))
                                         for mesh in ground_meshes.values()}),
-                     water=[str(query_state(c)) for c in _water_components()][:3])
+                     water_found=water_found, water=[str(query_state(c)) for c in _water_components()][:3])
     unreal.log(f"VUCKFIELD EXPERIMENT pcg: {_PCG_LAST}")
     return undo
 

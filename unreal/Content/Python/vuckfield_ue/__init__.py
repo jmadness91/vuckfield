@@ -549,9 +549,12 @@ def solid_to_queries_alone(comp):
 
 
 def _uv_channels(meshes):
-    """[[UV channels, lightmap coordinate index]] of each mesh's LOD0, read back (D159.3)."""
+    """[[UV channels, the channel lightmap UVs are built into, lightmap coordinate index]] of each mesh's LOD0, read
+    back (D159.3). The first counts the source mesh's own UV sets (UStaticMesh::GetNumUVChannels reads the mesh
+    description; the lightmap UVs are made only in the build's copy of it)."""
     sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    return [[sms.get_num_uv_channels(m, 0), m.get_editor_property("light_map_coordinate_index")] for m in meshes]
+    return [[sms.get_num_uv_channels(m, 0), sms.get_lod_build_settings(m, 0).get_editor_property("dst_lightmap_index"),
+             m.get_editor_property("light_map_coordinate_index")] for m in meshes]
 
 
 def _no_distance_field_lighting(placed):

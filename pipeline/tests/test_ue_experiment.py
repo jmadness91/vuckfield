@@ -305,7 +305,8 @@ def evaluate_graph(g, spots=tuple(SPOTS)):
                 if t is None:  # a failed sample skips the test: the point is kept (PCGAttributeFilter.cpp)
                     inside.append(p)
                     continue
-                assert target in p and threshold in t, f"no attribute {target!r} / {threshold!r}: the node fails"
+                if target not in p or threshold not in t:  # the engine warns and passes everything inside
+                    return points if pin == "InsideFilter" else []  # (PCGAttributeFilter.cpp): looks like grass_any
                 if op(p[target], t[threshold]):
                     inside.append(p)
             return inside if pin == "InsideFilter" else [p for p in points if p not in inside]
@@ -533,3 +534,161 @@ def test_an_experiment_pins_the_screen_percentage_as_a_check_does(experiment, tm
     ticks[0](0.0)  # no steps: the experiment finishes and writes its summary
     summary = json.loads((tmp_path / "exp" / "summary.json").read_text())
     assert summary["screen_percentage"]["r.Editor.Viewport.ScreenPercentage"] == [100.0, 100.0]
+
+
+# --- the cards' footing count (_pcg_feet, D159.3): an object query straight down over each card's foot -----------------
+
+class SceneMesh:
+    def __init__(self, path):
+        self.path = path
+
+    def get_path_name(self):
+        return self.path
+
+
+class SceneActor:
+    def __init__(self, name, ground=False):
+        self.name, self.tags = name, (["VuckfieldGround"] if ground else [])
+
+    def get_editor_property(self, name):
+        assert name == "tags"
+        return list(self.tags)
+
+    def get_path_name(self):
+        return self.name
+
+
+def scene_component(u):
+    class SceneComp(u.StaticMeshComponent):
+        """A placed mesh's component: collision as Unreal spawns it (BlockAll), or as given."""
+
+        def __init__(self, path, collision="query_and_physics", object_type="world_static", responses=None):
+            self.mesh, self.collision, self.object_type = SceneMesh(path), collision, object_type
+            self.responses = dict(responses or {"*": "block"})
+
+        def get_editor_property(self, name):
+            assert name == "static_mesh"
+            return self.mesh
+
+        def set_collision_enabled(self, v):
+            self.collision = v
+
+        def get_collision_enabled(self):
+            return self.collision
+
+        def set_collision_object_type(self, v):
+            self.object_type = v
+
+        def get_collision_object_type(self):
+            return self.object_type
+
+        def set_collision_response_to_all_channels(self, r):
+            self.responses = {"*": r}
+
+        def set_collision_response_to_channel(self, ch, r):
+            self.responses[ch] = r
+
+        def get_collision_response_to_channel(self, ch):
+            return self.responses.get(ch, self.responses["*"])
+    return SceneComp
+
+
+class Cards:
+    """The spawner's instanced component: one card per foot, lifted by LIFT."""
+
+    def __init__(self, feet, lift):
+        self.feet, self.lift = feet, lift
+
+    def get_instance_count(self):
+        return len(self.feet)
+
+    def get_instance_transform(self, i, world_space):
+        assert world_space
+        x, y, z = self.feet[i]
+        return SimpleNamespace(translation=SimpleNamespace(x=x, y=y, z=z + self.lift))
+
+    def get_collision_enabled(self):
+        return "none"
+
+
+LIFT = 2.0
+REG = "/Game/Vuckfield/Regions/West_Park"
+
+
+@pytest.fixture
+def feet(experiment, monkeypatch):
+    """A column of things at each spot, top first; an object query for WorldStatic meets a component whose collision
+    takes queries and whose object type is WorldStatic, whatever its responses (Chaos's ObjectTypeNarrowFilter)."""
+    u = experiment.unreal
+    monkeypatch.setattr(u, "StaticMeshComponent", type("StaticMeshComponent", (), {}), raising=False)
+    monkeypatch.setattr(u, "ObjectTypeQuery", SimpleNamespace(ECC_WORLD_STATIC="world_static"), raising=False)
+    Comp = scene_component(u)
+    terrain, car, roads, holder = (SceneActor("terrain", ground=True), SceneActor("car"), SceneActor("roads"),
+                                   SceneActor("cards"))
+    water = Comp(f"{REG}/water/h/StaticMeshes/water", collision="none", responses={"*": "ignore"})  # as before D159.3
+    columns = {
+        (0, 0): [(102.0, holder, Comp("/Engine/BasicShapes/Plane")), (100.0, terrain, Comp(f"{REG}/terrain/h/t"))],
+        (1, 0): [(100.0, terrain, Comp(f"{REG}/terrain/h/t")), (95.0, roads, Comp(f"{REG}/roads/h/r"))],  # through
+        (2, 0): [(150.0, car, Comp(f"{REG}/cars/h/c")), (100.0, terrain, Comp(f"{REG}/terrain/h/t"))],
+        (3, 0): [(50.0, SceneActor("water"), water), (0.0, terrain, Comp(f"{REG}/terrain/h/t"))],  # the river's bed
+        (4, 0): [(100.0, terrain, Comp(f"{REG}/terrain/h/t"))],  # a card 30 cm over the ground
+        (5, 0): [(100.0, terrain, Comp(f"{REG}/terrain/h/t")), (60.0, roads, Comp(f"{REG}/roads/h/r"))],  # deep
+    }
+    traces = []
+
+    def trace(world, start, end, types_, complex_, ignore, draw, ignore_self):
+        assert types_ == ["world_static"] and start.z > end.z and (start.x, start.y) == (end.x, end.y)
+        traces.append((start.z, end.z))
+        for z, actor, comp in columns.get((start.x, start.y), []):
+            if end.z <= z <= start.z and actor not in ignore and comp.collision in ("query", "query_and_physics") \
+                    and comp.object_type == "world_static":
+                return SimpleNamespace(to_tuple=lambda z=z, a=actor, c=comp: (
+                    True, False, 0.0, 0.0, None, SimpleNamespace(z=z), None, None, None, a, c, None))
+        return None
+    u.SystemLibrary.line_trace_single_for_objects = trace
+    monkeypatch.setattr(experiment, "_world", lambda: "world")
+    monkeypatch.setattr(experiment, "_components",
+                        lambda text: [c for col in columns.values() for _, _, c in col if text in c.mesh.path])
+    spots = [(0, 0, 100.0), (1, 0, 100.0), (2, 0, 100.0), (3, 0, 0.0), (4, 0, 130.0), (5, 0, 100.0)]
+    monkeypatch.setattr(experiment, "_card_components", lambda: [(holder, Cards(spots, LIFT))])
+    return experiment, water, traces
+
+
+def test_each_card_is_named_by_what_its_first_hit_from_above_is(feet):
+    experiment, water, _ = feet
+    out = experiment._pcg_feet(LIFT)
+    # the lawn (its own holder ignored), the ground through the paving, under a car, the river's bed (the water solid
+    # to the count as the importer leaves it), a card off the ground, the ground over deep paving
+    assert out["on"] == {"ground": 3, "cars": 1, "water": 1, "ground-off": 1}
+    assert (out["cards"], out["checked"], out["stride"]) == (6, 6, 1)
+    assert out["card_collision"] == ["none"]
+
+
+def test_a_card_on_the_ground_over_paving_within_reach_is_counted_as_over_it(feet):
+    experiment, _, traces = feet
+    out = experiment._pcg_feet(LIFT)
+    assert out["over"] == {"roads": 1}  # 5 cm under the foot; 40 cm is past UNDER_CM
+    assert (100.0, 100.0 - experiment.UNDER_CM) in traces  # from the foot down
+
+
+def test_the_count_leaves_the_water_as_it_found_it(feet):
+    experiment, water, _ = feet
+    before = experiment.query_state(water)
+    experiment._pcg_feet(LIFT)
+    assert experiment.query_state(water) == before and water.collision == "none"
+
+
+def test_a_stride_checks_every_nth_card_once_there_are_more_than_feet_max(feet, monkeypatch):
+    experiment, _, _ = feet
+    monkeypatch.setattr(experiment, "FEET_MAX", 4)
+    out = experiment._pcg_feet(LIFT)
+    assert (out["cards"], out["stride"], out["checked"]) == (6, 2, 3)
+
+
+def test_the_solid_water_undo_puts_each_water_back(feet):
+    experiment, water, _ = feet
+    before = experiment.query_state(water)
+    undo = experiment._solid_water()
+    assert experiment.query_state(water) == ("query", "world_static", "ignore", "ignore")
+    undo()
+    assert experiment.query_state(water) == before

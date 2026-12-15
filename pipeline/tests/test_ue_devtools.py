@@ -1450,14 +1450,17 @@ def test_the_tools_find_the_water_whatever_its_build_and_leave_it_so(dt, state):
     assert t._probe(x, y)[0] == "water" and _as_built(water, state)
 
 
-@pytest.mark.parametrize("fault", ["not put back", "blocks the walker"])
+@pytest.mark.parametrize("fault", ["not put back", "blocks the walker", "blocks the walker alone"])
 def test_the_selftest_fails_when_the_water_is_not_as_built_or_stops_the_walker(dt, tmp_path, monkeypatch, fault):
     devtools, u, scene, pc = dt
     water = _built_water(scene, "queries")
     if fault == "not put back":
         monkeypatch.setattr(devtools, "set_query_state", lambda comp, state: None)  # left solid to visibility
-    else:
+    elif fault == "blocks the walker":
         water.enabled, water.responses = "query_and_physics", {"*": "block"}  # as Unreal spawns it: BlockAll
+    else:  # the pawn's channel alone: every visibility trace still passes it
+        water.responses = {"*": "ignore", "pawn": "block"}
+        assert water.stops("pawn") and not water.stops("visibility")
     out = {}
     drive(devtools.selftest(u.world, out, str(tmp_path / "shots")), pc)
     failed = [c["check"] for c in out["devtools"]["checks"] if not c["ok"]]

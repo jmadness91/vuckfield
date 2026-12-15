@@ -243,12 +243,14 @@ def fake_unreal(saved_dir, fail_import=None):
             mesh.set_editor_property = set_prop
             mesh.nanite_settings = FakeSettings(enabled=True)  # as UE 5.8 imports
             # as Interchange imports: float16 UVs, a distance field at the project's scale; vertex colours if any
-            mesh.build = FakeSettings(use_full_precision_u_vs=False, distance_field_resolution_scale=1.0)
-            mesh.colours = True
-            # as Interchange imports a glb: its UV sets (the terrain's grass in TEXCOORD_1, D159.1), then the lightmap
-            # UVs it makes in the first open channel
+            # as Interchange imports a glb: its own UV sets (the terrain's grass in TEXCOORD_1, D159.1), counted from
+            # the mesh description; the lightmap UVs built into the first open channel and read from it
+            # (InterchangeStaticMeshFactory.cpp), made only in the build's copy, so not counted
             sets = 2 if MANIFEST["files"].get(key, {}).get("grass") else 1
-            mesh.uv_channels, mesh.light_map_coordinate_index = sets + 1, sets
+            mesh.build = FakeSettings(use_full_precision_u_vs=False, distance_field_resolution_scale=1.0,
+                                      dst_lightmap_index=sets)
+            mesh.colours = True
+            mesh.uv_channels = mesh.light_map_coordinate_index = sets
             mesh.get_name = lambda key=key: key  # a one-mesh glb is imported under its file's name
             mesh.get_num_triangles = lambda lod, key=key: MANIFEST["files"].get(key, {}).get("triangles", 0)
             imported[t.destination_path] = meshes_at[path] = mesh
@@ -2133,15 +2135,18 @@ def test_water_stops_the_grass_rays_and_not_the_walker_or_any_trace(tmp_path):
         assert (terrain.collision, terrain.responses) == ("query_and_physics", {"*": "block"})  # untouched
 
 
-@pytest.mark.parametrize("broken", ["collision", "object_type", "responses"])
+@pytest.mark.parametrize("broken", ["collision", "object_type", "responses", "pawn", "visibility"])
 def test_water_left_blocking_or_unqueried_fails_the_build(tmp_path, broken):
     def fault(label, actor):
         if "/water_" in label:
-            actor.static_mesh_component.ignore = (broken,)  # the engine refused that write
+            comp = actor.static_mesh_component
+            comp.ignore = ("responses" if broken in ("pawn", "visibility") else broken,)  # the engine refused it
             if broken == "object_type":
-                actor.static_mesh_component.object_type = "world_dynamic"  # a type the graph's rays do not ask for
+                comp.object_type = "world_dynamic"  # a type the graph's rays do not ask for
             if broken == "collision":
-                actor.static_mesh_component.collision = "none"  # as built before D159.3: the rays pass through
+                comp.collision = "none"  # as built before D159.3: the rays pass through
+            if broken in ("pawn", "visibility"):  # one channel left blocking: the walker stopped, or traces
+                comp.responses = {"*": "ignore", broken: "block"}
     verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]],
                                    setup=lambda ue: _placing(ue, _wading_water(MANIFEST), fault))
     assert verdict == "FAIL"
@@ -2151,20 +2156,27 @@ def test_water_left_blocking_or_unqueried_fails_the_build(tmp_path, broken):
 def test_the_terrain_reports_its_uv_channels_and_keeps_the_grass_past_the_lightmap(tmp_path):
     verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]])
     assert verdict == "PASS", report.get("summary")
-    assert report["regions"]["r0"]["uv_sets"] == {"terrain": [[3, 2]]}  # only the file with a grass channel
+    assert report["regions"]["r0"]["uv_sets"] == {"terrain": [[2, 2, 2]]}  # only the file with a grass channel
 
 
-def test_a_terrain_lit_from_its_grass_channel_fails_the_build(tmp_path):
+@pytest.mark.parametrize("prop, want", [
+    ("light_map_coordinate_index", [[2, 2, 1]]),  # lit from the grass
+    ("dst_lightmap_index", [[2, 1, 2]]),          # lightmap UVs built over the grass
+])
+def test_a_terrain_lit_from_its_grass_channel_fails_the_build(tmp_path, prop, want):
     def setup(ue):
         imp = ue._import_glb
 
-        def reimported(path, dest):  # a reimport keeps the old lightmap index (InterchangeStaticMeshFactory.cpp)
+        def reimported(path, dest):  # a reimport keeps the old settings (InterchangeStaticMeshFactory.cpp)
             meshes = imp(path, dest)
             if dest.endswith("/terrain"):
                 for mesh in meshes:
-                    mesh.light_map_coordinate_index = 1
+                    if prop == "dst_lightmap_index":
+                        mesh.build.props[prop] = 1
+                    else:
+                        setattr(mesh, prop, 1)
             return meshes
         ue._import_glb = reimported
     verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]], setup=setup)
     assert verdict == "FAIL"
-    assert report["regions"]["r0"]["uv_sets"] == {"terrain": [[3, 1]]}
+    assert report["regions"]["r0"]["uv_sets"] == {"terrain": want}

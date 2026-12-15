@@ -272,15 +272,19 @@ def test_a_file_that_collides_is_not_asked_to_be_solid_to_queries_alone():
 
 
 @pytest.mark.parametrize("attribute, meshes, ok", [
-    ("TEXCOORD_1", [[3, 2]], True),            # TEXCOORD_0, the grass, the lightmap UVs Interchange makes in channel 2
-    ("TEXCOORD_1", [[3, 2], [3, 2]], True),
-    ("TEXCOORD_1", [[3, 1]], False),           # a reimport keeps the old lightmap index: lit from the grass
-    ("TEXCOORD_1", [[2, 1]], False),           # the grass channel dropped, the lightmap UVs in its place
-    ("TEXCOORD_1", [[3, 2], [3, 1]], False),   # one mesh of several
-    ("TEXCOORD_1", [[4, 3]], False),           # a channel the glb does not have
-    ("TEXCOORD_2", [[4, 3]], True),
-    ("TEXCOORD_2", [[3, 2]], False),
-    ("COLOR_0", [[3, 2]], False),              # not a UV set: no channel to keep
+    # [channels of the mesh's own, lightmap UVs built into, lightmap coordinate index]
+    ("TEXCOORD_1", [[2, 2, 2]], True),             # TEXCOORD_0, the grass; lightmap UVs built into channel 2
+    ("TEXCOORD_1", [[2, 2, 2], [2, 2, 2]], True),
+    ("TEXCOORD_1", [[2, 2, 1]], False),            # a reimport keeps the old lightmap index: lit from the grass
+    ("TEXCOORD_1", [[2, 1, 2]], False),            # lightmap UVs built over the grass
+    ("TEXCOORD_1", [[1, 1, 1]], False),            # the grass channel dropped, the lightmap UVs in its place
+    ("TEXCOORD_1", [[2, 2, 2], [2, 2, 1]], False),  # one mesh of several
+    ("TEXCOORD_1", [[3, 2, 2]], False),            # a channel the glb does not have
+    ("TEXCOORD_1", [[3, 3, 3]], False),
+    ("TEXCOORD_2", [[3, 3, 3]], True),
+    ("TEXCOORD_2", [[2, 2, 2]], False),
+    ("COLOR_0", [[2, 2, 2]], False),               # not a UV set: no channel to keep
+    ("COLOR_0", [[1, 1, 1]], False),               # nor channel 0
     ("TEXCOORD_1", [], False),
 ])
 def test_the_terrain_keeps_its_grass_channel_past_the_lightmap_uvs(attribute, meshes, ok):
@@ -293,7 +297,7 @@ def test_the_terrain_keeps_its_grass_channel_past_the_lightmap_uvs(attribute, me
 def test_a_grass_channel_unreported_is_not_a_pass():
     assert MANIFEST["files"]["terrain"]["grass"]["attribute"] == "TEXCOORD_1"  # the fixture carries D159.1's channel
     assert _check(_evaluate(MANIFEST, uv_sets={}), "the grass's UV channel kept") is False
-    assert _check(_evaluate(MANIFEST, uv_sets={"roads": [[3, 2]]}), "the grass's UV channel kept") is False
+    assert _check(_evaluate(MANIFEST, uv_sets={"roads": [[2, 2, 2]]}), "the grass's UV channel kept") is False
 
 
 def test_files_without_grass_need_no_uv_report():
