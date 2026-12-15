@@ -2180,3 +2180,59 @@ def test_a_terrain_lit_from_its_grass_channel_fails_the_build(tmp_path, prop, wa
     verdict, report, _ = run_world(tmp_path, [[0.0, 0.0, 0.0]], setup=setup)
     assert verdict == "FAIL"
     assert report["regions"]["r0"]["uv_sets"] == {"terrain": want}
+
+
+def _instancing(tmp_path, fail=None):
+    """vuckfield_ue under a fake unreal whose actors take an instanced mesh component as the editor adds one
+    (SubobjectDataSubsystem); returns (ue, the components made)."""
+    u = fake_unreal(tmp_path)
+    made = []
+
+    class Ism:
+        def __init__(self):  # as the editor adds one: BlockAll, in the distance fields
+            self.props, self.collision, self.mesh = {"affect_distance_field_lighting": True}, "query_and_physics", None
+
+        def set_static_mesh(self, mesh):
+            self.mesh = mesh
+
+        def set_collision_enabled(self, value):
+            self.collision = value
+
+        def set_editor_property(self, name, value):
+            self.props[name] = value
+
+        def get_editor_property(self, name):
+            return self.props[name]
+
+    def add(params):
+        assert (params.parent_handle, params.new_class) == ("root", "ism")
+        if fail:
+            return "handle", fail
+        made.append(Ism())
+        return "handle", ""
+    u.SubobjectDataSubsystem, u.InstancedStaticMeshComponent = "sds", "ism"
+    u.get_engine_subsystem = lambda cls: types.SimpleNamespace(
+        k2_gather_subobject_data_for_instance=lambda holder: ["root"], add_new_subobject=add)
+    u.SubobjectDataBlueprintFunctionLibrary = types.SimpleNamespace(
+        get_data=lambda handle: handle, get_object=lambda data: made[-1] if made else None)
+    u.AddNewSubobjectParams = lambda **kw: types.SimpleNamespace(**kw)
+    return _import_ue(u), made
+
+
+@pytest.mark.parametrize("collide, collision, in_distance_fields", [
+    (True, "query_and_physics", True),  # a trunk, a car's body: blocks like everything else
+    (False, "none", False),             # a crown of cards, a tyre: the walker passes; no opaque blob for Lumen
+])
+def test_an_instanced_mesh_collides_and_stands_in_the_distance_fields_only_when_asked(
+        tmp_path, collide, collision, in_distance_fields):
+    ue, made = _instancing(tmp_path)
+    comp = ue._instanced("holder", "mesh", collide)
+    assert made == [comp] and comp.mesh == "mesh"
+    assert comp.collision == collision
+    assert comp.get_editor_property("affect_distance_field_lighting") is in_distance_fields
+
+
+def test_an_instanced_mesh_the_editor_will_not_add_is_an_error(tmp_path):
+    ue, _ = _instancing(tmp_path, fail="no such class")
+    with pytest.raises(RuntimeError, match="no such class"):
+        ue._instanced("holder", "mesh", True)
