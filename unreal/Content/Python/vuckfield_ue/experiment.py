@@ -2,7 +2,8 @@
 
 Lesson 2026-12-07: one full build per lighting guess costs 25 minutes; variants shot in one level cost minutes,
 and before/after pairs from the same frame are what a fix is judged on. Started by unreal/Scripts/experiment.ps1,
-which writes the spec; nothing is rebuilt or saved, only screenshots and a summary are written.
+which writes the spec; nothing is rebuilt or saved, only screenshots and a summary are written (but for -Reload,
+#185, which saves the region level it tests).
 
 A variant is ops joined by '+', each undone before the next variant:
   base                   the level as built
@@ -45,9 +46,10 @@ import traceback
 
 import unreal
 
-from . import _asset_name, _load_manifest, _regions_build_dir, _world_manifest, materials, water, world_level_path
+from . import (_asset_name, _load_manifest, _regions_build_dir, _world_manifest, materials, query_state,
+               set_query_state, solid_to_queries, solid_to_queries_alone, water, world_level_path)
 from . import devtools
-from .automation import (SHOT_RES, SHOT_TIMEOUT_S, _after, _level, _out_dir, _walk_level, _written,
+from .automation import (QUIET_LEVEL, SHOT_RES, SHOT_TIMEOUT_S, _after, _level, _out_dir, _walk_level, _written,
                          pin_screen_percentage)
 
 SETTLE_S = 8.0  # Lumen re-converges over a few seconds after lighting or visibility changes
@@ -318,18 +320,83 @@ def material_stats(mat):
 
 
 # #159's prototype: grass generated at runtime near the viewer. The graph (World Ray Hit Query -> Surface Sampler ->
-# Transform Points -> Static Mesh Spawner) is built in memory under MATERIAL_ROOT and never saved; rays hit only actors
-# tagged GROUND_TAG (the terrain the op names), so roofs and bridges catch none. Not yet: zero density on roads and
-# paving (the land-cover channel #159 proposes), so tufts also stand under the road surfaces.
+# [Filter Attribute Elements] -> Transform Points -> Static Mesh Spawner) is built in memory under MATERIAL_ROOT and
+# never saved; its first rays hit only actors tagged GROUND_TAG (the terrain the op names), so roofs and bridges catch
+# none. D159.3 (option b): a second ray over each point, with no tag filter, keeps the point only when its first hit is
+# the ground it was sampled on, so nothing drawn with collision over the ground (a path, a step, a car, a wall, a hedge)
+# grows grass. Not yet: the density from the terrain's TEXCOORD_1 (D159.1), so the cards are even over the open ground.
 GROUND_TAG = "VuckfieldGround"
 CARD_MESH = "/Engine/BasicShapes/Plane"  # 1 m square, facing up, centred: a stand-in tuft card
 PCG_PRESETS = {
-    # name: points per square metre, card (width, height) m, instances culled past cull_m, material (MATERIALS)
-    "grass": {"per_m2": 4.0, "card_m": (0.15, 0.3), "cull_m": 60.0, "material": "grass_card"},
-    "grass_dense": {"per_m2": 16.0, "card_m": (0.15, 0.3), "cull_m": 60.0, "material": "grass_card"},
+    # name: points per square metre, card (width, height) m, instances culled past cull_m, material (MATERIALS),
+    # drop_drawn: the second ray (D159.3) on
+    "grass": {"per_m2": 4.0, "card_m": (0.15, 0.3), "cull_m": 60.0, "material": "grass_card", "drop_drawn": True},
+    "grass_dense": {"per_m2": 16.0, "card_m": (0.15, 0.3), "cull_m": 60.0, "material": "grass_card",
+                    "drop_drawn": True},
+    # the prototype's graph, without the second ray: what (b) drops, counted against "grass"
+    "grass_any": {"per_m2": 4.0, "card_m": (0.15, 0.3), "cull_m": 60.0, "material": "grass_card", "drop_drawn": False},
 }
+# The graph's rays: straight down over each point from RAY_TOP_CM, RAY_LENGTH_CM long, in level cm (z is metres above
+# Ordnance Datum x 100, D2; the town lies at about 20-100 m OD). Not the default (the owner's bounds, top to bottom):
+# its top is the terrain's own highest point, below a roof or a crown on the town's highest ground.
+RAY_TOP_CM = 50000.0
+RAY_LENGTH_CM = 60000.0
+# Both rays name the actor each hit (the hit's ActorReference attribute, PCGWorldQueryHelpers): a point is kept when
+# its unfiltered ray's first hit is the actor its ground ray hit. A filter, not a comparison of heights: the two rays
+# run through points a float's width apart, so on a slope their heights differ in the last bits.
+HIT_ACTOR = "ActorReference"
+FILTER_PINS = {"in": "In", "filter": "Filter", "kept": "InsideFilter"}  # PCGAttributeFilter.h, PCGCommon.cpp
+
+
+def ray_query(tag=None):
+    """One of the graph's two rays as {query property: value} (PCGWorldRayHitQueryParams): down from RAY_TOP_CM, never
+    stopped by the graph's own cards, each hit naming its actor; tag: only actors carrying it are hit (the ground)."""
+    q = {"override_default_params": True, "ray_origin": (0.0, 0.0, RAY_TOP_CM), "ray_direction": (0.0, 0.0, -1.0),
+         "ray_length": RAY_LENGTH_CM, "ignore_pcg_hits": True, "get_reference_to_actor_hit": True,
+         "actor_tag_filter": "REQUIRE" if tag else "NONE"}
+    if tag:
+        q["actor_tags_list"] = tag
+    return q
+
+
+def graph_edges(drop_drawn):
+    """The graph's edges, (from node, its pin, to node, its pin), by node name: ground (the tagged ray), sample, drawn
+    (the untagged ray), keep (the filter), cards, spawn."""
+    if not drop_drawn:
+        return [("ground", "Out", "sample", "Surface"), ("sample", "Out", "cards", "In"), ("cards", "Out", "spawn", "In")]
+    return [("ground", "Out", "sample", "Surface"), ("sample", "Out", "keep", FILTER_PINS["in"]),
+            ("drawn", "Out", "keep", FILTER_PINS["filter"]), ("keep", FILTER_PINS["kept"], "cards", "In"),
+            ("cards", "Out", "spawn", "In")]
 PCG_STABLE_S = 2.0  # generation is done when the instance count has not changed for this long...
 PCG_TIMEOUT_S = 90.0  # ...or after this (recorded as timed out)
+
+
+FEET_MAX = 100000  # cards whose foot a shot checks, spread evenly over all of them (16 a m² spawns ~370,000)
+FOOT_CM = 5.0  # a card stands on the ground when the first hit straight down over it is the ground within this
+UNDER_CM = 30.0  # ...and over what is drawn when that lies within this under its foot (the ground through the paving)
+
+
+def foot_on(hit, foot_z):
+    """What a card stands on. hit: the first thing straight down over its foot, (is the ground, z cm, its file key,
+    ...), or None. "ground" when it is the ground within FOOT_CM of the foot; else the file key (roads, buildings,
+    hedges, water, ...), "ground-off" for the ground at another height, "nothing" for no hit."""
+    if hit is None:
+        return "nothing"
+    ground, z, key = hit[:3]
+    if ground:
+        return "ground" if abs(z - foot_z) <= FOOT_CM else "ground-off"
+    return key
+
+
+def file_key(mesh_path):
+    """The region file a mesh was imported from, by its asset path (`/Game/Vuckfield/Regions/<region>/<key>/<hash>/
+    ...`: roads, buildings, hedges, ...), "surround" for the world's surround, else the path's last part."""
+    found = re.search(r"/Regions/[^/]+/([^/]+)/", mesh_path or "")
+    if found:
+        return found.group(1)
+    if "/World/surround" in (mesh_path or ""):
+        return "surround"
+    return (mesh_path or "?").rsplit("/", 1)[-1].split(".")[0]
 
 
 def card_ranges(card_m, jitter=0.25):
@@ -529,10 +596,30 @@ def _set(obj, **props):
         obj.set_editor_property(k, v)
 
 
+def _ray(node_settings, tag=None):
+    """Set a World Ray Hit Query node's query to ray_query(tag)."""
+    m = unreal
+    q = node_settings.get_editor_property("query_params")  # a copy: edit it, then set it back
+    for k, v in ray_query(tag).items():
+        if k == "actor_tag_filter":
+            v = getattr(m.PCGWorldQueryFilter, v)
+        elif isinstance(v, tuple):
+            v = m.Vector(*v)
+        q.set_editor_property(k, v)
+    node_settings.set_editor_property("query_params", q)
+
+
+def _selector(name):
+    s = unreal.PCGAttributePropertyInputSelector()
+    s.set_attribute_name(name)
+    return s
+
+
 def _pcg_graph(name):
-    """PCG_PRESETS[name] as a graph in memory (never saved): ray hits on GROUND_TAG -> surface points -> stood-up
-    cards -> instances. Hierarchical, on the 32 m grid, so it generates per cell within the graph's default runtime
-    radius (twice the grid: 64 m) of a generation source. Returns (graph, info)."""
+    """PCG_PRESETS[name] as a graph in memory (never saved): ray hits on GROUND_TAG -> surface points -> (with
+    drop_drawn) only those whose unfiltered ray first hits that ground -> stood-up cards -> instances that nothing
+    collides with. Hierarchical, on the 32 m grid, so it generates per cell within the graph's default runtime radius
+    (twice the grid: 64 m) of a generation source. Returns (graph, info)."""
     if name in _PCG:
         return _PCG[name]
     p, m = PCG_PRESETS[name], unreal
@@ -547,33 +634,40 @@ def _pcg_graph(name):
         g = unreal.AssetToolsHelpers.get_asset_tools().create_asset(f"PCG_{name}", MATERIAL_ROOT, m.PCGGraph,
                                                                     m.PCGGraphFactory())
     _set(g, use_hierarchical_generation=True, hi_gen_grid_size=m.PCGHiGenGrid.GRID32)
-    hit_node, hit = g.add_node_of_type(m.PCGWorldRayHitSettings)
-    q = hit.get_editor_property("query_params")  # a copy: edit it, then set it back
-    _set(q, actor_tag_filter=m.PCGWorldQueryFilter.REQUIRE, actor_tags_list=GROUND_TAG, ignore_pcg_hits=True)
-    hit.set_editor_property("query_params", q)  # default rays: down the owner's bounds
-    sample_node, sample = g.add_node_of_type(m.PCGSurfaceSamplerSettings)
+    nodes = {}
+    nodes["ground"], ground = g.add_node_of_type(m.PCGWorldRayHitSettings)
+    _ray(ground, GROUND_TAG)
+    nodes["sample"], sample = g.add_node_of_type(m.PCGSurfaceSamplerSettings)
     extent = sampler_extent_cm(p["per_m2"])
     _set(sample, points_per_squared_meter=p["per_m2"], point_extents=m.Vector(extent, extent, extent), looseness=1.0)
-    cards_node, cards = g.add_node_of_type(m.PCGTransformPointsSettings)
+    if p["drop_drawn"]:
+        nodes["drawn"], drawn = g.add_node_of_type(m.PCGWorldRayHitSettings)
+        _ray(drawn)
+        nodes["keep"], keep = g.add_node_of_type(m.PCGAttributeFilteringSettings)
+        _set(keep, operator=m.PCGAttributeFilterOperator.EQUAL, target_attribute=_selector(HIT_ACTOR),
+             use_constant_threshold=False, threshold_attribute=_selector(HIT_ACTOR), use_spatial_query=True)
+    nodes["cards"], cards = g.add_node_of_type(m.PCGTransformPointsSettings)
     r = card_ranges(p["card_m"])
     _set(cards, absolute_rotation=True, absolute_scale=True, absolute_offset=True, uniform_scale=False,
          rotation_min=m.Rotator(**r["rotation_min"]), rotation_max=m.Rotator(**r["rotation_max"]),
          scale_min=m.Vector(*r["scale_min"]), scale_max=m.Vector(*r["scale_max"]),
          offset_min=m.Vector(*r["offset_min"]), offset_max=m.Vector(*r["offset_max"]))
-    spawn_node, spawn = g.add_node_of_type(m.PCGStaticMeshSpawnerSettings)
+    nodes["spawn"], spawn = g.add_node_of_type(m.PCGStaticMeshSpawnerSettings)
     mesh = unreal.load_asset(CARD_MESH)
     d = m.PCGSoftISMComponentDescriptor()
+    body = d.get_editor_property("body_instance")  # the walker and every trace pass through grass
+    _set(body, collision_profile_name="NoCollision", collision_enabled=m.CollisionEnabled.NO_COLLISION)
     _set(d, static_mesh=mesh, override_materials=[_material(p["material"])], cast_shadow=False,
-         instance_end_cull_distance=int(p["cull_m"] * 100))
+         instance_end_cull_distance=int(p["cull_m"] * 100), use_default_collision=False, body_instance=body)
     entry = m.PCGMeshSelectorWeightedEntry(weight=1)
     entry.set_editor_property("descriptor", d)
     spawn.get_editor_property("mesh_selector_parameters").set_editor_property("mesh_entries", [entry])
-    g.add_edge(hit_node, "Out", sample_node, "Surface")
-    g.add_edge(sample_node, "Out", cards_node, "In")
-    g.add_edge(cards_node, "Out", spawn_node, "In")
+    want = graph_edges(p["drop_drawn"])
+    for a, out_pin, b, in_pin in want:
+        g.add_edge(nodes[a], out_pin, nodes[b], in_pin)
     edges = len(g.get_all_edges())  # add_edge returns its target even when a pin name is wrong (it only logs)
-    if edges != 3:
-        raise RuntimeError(f"PCG_{name}: {edges} of 3 edges connected")
+    if edges != len(want):
+        raise RuntimeError(f"PCG_{name}: {edges} of {len(want)} edges connected")
     g.force_notification_for_editor()
     info = {"preset": name, **p, "graph": g.get_path_name(), "edges": edges, "card": r, "extent_cm": extent,
             "grid": str(g.get_editor_property("hi_gen_grid_size"))}
@@ -581,17 +675,169 @@ def _pcg_graph(name):
     return _PCG[name]
 
 
-def _pcg_instances():
-    """Instances of the stand-in card in the level (the spawner's instanced components, on the runtime partition
-    actors), and how many partition actors hold them."""
-    n, holders = 0, set()
+def _card_components():
+    """[(holder actor, instanced component)] of the stand-in card in the level (the spawner's, on the runtime partition
+    actors)."""
+    out = []
     for a in unreal.GameplayStatics.get_all_actors_of_class(_world(), unreal.Actor):
         for c in a.get_components_by_class(unreal.InstancedStaticMeshComponent):
             mesh = c.get_editor_property("static_mesh")
             if mesh is not None and mesh.get_path_name().startswith(CARD_MESH):
-                n += c.get_instance_count()
-                holders.add(a.get_path_name())
-    return n, len(holders)
+                out.append((a, c))
+    return out
+
+
+def _pcg_instances():
+    """Instances of the stand-in card in the level, and how many partition actors hold them."""
+    comps = _card_components()
+    return sum(c.get_instance_count() for _, c in comps), len({a.get_path_name() for a, _ in comps})
+
+
+def _water_components():
+    """The level's water (the files the manifest draws without collision for the walker: their meshes' paths hold
+    /water/), [] if it has none."""
+    try:
+        return _components("/water/")
+    except RuntimeError:
+        return []
+
+
+def _collision_read(comp):
+    """What a component's collision reads: its owner's label, query_state, use_default_collision, the profile."""
+    return {"actor": comp.get_owner().get_actor_label(), "state": str(query_state(comp)),
+            "use_default_collision": comp.get_editor_property("use_default_collision"),
+            "profile": str(comp.get_collision_profile_name()), "solid_to_queries_alone": solid_to_queries_alone(comp)}
+
+
+def _reload(path, control, summary):
+    """#185: does a collision the importer sets survive the level's save and load? Reads the water as the level loads,
+    sets it as the importer does (solid_to_queries) and a control mesh (the first whose path holds `control`) as the
+    importer did before (NO_COLLISION alone, its mesh's profile kept), saves the level, loads the quiet level, then the
+    level again, and reads both again: in the editor's world, and in Play's (what the walker meets). PASS: the water
+    solid to queries alone after the load and in Play; the control is evidence either way (summary "reload").
+    The level is saved: a region level, which a -Quick or -Full builds again (a -Changed carries over an unchanged
+    region's level, check_plan.py: so run it on a level the next check rebuilds, or know it carries this save)."""
+    les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+    rec = summary["reload"] = {}
+
+    def load(level):
+        if not les.load_level(level):
+            raise RuntimeError(f"could not load {level}")
+
+    def read(tag, comps):
+        rec[tag] = [_collision_read(c) for c in comps]
+        unreal.log(f"VUCKFIELD EXPERIMENT reload {tag}: {rec[tag]}")
+
+    load(path)
+    yield _after(3.0)
+    label = _components(control)[0].get_owner().get_actor_label()
+    read("water loaded", _water_components())
+    read("control loaded", [_actor(label).static_mesh_component])
+    for c in _water_components():
+        solid_to_queries(c)
+    _actor(label).static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    read("water set", _water_components())
+    read("control set", [_actor(label).static_mesh_component])
+    if not les.save_current_level():
+        raise RuntimeError(f"could not save {path}")
+    load(QUIET_LEVEL)
+    yield _after(2.0)
+    unreal.SystemLibrary.collect_garbage()
+    yield _after(1.0)
+    load(path)
+    yield _after(3.0)
+    read("water reloaded", _water_components())
+    read("control reloaded", [_actor(label).static_mesh_component])
+    les.editor_request_begin_play()
+    deadline = time.time() + 60
+    yield lambda: (les.is_in_play_in_editor() and ues.get_game_world() is not None) or time.time() > deadline
+    world = ues.get_game_world() if les.is_in_play_in_editor() else None
+    try:
+        if world is None:
+            rec["play"] = "no Play world after 60 s"
+        else:
+            yield _after(2.0)
+            comps = [a.static_mesh_component for a in unreal.GameplayStatics.get_all_actors_of_class(
+                world, unreal.StaticMeshActor)]
+            played = [c for c in comps if c.get_editor_property("static_mesh") is not None
+                      and "/water/" in c.get_editor_property("static_mesh").get_path_name()]
+            read("water in Play", played)
+            read("control in Play", [c for c in comps if c.get_owner().get_actor_label() == label])
+    finally:
+        les.editor_request_end_play()
+    yield lambda: not les.is_in_play_in_editor()
+    yield _after(1.0)
+    waters = [rec.get(t) for t in ("water reloaded", "water in Play")]
+    rec["ok"] = all(isinstance(w, list) and w and all(r["solid_to_queries_alone"] for r in w) for w in waters)
+    summary["shots"].append({"view": "reload", "index": 0, "variant": "reload", "file": None, "ok": rec["ok"]})
+
+
+def _first_hit_down(world, x, y, z_to, ignore, z_from=RAY_TOP_CM):
+    """(is the ground, z cm, file key, actor) of the first thing straight down at (x, y), from z_from to z_to, by an
+    object query as the graph's rays make (WorldStatic, any actor; the actors in `ignore` skipped), or None."""
+    hit = unreal.SystemLibrary.line_trace_single_for_objects(
+        world, unreal.Vector(x, y, z_from), unreal.Vector(x, y, z_to), [unreal.ObjectTypeQuery.ECC_WORLD_STATIC],
+        True, ignore, unreal.DrawDebugTrace.NONE, True)
+    t = hit.to_tuple() if hit is not None else None
+    if not t or not t[0]:
+        return None
+    actor, comp = t[9], t[10]
+    mesh = comp.get_editor_property("static_mesh") if isinstance(comp, unreal.StaticMeshComponent) else None
+    ground = actor is not None and GROUND_TAG in [str(tag) for tag in actor.get_editor_property("tags")]
+    return ground, t[5].z, file_key(mesh.get_path_name() if mesh else None), actor
+
+
+def _pcg_feet(lift_cm):
+    """Every card's foot (its instance's location less the cards' lift) against the first thing straight down over it
+    (_first_hit_down; the level's water solid to it meanwhile, as the importer leaves it, D159.3): {"cards", "checked"
+    (every stride-th, at most FEET_MAX), "on": {foot_on(): cards}, "over": {file key: cards on the ground with that
+    drawn within UNDER_CM under the foot (the ground through the paving: what the second ray cannot drop)},
+    "card_collision": the cards' components' collision, "seconds"}."""
+    world, t0 = _world(), time.time()
+    comps = _card_components()
+    total = sum(c.get_instance_count() for _, c in comps)
+    stride = max(1, -(-total // FEET_MAX))
+    holders = list({a.get_path_name(): a for a, _ in comps}.values())
+    out = {"cards": total, "stride": stride, "checked": 0, "on": {}, "over": {},
+           "card_collision": sorted({str(c.get_collision_enabled()) for _, c in comps})}
+    restore = _solid_water()
+    try:
+        k = 0
+        for _, c in comps:
+            for i in range(c.get_instance_count()):
+                k += 1
+                if k % stride:
+                    continue
+                t = c.get_instance_transform(i, True)
+                if t is None:
+                    continue
+                loc = t.translation
+                foot = loc.z - lift_cm
+                hit = _first_hit_down(world, loc.x, loc.y, foot - 100.0, holders)
+                what = foot_on(hit, foot)
+                out["on"][what] = out["on"].get(what, 0) + 1
+                out["checked"] += 1
+                if what == "ground":
+                    under = _first_hit_down(world, loc.x, loc.y, foot - UNDER_CM, holders + [hit[3]], z_from=foot)
+                    if under is not None and not under[0]:  # another ground (a neighbour's terrain) is not drawn
+                        out["over"][under[2]] = out["over"].get(under[2], 0) + 1
+    finally:
+        restore()
+    out["seconds"] = round(time.time() - t0, 1)
+    return out
+
+
+def _solid_water():
+    """The level's water solid to object queries alone, as the importer leaves it since D159.3 (a level built before
+    loads it BlockAll, its mesh's profile, #185); returns the undo, which puts back what query_state reads (collision,
+    object type, the visibility and pawn responses). Other channels stay ignored: harmless in an experiment, which
+    saves nothing, and exactly as found on a level built since. The mesh's own profile (use_default_collision) is put
+    back last, as found."""
+    old = [(c, query_state(c), c.get_editor_property("use_default_collision")) for c in _water_components()]
+    for c, _, _ in old:
+        solid_to_queries(c)
+    return lambda: [(set_query_state(c, s), c.set_editor_property("use_default_collision", d)) for c, s, d in old]
 
 
 def _pcg(arg):
@@ -606,6 +852,8 @@ def _pcg(arg):
     lib = unreal.SubobjectDataBlueprintFunctionLibrary
     added, tags = [], []
     undo_flag = []
+    water_found = [str(query_state(c)) for c in _water_components()][:3]  # as the level's build left it
+    unwater = _solid_water() if info["drop_drawn"] else (lambda: None)  # the second ray stops at water (D159.3)
 
     def undo():
         for comp in added:
@@ -615,6 +863,8 @@ def _pcg(arg):
             actor.set_editor_property("tags", old)
         for wa, old in undo_flag:
             wa.set_editor_property("treat_editor_viewport_as_generation_source", old)
+        unwater()
+        unreal.log(f"VUCKFIELD EXPERIMENT pcg undone, water: {[str(query_state(c)) for c in _water_components()][:3]}")
     try:
         for actor in owners.values():
             old = list(actor.get_editor_property("tags"))
@@ -639,9 +889,19 @@ def _pcg(arg):
     except Exception:
         undo()
         raise
+    sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    ground_meshes = {c.get_editor_property("static_mesh").get_path_name(): c.get_editor_property("static_mesh")
+                     for c in _components(text)}
     _PCG_LAST.clear()
     _PCG_LAST.update(info, owners=len(owners), components=len(added),
-                     partitioned=sum(bool(c.get_editor_property("is_component_partitioned")) for c in added))
+                     partitioned=sum(bool(c.get_editor_property("is_component_partitioned")) for c in added),
+                     # what the importer asserts since D159.3 (TEXCOORD_0, the grass's TEXCOORD_1, lightmap UVs past it):
+                     # (channels, lightmap UVs built into, lightmap coordinate index)
+                     ground_uvs=sorted({(sms.get_num_uv_channels(mesh, 0),
+                                         sms.get_lod_build_settings(mesh, 0).get_editor_property("dst_lightmap_index"),
+                                         mesh.get_editor_property("light_map_coordinate_index"))
+                                        for mesh in ground_meshes.values()}),
+                     water_found=water_found, water=[str(query_state(c)) for c in _water_components()][:3])
     unreal.log(f"VUCKFIELD EXPERIMENT pcg: {_PCG_LAST}")
     return undo
 
@@ -829,6 +1089,9 @@ def _steps(spec, summary):
     os.makedirs(out_dir, exist_ok=True)
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     yield lambda: not registry.is_loading_assets()
+    if spec.get("reload"):  # #185: a collision the importer sets, through the level's save and load, and in Play
+        yield from _reload(path, spec["reload"], summary)
+        return
     if spec.get("play"):  # #168: Play the world level and run the checks' test of the testing tools, its shots kept here
         devtools.suppress("experiment")
         rec = summary["play"] = {}
@@ -904,6 +1167,12 @@ def _steps(spec, summary):
                 got = {}
                 yield _written(file, since, got)
                 found = got["file"]
+                if "pcg" in rec:  # after the shot, so its frames are not this count's
+                    try:
+                        rec["feet"] = _pcg_feet(rec["pcg"]["card"]["offset_min"][2])
+                    except Exception as exc:  # noqa: BLE001 - the shot still answers; the count says why it is missing
+                        rec["feet"] = {"error": f"{type(exc).__name__}: {exc}"}
+                    unreal.log(f"VUCKFIELD EXPERIMENT {vid} [{i}] {name} feet: {rec['feet']}")
                 summary["shots"].append({**rec, "file": found, "ok": found is not None})
                 unreal.log(f"VUCKFIELD EXPERIMENT {vid} [{i}] {name}: {found or 'MISSING'} ({rec['settle_frames']} "
                            f"frames in {settle} s{'; ' + str(rec['pcg_instances']) + ' instances' if 'pcg' in rec else ''})")

@@ -27,7 +27,9 @@ def load(name, path):
 parked = load("parked", UE / "parked.py")
 verify = load("ue_verify_parked", UE / "verify.py")
 MATERIALS = load("ue_materials_parked", UE / "materials.py")
-BODIES = [{"name": b[0], "length_m": b[1], "width_m": b[2], "height_m": b[3]} for b in pipeline_cars.BODIES]
+BODIES = [{"name": b[0], "length_m": b[1], "width_m": b[2], "height_m": b[3], "half_wheelbase_m": b[5],
+           "half_track_m": b[6]} for b in pipeline_cars.BODIES]  # as the manifest's cars.bodies (D157.6)
+OLD_BODIES = [{k: v for k, v in b.items() if not k.startswith("half_")} for b in BODIES]  # a build before D157.6
 PALETTE = [{"name": p[0], "srgb": list(p[1])} for p in pipeline_cars.PALETTE]
 FIELDS = ["x_cm", "y_cm", "ground_z_cm", "yaw_deg", "body", "colour", "where"]
 
@@ -40,6 +42,37 @@ def body_index(name):
 def test_every_body_the_pipeline_makes_has_its_own_profile():
     """cars.py's BODIES and PROFILES name the same shapes: a new body there needs its belt line and cabin here."""
     assert {b["name"] for b in BODIES} == set(parked.PROFILES)
+
+
+def _tyres(body):
+    return sorted((round(c[0], 9), round(c[1], 9)) for kind, c, _ in parked.parts(body) if kind == "tyre")
+
+
+def _four(along, across):
+    return sorted((round(sx * along, 9), round(sy * across, 9)) for sx in (1, -1) for sy in (1, -1))
+
+
+@pytest.mark.parametrize("body", BODIES, ids=lambda b: b["name"])
+def test_the_tyres_stand_at_the_manifests_wheel_points(body):
+    """D157.6: each tyre's middle at a wheel point the manifest publishes (half the wheelbase along, half the track
+    across), where buildings read the wheel plane the car stands on."""
+    assert _tyres(body) == _four(body["half_wheelbase_m"], body["half_track_m"])
+    odd = {**body, "half_wheelbase_m": 1.0, "half_track_m": 0.5}  # read from the body, not made again here
+    assert _tyres(odd) == _four(1.0, 0.5)
+
+
+@pytest.mark.parametrize("body", OLD_BODIES, ids=lambda b: b["name"])
+def test_a_build_before_the_wheel_points_stands_its_tyres_at_the_profiles_axles(body):
+    p, W = parked.PROFILES[body["name"]], body["width_m"]
+    assert _tyres(body) == _four(p["axle"] * body["length_m"], W / 2 + parked.TYRE_PROUD_M - parked.TYRE_W_M / 2)
+
+
+def test_the_wheel_points_move_the_tyres_from_the_profiles_axles_by_millimetres():
+    """The importer's axle shares were within 6 mm of the wheel points (buildings' test, D157.6): the tyres move along
+    the car by no more, and not across."""
+    for new, old in zip(BODIES, OLD_BODIES):
+        moved = [(abs(a[0] - b[0]), abs(a[1] - b[1])) for a, b in zip(_tyres(new), _tyres(old))]
+        assert max(m[0] for m in moved) <= 0.006 and max(m[1] for m in moved) == pytest.approx(0.0, abs=1e-9), new
 
 
 @pytest.mark.parametrize("body", BODIES + [{"name": "a-new-body", "length_m": 4.2, "width_m": 1.8, "height_m": 1.5}],
@@ -471,8 +504,9 @@ def built_cars():
 def test_built_cars_stand_their_tyres_on_the_ground_and_keep_their_floors_out_of_it():
     """#157 (rv157 note 2): each drawn tyre's foot (the wheel plane under its middle, turned as the importer turns the
     car) within TYRE_GROUND_M of the drawn ground (terrain, roads), and the body's floor corners and middle no deeper
-    than FLOOR_INTO_M into it. Buildings fit the plane at 0.8 of the length and width (cars.WHEELS); the tyres stand
-    at the axles (PROFILES), so the ground's twist and crests between show; a frame or sign slip is metres off."""
+    than FLOOR_INTO_M into it. Since D157.6 buildings fit the plane at the wheel points and the tyres stand there, so
+    what is left is the ground's twist under a car and Scene's own reading (it takes the landmark roads as solid, not
+    ground); a frame or sign slip is metres off. TYRE_GROUND_M tightens once measured on a build with D157.6."""
     built = built_cars()  # skips first, without a build
     camtest = load("test_ue_cameras_built", ROOT / "pipeline" / "tests" / "test_ue_cameras.py")
     scene = camtest.cameras.Scene(ROOT / "build")

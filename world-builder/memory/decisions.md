@@ -4925,6 +4925,7 @@ Consequences:
   street viewpoint, or the drawn ground drifts more than 0.5 m from a viewpoint's `ground_m`, the check fails, and
   its printed line names the step.
 - A packaged game, if one is ever wanted (M7 on), needs these tools again in C++. Revisit then.
+Superseded in part by D159.3 (water is solid to object queries alone, not without collision).
 ## D157.1: Parked cars stand where there is room: drives in front gardens, Highway Code kerbs, bays along car parks' aisles
 2026-12-13. #157. The first slice (`cars.FIRST_SLICE`): nursery-lane's households on Nursery Lane, and Highlands Car
 Park (416461234). `cars.place` writes `cars.json` in the format unreal gave on #157 (rows read by `fields`, trees.json's
@@ -5816,3 +5817,90 @@ with the push (`tools/fetch_textures.py`): every lane's builds turn stale by "da
 1.75 m a paver is about 13 % shorter than the common 200 mm UK block (3:1, not 2:1): the owner's look to judge.
 Camera file `172-drive-pavers.json` (4 views); how it looks in Unreal is UNVERIFIED until a check. Car parks (#177)
 keep the tarmac.
+## D159.3: The grass graph keeps a point only where an untagged ray's first WorldStatic hit is the ground; water is solid to object queries alone; the terrain keeps its grass channel past the lightmap UVs
+2026-12-15. #159, unreal's half (option b). Three parts, in the prototype graph (`vuckfield_ue/experiment.py`) and the
+importer (`vuckfield_ue/__init__.py`, `verify.py`).
+
+**The second ray.** Over each point the Surface Sampler makes on the ground, a second World Ray Hit Query runs
+straight down with no tag filter. A Filter Attribute Elements node keeps the point only when both rays name the same
+actor (each hit's `ActorReference`).
+- Both rays are object queries for WorldStatic (PCG's `CollisionChannel`, `PCGWorldData.h`). So nothing a region file
+  draws with collision over the ground grows grass: paths, footways, kerbs, front steps, walls, hedges, landmarks,
+  whatever later files draw (each is a StaticMeshActor, WorldStatic).
+- Not covered: the instanced meshes (`_instanced`: the cars' bodies and tyres, the trees' trunks), whose components'
+  profile is BlockAllDynamic, WorldDynamic. Both rays pass through them, so a card can stand in a car or a trunk.
+  Cars mostly stand on paving, which does stop the ray, and D159.1's bare set holds their footprints.
+- Both rays start at 500 m (`RAY_TOP_CM`) and run 600 m down, in level cm: not the default (the owner's bounds),
+  whose top is the terrain's own highest point, under a roof or crown on the town's highest ground.
+- The rays ignore the graph's own cards (`ignore_pcg_hits`). The cards collide with nothing (`NoCollision`,
+  `use_default_collision` off), so the walker and every trace pass through grass.
+- The filter compares actors, not heights: the two rays run through points a float's width apart, so on a slope
+  their heights differ in the last bits.
+
+**Water is solid to object queries alone** (`solid_to_queries`, for every file the manifest gives no collision).
+- Its object type is WorldStatic and its collision query-only, so the graph's rays (object queries for WorldStatic)
+  stop at its surface and no grass grows in the river.
+- It ignores every trace channel, so the walker still wades the river bed, and the camera and visibility traces pass
+  through, as with no collision. An object query reads a shape's object type alone, never its responses (Chaos
+  `CollisionFilterData.cpp`, `ObjectTypeNarrowFilter`).
+- First it lets go of its mesh's collision profile (#185). A StaticMeshActor's component uses its mesh's profile
+  (BlockAll) while `use_default_collision` is set, as `AStaticMeshActor` sets it, and takes it back at every register,
+  a level's load included (`UStaticMeshComponent::UpdateCollisionFromStaticMesh`). Before this, the importer's "no
+  collision" lasted only the build's own session. Measured on `L_west_park`'s one water (`reload-185`); by the
+  source, every saved level's river blocked the walker once loaded again.
+- The order of the let-go and the setters does not matter (each setter clears the external profile, and a register
+  puts it back only while the flag is set); it comes first for the reader.
+- The verifier reads it back on every region with water (`queries_alone`, 0 expected); the testing tools' traces
+  (D168.1) make it solid to visibility while they trace, and put back what they found.
+
+**The terrain keeps its grass channel.** Interchange builds lightmap UVs into the first open UV channel (channel 2
+for the terrain, whose glb carries TEXCOORD_0 and the grass in TEXCOORD_1, D159.1). The verifier asks, for each file
+the manifest gives a grass channel k, that every mesh has at least k + 1 channels of its own and its lightmap UVs
+built into a channel at or past their count (`uv_sets`: [channels, built into, lightmap index]).
+- The lightmap coordinate index is reported, not asserted. The editor read 1 on the terrain, the grass channel
+  (pcg-159b2, the terrain as the -Full on 7f5a5d2 left it). The engine reads it only for lightmap shading, and the
+  sun and sky light are movable (Lumen): nothing reads it. `r.AllowStaticLighting` is still on, so a lighting build
+  would.
+- `GetNumUVChannels` counts the source mesh description's channels; the lightmap UVs are made only in the build's
+  copy, so they are never counted there.
+
+Why:
+- (a) alone (D159.1's triangle rule) leaves the grass up to 2.83 m short of every path and wall, and covers only what
+  the pipeline knows is drawn. (b) is exact on anything a region file draws with collision, for one ray a point.
+- Water had no collision, so an unfiltered ray passed through it to the river bed and (b) would have kept grass in the
+  river. Making it block a custom trace channel would have needed a channel in the project's ini; an object query
+  needs nothing new.
+
+Rejected:
+- Comparing the two rays' heights: points a float's width apart differ in the last bits on a slope.
+- A water collision profile in DefaultEngine.ini: an `unreal/` config change for a state the setters make.
+- Asserting the lightmap index equals the channel the lightmap UVs are built into: the editor read 1 on the terrain
+  as a -Full imported it (fresh, reimported or reused is not recorded), and nothing reads it under dynamic lighting.
+  If static lighting is ever baked, set it then.
+
+Measured (experiment `pcg-159b2`, 2026-12-15 15:55-15:58, `L_west_park` as the -Full on 7f5a5d2 built it, and
+`reload-185`):
+- (b) drops 16.9 % and 17.1 % of the cards. Of 90,112 cards at the pavilion's three views, 74,909 stand on the ground;
+  roads 6,689, buildings 4,157, hedges 3,115, the pavilion 1,242. With (b): 74,909, every one on the ground. At the
+  school: 94,208 to 78,109, every one on the ground.
+- The ground through the paving, which (b) cannot drop (a card on the terrain with something drawn within 30 cm under
+  its foot): 11 of 78,109 at the school, all over roads; 0 at the pavilion.
+- The graph raised no warnings. Counting the cards' feet took 3.6-4.2 s a view.
+- #185 (`reload-185`, 16:13, 33 s): `L_west_park`'s water read BlockAll as loaded (`use_default_collision` set,
+  profile BlockAll), the importer's no collision lost. Set by `solid_to_queries`, then saved, the quiet level loaded
+  and the level again: it read solid to object queries alone in the editor and in Play. A building set the old way
+  (no collision alone) read BlockAll again after the same load, in the editor and in Play.
+
+Consequences:
+- Textures can relax D159.1's triangle rule back to the vertex rule, except beside water, once this is on main and a
+  check has passed it.
+- The graph is still the experiment's prototype: no level carries it, and its density does not yet read TEXCOORD_1.
+  The next slice puts it in the levels.
+- Every check's verifier now fails a region whose water collides with the walker or whose terrain lost its grass
+  channel. It reads the water back in the build's own session (`use_default_collision` off); no check yet reads a
+  saved level back after a load (#185's ask: `experiment.ps1 -Reload` does). UNVERIFIED in a check until the next
+  -Full.
+- Cars and trunks catch grass until `_instanced` gives colliding instanced meshes the WorldStatic object type (the
+  walker is blocked by either), or the graph's rays ask for WorldDynamic too: the slice that puts the graph in the
+  levels decides.
+- Supersedes in part D168.1 (water's collision: no longer none, but solid to object queries alone).

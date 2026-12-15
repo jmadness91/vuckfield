@@ -167,3 +167,4 @@ sequence; since D108.1, `D<issue>.<n>` (`python world-builder/decisions.py next 
 - **D177.1** 2026-12-15: A car park is drawn as hard standing (M_car_park), flush with its aisles, off the banks its outline runs over
 - **D159.2** 2026-12-15: The grass's bare set takes the paving as drawn (Streets.drawn_near), not the bands the ground is shaped for
 - **D172.1** 2026-12-15: A house's drive is red clay pavers in a herringbone, one photographed set pulled to a weathered red
+- **D159.3** 2026-12-15: The grass graph keeps a point only where an untagged ray's first WorldStatic hit is the ground; water is solid to object queries alone; the terrain keeps its grass channel past the lightmap UVs

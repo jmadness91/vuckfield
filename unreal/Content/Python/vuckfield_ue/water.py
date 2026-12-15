@@ -218,6 +218,9 @@ def build(path=PATH, save=True):
     lib, mel, m = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary, unreal
     if lib.does_asset_exist(path):
         mat = lib.load_asset(path)
+        # Default Lit first: each delete recompiles the material, and Single Layer Water without its output logged
+        # "Failed to compile Material" 4 times a rebuild (cosmetic, every check since #175)
+        mat.set_editor_property("shading_model", m.MaterialShadingModel.MSM_DEFAULT_LIT)
         materials.clear(mat, mel)  # one delete_all leaves about half: two water outputs never compile (#175)
     else:
         folder, name = path.rsplit("/", 1)

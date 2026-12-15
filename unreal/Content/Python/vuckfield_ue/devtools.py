@@ -29,7 +29,7 @@ import traceback
 
 import unreal
 
-from . import place
+from . import place, query_state, set_query_state
 
 KEYS = {"overlay": "F6", "copy": "F7", "travel": "Tab"}
 MENU_KEYS = ("Up", "Down", "Left", "Right", "Enter")
@@ -283,12 +283,12 @@ class Tools:
         waters = self._water_components()
         if not waters:
             return False
-        _water_solid(waters, True)
+        restore = _water_solid(waters)
         try:
             got = self._trace(x, y, TOP_CM, [])
             return bool(got) and kind_of(got[2]) == "water" and got[0].z >= ground_z - 1.0
         finally:
-            _water_solid(waters, False)
+            restore()
 
     def find_water(self, step_cm=200.0, row_cm=2000.0, limit=40000):
         """(x, y) of a spot where water is the first thing straight down (no bridge over it), searched in rows across
@@ -296,7 +296,7 @@ class Tools:
         waters = self._water_components()
         if not waters:
             return None
-        _water_solid(waters, True)
+        restore = _water_solid(waters)
         try:
             n = 0
             for c in waters:
@@ -314,7 +314,7 @@ class Tools:
                             return None
             return None
         finally:
-            _water_solid(waters, False)
+            restore()
 
     def _water_components(self):
         if self._waters is None:
@@ -465,17 +465,16 @@ class Tools:
             _panel(hud, self.menu.lines(), size_x, right=False, top=size_y * 0.2)
 
 
-def _water_solid(waters, on):
-    """Water draws without collision (the walker wades the river bed): solid to the visibility channel alone while
-    the tools trace it, and back to no collision after."""
+def _water_solid(waters):
+    """Water the walker wades (no collision before D159.3; solid to object queries alone since, for the grass): solid to
+    the visibility channel too while the tools trace it. Returns the undo, which puts back each one's state as found."""
+    old = [(c, query_state(c)) for c in waters]  # all it changes: put back exactly
     for c in waters:
-        if on:
-            c.set_collision_response_to_all_channels(unreal.CollisionResponseType.ECR_IGNORE)
-            c.set_collision_response_to_channel(unreal.CollisionChannel.ECC_VISIBILITY,
-                                                unreal.CollisionResponseType.ECR_BLOCK)
-            c.set_collision_enabled(unreal.CollisionEnabled.QUERY_ONLY)
-        else:
-            c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        c.set_collision_response_to_channel(unreal.CollisionChannel.ECC_PAWN, unreal.CollisionResponseType.ECR_IGNORE)
+        c.set_collision_response_to_channel(unreal.CollisionChannel.ECC_VISIBILITY,
+                                            unreal.CollisionResponseType.ECR_BLOCK)
+        c.set_collision_enabled(unreal.CollisionEnabled.QUERY_ONLY)
+    return lambda: [set_query_state(c, s) for c, s in old]
 
 
 def _moved(x, y, spot):
@@ -711,6 +710,7 @@ def selftest(world, out, shots_dir, settle_s=1.0, live=False):
         _check(res, "the tools attached themselves to Play", t is not None, t is not None, True)
         if t is None:
             t = attach(world, pc)
+        as_built = [str(query_state(c)) for c in t._water_components()]  # before any landing traces the water
         yield _after(settle_s)
         hud = pc.get_hud()
         _check(res, "the overlay's HUD", hud is not None and hud.get_class().get_name() == HUD_NAME,
@@ -811,7 +811,8 @@ def selftest(world, out, shots_dir, settle_s=1.0, live=False):
             near("landmark: facing it", (t._where()[4] - place.face((x, y), p["look_cm"]) + 180.0) % 360.0 - 180.0,
                  0.0, 0.5)
 
-        # E: the river (no collision: the walker wades it): a spot where water is the first thing down; `go` lands off it
+        # E: the river (the walker wades it: no collision, or since D159.3 solid to object queries alone): a spot where
+        # water is the first thing down; `go` lands off it; the water as it was before the first landing, after
         spot = t.find_water()
         _check(res, "a spot on the water", spot is not None, [round(v) for v in spot] if spot else None, "found")
         if spot:
@@ -824,9 +825,11 @@ def selftest(world, out, shots_dir, settle_s=1.0, live=False):
                    "m from the spot asked for" in msg and 0.05 < off <= place.MAX_SEARCH_M, f"{off:.2f} m: {msg}",
                    f"moved, under {place.MAX_SEARCH_M:.0f} m")
             _check(res, "river: on open ground", kind == "ground", kind, "ground")
-            states = [c.get_collision_enabled() for c in t._water_components()]
-            _check(res, "river: the water has no collision again",
-                   all(s == unreal.CollisionEnabled.NO_COLLISION for s in states), str(states[:3]), "NO_COLLISION")
+            states = [query_state(c) for c in t._water_components()]
+            wades = all(s[0] == unreal.CollisionEnabled.NO_COLLISION or s[3] == unreal.CollisionResponseType.ECR_IGNORE
+                        for s in states)  # nothing stops the walker
+            _check(res, "river: the water's collision as the build left it, the walker wading it",
+                   [str(s) for s in states] == as_built and wades, str([str(s) for s in states[:2]]), str(as_built[:2]))
 
         # the copy key: the camera-file entry and the BNG line
         t.on_key(KEYS["copy"])

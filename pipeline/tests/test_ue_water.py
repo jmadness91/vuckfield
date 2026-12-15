@@ -53,6 +53,7 @@ def delete_all_as_ue58(m):
     stops fails here instead of hanging the run (lessons, #159)."""
     m.deletes = getattr(m, "deletes", 0) + 1
     assert m.deletes < 100, "delete_all_material_expressions called without end"
+    m.deleted_as = getattr(m, "deleted_as", []) + [m.props.get("shading_model")]  # each delete recompiles as this
     slots, live = list(m.nodes), list(m.nodes)
     for i in range(len(slots)):
         node = slots[i]
@@ -105,7 +106,7 @@ def fake_unreal():
     u.MaterialProperty = types.SimpleNamespace(**{p: p for p in (
         "MP_BASE_COLOR", "MP_SPECULAR", "MP_ROUGHNESS", "MP_OPACITY", "MP_NORMAL")})
     u.BlendMode = types.SimpleNamespace(BLEND_OPAQUE="opaque")
-    u.MaterialShadingModel = types.SimpleNamespace(MSM_SINGLE_LAYER_WATER="slw")
+    u.MaterialShadingModel = types.SimpleNamespace(MSM_SINGLE_LAYER_WATER="slw", MSM_DEFAULT_LIT="default_lit")
     u.MaterialSamplerType = types.SimpleNamespace(SAMPLERTYPE_NORMAL="normal")
     u.LinearColor = lambda r, g, b, a: (r, g, b, a)
     u.load_asset = lambda p: ("texture", p)
@@ -268,6 +269,17 @@ def test_m_water_rebuilt_over_the_saved_asset_holds_only_its_own_nodes(sessions)
         build(u)
     assert len(u.mat.nodes) == len(fresh.mat.nodes)
     assert len(water_outputs(u.mat)) == 1
+
+
+def test_m_water_is_emptied_as_default_lit_and_ends_single_layer_water():
+    """Each delete recompiles the material: emptied as Single Layer Water, it has no water output for a while and
+    logged "Failed to compile Material for platform PCD3D_SM5" 4 times a rebuild. Emptied as Default Lit, it compiles
+    quietly; the shading model goes back to water last (lessons, unreal, #156)."""
+    u = fake_unreal()
+    build(u)
+    build(u)  # the saved asset's rebuild
+    assert u.mat.deleted_as and set(u.mat.deleted_as) == {"default_lit"}
+    assert u.mat.props["shading_model"] == "slw"
 
 
 def test_the_package_hands_its_builders_one_clear():
