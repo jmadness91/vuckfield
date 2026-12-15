@@ -179,8 +179,8 @@ def region_alignment(region: Region, refresh: bool = False, data=None) -> align.
 def _grass_bare(street_plan: streets.Streets, drawn: list):
     """Where no grass grows (#159, D159.1): what is drawn over the ground. The streets as drawn, the carriageways
     (roads_near) and the paving (drawn_near, D159.2: not paved_near, whose pavement bands with no room or on kept
-    strips, #85 and #97, the ground is shaped for but nothing covers), and each of `drawn` (None skipped)."""
-    return shapely.union_all([g for g in (street_plan.roads_near, street_plan.drawn_near, *drawn) if g is not None])
+    strips, #85 and #97, the ground is shaped for but nothing covers), and each of `drawn` (union_all skips None)."""
+    return shapely.union_all([street_plan.roads_near, street_plan.drawn_near, *drawn])
 
 
 def shift_field(region: Region, alignment: align.Alignment) -> tuple[align.ShiftField, dict]:
