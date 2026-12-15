@@ -578,6 +578,19 @@ one run); "a D number is not yours until it is on main" (D108.1).
   recipe's flag), which skips the Unreal contract's build-gated tests: 83 skipped against the last gate's 17. Caught
   by the count; the 93 tests of `test_unreal_contract.py` and `test_surround.py` then ran on the fresh build (40 s).
   A pipeline gate runs `python -m pytest -q` without that flag; compare the skip count with the last gate's.
+- 2026-12-15 (town, #174): `cmd1 && ( cmd2 ) & ( cmd3 ) &` in one Bash call ran the second and third background
+  subshells in the harness's start folder (`c:\source\vuckfield`), not the worktree the first `cd` reached: two
+  capture logs landed in main's checkout (deleted). Put parallel background jobs in a script that `cd`s to its own
+  folder first (`town-s29\runcap.sh`), and give every path in them absolutely.
+- 2026-12-15 (town, #174 D174.1): my draft decision said the drive line left "every other drive unchanged", measured
+  on nursery-lane's 8. The reviewer's stress set (every town region's drives captured with `--town`, 938 vans) showed
+  what it does elsewhere: skirts to 1.09 m on steep plots, and 99 vans' floors still in the top. Claim "unchanged"
+  or "better" only per item against main's, over the widest set the rule will reach, before writing it into a
+  decision (`town-s29\town174.py` on captures, ~1 min a region).
+- 2026-12-15 (town, #174): to prove a new built test fails on main, I copied main's roads.glb into my build and back.
+  The bytes were restored, but the mtime was not, and the reviewer flagged the file as touched after the build. Test
+  a built test against main's output in a copy of the build folder (or through an env path), never by swapping a
+  file in the gate's own `build/`.
 
 ## Buildings
 
