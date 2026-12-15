@@ -1686,7 +1686,8 @@ one run); "a D number is not yours until it is on main" (D108.1).
   mesh description, where the build's lightmap UVs never are, so every region in every tier would have FAILed. The
   reviewer found it in StaticMesh.cpp (rv159b FAIL); the fakes and the tests shared my belief, so 398 tests passed.
   The second time in two sessions (s28's dead ini key): read the getter's source before an assert on it, and run a
-  new read-back in an experiment before it gates a check.
+  new read-back in an experiment before it gates a check. The second reading (mine and the reviewer's, [2, 2, 2])
+  was wrong too: the experiment read [2, 2, 1] (the lightmap index on the grass channel). Only the editor settles it.
 - 2026-12-15 (unreal, s29): a selftest that compares a state before and after must read "before" ahead of its first
   change. devtools' water state was read after two landings had traced it; a fault that never put it back passed.
 - 2026-12-15 (unreal, s29): heredocs and `sed -i` for code edits and a commit message again, despite the rule (the

@@ -1,15 +1,15 @@
 # Lane: unreal
 
-Last updated: 2026-12-15 13:40 (session 28 handoff: #176 on main, the opening -Full on 7f5a5d2 PASS)
+Last updated: 2026-12-15 16:05 (session 29 handoff: -Quick on 3d87dc9 PASS; #159 (b) proven in the editor, on wip)
 Folder `c:\source\vuckfield-unreal`, branch `lane/unreal`. Owns `unreal/`: the `vuckfield_ue` importer, materials,
 lighting, the player, `Scripts/` (build_headless, check_plan, cameras, shots_report, glbs, experiment, compare_shots,
 pick_cameras, settle_report); `pipeline/vuckfield/surround.py` (#17) and `pipeline/tests/test_unreal_contract.py`.
 Runs the Unreal check for every lane: the only lane that runs Unreal on this PC. Queue: `gh issue list --label lane:unreal`.
 
 ## Now
-- **Main is verified up to 7f5a5d2** (full, 2026-12-15 12:40-13:23, 43.3 min; the Unreal step 42.8 under load:
-  D108.12's trial kept, posted on #108). #176 (D176.1, VSMs off) on main as 2048bfb, no view changed; #176 stays
-  open until the owner opens the editor with no SM6 toast. The owner walks `L_uckfield` (and adds Fab packs, D155.2)
+- **Main is verified up to 3d87dc9** (quick, 2026-12-15 15:35-15:49, 14.6 min; full up to 7f5a5d2). Nothing of
+  session 29's code is on main: three WIP branches wait (Next 1). #176 stays open until the owner opens the editor
+  with no SM6 toast. The owner walks `L_uckfield` (and adds Fab packs, D155.2)
   in this worktree's project between checks: `tasklist` before any launch.
 - Check tiers (D89). Run as a background PowerShell command with a 7,200,000 ms timeout: `Push-Location <worktree>;
   & <worktree>\unreal\Scripts\build_headless.ps1 -Quick *>&1 | Tee-Object -FilePath <worktree>\unreal\Saved\Vuckfield\
@@ -18,16 +18,10 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   Phases: `unreal\Scripts\phases.py` on a copy of `Saved\Logs\Vuckfield.log` (each level's BUILD line gives its
   seconds). List the PC's Python jobs (`Win32_Process` command lines) at launch; to sample them through a run,
   `sample_jobs.ps1` on `origin/wip/unreal-s28-scripts` (every 2 min, run in the background, stop it after).
-  - Tier 2 `-Quick`: world level only, viewpoints near the change, 150 m smoke walk. 17.8 min on e29ad25 (pipeline
-    14.2 of it, all 11 rebuilt; town-centre 815 s).
-  - Tier 3 `-Full`: 39.9 min on 5a70592 (nothing rebuilt, lanes parked): pipeline 0.5, levels + world 12.3 (183
-    imports), shots 4.2, walks 21.9. 43.3 on 7f5a5d2 under load (levels + world 15.2, the rest alike). 46.3 on
-    7fada0e (all 11 rebuilt, pipeline 13.0). A run prunes old import folders at its end.
-  - Lost with the old scratchpads (rewrite when needed): s27's `glb_slots.py` (import minutes per glb) and
-    `cmp_reports.py` (world views of two diff reports), s19's `sharpness.py`, s18's `twins.py`.
-  - New bytes: the run log's `new bytes since <sha>: ...` (#146). `imports: N imported, M reused` says nothing on a full.
-  - The diff compares at quarter size (a view changed past 1.0 % of pixels). Since D128.1 every check pins the
-    viewport at manual 100 %: its shots match the sharp sessions.
+  - Tier 2 `-Quick`: world level, nearby viewpoints, 150 m walk. 14.6 min on 3d87dc9 (pipeline 12.2, all 11 rebuilt).
+  - Tier 3 `-Full`: 39.9 min on 5a70592 (nothing rebuilt, lanes parked; levels + world 12.3, shots 4.2, walks 21.9);
+    43.3 on 7f5a5d2 under load. A run prunes old import folders at its end.
+  - New bytes: the run log's `new bytes since <sha>` (#146). The diff: quarter size, a view past 1.0 % of pixels.
   - A flagged region view: read it against its world twin (its line in report.txt).
   - The landmark roads' red (High Street, Nursery Lane) is #27's highlight, not a fault.
 - Camera files: `world-builder\cameras\<issue>-<slug>.json` (`cameras.py check <file>`); done: `cameras_done.json`.
@@ -39,19 +33,15 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   the level's own stamp (D168.2): a level built before it shows its report's line ("unknown" before #168) until a
   check rebuilds it; an experiment's selftest on such a level fails its 36th check.
 
-## Done this session (28)
-- **#176, D176.1, 2048bfb** (PASS on 7f5a5d2): `r.Shadow.Virtual.Enable=0` (SM5, D13; VSMs never ran, only the
-  editor's SM6 toast). `test_the_renderer_asks_for_nothing_sm5_cannot_do` (D3D12TargetedShaderFormats or the old
-  TargetedRHIs, SM6-only switches in any case, section or device profile); mutants 18/18; mutate.py copies
-  `unreal/Config`. Review rv176 FAIL (the 5.8 key) then PASS. Camera file `176-shadows-sm5.json`. #176 open until
-  the owner opens the editor with no toast.
-- **-Full on 7f5a5d2: AUTOMATION PASS** (12:40-13:23, 43.3 min), recorded (f722b1d); main verified up to 7f5a5d2.
-  0 of 144 views over 1.0 % against 5a70592 (#176 drew nothing new). **D108.12 kept** (#108): the Unreal step 42.8
-  under load against 39.4 clean; all of it in levels + world (15.2 against 12.3, four region builds beside the
-  imports), walks and shots unchanged. Pairs judged: 176-shadows-sm5 as meant; 153-storeys (re-aimed) as meant, 08
-  a minor CHECK for buildings (#153). The suggested `check shots` step goes to the coordinator's retro.
+## Done this session (29)
+- **-Quick on 3d87dc9: AUTOMATION PASS** (15:35-15:49, 14.6 min; #174, #171, D157.6), recorded (f217e5a). Pairs
+  157-wheel-points, 171-recreation-grounds, 174-drive-tops all as meant; 171's 05 a CHECK for textures.
+- #159 (b) built, reviewed twice (rv159b FAIL: the UV rule; r2 PASS-WITH-NOTES), mutants 34+55+8+3 killed bar the
+  equivalents; the experiment proves the second ray. #175's M_Water warnings and `_instanced`'s tests (7/7). #157's
+  wheel points (5/5). All on WIP branches (Next 1-2). #185 opened.
 
-## Done earlier (sessions 4-27; detail in this file at f242751, d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237, 064b070, 88606ab, da68ad4, 07f256d, 1deee90, cdd55dc)
+## Done earlier (sessions 4-28; detail in this file at f242751, d51b10a, 0eb56c7, 1207d0c, 0123eb0, 57f7ea9, cb78787, 7efcd7b, 96bf77f, 4ec9707, 4b6a85e, b5f1b68, 585b4bf, e05e237, 064b070, 88606ab, da68ad4, 07f256d, 1deee90, cdd55dc, 430a872)
+- 28: #176 (D176.1, 2048bfb: VSMs off), -Full 7f5a5d2 PASS (43.3 min, D108.12 kept under load).
 - 27: #175 (5a70592: materials.clear repeats UE 5.8's half-deleting call), -Full 5a70592 PASS (the clean baseline).
 - 26: -Quick f9847c4 PASS; #157's car stand-ins (e8f84b3, D157.4: parked.py, M_Car, the verifier's ground trace).
 - 25: cameras see hedges; M_Water's TileM (#156); D168.2 build stamp; `--pid` on `check pipeline` (D108.12).
@@ -61,15 +51,26 @@ Runs the Unreal check for every lane: the only lane that runs Unreal on this PC.
   PASS from 20cd5dd on; #136, #138, #139, D89 tiers, D90, pick_cameras, experiment.ps1, D57, #29, #121, #122.
 
 ## Next
-1. **#159's (b) slice** (textures waits on it to relax the triangle rule; textures took D159.2, mine D159.3 or later):
-   a second ray without the tag filter drops points whose first hit is not the ground; water blocks the graph's
-   trace channel but not the pawn; test 0 cards on anything but terrain (west-park), `grass-high` again.
-2. M_Water's 4 rebuild warnings: set Default Lit before `materials.clear` in `water.build()`. Then a test for
-   `_instanced`'s collide flag. #157's wheel points from the manifest once buildings' D157.6 lands (then
-   TYRE_GROUND_M to 0.03 m). Budletts' roof-valley smear at pig-and-butcher: an experiment (hedges and leaf cards
-   hidden, distance fields off) folded into the next check's slot.
-3. **The next check: a -Quick carrying town's #174 (ceb0809), textures' #171 and buildings' D157.6**, at the time
-   the coordinator names. After the owner adds Fab packs (#160, #161): `git status --short --ignored unreal/Content`.
+1. **Land #159's (b) slice, D159.3** (claimed on #159; textures waits on it to relax D159.1 to the vertex rule).
+   `wip/unreal-159b` (5aba50a; plus d9d946b #175's M_Water Default Lit and `_instanced`'s tests). Reviewer rv159b-r2
+   PASS-WITH-NOTES, its condition the experiment, now run (`pcg-159b2`, on #159): (b) works (90,112 cards to 74,909,
+   every one on the ground; `over` 11 of 78,109), cards NO_COLLISION. **Before landing:**
+   - the terrain reads `ground_uvs` **[2, 2, 1]** (lightmap index 1, the grass channel): change the UV rule to
+     `ch < n <= built_into` and report the index only (lighting is dynamic); fix the verify and importer tests; and
+     the reviewer's two engine readings and mine were all wrong here (lessons, s29);
+   - #185 (opened): the saved level's water read BlockAll on load. Settle it (an experiment's first step) before
+     D159.3's water lands; set collision through a Custom profile if it is real;
+   - D159.3's text from scratch `unreal-s29\d159_3.md` (gone with the scratchpad: rewrite from #159's comments), its
+     Measured from #159; "Superseded in part by D159.3" under D168.1; drop the WIP's lessons commit 142f799 (already
+     on main as this handoff's) when squashing; reviewer on the delta, full gate, push, tell textures on #159.
+2. **#157's wheel points**, `wip/unreal-wheels` (0b90a83, mutants 5/5): tyres at `half_wheelbase_m`/`half_track_m`.
+   TYRE_GROUND_M: measured on 3d87dc9's build (scratch `tyres.py`): drive 2.6 cm, kerb 1.4 with the landmark roads
+   as ground (4.3 on `cameras.Scene` alone), car park 7.5 (#177's twisted bay). Read the landmark roads (regions'
+   `highway=*` landmarks) as ground in the built test, then 0.03 once #177 lands; reviewer; land with item 1.
+3. The pig-and-butcher smear: experiment `smear-pig` (after 3d87dc9's -Quick) moved nothing: hiding hedges or
+   crowns, no DF on buildings, `r.Lumen.TraceMeshSDFs=0`, all three: the roof and valley boxes within 0.4 luma of
+   base. Not hedges, leaf cards or distance fields; next a closer camera on the valley (buildings' geometry?).
+4. After the owner adds Fab packs (#160, #161): `git status --short --ignored unreal/Content`.
 
 ## Blocked / waiting on user
 - #13, the M1 exit test (Street View at three viewpoints), needs the owner's eye.
