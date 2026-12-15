@@ -1,0 +1,31 @@
+{
+  "issue": 172,
+  "lane": "textures",
+  "what": "#172 the drives' surface: every house's drive (M_drive, roads.glb; only Nursery Lane has them so far) is red clay pavers in a herringbone (ambientCG PavingStones118 at its own 1.75 m, its mean pulled to a weathered red clay about as light as the footway) instead of the footway's grey asphalt; its M_kerb edging is unchanged",
+  "cameras": [
+    {
+      "id": "drive-from-the-lane",
+      "from": "547612,119600,1.7",
+      "look": "547618.5,119605.5,0.3",
+      "note": "nursery-lane: 174-drive-tops' view from the pavement south of it: a drive off the pavement up to the house, pavers where it was grey asphalt the same as the pavement"
+    },
+    {
+      "id": "van-drive-low",
+      "from": "547611.5,119630.6,1.0",
+      "look": "547607.0,119631.1,0.5",
+      "note": "nursery-lane: low, from Nursery Lane across the pavement onto the van's drive (547605.0 119631.1): the herringbone close up, its pavers' size against the pavement's kerb units"
+    },
+    {
+      "id": "drives-up-the-lane",
+      "from": "547612,119585,1.7",
+      "look": "547606,119640,0.3",
+      "note": "nursery-lane: up Nursery Lane at eye height: the drives along the west side told from the pavement by colour, not by an edge alone"
+    },
+    {
+      "id": "drives-from-the-air",
+      "from": "547630,119595,25",
+      "look": "547606,119625,0",
+      "note": "nursery-lane: from 25 m over the lane: five drives, red against the grey pavement and the lawns, no tile's repeat showing down a drive"
+    }
+  ]
+}
