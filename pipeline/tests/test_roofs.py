@@ -719,6 +719,16 @@ def test_the_reach_is_read_only_past_a_search_on_its_edge_under_its_cover_and_fo
     for gain, read in ((roofs.REACH_GAIN - 1e-6, False), (roofs.REACH_GAIN + 1e-6, True)):
         _scored(monkeypatch, lambda a, b: min(0.7, peak(1.0, 0.7)(a, b)) if abs(a) <= 1 else peak(2.5, 0.7 + gain)(a, b))
         assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0) if read else (1.0, 0.0)), gain
+    top = 0.5  # covering exactly REACH_GAIN more: read
+    _scored(monkeypatch, lambda a, b: min(top, peak(1.0, top)(a, b)) if abs(a) <= 1 else (
+        peak(2.5, top + roofs.REACH_GAIN)(a, b)))
+    assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0))
+    # a plateau from inside to the edge (its best, the first, inside): read
+    _scored(monkeypatch, lambda a, b: (0.8 - 0.1 * abs(b) if a >= 0.5 else 0.5) if abs(a) <= 1 else peak(2.5, 1.0)(a, b))
+    assert roofs._local_offset(way, dtm, dsm) == pytest.approx((2.5, 0.0))
+    # the edge is the search's, round the recorded shift: 1.05 m east of the outline is inside it
+    _scored(monkeypatch, lambda a, b: peak(0.75, 0.8)(a, b) if abs(a) <= 1 else peak(2.5, 1.0)(a, b))
+    assert roofs._local_offset(way, dtm, dsm, (0.3, -0.7)) == pytest.approx((1.05, -0.7))
     # the reach's plateau, its centre: 1.0 from 2.0 to 3.0 m
     _scored(monkeypatch, lambda a, b: min(0.8, peak(1.0, 0.8)(a, b)) if abs(a) <= 1 else (
         1.0 - 0.1 * abs(b) if a >= 2.0 else 0.5))
