@@ -1607,3 +1607,7 @@ one run); "a D number is not yours until it is on main" (D108.1).
 - 2026-12-15 (unreal, s28): the full pytest ran 27 min under the lanes' load (11:48-12:15; town's three capdrive.py,
   textures' two builds and a pytest, buildings' probe), against 7-15 clean. With a push deadline, start the gate
   first and add nothing heavy beside it (my mutation runs and contract re-runs added to the load).
+- 2026-12-15 (unreal, s28, #176): a camera pair cannot test a change to the editor's own settings. A check shoots the
+  befores in its own editor, so both halves of #176's pairs ran under the new ini (before = after, 0.00 %, proving
+  nothing). The evidence was the -Full's diff against the last full, whose editor ran the old ini (0 of 144 views
+  over 1.0 %). For an ini or engine change, cite that diff; the camera file only points the owner at the views.
