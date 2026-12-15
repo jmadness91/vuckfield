@@ -9,6 +9,38 @@ captions.txt; the owner's questions about them are `owner-ask` issues.
 Entry: `## <date> <start>-<end>, <tier> on <sha> (<what it carried>): <verdict>`, then minutes by phase (pipeline,
 befores, imports, levels + world, shots, afters, walks), what was paired, and anything that failed or was retried.
 
+## 2026-12-15 12:40-13:23, -Full on 7f5a5d2 (the opening -Full: unreal's #176 2048bfb D176.1, buildings' #153 cameras re-aimed a895c23; D108.12's trial under load): AUTOMATION PASS
+- 43.3 min, by phase (5a70592's clean run in brackets):
+  - pipeline 0.5: nothing rebuilt (main's pipeline inputs unchanged since 5a70592). `new bytes since 5a70592: none`.
+  - befores 0.3, 12:40:42-12:41:09: 13 cameras (153's 10 re-aimed, 176's 3) on the world level as verified (none).
+  - levels + world 15.2, 12:41:09-12:56:18 (12.3): every level slower, by 6-45 %: budletts 83 s (59), forge-rise
+    45 (34), harlands 93 (75), hempstead 112 (77), new-barn-lane 43 (36), new-town 79 (74), nursery-lane 62 (54),
+    ridgewood 67 (53), ringles-cross 74 (62), town-centre 120 (105), west-park 106 (87), world 25 (21).
+  - shots 4.2 (4.2): 102 region views, 42 world views. Afters 0.3 and #128's diagnostic 0.1.
+  - walks 21.9, 13:01:06-13:23:01 (21.9): the regions' 11.6, the world's 10.3; all 56 at 5x, none retried.
+  - selftest, quit, record and the diff 0.3.
+- **The Unreal step: 42.8 min** (39.4 clean; the run's 43.3 less the pipeline's 0.5, as 5a70592's 39.9 - 0.5).
+  **D108.12's trial under load: kept**, under its 43.3 limit (+10 %) by 0.5 min. All of the +3.4 is levels + world
+  (+2.9) and the befores (+0.3, none in 5a70592); shots and walks did not move.
+- The load (`Win32_Process` every 2 min, 22 samples): through levels + world, CPU 56-100 % (mostly 96-100): town,
+  the push turn's holder (#174), `build changed --jobs 2` throughout; buildings `build changed --jobs 1` to 12:47 and
+  `test_cars.py`; textures one region at a time (town-centre, ridgewood, harlands, hempstead, new-town): up to four
+  region builds beside the editor's imports. Through the walks, CPU 26-63 %: town's full pytest to about 13:17,
+  textures' last build, `test_ground.py` and a mutate run, buildings' probes and `test_cars.py`.
+- PC at launch (12:39:52): no editor, no Blender; buildings `build changed --jobs 1` (west-park), textures `build
+  town-centre`, textures `pushq.py wait`.
+- **#176 verified:** 0 of 144 views changed by over 1.0 % against 5a70592 (whose editor ran with
+  `r.Shadow.Virtual.Enable=1`), the most 0.14 % (world/forge-rise--seam-south-boothland-wood). The log still reads
+  `Using Highest Feature Level of D3D12: SM5`. The editor's SM6 toast is not logged: the owner's next open confirms it.
+- #157: "every parked car drawn on its ground" 36 of 36 again. #168: `testing tools: PASS (36 checks)`.
+- M_Water's 4 cosmetic warnings again (12:41:35, `Failed to compile Material for platform PCD3D_SM5` while it is
+  emptied before its rebuild): Default Lit before `materials.clear` (next).
+- `imports: 183 imported, 182 reused`; `pruned: no earlier import folder`. Diff `reports\full-7f5a5d2\`; baseline now
+  7f5a5d2.
+- Pairs: `176-shadows-sm5-7f5a5d2\` (01 gardens into the sun, 02 Sawmill Close: before = after, 0.00-0.01 %, as
+  meant); `153-storeys-over-ground-7f5a5d2\` (re-aimed; before = after, as the level held D153.1: 03 North Row, 02
+  and 06 the clearest; 08 a minor CHECK for buildings, Maltmead Cottage's top).
+
 ## 2026-12-14 10:45-11:26, -Full on 5a70592 (the pause's -Full again, with unreal's #175 fix 5a70592; carries everything below on 7fada0e): AUTOMATION PASS
 - 39.9 min, by phase:
   - pipeline 0.5: nothing rebuilt (7fada0e's run built all 11 and nothing changed since).
